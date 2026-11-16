@@ -111,6 +111,37 @@ fn each_setting_writes_what_the_java_driver_writes() {
         let what = format!("{} {} = {:?}", d.name, key, value);
         let java = with_changes(&d.bytes, &f[4]);
         let mut config = d.config();
+        if key == "tcxo" {
+            // Not the driver's: it sets the TCXO (the bit, and the divider on the TCXO's clock),
+            // but no LogAndStream build supports one and the firmware clears the bit
+            // (ShimConfig_checkAndCorrectConfig), so the library has no such setting.
+            assert!(config.set(key, value.parse().unwrap()).is_err(), "{}", what);
+            assert_eq!(config.get(key), None, "{}", what);
+            assert_same(&what, config.bytes(), &d.bytes);
+            if value == "1" {
+                assert_eq!(f[4], "0=83,1=13,218=10", "{}: what the driver writes", what);
+            }
+            checked += 1;
+            continue;
+        }
+        if key == "single_touch" {
+            // Not the driver's: it sets single touch start, but no LogAndStream release is built
+            // with it and the firmware clears the bit, so the library reads it and does not set
+            // it.
+            let setting = config
+                .settings()
+                .into_iter()
+                .find(|s| s.key == key)
+                .unwrap();
+            assert!(setting.read_only.is_some(), "{}", what);
+            assert!(config.set(key, value.parse().unwrap()).is_err(), "{}", what);
+            assert_same(&what, config.bytes(), &d.bytes);
+            if value == "1" {
+                assert_eq!(f[4], "218=80", "{}: what the driver writes", what);
+            }
+            checked += 1;
+            continue;
+        }
         let setting = config.settings().into_iter().find(|s| s.key == key);
         let setting = setting.unwrap_or_else(|| panic!("{}: no such setting", what));
         let result = if setting.text {
@@ -142,7 +173,6 @@ fn each_setting_offers_the_java_driver_s_options() {
         "Bluetooth Baud Rate",
         "User Button",
         "Single Touch Start",
-        "TCX0",
         "RTC Error LEDs",
         "SD Error LEDs",
         "Low-power Autostop",
@@ -180,9 +210,11 @@ fn each_setting_offers_the_java_driver_s_options() {
                 ),
             }
         }
+        // The driver offers the TCXO; the library does not, as no firmware build supports one.
+        assert!(!settings.iter().any(|s| s.label == "TCX0"), "{}", d.name);
         for f in records
             .iter()
-            .filter(|f| f[0] == "OPTION" && f[1] == d.name)
+            .filter(|f| f[0] == "OPTION" && f[1] == d.name && f[2] != "TCX0")
         {
             assert!(
                 settings.iter().any(|s| s.label == f[2]),
@@ -315,7 +347,8 @@ fn owned_by_setting(key: &str) -> Vec<(usize, u8)> {
         "sd_error_leds" => vec![(217, 0x01)],
         "single_touch" => vec![(218, 0x80)],
         "low_power_autostop" => vec![(218, 0x01)],
-        "tcxo" => vec![(0, 0xFF), (1, 0xFF), (218, 0x10)],
+        // Not a setting: nothing changes.
+        "tcxo" => Vec::new(),
         "estimated_experiment_length" => vec![(220, 0xFF), (221, 0xFF)],
         "maximum_experiment_length" => vec![(222, 0xFF), (223, 0xFF)],
         "trial_id" => vec![(215, 0xFF)],

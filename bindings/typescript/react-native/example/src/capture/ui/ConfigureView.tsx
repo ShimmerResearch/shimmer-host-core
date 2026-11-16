@@ -1,11 +1,13 @@
 /**
  * The configuration editor (bindings/CAPTURE.md): the device's configuration edited as the Java
  * driver edits it, through the library's `Configuration`, taken from what the handshake read and
- * taken afresh after every configuration write and on Revert. Nothing reaches the device until Write.
+ * taken afresh after every configuration write and on Revert. Nothing reaches the device until Write,
+ * which over Bluetooth makes the firmware's own checks on the edit first, and asks before an Audio
+ * Recording that keeps raw audio.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import type { Configuration, Setting } from '@shimmerresearch/logandstream';
 import { changedBytes, plainLabel } from '@shimmerresearch/logandstream/capture';
@@ -25,7 +27,8 @@ function useEdit(d: Device): [Configuration | null, () => void] {
     ref.current = d.ready || d.streaming ? d.editConfiguration() : null;
     setVersion((n) => n + 1);
   };
-  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.hardware !== null}:${d.f.ended}`;
+  // Taken again once the device has connected: the probes made as it connects decide its settings.
+  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(take, [key]);
   useEffect(() => () => ref.current?.close(), []);
@@ -42,6 +45,20 @@ export function ConfigureView(props: { device: Device | null }) {
   }
   return <Editor key={props.device.target.id} device={props.device} />;
 }
+
+/** Raw audio records speech: Write asks first, and writes nothing on a no. */
+const askAboutSpeech = (question: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      'Raw audio records speech',
+      question,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Write', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
 
 function Editor(props: { device: Device }) {
   const t = useTheme();
@@ -80,7 +97,7 @@ function Editor(props: { device: Device }) {
     <View>
       <Section title={`Configure: ${d.target.name}`} right={<Pill text={changed ? `${changed} bytes changed` : 'no changes'} tone={changed ? 'warn' : ''} />}>
         <Buttons why={[writeBlocked]}>
-          <Button title="Write" onPress={() => void d.writeConfiguration(edit.bytes)} blocked={writeBlocked} />
+          <Button title="Write" onPress={() => void d.writeConfiguration(edit, askAboutSpeech).then(() => bump((n) => n + 1))} blocked={writeBlocked} />
           <Button
             title="Revert"
             kind="plain"
@@ -93,6 +110,7 @@ function Editor(props: { device: Device }) {
           />
         </Buttons>
         {d.f.configurationResult ? <Muted>Last write: {d.f.configurationResult}</Muted> : null}
+        {d.f.firmwareChecks !== null ? <Muted>The firmware's checks changed {d.f.firmwareChecks} byte(s) of the edit.</Muted> : null}
         {refused ? <Text style={{ color: t.err }}>{refused}</Text> : null}
         {notes.length ? <Text style={{ color: t.warn }}>Also changed: {notes.join('; ')}</Text> : null}
         {problems.length ? <Text style={{ color: t.warn }}>As it stands: {problems.join('; ')}</Text> : null}

@@ -15,6 +15,7 @@ public enum PlotPanel: String, CaseIterable, Sendable {
     case exg = "ExG"
     case gsr = "GSR"
     case ppg = "PPG"
+    case soundLevel = "Sound level"
     case other = "Other"
 }
 
@@ -38,6 +39,8 @@ public func plotPanel(for name: String) -> PlotPanel? {
     }
     if name.hasPrefix("GSR_") { return .gsr }
     if name.range(of: #"^PPG\d?_A\d+$"#, options: .regularExpression) != nil { return .ppg }
+    // A panel of its own: a few dB of change would be lost on an axis shared with the battery's percentage.
+    if name == "Sound_Level" { return .soundLevel }
     return .other
 }
 

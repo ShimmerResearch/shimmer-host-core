@@ -18,7 +18,9 @@
  * session. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
  * imports them; a file it does not read (one logged with SD sync, for one) throws `SdDataFileError`.
  * A logging session's files are read as one recording by `SdSession`. The factory test's report is
- * read test by test by `LogAndStream.parseFactoryTestReport`.
+ * read test by test by `LogAndStream.parseFactoryTestReport`. The files the firmware writes beside
+ * a data file (the event file, the audio WAV and fingerprint) are read by
+ * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`.
  * A device's configuration is edited with `Configuration`, as the Java driver changes it: a
  * connected device's from `LogAndStreamProtocol.editConfiguration()`, then written with
  * `writeConfiguration`.
@@ -33,7 +35,9 @@
  * messages it sends from its notifications, and reads their payloads as named fields;
  * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
  * `VerisenseDataBlock`s of samples: streamed, by `VerisenseDataStream`; logged, in the files
- * `LogAndStream.readVerisenseFile` reads.
+ * `LogAndStream.readVerisenseFile` reads. `VerisenseSession` runs one on a link, and
+ * `VerisenseUtilities` (`LogAndStream.verisenseUtilities`) does what a host does around one: its
+ * advertised name, its pairing PIN, the names of the files it syncs.
  */
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
@@ -51,6 +55,7 @@ export {
   type FactoryTestReportFailure,
   type FactoryTestReportTest,
 } from "./factoryTestReport.ts";
+export { type FileRecord, type FileRecords } from "./fileRecords.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   IF820_UPDATE_GATT,
@@ -100,15 +105,25 @@ export {
 } from "./verisense.ts";
 export {
   VERISENSE_CONNECT_RETRIES,
+  VERISENSE_PAYLOAD_CRC_CHECK_MOST,
+  VERISENSE_REPORT_QUIET_MIN_MS,
+  VERISENSE_REPORT_QUIET_MS,
   VerisenseCause,
   VerisenseConnectRetry,
+  VerisenseDebugCommand,
+  VerisenseOperation,
+  VerisensePpgLedTestFailure,
   VerisenseSession,
   VerisenseSessionRequest,
+  verisenseDebugCommandName,
+  verisenseOperationName,
+  verisensePpgLedTestFailureName,
   type VerisenseRetry,
   type VerisenseSessionEvent,
   type VerisenseSessionOutput,
   type VerisenseWrite,
 } from "./verisenseSession.ts";
+export { VerisenseUtilities, type VerisenseAdvertisedName } from "./verisenseUtilities.ts";
 export {
   VERISENSE_DFU_ATTEMPTS,
   VERISENSE_DFU_BLE_PACKET_GAP_MS,
@@ -132,6 +147,8 @@ export {
 export {
   BaseOutcome,
   BaseRequest,
+  ButtonLogging,
+  ButtonMode,
   CalibrationSource,
   DockOutcome,
   DockRequest,
@@ -147,9 +164,13 @@ export {
   nameOf,
   wallMs,
   type ActiveSlot,
+  type AudioStatus,
+  type AudioSupport,
   type BaseResult,
   type BaseVersion,
   type Battery,
+  type ButtonLoggingOption,
+  type ButtonModeParts,
   type Calibration,
   type CalibrationValues,
   type Channel,
@@ -159,11 +180,15 @@ export {
   type DeviceStatus,
   type DockResult,
   type Event,
+  type EventChannelStatus,
+  type EventRecord,
+  type EventStreamResult,
   type FactoryTestResult,
   type NameRecord,
   type Names,
   type NamesResult,
   type Output,
+  type SdCompanionKind,
   type SdEntry,
   type SdResult,
   type Setting,

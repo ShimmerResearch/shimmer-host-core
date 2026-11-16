@@ -15,6 +15,41 @@ namespace ShimmerResearch.LogAndStream
     /// <param name="Options">The values it takes where it is a choice; empty for a number or text.</param>
     public sealed record Setting(string Key, string Label, bool IsText, string? ReadOnly, IReadOnlyList<SettingOption> Options);
 
+    /// <summary>A button mode, a value of configuration byte 232's button_mode (C ABI 23).</summary>
+    public enum ButtonMode
+    {
+        /// <summary>As before: Start Logging On Button Press decides.</summary>
+        Legacy = Abi.ButtonModeLegacy,
+        Disabled = Abi.ButtonModeDisabled,
+        /// <summary>A press starts and stops logging.</summary>
+        SinglePress = Abi.ButtonModeSinglePress,
+        /// <summary>A double press starts and stops logging.</summary>
+        DoublePress = Abi.ButtonModeDoublePress,
+        /// <summary>A double press starts and stops logging, and every press is recorded.</summary>
+        DoubleRecorded = Abi.ButtonModeDoubleRecorded,
+        /// <summary>Every press is recorded, logging untouched.</summary>
+        Recorded = Abi.ButtonModeRecorded,
+    }
+
+    /// <summary>What a press of the button does to logging, one of a button mode's two parts (C ABI 23).</summary>
+    public enum ButtonLogging
+    {
+        /// <summary>Start Logging On Button Press decides (mode 0).</summary>
+        AsBefore = Abi.ButtonLoggingAsBefore,
+        /// <summary>Nothing (modes 1 and 5).</summary>
+        None = Abi.ButtonLoggingNone,
+        /// <summary>A press starts and stops it (mode 2).</summary>
+        SinglePress = Abi.ButtonLoggingSinglePress,
+        /// <summary>A double press starts and stops it (modes 3 and 4).</summary>
+        DoublePress = Abi.ButtonLoggingDoublePress,
+    }
+
+    /// <summary>A button mode in its two parts (C ABI 23): whether every press and release is recorded, and what a press does to logging.</summary>
+    public sealed record ButtonModeParts(bool RecordsPresses, ButtonLogging Logging);
+
+    /// <summary>One choice of what a press does, with its label (C ABI 23).</summary>
+    public sealed record ButtonLoggingOption(ButtonLogging Logging, string Label);
+
     /// <summary>
     /// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
     /// device's (<see cref="LogAndStreamProtocol.EditConfiguration"/>), or bytes read some other way with
@@ -27,6 +62,8 @@ namespace ShimmerResearch.LogAndStream
     /// <see cref="LogAndStreamProtocol.WriteConfiguration"/>.</para>
     /// <para>Settings are numbers or text, by name ("gyro_range", "gsr_range", "device_name", ...). A
     /// range change also writes the device's calibration for the new range, as the driver does.
+    /// Configuration bytes 232 and 233 (the event channel's settings, and audio recording's) are
+    /// offered only where the firmware has them: see <see cref="SetEventChannel"/>.
     /// Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules. A change
     /// that is refused throws <see cref="ShimmerRefusedException"/> with the core's reason, and
     /// changes nothing. The settings and their options can change with an edit: list them again after
@@ -181,6 +218,127 @@ namespace ShimmerResearch.LogAndStream
                 return problems;
             }
         }
+
+        /// <summary>
+        /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
+        /// configuration byte 232's settings in (button_mode, log_triggers, ttl_input) or takes them
+        /// out. It is for bytes read some other way: a connected device's configuration
+        /// (<see cref="LogAndStreamProtocol.EditConfiguration"/>) has them where the device had said
+        /// so. List the settings again after it.
+        /// </summary>
+        public void SetEventChannel(bool on) => Check(Native.shimmer_logandstream_config_set_event_channel(Handle, on ? 1u : 0u));
+
+        /// <summary>
+        /// The same for audio recording and configuration byte 233's settings (audio_mode,
+        /// sound_level); ignored on a Shimmer3, which has no microphone.
+        /// </summary>
+        public void SetAudio(bool on) => Check(Native.shimmer_logandstream_config_set_audio(Handle, on ? 1u : 0u));
+
+        /// <summary>
+        /// Makes on these bytes the checks the connected device's firmware will make when it takes
+        /// them (C ABI 22), so that what is written is what reads back: the TCXO setting cleared,
+        /// always; where the device has said it has the event channel, byte 232 corrected, single
+        /// touch cleared and Start Logging On Button Press held at the button mode's nearest
+        /// equivalent (and on an SR48-6-0 board no press recording and no TTL input); where it has
+        /// said it records audio, byte 233 corrected. Call it before
+        /// <see cref="LogAndStreamProtocol.WriteConfiguration"/>.
+        /// </summary>
+        /// <param name="protocol">The connected device's protocol.</param>
+        /// <returns>How many bytes it changed; 0 for none.</returns>
+        public int ApplyFirmwareRules(LogAndStreamProtocol protocol)
+        {
+            if (protocol == null) throw new ArgumentNullException(nameof(protocol));
+            var changed = Native.shimmer_logandstream_config_apply_firmware_rules(protocol.NativeHandle, Handle);
+            Library.Check(changed < 0 ? changed : Abi.Ok, "configuration");
+            return changed;
+        }
+
+        /// <summary>
+        /// Whether a value of configuration byte 233, or of its audio_mode setting, keeps raw audio
+        /// (C ABI 22): modes 2 and 3, by its bits 0 and 1. Raw audio records speech: ask the user
+        /// before writing such a mode, and everyone near the device needs to know.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value that is not a byte.</exception>
+        public static bool AudioModeRecordsSpeech(long value)
+        {
+            Library.EnsureLoaded();
+            var code = Native.shimmer_logandstream_audio_mode_records_speech(value < 0 || value > 255 ? 256u : (uint)value);
+            Library.Check(code, "value");
+            return code == 1;
+        }
+
+        // C ABI 23: configuration byte 232's button_mode (bits 0-2) holds two settings a host can show
+        // apart: whether every press and release is recorded, and what a press does to logging.
+
+        /// <summary>
+        /// A value of configuration byte 232, or of its button_mode setting, in its two parts, as the
+        /// firmware reads it (corrected first).
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value that is not a byte.</exception>
+        public static ButtonModeParts SplitButtonMode(long raw)
+        {
+            Library.EnsureLoaded();
+            var value = Byte(raw);
+            var records = Native.shimmer_logandstream_button_mode_records_presses(value);
+            Library.Check(records, "value");
+            var logging = Native.shimmer_logandstream_button_mode_logging(value);
+            Library.Check(logging, "value");
+            return new ButtonModeParts(records == 1, (ButtonLogging)logging);
+        }
+
+        /// <summary>
+        /// The button mode to set for the two parts; null where the firmware has no mode for them
+        /// together: presses are recorded only with no press or a double press
+        /// (<see cref="CanRecordPressesWith"/>).
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A logging that is not a <see cref="ButtonLogging"/>.</exception>
+        public static ButtonMode? JoinButtonMode(bool recordsPresses, ButtonLogging logging)
+        {
+            Library.EnsureLoaded();
+            var mode = Native.shimmer_logandstream_join_button_mode(recordsPresses ? 1u : 0u, (int)logging);
+            if (mode == Abi.ErrorRefused) return null;
+            Library.Check(mode, "value");
+            return (ButtonMode)mode;
+        }
+
+        /// <summary>Whether presses can be recorded with this logging: with no press and a double press only.</summary>
+        /// <exception cref="ShimmerLibraryException">A logging that is not a <see cref="ButtonLogging"/>.</exception>
+        public static bool CanRecordPressesWith(ButtonLogging logging)
+        {
+            Library.EnsureLoaded();
+            var code = Native.shimmer_logandstream_can_record_presses_with((int)logging);
+            Library.Check(code, "value");
+            return code == 1;
+        }
+
+        /// <summary>
+        /// A value of configuration byte 232, corrected, with press recording turned on: a single press
+        /// moves to a double press, and as before to what Start Logging On Button Press
+        /// (<paramref name="userButtonEnable"/>, configuration byte 217 bit 5) made of it.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value that is not a byte.</exception>
+        public static int WithPressRecording(long raw, bool userButtonEnable)
+        {
+            Library.EnsureLoaded();
+            var value = Native.shimmer_logandstream_with_press_recording(Byte(raw), userButtonEnable ? 1u : 0u);
+            Library.Check(value, "value");
+            return value;
+        }
+
+        /// <summary>The choices of what a press does, as before first, each with its label, as a setting offers them.</summary>
+        public static IReadOnlyList<ButtonLoggingOption> ButtonLoggingOptions()
+        {
+            Library.EnsureLoaded();
+            var count = Native.shimmer_logandstream_button_logging_option_count();
+            var options = new List<ButtonLoggingOption>((int)count);
+            for (uint i = 0; i < count; i++)
+                options.Add(new ButtonLoggingOption((ButtonLogging)Native.shimmer_logandstream_button_logging_option_value(i),
+                    Utf8.Read(Native.shimmer_logandstream_button_logging_option_label(i)) ?? ""));
+            return options;
+        }
+
+        /// <summary>A value for a call that takes a byte: one that is not a byte is passed as one the library refuses.</summary>
+        private static uint Byte(long value) => value < 0 || value > 255 ? 256u : (uint)value;
 
         /// <summary>Frees the core's configuration. Further calls throw ObjectDisposedException.</summary>
         public void Dispose() => _c.Dispose();

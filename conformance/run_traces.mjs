@@ -2,9 +2,11 @@
 // browser or Node host would (see README.md): the protocol's through a protocol, the SD data
 // files' and sessions' through a reader, the Bluetooth module's updates through an update, the
 // dock's through a dock, a multi-slot dock's through a base (and a dock on its Shimmer's UART), the
-// factory test reports' through a report, and a Verisense's sessions and firmware updates through
-// theirs; then every Verisense vector, through a Verisense's messages, its operational
-// configuration, a stream of its data, the files it logs and its calibration blob. Build first:
+// factory test reports' through a report, the files written beside a data file through a file's
+// records, the button mode in two parts through its calls, and a Verisense's sessions and firmware
+// updates through theirs; then every Verisense vector, through a Verisense's messages (and a host's
+// utilities on them), its operational configuration, a stream of its data, the files it logs and
+// its calibration blob. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
 //   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
@@ -28,6 +30,8 @@ const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
+const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -38,6 +42,16 @@ const COMMAND_RESULT = 15;
 const SD_RESULT = 16;
 const SD_DATA = 17;
 const NAMES_RESULT = 18;
+// The event channel's and audio recording's events (ABI 22): values, then text.
+const EVENT_CHANNEL_EVENTS = {
+  30: "eventstream",
+  31: "eventrecord",
+  32: "eventstatus",
+  33: "audiosupport",
+  34: "audiostatus",
+};
+// What shimmer_logandstream_device returns, in config_new's order.
+const DEVICE_ITEMS = [1, 3, 4, 5, 6, 7, 8];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -161,6 +175,16 @@ function call(p, op, mono, wall, arg, more) {
       );
     case "configure":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_configure(p, ptr, len, mono, wall));
+    case "probeevents":
+      return x.shimmer_logandstream_probe_event_channel(p, mono, wall);
+    case "eventstream":
+      return x.shimmer_logandstream_set_event_stream(p, Number(arg), mono, wall);
+    case "readeventstatus":
+      return x.shimmer_logandstream_read_event_channel_status(p, mono, wall);
+    case "probeaudio":
+      return x.shimmer_logandstream_probe_audio(p, mono, wall);
+    case "readaudiostatus":
+      return x.shimmer_logandstream_read_audio_status(p, mono, wall);
     case "sdfreespace":
       return x.shimmer_logandstream_sd_free_space(p, mono, wall);
     case "sdlist":
@@ -194,6 +218,9 @@ function call(p, op, mono, wall, arg, more) {
     case "crc":
     case "memoryread":
     case "olderconfig":
+    case "eventchannel":
+    case "audio":
+    case "firmwarerules":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -264,6 +291,9 @@ function drain(p) {
       lines.push(`event\tsddata\t${bits}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
     } else if (kind === COMMAND_RESULT) {
       lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+    } else if (EVENT_CHANNEL_EVENTS[kind]) {
+      const name = EVENT_CHANNEL_EVENTS[kind];
+      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else if (KINDS[kind]) {
       lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
     } else {
@@ -314,6 +344,26 @@ function replay(name, trace) {
           x.shimmer_logandstream_config_free(c);
         } else {
           got.push("olderconfig\tnone");
+        }
+      }
+      if (op === "eventchannel") {
+        got.push(`eventchannel\t${x.shimmer_logandstream_event_channel(p)}`);
+      }
+      if (op === "audio") {
+        got.push(`audio\t${x.shimmer_logandstream_audio(p)}`);
+      }
+      if (op === "firmwarerules") {
+        // A configuration of the trace's bytes for the connected device, then the firmware's
+        // checks made on it for that device.
+        const device = DEVICE_ITEMS.map((item) => x.shimmer_logandstream_device(p, item));
+        const c = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_config_new(...device, ptr, len));
+        if (c) {
+          const changed = x.shimmer_logandstream_config_apply_firmware_rules(p, c);
+          const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+          got.push(`firmwarerules\t${changed}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
+          x.shimmer_logandstream_config_free(c);
+        } else {
+          got.push("firmwarerules\tnone");
         }
       }
       if (op === "names") {
@@ -559,6 +609,66 @@ function factoryReportReplay(name, trace) {
       got = reportLines(r);
     } finally {
       x.shimmer_logandstream_factory_test_report_free(r);
+    }
+    let end = i + 1;
+    while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+    compare(name, i, got, lines.slice(i + 1, end));
+    i = end;
+  }
+}
+
+// --- The files written beside a data file (ABI 22) ----------------------------------------------
+
+/** What a file read holds, in the trace's form: why it does not read, or each record's fields. */
+function fileRecordsLines(r) {
+  const refusal = x.shimmer_logandstream_file_records_refusal(r);
+  if (refusal) return [`refused\t${text(refusal)}`];
+  const lines = [];
+  const records = x.shimmer_logandstream_file_records_record_count(r);
+  for (let record = 0; record < records; record++) {
+    lines.push(`record\t${record}`);
+    const count = x.shimmer_logandstream_file_records_field_count(r, record);
+    for (let i = 0; i < count; i++) {
+      const key = text(x.shimmer_logandstream_file_records_field_key(r, record, i));
+      const t = x.shimmer_logandstream_file_records_field_text(r, record, i);
+      if (t) {
+        lines.push(`text\t${key}\t${hex(encoder.encode(text(t)))}`);
+      } else {
+        const number = x.shimmer_logandstream_file_records_field_number(r, record, i);
+        const bits = new DataView(new ArrayBuffer(8));
+        bits.setFloat64(0, number);
+        lines.push(`number\t${key}\t${bits.getBigUint64(0).toString(16).padStart(16, "0")}`);
+      }
+    }
+  }
+  return lines;
+}
+
+function fileRecordsReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== FILE_RECORDS_HEADER) throw new Error(`${name}: not a version 1 file records trace`);
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, ...args] = lines[i].split("\t");
+    if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+    let r;
+    if (op === "eventfile") {
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_event_file_parse(ptr, len));
+    } else if (op === "audiowav") {
+      // The file's length, a uint64_t, then the bytes.
+      r = withBytes(unhex(args[1]), (ptr, len) =>
+        x.shimmer_logandstream_audio_wav_header_parse(ptr, len, BigInt(args[0])),
+      );
+    } else if (op === "audiofingerprint") {
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_audio_fingerprint_file_parse(ptr, len));
+    } else {
+      throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+    }
+    if (!r) throw new Error(`${name} line ${i + 1}: no handle`);
+    let got;
+    try {
+      got = fileRecordsLines(r);
+    } finally {
+      x.shimmer_logandstream_file_records_free(r);
     }
     let end = i + 1;
     while (end < lines.length && !lines[end].startsWith("call\t")) end++;
@@ -1196,9 +1306,9 @@ function verisenseCall(m, state, call) {
       break;
     }
     default: {
-      const abi19 = verisenseCallAbi19(state, call);
-      if (abi19 === null) throw new Error(`unknown call ${call[1]}`);
-      lines.push(...abi19);
+      const more = verisenseCallAbi19(state, call) ?? verisenseUtilityCall(m, call);
+      if (more === null) throw new Error(`unknown call ${call[1]}`);
+      lines.push(...more);
     }
   }
   return lines;
@@ -1242,7 +1352,55 @@ const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 const VERISENSE_CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const VERISENSE_SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
-const VERISENSE_EVENT = { READY: 25, RESULT: 26, STREAM: 27, SYNC_DATA: 28, SYNC_RESULT: 29 };
+const VERISENSE_EVENT = {
+  READY: 25,
+  RESULT: 26,
+  STREAM: 27,
+  SYNC_DATA: 28,
+  SYNC_RESULT: 29,
+  // The session's operations (ABI 23).
+  CALIBRATION: 35,
+  PPG_LED_TEST_FAILED: 36,
+  DEBUG_REPLY: 37,
+  PAYLOAD_CRC_ERRORS: 38,
+  FACTORY_TEST_REPORT_TEXT: 39,
+  FACTORY_TEST_REPORT: 40,
+  OPERATION_RESULT: 41,
+};
+// An operation by its code, as the traces name it; a debug command by its own name instead.
+const VERISENSE_OPERATIONS = [
+  "read_calibration",
+  "write_calibration",
+  "start_ppg_led_test",
+  "stop_ppg_led_test",
+  "debug_command",
+  "factory_test_report",
+];
+const VERISENSE_OPERATION_DEBUG_COMMAND = 4;
+const PPG_LED_TEST_FAILURES = ["ppg-comms", "not-supported", "no-response", "unknown"];
+// A debug command's name by its code, the firmware's debug mode.
+const DEBUG_COMMANDS = {
+  0x02: "erase_flash_lookup_table",
+  0x04: "erase_long_term_flash",
+  0x05: "erase_short_term_flash_1",
+  0x06: "erase_short_term_flash_2",
+  0x0c: "load_test_lookup_table",
+  0x0d: "led_test",
+  0x0f: "check_payload_crc_errors",
+  0x11: "power_profiler",
+  0x13: "system_reset",
+  0x14: "ic_power_consumption_test",
+  0x15: "delete_all_bonds",
+};
+
+/** A trace's debug command request bytes as the call's arguments: the debug mode after the header
+ * and the length, then the first argument (one byte, or two LSB first) and the second (two). */
+function debugCommandArguments(request) {
+  const le = (bytes) => bytes.reduceRight((n, b) => n * 256 + b, 0);
+  const args = request.subarray(4);
+  const first = Math.min(2, args.length);
+  return [request[3], le(args.subarray(0, first)), le(args.subarray(first))];
+}
 const RETRY = { GIVE_UP: 0, AGAIN: 1, CANCELLED: 2 };
 const DFU_STEP = { NONE: 0, WRITE: 1, PROGRESS: 2, STATUS: 3, LOG: 4, FINISHED: 5 };
 const DFU_CHANNELS = ["serial", "controlpoint", "packet", "buttonless"];
@@ -1292,7 +1450,24 @@ function verisenseSessionDrain(s) {
       lines.push(`event\tsyncresult\t${values[0]}\t${values[1]}\t${eventText()}`);
     } else if (kind === 5) lines.push(`event\tdiscarded\t${eventText()}`);
     else if (kind === 4) lines.push(`event\terror\t${VERISENSE_CAUSES[values[0]]}\t${eventText()}`);
-    else throw new Error(`unknown event ${kind}`);
+    else if (kind === VERISENSE_EVENT.CALIBRATION) {
+      lines.push(`event\tcalibration\t${values[0] < 0 ? "none" : values[0]}\t${bytes()}`);
+    } else if (kind === VERISENSE_EVENT.PPG_LED_TEST_FAILED) {
+      const support = values[1] < 0 ? "unknown" : values[1];
+      lines.push(`event\tppgledtestfailed\t${PPG_LED_TEST_FAILURES[values[0]]}\t${support}`);
+    } else if (kind === VERISENSE_EVENT.DEBUG_REPLY) {
+      lines.push(`event\tdebugreply\t${DEBUG_COMMANDS[values[0]]}\t${bytes()}`);
+    } else if (kind === VERISENSE_EVENT.PAYLOAD_CRC_ERRORS) {
+      lines.push(`event\tpayloadcrcerrors\t${values.length}\t${values.join(",")}`);
+    } else if (kind === VERISENSE_EVENT.FACTORY_TEST_REPORT_TEXT) {
+      lines.push(`event\tfactorytestreporttext\t${hex(encoder.encode(eventText()))}`);
+    } else if (kind === VERISENSE_EVENT.FACTORY_TEST_REPORT) {
+      lines.push(`event\tfactorytestreport\t${values[0]}\t${hex(encoder.encode(eventText()))}`);
+    } else if (kind === VERISENSE_EVENT.OPERATION_RESULT) {
+      const operation =
+        values[0] === VERISENSE_OPERATION_DEBUG_COMMAND ? DEBUG_COMMANDS[values[2]] : VERISENSE_OPERATIONS[values[0]];
+      lines.push(`event\toperation\t${operation}\t${values[1]}\t${eventText()}`);
+    } else throw new Error(`unknown event ${kind}`);
   }
   const deadline = x.shimmer_logandstream_verisense_session_next_deadline(s);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
@@ -1326,7 +1501,30 @@ function verisenseSessionReplay(name, trace) {
           withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_write_operational_config(s, p, n, t())),
         );
       } else if (op === "sync") got = input(x.shimmer_logandstream_verisense_session_sync(s, t()));
-      else if (op === "new") {
+      else if (op === "readcalibration") got = input(x.shimmer_logandstream_verisense_session_read_calibration(s, t()));
+      else if (op === "writecalibration") {
+        got = input(
+          withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_write_calibration(s, p, n, t())),
+        );
+      } else if (op === "ppgledtest") {
+        got = input(x.shimmer_logandstream_verisense_session_max86xxx_led_test(s, Number(args[1]), t()));
+      } else if (op === "debugcommand") {
+        const [command, arg0, arg1] = debugCommandArguments(unhex(args[1]));
+        got = input(x.shimmer_logandstream_verisense_session_debug_command(s, command, arg0, arg1, t()));
+      } else if (op === "factorytestreport") {
+        const [major, minor, internal, suite] = args.slice(1, 5).map(Number);
+        got = input(
+          x.shimmer_logandstream_verisense_session_run_factory_test_report(
+            s,
+            major,
+            minor,
+            internal,
+            suite,
+            BigInt(args[5]),
+            t(),
+          ),
+        );
+      } else if (op === "new") {
         x.shimmer_logandstream_verisense_session_free(s);
         s = x.shimmer_logandstream_verisense_session_new();
       } else if (op === "retry") {
@@ -1500,6 +1698,127 @@ function verisenseCallAbi19(state, call) {
   }
 }
 
+// --- A host's Verisense utilities (ABI 23), in the vectors ------------------------------------------
+
+/** The ABI 23 vector calls, a host's utilities, each one line; null for another. */
+function verisenseUtilityCall(m, call) {
+  const n = (k) => Number(call[k]);
+  const ms = (k) => BigInt(call[k]);
+  // The text a call gave, or why it was refused.
+  const given = (what, ptr) => {
+    const refusal = text(x.shimmer_logandstream_verisense_refusal(m));
+    if (!ptr) return `refused\t${refusal}`;
+    if (refusal !== "") throw new Error(`${call[1]} gave text and a refusal`);
+    return `${what}\t${text(ptr)}`;
+  };
+  // The text a call gave, or none.
+  const maybe = (what, ptr) => `${what}\t${ptr ? text(ptr) : "none"}`;
+  const texts = (strings, f) => {
+    const ptrs = [];
+    try {
+      for (const s of strings) {
+        const bytes = encoder.encode(s + "\0");
+        const ptr = x.shimmer_logandstream_buffer_alloc(bytes.length);
+        memory().set(bytes, ptr);
+        ptrs.push([ptr, bytes.length]);
+      }
+      return f(...ptrs.map(([ptr]) => ptr));
+    } finally {
+      for (const [ptr, len] of ptrs) x.shimmer_logandstream_buffer_free(ptr, len);
+    }
+  };
+  switch (call[1]) {
+    case "pairingpin":
+      return [withText(call[2], (p) => given("pin", x.shimmer_logandstream_verisense_pairing_pin(m, p)))];
+    case "defaultpasskey":
+      return [withText(call[2], (p) => maybe("passkey", x.shimmer_logandstream_verisense_default_passkey(p)))];
+    case "parsename":
+      return [
+        withText(call[2], (p) => {
+          const parts = [0, 1, 2].map((i) => text(x.shimmer_logandstream_verisense_advertised_name_part(m, p, i)));
+          return parts[0] === null ? "name\tnone" : `name\t${parts.join("\t")}`;
+        }),
+      ];
+    case "buildname":
+      return [
+        texts(call.slice(2, 5), (a, b, c) => maybe("name", x.shimmer_logandstream_verisense_build_advertised_name(m, a, b, c))),
+      ];
+    case "macid":
+      return [withText(call[2], (p) => maybe("macid", x.shimmer_logandstream_verisense_mac_id_from_name(m, p)))];
+    case "filetag":
+      return [withText(call[2], (p) => given("filetag", x.shimmer_logandstream_verisense_device_file_tag(m, p)))];
+    case "binaryfilename":
+      return [given("filename", x.shimmer_logandstream_verisense_binary_file_name(m, ms(2), n(3)))];
+    case "calibrationfilename":
+      return [given("filename", x.shimmer_logandstream_verisense_calibration_file_name(m, ms(2), n(3)))];
+    case "csvfilename":
+      return [
+        withText(call[3], (p) => given("filename", x.shimmer_logandstream_verisense_parsed_csv_file_name(m, ms(2), p, n(4)))),
+      ];
+    case "folders":
+      return ["folders\tBinaryFiles\tCalibrationParameters\tSensorCalibration"];
+    case "sensorfolders":
+      return [
+        texts(call.slice(2, 5), (a, b, c) => {
+          const folder = (i) => x.shimmer_logandstream_verisense_sensor_folder(m, a, b, c, i);
+          const first = folder(0);
+          if (!first) return given("segments", first);
+          return `segments\t${[0, 1, 2].map((i) => text(folder(i))).join("\t")}`;
+        }),
+      ];
+    case "duplicate":
+      return [withText(call[2], (p) => given("filename", x.shimmer_logandstream_verisense_duplicate_file_name(m, p, n(3))))];
+    case "nextavailable": {
+      const existing = encoder.encode(call.slice(3).map((name) => name + "\0").join(""));
+      return [
+        withText(call[2], (p) =>
+          withBytes(existing, (e, len) => given("filename", x.shimmer_logandstream_verisense_next_available_file_name(m, p, e, len))),
+        ),
+      ];
+    }
+    case "chargerstatus":
+      return [maybe("charger", x.shimmer_logandstream_verisense_charger_status_text(n(2), n(3), n(4), n(5)))];
+    case "firmwaretext":
+      return [given("firmware", x.shimmer_logandstream_verisense_firmware_version_text(m, n(2), n(3), n(4)))];
+    default:
+      return null;
+  }
+}
+
+// --- The button mode in two parts (ABI 23) ---------------------------------------------------------
+
+const REFUSED_JOIN = -3;
+
+function buttonModeReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== BUTTON_MODE_HEADER) throw new Error(`${name}: not a version 1 button mode trace`);
+  for (let i = 1; i < lines.length; ) {
+    const [kind, op, ...args] = lines[i].split("\t");
+    if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+    const a = args.map(Number);
+    let got;
+    if (op === "split") {
+      got = [
+        `split\t${x.shimmer_logandstream_button_mode_records_presses(a[0])}\t${x.shimmer_logandstream_button_mode_logging(a[0])}`,
+      ];
+    } else if (op === "join") {
+      const mode = x.shimmer_logandstream_join_button_mode(a[0], a[1]);
+      got = [mode === REFUSED_JOIN ? "join\tnone" : `join\t${mode}`];
+    } else if (op === "canrecord") got = [`canrecord\t${x.shimmer_logandstream_can_record_presses_with(a[0])}`];
+    else if (op === "withrecording") got = [`withrecording\t${x.shimmer_logandstream_with_press_recording(a[0], a[1])}`];
+    else if (op === "options") {
+      got = Array.from({ length: x.shimmer_logandstream_button_logging_option_count() }, (_, j) => {
+        const value = x.shimmer_logandstream_button_logging_option_value(j);
+        return `option\t${value}\t${text(x.shimmer_logandstream_button_logging_option_label(j))}`;
+      });
+    } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+    let end = i + 1;
+    while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+    compare(name, i, got, lines.slice(i + 1, end));
+    i = end;
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
@@ -1522,7 +1841,11 @@ for (const name of names) {
                   ? verisenseSessionReplay
                   : trace.startsWith(VERISENSE_DFU_HEADER)
                     ? verisenseDfuReplay
-                    : replay;
+                    : trace.startsWith(FILE_RECORDS_HEADER)
+                      ? fileRecordsReplay
+                      : trace.startsWith(BUTTON_MODE_HEADER)
+                        ? buttonModeReplay
+                        : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;

@@ -291,6 +291,8 @@ fn a_one_byte_push_before_the_versions_is_reported_as_soon_as_its_byte_comes() {
             sd_error: false,
             red_led_on: false,
             usb_plugged_in: None,
+            audio_recording: None,
+            audio_fault: None,
         })]
     );
     assert!(out.writes.is_empty());

@@ -105,6 +105,9 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Each sample: one value per channel, in the order of <see cref="Channels"/>.</summary>
         public event Action<IReadOnlyList<double>>? Sample;
 
+        /// <summary>Each event channel record, once the event stream is on (<see cref="SetEventStreamAsync"/>), in any state.</summary>
+        public event Action<EventRecord>? EventRecordReceived;
+
         /// <summary>The session ended without <see cref="CloseAsync"/>: the link was lost, or the protocol failed. Raised once, with why.</summary>
         public event Action<string>? Ended;
 
@@ -146,11 +149,32 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Why this device's Bluetooth module may not be updated; null if it may.</summary>
         public string? If820Unsupported { get { lock (_gate) return _protocol.If820Unsupported; } }
 
+        /// <summary>Whether the firmware has the event channel, as <see cref="ProbeEventChannelAsync"/> found; null until it has been asked.</summary>
+        public bool? EventChannel { get { lock (_gate) return _protocol.EventChannel; } }
+
+        /// <summary>Whether the firmware records audio, as <see cref="ProbeAudioAsync"/> found; null until it has been asked.</summary>
+        public bool? Audio { get { lock (_gate) return _protocol.Audio; } }
+
         /// <summary>Where a channel is in a sample's values.</summary>
         public int ChannelIndex(string name, Format format = Format.Calibrated) { lock (_gate) return _protocol.ChannelIndex(name, format); }
 
-        /// <summary>The configuration the device holds, to edit; write its bytes with <see cref="WriteConfigurationAsync"/>, and dispose of it when done.</summary>
+        /// <summary>
+        /// The configuration the device holds, to edit; write its bytes with <see cref="WriteConfigurationAsync"/>,
+        /// and dispose of it when done. It has the event channel's settings and audio recording's only
+        /// where the device had said it has them: take it afresh after the probes.
+        /// </summary>
         public Configuration? EditConfiguration() { lock (_gate) return _protocol.EditConfiguration(); }
+
+        /// <summary>
+        /// Makes on <paramref name="configuration"/> the checks this device's firmware will make when it
+        /// takes it (<see cref="Configuration.ApplyFirmwareRules"/>), before it is written; returns how
+        /// many bytes they changed.
+        /// </summary>
+        public int ApplyFirmwareRules(Configuration configuration)
+        {
+            if (configuration == null) throw new ArgumentNullException(nameof(configuration));
+            lock (_gate) return configuration.ApplyFirmwareRules(_protocol);
+        }
 
         public int NameLimit(NameField field) { lock (_gate) return _protocol.NameLimit(field); }
 
@@ -162,6 +186,12 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>Where a file downloaded from <paramref name="cardPath"/> goes for Consensys to import it.</summary>
         public string SdBackupPath(string cardPath, string importStamp) { lock (_gate) return _protocol.SdBackupPath(cardPath, importStamp); }
+
+        /// <summary>A data path's companion of a kind, the event file's or an audio file's (<see cref="LogAndStreamProtocol.SdCompanionPath"/>); null if it has none.</summary>
+        public string? SdCompanionPath(string dataPath, int kind, int? extension = null) { lock (_gate) return _protocol.SdCompanionPath(dataPath, kind, extension); }
+
+        /// <summary>The data path a companion path belongs with; null when it is under no kind's root.</summary>
+        public string? SdDataPathForCompanion(string path) { lock (_gate) return _protocol.SdDataPathForCompanion(path); }
 
         /// <summary>An IF820's version from its banner (<see cref="ReadBluetoothModuleVersionAsync"/>'s text); null for another module.</summary>
         public string? If820ModuleVersion(string banner) { lock (_gate) return _protocol.If820ModuleVersion(banner); }
@@ -354,6 +384,50 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Reads the device's status now, also while streaming.</summary>
         public Task<DeviceStatus> ReadStatusAsync() =>
             Step(() => WaitForEvent(EventType.Status, StepMs, "the status", e => e.Status!), () => _protocol.ReadStatus());
+
+        /// <summary>
+        /// Asks whether the firmware has the event channel, changing nothing; completes with its result,
+        /// complete if it has. <see cref="EventChannel"/> then answers, and a configuration taken
+        /// afterwards (<see cref="EditConfiguration"/>) has its settings.
+        /// </summary>
+        public Task<EventStreamResult> ProbeEventChannelAsync() =>
+            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event channel probe", e => e.EventStream!),
+                () => _protocol.ProbeEventChannel());
+
+        /// <summary>
+        /// Opts this link in to the event channel's records, or out; completes with its result. Once in,
+        /// each record is an <see cref="EventRecordReceived"/> (and an EventRecord among
+        /// <see cref="EventReceived"/>'s), the inputs' state first, in any state, until it is opted out
+        /// or the link drops.
+        /// </summary>
+        public Task<EventStreamResult> SetEventStreamAsync(bool enabled) =>
+            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event stream", e => e.EventStream!),
+                () => _protocol.SetEventStream(enabled));
+
+        /// <summary>
+        /// Reads the event channel's status; completes with it. Fails, with the library's reason, where
+        /// the device has not said it has the event channel (<see cref="ProbeEventChannelAsync"/>): it is
+        /// then not sent.
+        /// </summary>
+        public Task<EventChannelStatus> ReadEventChannelStatusAsync() =>
+            Step(() => WaitForEvent(EventType.EventChannelStatus, StepMs, "the event channel's status", e => e.EventChannelStatus!),
+                () => SentOrRefused(_protocol.ReadEventChannelStatus()));
+
+        /// <summary>
+        /// Asks whether the firmware records audio; completes with what it found. Most firmware answers
+        /// by its version, and nothing is sent; one release is asked, and waits a second for its answer.
+        /// <see cref="Audio"/> then answers, and a configuration taken afterwards has its settings.
+        /// </summary>
+        public Task<AudioSupport> ProbeAudioAsync() =>
+            Step(() => WaitForEvent(EventType.AudioSupport, StepMs, "the audio probe", e => e.AudioSupport!), () => _protocol.ProbeAudio());
+
+        /// <summary>
+        /// Reads the audio recorder's status; completes with it. Fails, with the library's reason, where
+        /// the device has not said it records audio (<see cref="ProbeAudioAsync"/>): it is then not sent.
+        /// </summary>
+        public Task<AudioStatus> ReadAudioStatusAsync() =>
+            Step(() => WaitForEvent(EventType.AudioStatus, StepMs, "the audio recorder's status", e => e.AudioStatus!),
+                () => SentOrRefused(_protocol.ReadAudioStatus()));
 
         /// <summary>
         /// Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with
@@ -569,6 +643,18 @@ namespace ShimmerResearch.LogAndStream
             catch (ShimmerLibraryException e) { End($"the library refused a call: {e.Message}"); }
         }
 
+        /// <summary>
+        /// A read the library sends only to a device that has said it has what is read: where it was not
+        /// sent, its Discarded says why, no reply will come, and the command fails with that reason.
+        /// </summary>
+        private Output SentOrRefused(Output output)
+        {
+            var notSent = output.Writes.Count == 0 ? output.Events.FirstOrDefault(e => e.Type == EventType.Discarded) : null;
+            if (notSent == null) return output;
+            Apply(output);
+            throw new ShimmerSessionException(notSent.Message ?? "the command was not sent");
+        }
+
         private Task<ConfigurationResult> ConfigurationWrite(Func<Output> call) =>
             Step(() => WaitForEvent(EventType.ConfigurationResult, StepMs * 2, "the configuration write",
                 e => new ConfigurationResult(e.Values![0] != 0, e.Values[1], e.Message ?? "")), call);
@@ -645,6 +731,9 @@ namespace ShimmerResearch.LogAndStream
                     break;
                 case EventType.Status:
                     Status = e.Status;
+                    break;
+                case EventType.EventRecord:
+                    EventRecordReceived?.Invoke(e.EventRecord!);
                     break;
                 case EventType.Error:
                 case EventType.LinkLost:

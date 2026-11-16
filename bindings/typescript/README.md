@@ -236,6 +236,92 @@ and `editOlderConfiguration()`, for a Shimmer3 before LogAndStream v0.5.4, confi
 settings' own commands. On a dock: `readClockSetTime()` and `clockSetTime`,
 `writeExpansionBoardId(offset, data)` and `enterBootloader(seconds)`, with `DockRequest` 8 to 10.
 
+**C ABI 22: the event channel and audio recording.** A Shimmer3R from LogAndStream v1.01.026 records
+the button's and the TTL input's edges and its microphone beside its data, and no version says
+whether a firmware does, so a host asks. On a protocol, each from READY: `probeEventChannel()` (an
+EVENT_STREAM_RESULT, `eventStream`: complete and enabled) and `probeAudio()` (an AUDIO_SUPPORT,
+`audioSupport`: supported, or null if the probe could not finish), after which `eventChannel` and
+`audio` answer true or false (null until asked); `setEventStream(enabled)` opts the link in or out
+(an EVENT_STREAM_RESULT), each record then an EVENT_RECORD (`record`: kind, flags, seq, ticks,
+channel, state, dropped and its message); `readEventChannelStatus()` (an EVENT_CHANNEL_STATUS,
+`eventChannelStatus`: inputsEnabled, streaming, fileOpen, fileError, ttlArmed, ttlThrottled, state,
+nextSeq, sessionDropped, linkLost) and `readAudioStatus()` (an AUDIO_STATUS, `audioStatus`: version,
+mode, state, fault, seconds, silenceSamples, escapeDrains, writeErrors, adfErrors, adfSaturation,
+fingerprintChunks, fingerprintChunksSkipped), each sent only once its probe said yes, a DISCARDED
+saying so otherwise. A STATUS's `status` has `audioRecording` and `audioFault` too (null where the
+firmware does not send them). `ShimmerSession` has the five calls as promises, a status read the
+library does not send rejecting with its reason, and `eventChannel` and `audio`; the records come to
+its `onEvent`.
+
+The settings are the configuration's (bytes 232 and 233: `button_mode`, `log_triggers`, `ttl_input`,
+`audio_mode`, `sound_level`), offered only where the firmware has them: take the configuration
+afresh after the probes (`editConfiguration()`), or say so for bytes read some other way
+(`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
+connected device's firmware will make, and returns how many bytes it changed: call it before
+`writeConfiguration`. `lib.audioModeRecordsSpeech(value)` says whether an audio mode keeps raw audio,
+which records speech: ask before writing one.
+
+```ts
+await session.probeAudio();
+await session.probeEventChannel();
+const c = session.editConfiguration()!;             // afresh: the probes decide its settings
+c.set("ttl_input", 1);
+c.applyFirmwareRules(session.protocol);             // what the firmware would correct
+await session.writeConfiguration(c.bytes);
+c.close();
+await session.setEventStream(true);                 // EVENT_RECORDs to onEvent from now on
+```
+
+The files written beside a data file: `lib.sdCompanionKinds` (events, and audio with .WAV and .AFP),
+`p.sdCompanionPath(dataPath, kind, extension)` and `p.sdDataPathForCompanion(path)` pair them by
+path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` and
+`lib.parseAudioFingerprintFile(bytes)` read each into a `FileRecords`, its `refusal` or its
+`records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
+`buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
+for a Shimmer3).
+
+**C ABI 23: a Verisense session's operations, the button mode in two parts, a host's Verisense
+utilities.** A `VerisenseSession` runs one operation at a time from READY, each ending with an
+"operationResult" event (`operation`, a `VerisenseOperation`; `command`, the `VerisenseDebugCommand`
+where it is one; `complete` and `message`), the state left as it was: `readCalibration()` (a
+"calibration" event first: `blocks`, null where the bytes are not a blob, and `bytes`, for
+`lib.parseVerisenseCalibration`), `writeCalibration(blob)` (from firmware v2.00.006),
+`max86xxxLedTest(start)` (where it does not pass, a "ppgLedTestFailed" first: `failure`, a
+`VerisensePpgLedTestFailure`, and `hasMax86xxx`, true, false or null; PPG_COMMS is a PPG bus fault on
+a board with one, not dead LEDs), `debugCommand(command, arg0, arg1)` (the two the device answers
+with a "debugReply", `command` and `bytes`; the payload CRC check then with "payloadCrcErrors",
+`bankIndexes`, at most `VERISENSE_PAYLOAD_CRC_CHECK_MOST`) and `runFactoryTestReport(hardwareMajor,
+hardwareMinor, hardwareInternal, suite, quietMs)` ("factoryTestReportText" events as the text comes,
+then "factoryTestReport": a `FactoryTestOutcome` and the whole report, for
+`lib.parseVerisenseFactoryTestReport`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
+default). A number out of its range throws a `RangeError`, nothing sent. `verisenseOperationName`,
+`verisenseDebugCommandName` and `verisensePpgLedTestFailureName` give the library's names
+("led_test", "ppg-comms").
+
+Configuration byte 232's `button_mode` holds two settings a host can show apart:
+`lib.splitButtonMode(raw)` gives its `recordsPresses` and `logging` (a `ButtonLogging`: AS_BEFORE,
+NONE, SINGLE_PRESS, DOUBLE_PRESS), as the firmware reads the byte; `lib.joinButtonMode(recordsPresses,
+logging)` the `ButtonMode` to set, null where the firmware has none for the two
+(`lib.canRecordPressesWith(logging)`); `lib.withPressRecording(raw, userButtonEnable)` turns
+recording on in a value; `lib.buttonLoggingOptions()` lists the choices with their labels.
+
+`lib.verisenseUtilities` is a `VerisenseUtilities`, what a host does around a Verisense, named by
+the library so that every host does it the same: `parseAdvertisedName(name)` (prefix, passkeyId,
+uniqueId; null for a name that is not one), `buildAdvertisedName`, `macIdFromName`, `pairingPin(id)`,
+`defaultPasskeyForId`, `deviceFileTag`, `uploadBinaryFileName`, `calibrationFileName`,
+`parsedCsvFileName`, `sensorFolderSegments` (under the last, `VerisenseUtilities.BINARY_FILES`,
+`CALIBRATION_PARAMETERS` and `SENSOR_CALIBRATION`), `applyDuplicateSuffix`,
+`nextAvailableDuplicateFileName(name, existing)`, `chargerStatusText` and `firmwareVersionText`.
+Where the library refuses, a `RangeError` says why in its words.
+
+```ts
+const u = lib.verisenseUtilities;
+const name = u.parseAdvertisedName("Verisense-01-2107150342A9"); // prefix, passkeyId, uniqueId
+const pin = u.pairingPin(name!.uniqueId);                         // "175169"
+s.runFactoryTestReport(68, 9, 258, 0);   // the device's own hardware version; then receive() and
+                                         // tick() until its "operationResult"
+```
+
 **The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the

@@ -20,8 +20,10 @@
 //! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
+use crate::audio;
 use crate::calibration::KinematicCalibration;
-use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM};
+use crate::event_channel;
+use crate::model::{DeviceModel, Feature, Imu, LOGANDSTREAM, SHIMMER_3R};
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
 const SAMPLING_CLOCK_HZ: f64 = 32768.0;
@@ -114,6 +116,12 @@ pub struct Configuration {
     /// then its calibration dump), else the defaults with the blocks the bytes hold. A range
     /// change writes the new range's into its block, as the Java driver's model does.
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// Whether the firmware has configuration byte 232 (the event channel, DEV-971), as the device
+    /// answered: its settings exist only then (`set_event_channel`).
+    pub(crate) event_channel: bool,
+    /// Whether the firmware has configuration byte 233 (audio recording, DEV-99), as the device
+    /// answered: its setting exists only then (`set_audio`). A Shimmer3R's only.
+    pub(crate) audio: bool,
 }
 
 impl Configuration {
@@ -131,7 +139,10 @@ impl Configuration {
         if !model.pressure_coefficients.is_empty() {
             device.apply_pressure_coefficients(&model.pressure_coefficients);
         }
-        Self::new(device, &model.config, model.calibrations.clone())
+        let mut configuration = Self::new(device, &model.config, model.calibrations.clone())?;
+        configuration.set_event_channel(model.event_channel == Some(true));
+        configuration.set_audio(model.audio == Some(true));
+        Some(configuration)
     }
 
     /// The settings a connected Shimmer3 holds on a release without configuration memory (before
@@ -184,7 +195,121 @@ impl Configuration {
             device,
             bytes: bytes.to_vec(),
             calibrations,
+            event_channel: false,
+            audio: false,
         })
+    }
+
+    /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), which
+    /// brings the byte's three settings in: `button_mode`, `log_triggers` and `ttl_input`. A
+    /// connected device's configuration (`of`) has what the device answered when asked
+    /// (`LogAndStreamProtocol::probe_event_channel`); bytes read some other way have it only once
+    /// the host says so here, from what it knows of the device. The version cannot say: no release
+    /// has the byte yet, and the builds that do report the version of the release before them.
+    pub fn event_channel(&self) -> bool {
+        self.event_channel
+    }
+
+    /// Says whether the firmware has the event channel (`event_channel`).
+    pub fn set_event_channel(&mut self, has: bool) {
+        self.event_channel = has && self.bytes.len() > event_channel::BUTTON_LOG_MODE_BYTE;
+    }
+
+    /// Makes the firmware's own checks on byte 232 (`event_channel::apply_button_log_mode_rules`)
+    /// for this device's board, so that what is written is what the device holds after: the byte
+    /// corrected, single touch cleared, and Start Logging On Button Press (`button_start`) held at
+    /// the button mode's nearest equivalent. A host calls it before writing the bytes. Nothing
+    /// without the event channel. The offsets of the bytes it changed.
+    pub fn apply_button_log_mode_rules(&mut self) -> Vec<usize> {
+        if !self.event_channel {
+            return Vec::new();
+        }
+        let board = event_channel::BoardSupport::of(
+            self.device.hardware_version,
+            Some(self.device.expansion_board),
+        );
+        event_channel::apply_button_log_mode_rules(&mut self.bytes, board)
+    }
+
+    /// Whether the firmware records audio and has configuration byte 233 (DEV-99), which brings
+    /// its setting in: `audio_mode`. A connected device's configuration (`of`) has what the device
+    /// answered when asked (`LogAndStreamProtocol::probe_audio`); bytes read some other way have it
+    /// only once the host says so here. Only a Shimmer3R has a microphone. LogAndStream_Shimmer3R
+    /// v1.01.026 is the first release with the byte (`audio::records_audio`); the builds before it
+    /// that have it report v1.01.025, the release they were cut from.
+    pub fn audio(&self) -> bool {
+        self.audio
+    }
+
+    /// Says whether the firmware records audio (`audio`). Ignored on a Shimmer3, which has no
+    /// microphone and whose firmware holds the byte at 0.
+    pub fn set_audio(&mut self, has: bool) {
+        self.audio = has
+            && self.device.hardware_version == SHIMMER_3R
+            && self.bytes.len() > audio::AUDIO_MODE_BYTE;
+    }
+
+    /// Makes the firmware's own check on byte 233 (`audio::apply_audio_mode_rules`), so that what
+    /// is written is what the device holds after: the byte corrected, and read as off where a
+    /// reserved gain preset or bit 7 is set. A host calls it before writing the bytes. Nothing
+    /// without audio. The offsets of the bytes it changed.
+    pub fn apply_audio_mode_rules(&mut self) -> Vec<usize> {
+        if !self.audio {
+            return Vec::new();
+        }
+        audio::apply_audio_mode_rules(&mut self.bytes, true)
+    }
+
+    /// Clears the TCXO setting, byte 218 (ExperimentConfig1) bit 4, as the firmware does when it
+    /// takes a configuration: no LogAndStream build supports a TCXO
+    /// (`ShimConfig_checkAndCorrectConfig`, under `#if !IS_SUPPORTED_TCXO`, which holds on
+    /// Shimmer3, where `main.c` defines it as 0, and on Shimmer3R, which does not define it). A
+    /// host calls it before writing the bytes, so what is written is what the device holds after.
+    /// The offsets of the bytes it changed: none, or byte 218.
+    pub fn apply_tcxo_rule(&mut self) -> Vec<usize> {
+        const EXPERIMENT_1: usize = 218;
+        const TCXO: u8 = 0x10;
+        match self.bytes.get_mut(EXPERIMENT_1) {
+            Some(byte) if *byte & TCXO != 0 => {
+                *byte &= !TCXO;
+                vec![EXPERIMENT_1]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Makes on these bytes the checks the firmware of the connected device `device` will make
+    /// when it takes them (`ShimConfig_checkAndCorrectConfig`), so that what is written is what
+    /// reads back: the TCXO rule always (`apply_tcxo_rule`); byte 232's rules, for that device's
+    /// board, where it has said it has the event channel
+    /// (`event_channel::apply_button_log_mode_rules`); and byte 233's rule where it has said it
+    /// records audio (`audio::apply_audio_mode_rules`). It goes by the device the bytes are about
+    /// to be written to, not by what this configuration was told of the device it came from
+    /// (`set_event_channel`, `set_audio`), which decide only the settings it offers. A host calls
+    /// it before writing the bytes. The offsets of the bytes it changed, each once.
+    pub fn apply_firmware_rules(&mut self, device: &DeviceModel) -> Vec<usize> {
+        let mut changed = self.apply_tcxo_rule();
+        let mut add = |more: Vec<usize>| {
+            for at in more {
+                if !changed.contains(&at) {
+                    changed.push(at);
+                }
+            }
+        };
+        if device.event_channel == Some(true) {
+            let board = event_channel::BoardSupport::of(
+                device.hardware_version,
+                Some(device.expansion_board),
+            );
+            add(event_channel::apply_button_log_mode_rules(
+                &mut self.bytes,
+                board,
+            ));
+        }
+        if device.audio == Some(true) {
+            add(audio::apply_audio_mode_rules(&mut self.bytes, true));
+        }
+        changed
     }
 
     /// The bytes as edited so far, to write to the device.

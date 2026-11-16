@@ -9,6 +9,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -50,6 +52,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private final ScheduledExecutorService mProtocolThread;
 	private final ExecutorService mEventThread;
 	private ScheduledFuture<?> mTicker;
+	/** The protocol thread itself, so that {@link #query} from it runs at once. */
+	private volatile Thread mProtocolThreadItself;
 
 	// Copies for other threads, refreshed after every call into the protocol.
 	private volatile LogAndStreamProtocol.State mState = LogAndStreamProtocol.State.DISCONNECTED;
@@ -59,6 +63,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
+	private volatile Boolean mEventChannel = null;
+	private volatile Boolean mAudio = null;
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -71,7 +77,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mListener = listener;
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
-		mProtocolThread = Executors.newSingleThreadScheduledExecutor(daemon("LogAndStreamSession-protocol"));
+		ThreadFactory protocolThreads = daemon("LogAndStreamSession-protocol");
+		mProtocolThread = Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread t = protocolThreads.newThread(r);
+			mProtocolThreadItself = t;
+			return t;
+		});
 		mEventThread = Executors.newSingleThreadExecutor(daemon("LogAndStreamSession-events"));
 	}
 
@@ -224,6 +235,34 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.setRebootOnDisconnect(arm, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#probeEventChannel}; its result comes as an EVENT_STREAM_RESULT event. */
+	public void probeEventChannel() {
+		post(() -> apply(mProtocol.probeEventChannel(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setEventStream}; its result comes as an EVENT_STREAM_RESULT
+	 * event, and the records as EVENT_RECORD events.
+	 */
+	public void setEventStream(boolean enabled) {
+		post(() -> apply(mProtocol.setEventStream(enabled, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readEventChannelStatus}; the status comes as an EVENT_CHANNEL_STATUS event. */
+	public void readEventChannelStatus() {
+		post(() -> apply(mProtocol.readEventChannelStatus(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#probeAudio}; its result comes as an AUDIO_SUPPORT event. */
+	public void probeAudio() {
+		post(() -> apply(mProtocol.probeAudio(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readAudioStatus}; the status comes as an AUDIO_STATUS event. */
+	public void readAudioStatus() {
+		post(() -> apply(mProtocol.readAudioStatus(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#readBattery}. */
 	public void readBattery() {
 		post(() -> apply(mProtocol.readBattery(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
@@ -265,6 +304,52 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mEventThread.shutdown();
 	}
 
+	/**
+	 * Asks the protocol something the session keeps no copy of, on the protocol thread between its
+	 * other calls, and returns the answer: the name record ({@link LogAndStreamProtocol#getNames}), a
+	 * name's limit, problem and preview, the stock names, an SD file's backup path, why the Bluetooth
+	 * module may not be updated, a configuration to edit, or the firmware's checks made on one
+	 * ({@link Configuration#applyFirmwareRules}). {@code question} only reads the
+	 * protocol: a call that sends something would leave its writes unsent and its events undelivered.
+	 * From the protocol thread itself it runs at once.
+	 *
+	 * @throws IllegalStateException if the session is closed, or the protocol thread has not answered
+	 *                               within 5 s
+	 */
+	public <T> T query(Function<LogAndStreamProtocol, T> question) {
+		if (Thread.currentThread() == mProtocolThreadItself) {
+			return question.apply(mProtocol);
+		}
+		if (mClosed) {
+			throw new IllegalStateException("the session is closed");
+		}
+		java.util.concurrent.Future<T> answer;
+		try {
+			answer = mProtocolThread.submit(() -> question.apply(mProtocol));
+		} catch (RejectedExecutionException closed) {
+			throw new IllegalStateException("the session is closed");
+		}
+		try {
+			return answer.get(5, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("interrupted while asking the protocol");
+		} catch (TimeoutException e) {
+			// A question not yet begun is not left to run with nobody to take its answer.
+			answer.cancel(false);
+			if (mClosed) {
+				throw new IllegalStateException("the session is closed");
+			}
+			throw new IllegalStateException("the protocol thread did not answer within 5 s");
+		} catch (java.util.concurrent.ExecutionException e) {
+			Throwable cause = e.getCause();
+			if (cause instanceof RuntimeException) {
+				throw (RuntimeException) cause;
+			}
+			throw new IllegalStateException(cause);
+		}
+	}
+
 	public LogAndStreamProtocol.State getState() {
 		return mState;
 	}
@@ -298,6 +383,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mCalibrations;
 	}
 
+	/** See {@link LogAndStreamProtocol#getEventChannel()}: null until the device has been asked. */
+	public Boolean getEventChannel() {
+		return mEventChannel;
+	}
+
+	/** See {@link LogAndStreamProtocol#getAudio()}: null until the device has been asked. */
+	public Boolean getAudio() {
+		return mAudio;
+	}
+
 	// --- On the protocol thread ----------------------------------------------------------------
 
 	private void tick() {
@@ -323,6 +418,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mConfiguration = mProtocol.getConfiguration();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
+		mEventChannel = mProtocol.getEventChannel();
+		mAudio = mProtocol.getAudio();
 		for (Event e : events) {
 			// Listed again when the handshake or a write has read them, not with every packet.
 			if (e.type == Event.Type.INITIALISED || e.type == Event.Type.CONFIGURATION_RESULT) {

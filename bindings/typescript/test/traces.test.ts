@@ -41,8 +41,12 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("factory_report_")).length >= 7);
   assert.ok(names.filter((n) => n.startsWith("streaming_and_logging_")).length >= 2);
   assert.ok(names.filter((n) => n.startsWith("factory_report_verisense_")).length >= 4);
-  assert.ok(names.filter((n) => n.startsWith("verisense_session_")).length >= 8);
+  assert.ok(names.filter((n) => n.startsWith("verisense_session_")).length >= 19);
   assert.ok(names.filter((n) => n.startsWith("verisense_dfu_")).length >= 6);
+  assert.ok(names.filter((n) => n.startsWith("event_channel_")).length >= 14);
+  assert.ok(names.filter((n) => n.startsWith("audio_")).length >= 10);
+  assert.ok(names.filter((n) => n.startsWith("file_records_")).length >= 3);
+  assert.ok(names.includes("button_mode_parts.trace"));
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {

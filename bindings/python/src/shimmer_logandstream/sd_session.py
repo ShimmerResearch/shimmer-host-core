@@ -4,7 +4,7 @@ through its C ABI."""
 from __future__ import annotations
 
 import ctypes
-from typing import Sequence
+from typing import Optional, Sequence
 
 from . import _native
 from .protocol import Channel, Event, EventType, Format
@@ -106,6 +106,22 @@ class SdSession:
     def dropped_records(self) -> int:
         """Records dropped because the firmware never stamped them, in all the session's files."""
         return self._lib.shimmer_logandstream_sd_session_dropped_records(self._session())
+
+    @property
+    def button_log_mode(self) -> Optional[int]:
+        """The byte 225 of the last file's header that was accepted: configuration byte 232 (the
+        event channel's settings) as the firmware acted on it for that file, raw; 0xFF from
+        firmware before the field. None until a header is read."""
+        mode = self._lib.shimmer_logandstream_sd_session_button_log_mode(self._session())
+        return None if mode < 0 else mode
+
+    @property
+    def audio_mode(self) -> Optional[int]:
+        """The byte 226 of the last Shimmer3R file's header that was accepted: configuration byte
+        233 (the audio recorder's settings) as the firmware acted on it for that file, raw. None
+        until a header is read, and for a Shimmer3."""
+        mode = self._lib.shimmer_logandstream_sd_session_audio_mode(self._session())
+        return None if mode < 0 else mode
 
     @property
     def channels(self) -> tuple[Channel, ...]:

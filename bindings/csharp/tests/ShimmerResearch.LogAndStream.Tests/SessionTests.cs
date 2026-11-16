@@ -197,6 +197,119 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public async Task ProbesTheEventChannelReadsItsStatusAndHearsItsRecords()
+        {
+            using var link = Sensor("event_channel_status_read", "event_channel_opted_in_and_out");
+            await using var s = new ShimmerSession(link);
+            var records = new List<EventRecord>();
+            s.EventRecordReceived += r => { lock (records) records.Add(r); };
+            await Within(s.OpenAsync());
+            Assert.Null(s.EventChannel);
+            // Before the device has said it has the event channel the library does not send the read.
+            var writes = link.Writes.Count;
+            var refused = await Assert.ThrowsAsync<ShimmerSessionException>(() => Within(s.ReadEventChannelStatusAsync()));
+            Assert.Equal("read_event_channel_status() not sent; the device has not said whether it has the event channel (probe_event_channel)", refused.Message);
+            Assert.Equal(writes, link.Writes.Count);
+            Assert.Equal(State.Ready, s.State);
+
+            var probe = await Within(s.ProbeEventChannelAsync());
+            Assert.Equal((true, false), (probe.Complete, probe.Enabled));
+            Assert.True(s.EventChannel);
+            using (var c = s.EditConfiguration()!)
+            {
+                Assert.Contains(c.Settings, setting => setting.Key == "button_mode");
+                c.Set("button_mode", 5);
+                c.Set("log_triggers", 1);
+                c.Set("button_start", 1);
+                Assert.Equal(1, s.ApplyFirmwareRules(c));
+                Assert.Equal(0, c.Get("button_start"));
+            }
+            var status = await Within(s.ReadEventChannelStatusAsync());
+            Assert.Equal((3, true, 4, 2), (status.InputsEnabled, status.Streaming, status.NextSequence, status.LinkLost));
+            Assert.StartsWith("inputs 0x03, streaming", status.Summary);
+
+            var on = await Within(s.SetEventStreamAsync(true));
+            Assert.Equal((true, true), (on.Complete, on.Enabled));
+            await Task.Delay(100);
+            lock (records) Assert.Equal("Initial state", Assert.Single(records).Description);
+            var off = await Within(s.SetEventStreamAsync(false));
+            Assert.Equal((true, false), (off.Complete, off.Enabled));
+            Assert.Equal(State.Ready, s.State);
+            Assert.Equal("events/T_1/S-000/001", s.SdCompanionPath("data/T_1/S-000/001", 0));
+            Assert.Equal("data/T_1/S-000/001", s.SdDataPathForCompanion("audio/T_1/S-000/001.WAV"));
+        }
+
+        [Fact]
+        public async Task ProbesAudioAndReadsTheRecordersStatus()
+        {
+            using var link = Sensor("audio_status_read");
+            await using var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            Assert.Null(s.Audio);
+            var refused = await Assert.ThrowsAsync<ShimmerSessionException>(() => Within(s.ReadAudioStatusAsync()));
+            Assert.Equal("read_audio_status() not sent; the device has not said whether it records audio (probe_audio)", refused.Message);
+            Assert.Equal(new AudioSupport(true, "audio recording: answered GET_AUDIO_STATUS; the firmware records audio"), await Within(s.ProbeAudioAsync()));
+            Assert.True(s.Audio);
+            using (var c = s.EditConfiguration()!) Assert.Contains(c.Settings, setting => setting.Key == "audio_mode");
+            var status = await Within(s.ReadAudioStatusAsync());
+            Assert.Equal((2, 2, 4, 240L), (status.Mode, status.State, status.Fault, status.Seconds));
+            Assert.Equal(State.Ready, s.State);
+        }
+
+        [Fact]
+        public async Task RunsTheEventMarkersAndAudioViewAgainstTheTraceRecordedForIt()
+        {
+            using var link = Sensor("events_and_audio_view");
+            await using var s = new ShimmerSession(link);
+            var records = new List<EventRecord>();
+            s.EventRecordReceived += r => { lock (records) records.Add(r); };
+            await Within(s.OpenAsync());
+            // The two probes: the version answers for audio, with nothing sent, and the device for the event channel.
+            var writes = link.Writes.Count;
+            Assert.True((await Within(s.ProbeAudioAsync())).Supported);
+            Assert.Equal(writes, link.Writes.Count);
+            Assert.True((await Within(s.ProbeEventChannelAsync())).Complete);
+            Assert.Equal(((bool?)true, (bool?)true), (s.EventChannel, s.Audio));
+
+            // The configuration taken afresh, edited, checked and written.
+            using (var c = s.EditConfiguration()!)
+            {
+                c.Set("button_mode", 5);
+                c.Set("ttl_input", 1);
+                c.Set("audio_mode", 1);
+                Assert.False(Configuration.AudioModeRecordsSpeech(c.Get("audio_mode")));
+                Assert.Equal(0, s.ApplyFirmwareRules(c));
+                var written = await Within(s.WriteConfigurationAsync(c.Bytes));
+                Assert.True(written.Complete, written.Message);
+            }
+            using (var c = s.EditConfiguration()!)
+                Assert.Equal((5L, 1L, 1L), (c.Get("button_mode"), c.Get("ttl_input"), c.Get("audio_mode")));
+
+            // Event markers on: the inputs' state with the ACK, then a press and its release.
+            var on = await Within(s.SetEventStreamAsync(true));
+            Assert.Equal((true, true), (on.Complete, on.Enabled));
+            for (var waited = 0; waited < 5000; waited += 50)
+            {
+                lock (records) if (records.Count >= 3) break;
+                await Task.Delay(50);
+            }
+            lock (records)
+            {
+                Assert.Equal(new[] { "Initial state", "Button pressed", "Button released" }, records.Select(r => r.Description));
+                Assert.Equal(new[] { 0, 1, 2 }, records.Select(r => r.Sequence));
+                Assert.Equal(new[] { false, true, false }, records.Select(r => r.ButtonHeld));
+                Assert.True(records[1].Ticks < records[2].Ticks);
+            }
+            var status = await Within(s.ReadEventChannelStatusAsync());
+            Assert.Equal((3, true, 3), (status.InputsEnabled, status.Streaming, status.NextSequence));
+            var recorder = await Within(s.ReadAudioStatusAsync());
+            Assert.Equal((1, 0, 0), (recorder.Mode, recorder.State, recorder.Fault));
+            var off = await Within(s.SetEventStreamAsync(false));
+            Assert.Equal((true, false), (off.Complete, off.Enabled));
+            Assert.Equal(State.Ready, s.State);
+        }
+
+        [Fact]
         public async Task EditsTheConfigurationAndWritesIt()
         {
             using var link = Sensor(RecordedSensor.CaptureTraces.ToArray());

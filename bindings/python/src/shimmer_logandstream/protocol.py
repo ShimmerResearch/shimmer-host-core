@@ -101,6 +101,22 @@ class EventType(enum.Enum):
     """The base restarted, and routes no slot."""
     BASE_RESULT = _native.EVENT_BASE_RESULT
     """How a ``SmartDockProtocol`` request ended; see ``base``."""
+    EVENT_STREAM_RESULT = _native.EVENT_EVENT_STREAM_RESULT
+    """How ``LogAndStreamProtocol.probe_event_channel`` or ``set_event_stream`` ended; each ends
+    with exactly one. See ``event_stream``, and ``message`` for what happened."""
+    EVENT_RECORD = _native.EVENT_EVENT_RECORD
+    """One record of the event channel, from a device opted in (``set_event_stream``): the inputs'
+    state at the opt-in first, then every button and TTL edge and every loss, in any state. See
+    ``event_record``, and ``message`` for what it says."""
+    EVENT_CHANNEL_STATUS = _native.EVENT_EVENT_CHANNEL_STATUS
+    """The event channel's status, from ``LogAndStreamProtocol.read_event_channel_status``; see
+    ``event_channel_status``, and ``message`` for a summary."""
+    AUDIO_SUPPORT = _native.EVENT_AUDIO_SUPPORT
+    """Whether the firmware records audio, from ``LogAndStreamProtocol.probe_audio``; each probe
+    ends with exactly one. See ``audio_support``, and ``message`` for what happened."""
+    AUDIO_STATUS = _native.EVENT_AUDIO_STATUS
+    """The audio recorder's status, from ``LogAndStreamProtocol.read_audio_status``; see
+    ``audio_status``, and ``message`` for a summary."""
 
 
 class DockRequest(enum.IntEnum):
@@ -447,11 +463,19 @@ class DeviceStatus:
     red_led_on: bool
     usb_plugged_in: Optional[bool]
     """None when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does."""
+    audio_recording: Optional[bool] = None
+    """The audio recorder is recording. None when the firmware does not send the status byte that
+    holds it, as ``usb_plugged_in``. Firmware that does not record audio sends False, so False is
+    the device's word only where ``LogAndStreamProtocol.audio`` is True."""
+    audio_fault: Optional[bool] = None
+    """The audio recorder met a fault this session; it stays set after logging stops, until the
+    next session starts. None and False as ``audio_recording``."""
 
     @classmethod
     def from_values(cls, v: Sequence[float]) -> "DeviceStatus":
-        """From the event's nine values, in the C ABI's order."""
-        return cls(*(x != 0 for x in v[:8]), None if v[8] < 0 else v[8] != 0)
+        """From the event's eleven values, in the C ABI's order (nine before C ABI 22, which leave
+        the audio two None)."""
+        return cls(*(x != 0 for x in v[:8]), *(None if x < 0 else x != 0 for x in v[8:11]))
 
 
 class FactoryTestOutcome(enum.IntEnum):
@@ -560,6 +584,162 @@ class MemoryRead:
 
 
 @dataclass(frozen=True)
+class EventStreamResult:
+    """How ``LogAndStreamProtocol.probe_event_channel`` or ``set_event_stream`` ended."""
+
+    complete: bool
+    """The device acknowledged it. Not complete: it refused (a NACK: the firmware has no event
+    channel), the firmware is older than the command and was not sent it, or the link was lost or
+    the protocol failed first; ``message`` says which."""
+    enabled: bool
+    """What was asked: True for an opt-in, False for an opt-out or the probe."""
+    message: str
+
+    @classmethod
+    def from_values(cls, v: Sequence[float], message: str) -> "EventStreamResult":
+        """From EVENT_STREAM_RESULT's two values and its message."""
+        return cls(v[0] != 0, v[1] != 0, message)
+
+
+@dataclass(frozen=True)
+class EventRecord:
+    """One record of the event channel, as a device opted in sends it (EVENT_RECORD), and as an
+    event file holds it."""
+
+    kind: int
+    """1 an edge, 2 the inputs' state, 3 a heartbeat, 4 edges lost."""
+    flags: int
+    """Bit 0 a time latched by hardware, bit 1 an edge put back by the debounce, bit 2 read late,
+    bit 7 the last record of a file."""
+    seq: int
+    """Its sequence number, the link's own, from 0 at the opt-in: a gap is records the link lost."""
+    ticks: int
+    """When, on the device's clock, 32768 ticks a second. A record can come after packets sampled
+    later than its edge: order by this."""
+    channel: int
+    """0 the button, 1 the TTL input, 255 none."""
+    state: int
+    """Every input's state after it: bit 0 the button held, bit 1 the TTL input high."""
+    dropped: int
+    """The edges dropped since the opt-in."""
+    describe: str
+    """What it is, in words: "Button pressed", "TTL low", "Initial state"."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float], describe: str) -> "EventRecord":
+        """From EVENT_RECORD's seven values, in the C ABI's order, and its text."""
+        return cls(*(int(x) for x in v[:7]), describe)
+
+
+@dataclass(frozen=True)
+class EventChannelStatus:
+    """The event channel's status (``LogAndStreamProtocol.read_event_channel_status``)."""
+
+    inputs_enabled: int
+    """The inputs the configuration enables: bit 0 the button, bit 1 the TTL input."""
+    streaming: bool
+    """The records are sent to this link (``set_event_stream``)."""
+    file_open: bool
+    """An event file is open."""
+    file_error: bool
+    """The event file was stopped by an error."""
+    ttl_armed: bool
+    """The TTL input is armed."""
+    ttl_throttled: bool
+    """The TTL input was switched off after a flood."""
+    state: int
+    """Each input's state now: bit 0 the button held, bit 1 the TTL input high."""
+    next_seq: int
+    """The link's next sequence number."""
+    session_dropped: int
+    """The edges dropped this session."""
+    link_lost: int
+    """The records the link lost."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "EventChannelStatus":
+        """From EVENT_CHANNEL_STATUS's ten values, in the C ABI's order."""
+        return cls(int(v[0]), *(x != 0 for x in v[1:6]), *(int(x) for x in v[6:10]))
+
+
+@dataclass(frozen=True)
+class AudioSupport:
+    """What ``LogAndStreamProtocol.probe_audio`` found."""
+
+    supported: Optional[bool]
+    """Whether the firmware records audio; None if the probe could not finish (the link lost, the
+    protocol failed)."""
+    message: str
+
+    @classmethod
+    def from_values(cls, v: Sequence[float], message: str) -> "AudioSupport":
+        """From AUDIO_SUPPORT's one value (1, 0 or -1) and its message."""
+        return cls(None if v[0] < 0 else v[0] != 0, message)
+
+
+@dataclass(frozen=True)
+class AudioStatus:
+    """The audio recorder's status (``LogAndStreamProtocol.read_audio_status``)."""
+
+    version: int
+    """The payload's version (1)."""
+    mode: int
+    """The mode configured: 0 off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw
+    audio."""
+    state: int
+    """0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by a fault."""
+    fault: int
+    """The session's first fault: 0 none, 1 a file could not be made, 2 the microphone would not
+    start, 3 a write failed, 4 the card fell behind and silence was written, 5 the fingerprint fell
+    behind and skipped chunks."""
+    seconds: int
+    """The seconds recorded."""
+    silence_samples: int
+    """The samples written as silence."""
+    escape_drains: int
+    write_errors: int
+    adf_errors: int
+    adf_saturation: int
+    """Those of the ADF errors that were saturation."""
+    fingerprint_chunks: int
+    fingerprint_chunks_skipped: int
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "AudioStatus":
+        """From AUDIO_STATUS's twelve values, in the C ABI's order."""
+        return cls(*(int(x) for x in v[:12]))
+
+
+@dataclass(frozen=True)
+class SdCompanionKind:
+    """A kind of file the firmware writes beside a data file (``sd_companion_kinds``): each kind
+    has a root of its own on the card, with the data file's path under it."""
+
+    name: str
+    """The root of its tree on the card: "events", "audio"."""
+    extensions: tuple
+    """What each of its files adds to the data file's name, with its dot (".WAV", ".AFP"), one file
+    each; empty for the event file, which has the data file's own name."""
+
+
+def sd_companion_kinds() -> tuple:
+    """The kinds of file the firmware writes beside a data file (``SdCompanionKind``s), in the C
+    ABI's order: a kind's place here, and an extension's in its ``extensions``, are what
+    ``LogAndStreamProtocol.sd_companion_path`` takes."""
+    lib = _native.lib()
+    return tuple(
+        SdCompanionKind(
+            lib.shimmer_logandstream_sd_companion_kind_name(kind).decode("utf-8"),
+            tuple(
+                lib.shimmer_logandstream_sd_companion_extension(kind, i).decode("utf-8")
+                for i in range(lib.shimmer_logandstream_sd_companion_extension_count(kind))
+            ),
+        )
+        for kind in range(lib.shimmer_logandstream_sd_companion_kind_count())
+    )
+
+
+@dataclass(frozen=True)
 class DeviceIdentity:
     """What the handshake read of the device: its hardware, firmware and expansion board. A host
     that builds configuration bytes needs these to read the device's own (the Java driver's
@@ -592,8 +772,9 @@ class Event:
     """STATE_CHANGED's new state."""
     message: Optional[str] = None
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
-    CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, and
-    FACTORY_TEST_RESULT's report."""
+    CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary,
+    FACTORY_TEST_RESULT's report, EVENT_STREAM_RESULT's and AUDIO_SUPPORT's text, what an
+    EVENT_RECORD says, and EVENT_CHANNEL_STATUS's and AUDIO_STATUS's summary."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -628,6 +809,16 @@ class Event:
     """ACTIVE_SLOT's: the slot routed, or None for none."""
     base: Optional[BaseResult] = None
     """BASE_RESULT's."""
+    event_stream: Optional[EventStreamResult] = None
+    """EVENT_STREAM_RESULT's."""
+    event_record: Optional[EventRecord] = None
+    """EVENT_RECORD's."""
+    event_channel_status: Optional[EventChannelStatus] = None
+    """EVENT_CHANNEL_STATUS's."""
+    audio_support: Optional[AudioSupport] = None
+    """AUDIO_SUPPORT's."""
+    audio_status: Optional[AudioStatus] = None
+    """AUDIO_STATUS's."""
 
 
 @dataclass(frozen=True)
@@ -821,19 +1012,20 @@ class LogAndStreamProtocol:
     def start_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging:
-        the device's clock set first, unless the device is known to be logging, then
-        START_LOGGING_ONLY. The device then logs on its own, and the state stays READY. It ends with
-        one LOGGING_RESULT; an acknowledged start does not say the device logs (it does only if it
-        can: an SD card in and usable, not docked), so read its status (``read_status``). A start the
-        device does not acknowledge ends not complete, and the link is kept."""
+        """Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
+        startSDLogging: from READY, the device's clock set first, unless the device is known to be
+        logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken
+        from between two packets. The device then logs on its own, and the state stays as it was. It
+        ends with one LOGGING_RESULT; an acknowledged start does not say the device logs (it does
+        only if it can: an SD card in and usable, not docked), so read its status (``read_status``).
+        A start the device does not acknowledge ends not complete, and the link is kept."""
         return self._call(self._lib.shimmer_logandstream_start_logging, monotonic_ms, wall_ms)
 
     def stop_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
-        (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
+        """Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
+        stopSDLogging (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
         return self._call(self._lib.shimmer_logandstream_stop_logging, monotonic_ms, wall_ms)
 
     def start_streaming_and_logging(
@@ -1040,6 +1232,85 @@ class LogAndStreamProtocol:
         handle = self._lib.shimmer_logandstream_config_new_from_older_device(self._protocol())
         return Configuration._of(handle) if handle else None
 
+    # --- The event channel and audio recording -----------------------------------------------
+    #
+    # Firmware with the event channel records the user button's and the TTL input's edges, each
+    # with its own time, in an event file beside every SD data file, and sends them to a host that
+    # opts in. A Shimmer3R whose firmware records audio captures its microphone while it logs, into
+    # files beside each data file. Each call is from READY; a call in another state fails the
+    # protocol.
+
+    def probe_event_channel(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Asks whether the firmware has the event channel, without changing anything (SET_FEATURE
+        with the event stream off, as a link starts): no version says, so a host asks. It ends with
+        one EVENT_STREAM_RESULT (``Event.event_stream``): complete if the device acknowledged it; a
+        NACK says the firmware has none, and firmware older than SET_FEATURE (a Shimmer3 before
+        LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and has none.
+        ``event_channel`` then answers. Take the configuration afresh after it
+        (``edit_configuration``): it decides whether byte 232's settings are offered."""
+        return self._call(self._lib.shimmer_logandstream_probe_event_channel, monotonic_ms, wall_ms)
+
+    def set_event_stream(
+        self, enabled: bool, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Opts this link in to the event channel's records, or out. It ends with one
+        EVENT_STREAM_RESULT (complete, and enabled as asked). Once in, each record comes as an
+        EVENT_RECORD (``Event.event_record``), the inputs' state at the opt-in first, then every
+        button and TTL edge and every loss, whether the device is idle, streaming, logging or
+        sending a file from its card; not during the data-rate test or the factory test, so opt out
+        before either. It lasts for this link only."""
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_event_stream(p, 1 if enabled else 0, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def read_event_channel_status(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
+        (``Event.event_channel_status``) when the reply comes. It is sent only once the device has
+        said it has the event channel (``probe_event_channel``); otherwise a DISCARDED says so."""
+        return self._call(self._lib.shimmer_logandstream_read_event_channel_status, monotonic_ms, wall_ms)
+
+    def probe_audio(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Asks whether the firmware records audio. It ends with one AUDIO_SUPPORT
+        (``Event.audio_support``). LogAndStream v1.01.026 is the first release with it and is not
+        asked: its version says yes, as every earlier release's and every Shimmer3's says no. Only
+        v1.01.025, which the builds before that release report, is sent GET_AUDIO_STATUS: a reply
+        within a second says yes, silence no, and does not fail the protocol. ``audio`` then
+        answers. Take the configuration afresh after it (``edit_configuration``): it decides
+        whether byte 233's settings are offered."""
+        return self._call(self._lib.shimmer_logandstream_probe_audio, monotonic_ms, wall_ms)
+
+    def read_audio_status(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the audio recorder's status (GET_AUDIO_STATUS): an AUDIO_STATUS
+        (``Event.audio_status``) when the reply comes. It is sent only once the device has said it
+        records audio (``probe_audio``); otherwise a DISCARDED says so. The STATUS event carries
+        the recorder too (``DeviceStatus.audio_recording`` and ``audio_fault``), which a device
+        pushes whenever either changes."""
+        return self._call(self._lib.shimmer_logandstream_read_audio_status, monotonic_ms, wall_ms)
+
+    @property
+    def event_channel(self) -> Optional[bool]:
+        """Whether the firmware has the event channel and configuration byte 232, as the device
+        answered ``probe_event_channel`` or ``set_event_stream``; None until it has been asked."""
+        answer = self._lib.shimmer_logandstream_event_channel(self._protocol())
+        return None if answer < 0 else answer == 1
+
+    @property
+    def audio(self) -> Optional[bool]:
+        """Whether the firmware records audio and has configuration byte 233, as ``probe_audio``
+        found; None until the device has been asked."""
+        answer = self._lib.shimmer_logandstream_audio(self._protocol())
+        return None if answer < 0 else answer == 1
+
     # --- The SD card over Bluetooth ----------------------------------------------------------
     #
     # A Shimmer3R on LogAndStream v1.01.011 or later. Each call is from READY and ends with one
@@ -1122,6 +1393,29 @@ class LogAndStreamProtocol:
             self._protocol(), card_path.encode("utf-8"), import_stamp.encode("utf-8")
         )
         return "" if path is None else path.decode("utf-8")
+
+    def sd_companion_path(self, data_path: str, kind: int, extension: Optional[int] = None) -> Optional[str]:
+        """Where the firmware writes a kind of file beside ``data_path``, a path under data/:
+        ``kind`` is the kind's place in ``sd_companion_kinds()`` (0 the event file, under events/; 1
+        the audio files, under audio/). Without ``extension``, a folder's folder, or the file of a
+        kind whose files have the data file's own name; with it, the place of one of the kind's
+        ``extensions``, a file's file with that extension ("audio/.../000.WAV"). None when
+        ``data_path`` is not under data/, and for a kind or an extension the library does not
+        have. Pairing by path is a first guess: a copied file is paired by its header
+        (``FileRecords``)."""
+        path = self._lib.shimmer_logandstream_sd_companion_path(
+            self._protocol(),
+            data_path.encode("utf-8"),
+            kind,
+            _native.SD_COMPANION_NO_EXTENSION if extension is None else extension,
+        )
+        return None if path is None else path.decode("utf-8")
+
+    def sd_data_path_for_companion(self, path: str) -> Optional[str]:
+        """The data path a companion path belongs with ("audio/T/S/000.AFP" gives "data/T/S/000");
+        None when ``path`` is under no kind's root."""
+        data = self._lib.shimmer_logandstream_sd_data_path_for_companion(self._protocol(), path.encode("utf-8"))
+        return None if data is None else data.decode("utf-8")
 
     # --- The device's names ---------------------------------------------------------------
     #
@@ -1473,6 +1767,28 @@ class LogAndStreamProtocol:
                 packet=ctypes.string_at(packet, n.value),
                 sd_offset=int(values[0]),
             )
+        if kind in (
+            _native.EVENT_EVENT_STREAM_RESULT,
+            _native.EVENT_EVENT_RECORD,
+            _native.EVENT_EVENT_CHANNEL_STATUS,
+            _native.EVENT_AUDIO_SUPPORT,
+            _native.EVENT_AUDIO_STATUS,
+        ):
+            values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
+            values = tuple(values[: n.value])
+            message = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            typed = {}
+            if kind == _native.EVENT_EVENT_STREAM_RESULT:
+                typed["event_stream"] = EventStreamResult.from_values(values, message)
+            elif kind == _native.EVENT_EVENT_RECORD:
+                typed["event_record"] = EventRecord.from_values(values, message)
+            elif kind == _native.EVENT_EVENT_CHANNEL_STATUS:
+                typed["event_channel_status"] = EventChannelStatus.from_values(values)
+            elif kind == _native.EVENT_AUDIO_SUPPORT:
+                typed["audio_support"] = AudioSupport.from_values(values, message)
+            else:
+                typed["audio_status"] = AudioStatus.from_values(values)
+            return Event(EventType(kind), message=message, values=values, **typed)
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)
         try:

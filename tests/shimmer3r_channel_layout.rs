@@ -12,6 +12,10 @@
 //! each on both. The ADCs differ in name only; the bridge amplifier (0x27, 0x28) and any channel
 //! ID nobody describes take two bytes on both, as the Java's u12 fallback.
 //!
+//! One channel is the firmware's and not the Java's: the Shimmer3R's sound level (0x38, DEV-1413),
+//! a signed 16-bit little-endian count, which takes no bytes on a Shimmer3: it has no microphone and
+//! never lists it. Its values are in tests/sound_level.rs.
+//!
 //! The values on 0x14-0x19 are in tests/sensor_decode_cases.rs and
 //! tests/java_driver_sensor_decode.rs.
 
@@ -140,6 +144,21 @@ fn each_channel_id_takes_the_java_drivers_width_on_each_platform() {
         })
         .collect();
     assert_eq!(differ, vec![0x1A]);
+
+    // The sound level (0x38): the firmware's, two bytes on a Shimmer3R and none on a Shimmer3, so
+    // GSR after it decodes from where the firmware put it on each.
+    for (hardware, board, width) in [
+        (SHIMMER_3, SHIMMER3_NEWER, 0),
+        (SHIMMER_3R, SHIMMER3R_GSR, 2),
+    ] {
+        let mut m = with_channels(hardware, board, &[0x38, GSR]);
+        assert_eq!(m.packet_size, 3 + width + 2, "hardware {}", hardware);
+        let s = m.decode(
+            &packet(&[&vec![0xAA; width], &2000u16.to_le_bytes()]),
+            START_MS,
+        );
+        assert_eq!(raw(&m, &s, "GSR_Skin_Resistance"), 2000.0);
+    }
 
     // An empty channel list leaves the timestamp alone, and the channels the Java adds to every
     // packet.

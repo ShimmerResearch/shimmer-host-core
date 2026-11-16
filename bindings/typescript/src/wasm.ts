@@ -91,6 +91,13 @@ export interface Exports {
   shimmer_logandstream_memory_read(p: Handle, len: Ptr): Ptr;
   shimmer_logandstream_memory_read_values(p: Handle, count: Ptr): Ptr;
   shimmer_logandstream_configure(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_probe_event_channel(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_event_stream(p: Handle, enabled: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_event_channel_status(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_probe_audio(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_audio_status(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_event_channel(p: Handle): number;
+  shimmer_logandstream_audio(p: Handle): number;
   shimmer_logandstream_mac_address(p: Handle): Ptr;
   shimmer_logandstream_calibration_count(p: Handle): number;
   shimmer_logandstream_calibration_sensor_id(p: Handle, i: number): number;
@@ -108,6 +115,12 @@ export interface Exports {
   shimmer_logandstream_sd_entry_name(p: Handle, i: number): Ptr;
   shimmer_logandstream_sd_entry_values(p: Handle, i: number, count: Ptr): Ptr;
   shimmer_logandstream_sd_backup_path(p: Handle, cardPath: Ptr, importStamp: Ptr): Ptr;
+  shimmer_logandstream_sd_companion_kind_count(): number;
+  shimmer_logandstream_sd_companion_kind_name(kind: number): Ptr;
+  shimmer_logandstream_sd_companion_extension_count(kind: number): number;
+  shimmer_logandstream_sd_companion_extension(kind: number, i: number): Ptr;
+  shimmer_logandstream_sd_companion_path(p: Handle, dataPath: Ptr, kind: number, extension: number): Ptr;
+  shimmer_logandstream_sd_data_path_for_companion(p: Handle, path: Ptr): Ptr;
   shimmer_logandstream_read_names(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_write_names(p: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, mono: Time, wall: Time): number;
   shimmer_logandstream_restore_stock_names(p: Handle, mono: Time, wall: Time): number;
@@ -157,6 +170,18 @@ export interface Exports {
   shimmer_logandstream_config_problem_count(c: Handle): number;
   shimmer_logandstream_config_problem(c: Handle, i: number): Ptr;
   shimmer_logandstream_config_message(c: Handle): Ptr;
+  shimmer_logandstream_config_set_event_channel(c: Handle, on: number): number;
+  shimmer_logandstream_config_set_audio(c: Handle, on: number): number;
+  shimmer_logandstream_config_apply_firmware_rules(p: Handle, c: Handle): number;
+  shimmer_logandstream_audio_mode_records_speech(value: number): number;
+  shimmer_logandstream_button_mode_records_presses(raw: number): number;
+  shimmer_logandstream_button_mode_logging(raw: number): number;
+  shimmer_logandstream_join_button_mode(recordsPresses: number, logging: number): number;
+  shimmer_logandstream_can_record_presses_with(logging: number): number;
+  shimmer_logandstream_with_press_recording(raw: number, userButtonEnable: number): number;
+  shimmer_logandstream_button_logging_option_count(): number;
+  shimmer_logandstream_button_logging_option_value(i: number): number;
+  shimmer_logandstream_button_logging_option_label(i: number): Ptr;
 
   shimmer_logandstream_verisense_new(): Handle;
   shimmer_logandstream_verisense_free(m: Handle): void;
@@ -262,6 +287,8 @@ export interface Exports {
   shimmer_logandstream_sd_data_file_event_text(f: Handle): Ptr;
   shimmer_logandstream_sd_data_file_event_values(f: Handle, count: Ptr): Ptr;
   shimmer_logandstream_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_sd_data_file_button_log_mode(f: Handle): number;
+  shimmer_logandstream_sd_data_file_audio_mode(f: Handle): number;
 
   shimmer_logandstream_if820_update_new(image: Ptr, len: number, firstChunk: number): Handle;
   shimmer_logandstream_if820_update_free(u: Handle): void;
@@ -369,6 +396,8 @@ export interface Exports {
   shimmer_logandstream_sd_session_event_text(s: Handle): Ptr;
   shimmer_logandstream_sd_session_event_values(s: Handle, count: Ptr): Ptr;
   shimmer_logandstream_sd_session_event_packet(s: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_sd_session_button_log_mode(s: Handle): number;
+  shimmer_logandstream_sd_session_audio_mode(s: Handle): number;
 
   shimmer_logandstream_factory_test_report_parse(text: Ptr): Handle;
   shimmer_logandstream_factory_test_report_free(r: Handle): void;
@@ -410,6 +439,25 @@ export interface Exports {
   shimmer_logandstream_verisense_session_event_text(s: Handle): Ptr;
   shimmer_logandstream_verisense_session_event_values(s: Handle, count: Ptr): Ptr;
   shimmer_logandstream_verisense_session_event_bytes(s: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_verisense_session_read_calibration(s: Handle, mono: Time): number;
+  shimmer_logandstream_verisense_session_write_calibration(s: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_logandstream_verisense_session_max86xxx_led_test(s: Handle, start: number, mono: Time): number;
+  shimmer_logandstream_verisense_session_debug_command(
+    s: Handle,
+    command: number,
+    arg0: number,
+    arg1: number,
+    mono: Time,
+  ): number;
+  shimmer_logandstream_verisense_session_run_factory_test_report(
+    s: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    suite: number,
+    quietMs: Time,
+    mono: Time,
+  ): number;
   shimmer_logandstream_verisense_connect_retry_new(retries: number): Handle;
   shimmer_logandstream_verisense_connect_retry_free(r: Handle): void;
   shimmer_logandstream_verisense_connect_retry_begin(r: Handle): number;
@@ -484,6 +532,48 @@ export interface Exports {
   shimmer_logandstream_verisense_stream_set_calibration(s: Handle, c: Handle): number;
   shimmer_logandstream_verisense_files_set_calibration(f: Handle, c: Handle): number;
   shimmer_logandstream_verisense_factory_test_report_parse(text: Ptr): Handle;
+
+  shimmer_logandstream_event_file_parse(data: Ptr, len: number): Handle;
+  shimmer_logandstream_audio_wav_header_parse(data: Ptr, len: number, fileLength: bigint): Handle;
+  shimmer_logandstream_audio_fingerprint_file_parse(data: Ptr, len: number): Handle;
+  shimmer_logandstream_file_records_free(r: Handle): void;
+  shimmer_logandstream_file_records_refusal(r: Handle): Ptr;
+  shimmer_logandstream_file_records_record_count(r: Handle): number;
+  shimmer_logandstream_file_records_field_count(r: Handle, record: number): number;
+  shimmer_logandstream_file_records_field_key(r: Handle, record: number, i: number): Ptr;
+  shimmer_logandstream_file_records_field_number(r: Handle, record: number, i: number): number;
+  shimmer_logandstream_file_records_field_text(r: Handle, record: number, i: number): Ptr;
+
+  shimmer_logandstream_verisense_pairing_pin(m: Handle, uniqueId: Ptr): Ptr;
+  shimmer_logandstream_verisense_default_passkey(passkeyId: Ptr): Ptr;
+  shimmer_logandstream_verisense_advertised_name_part(m: Handle, name: Ptr, part: number): Ptr;
+  shimmer_logandstream_verisense_build_advertised_name(m: Handle, prefix: Ptr, passkeyId: Ptr, uniqueId: Ptr): Ptr;
+  shimmer_logandstream_verisense_mac_id_from_name(m: Handle, name: Ptr): Ptr;
+  shimmer_logandstream_verisense_device_file_tag(m: Handle, idOrName: Ptr): Ptr;
+  shimmer_logandstream_verisense_binary_file_name(m: Handle, uploadTimeMs: Time, firstPayloadIndex: number): Ptr;
+  shimmer_logandstream_verisense_calibration_file_name(m: Handle, readTimeMs: Time, calibrationCrc: number): Ptr;
+  shimmer_logandstream_verisense_parsed_csv_file_name(
+    m: Handle,
+    startTimeMs: Time,
+    dataSource: Ptr,
+    firstPayloadIndex: number,
+  ): Ptr;
+  shimmer_logandstream_verisense_sensor_folder(
+    m: Handle,
+    trialId: Ptr,
+    participantId: Ptr,
+    sensorUniqueId: Ptr,
+    i: number,
+  ): Ptr;
+  shimmer_logandstream_verisense_duplicate_file_name(m: Handle, fileName: Ptr, duplicateIndex: number): Ptr;
+  shimmer_logandstream_verisense_next_available_file_name(m: Handle, fileName: Ptr, existing: Ptr, len: number): Ptr;
+  shimmer_logandstream_verisense_charger_status_text(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    statusValue: number,
+  ): Ptr;
+  shimmer_logandstream_verisense_firmware_version_text(m: Handle, major: number, minor: number, internal: number): Ptr;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -717,6 +807,34 @@ export class WasmCore implements Core {
     );
   }
 
+  probeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_probe_event_channel(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  setEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_set_event_stream(p, enabled ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_event_channel_status(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  probeAudio(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_probe_audio(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_audio_status(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  eventChannel(p: Handle): number {
+    return this.x.shimmer_logandstream_event_channel(p);
+  }
+
+  audio(p: Handle): number {
+    return this.x.shimmer_logandstream_audio(p);
+  }
+
   sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_sd_free_space(p, BigInt(monotonicMs), BigInt(wallMs));
   }
@@ -887,6 +1005,32 @@ export class WasmCore implements Core {
     );
   }
 
+  sdCompanionKindCount(): number {
+    return this.x.shimmer_logandstream_sd_companion_kind_count();
+  }
+
+  sdCompanionKindName(kind: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_companion_kind_name(kind));
+  }
+
+  sdCompanionExtensionCount(kind: number): number {
+    return this.x.shimmer_logandstream_sd_companion_extension_count(kind);
+  }
+
+  sdCompanionExtension(kind: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_companion_extension(kind, i));
+  }
+
+  sdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null {
+    return this.withText(dataPath, (data) =>
+      this.text(this.x.shimmer_logandstream_sd_companion_path(p, data, kind, extension)),
+    );
+  }
+
+  sdDataPathForCompanion(p: Handle, path: string): string | null {
+    return this.withText(path, (t) => this.text(this.x.shimmer_logandstream_sd_data_path_for_companion(p, t)));
+  }
+
   nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_next_write(p, this.scratch));
   }
@@ -1051,6 +1195,54 @@ export class WasmCore implements Core {
 
   configMessage(c: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_config_message(c));
+  }
+
+  configSetEventChannel(c: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_config_set_event_channel(c, on ? 1 : 0);
+  }
+
+  configSetAudio(c: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_config_set_audio(c, on ? 1 : 0);
+  }
+
+  configApplyFirmwareRules(p: Handle, c: Handle): number {
+    return this.x.shimmer_logandstream_config_apply_firmware_rules(p, c);
+  }
+
+  audioModeRecordsSpeech(value: number): number {
+    return this.x.shimmer_logandstream_audio_mode_records_speech(value);
+  }
+
+  buttonModeRecordsPresses(raw: number): number {
+    return this.x.shimmer_logandstream_button_mode_records_presses(raw);
+  }
+
+  buttonModeLogging(raw: number): number {
+    return this.x.shimmer_logandstream_button_mode_logging(raw);
+  }
+
+  joinButtonMode(recordsPresses: boolean, logging: number): number {
+    return this.x.shimmer_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging);
+  }
+
+  canRecordPressesWith(logging: number): number {
+    return this.x.shimmer_logandstream_can_record_presses_with(logging);
+  }
+
+  withPressRecording(raw: number, userButtonEnable: boolean): number {
+    return this.x.shimmer_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
+  }
+
+  buttonLoggingOptionCount(): number {
+    return this.x.shimmer_logandstream_button_logging_option_count();
+  }
+
+  buttonLoggingOptionValue(i: number): number {
+    return this.x.shimmer_logandstream_button_logging_option_value(i);
+  }
+
+  buttonLoggingOptionLabel(i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_button_logging_option_label(i));
   }
 
   // --- A Verisense's messages ------------------------------------------------------------------
@@ -1423,6 +1615,14 @@ export class WasmCore implements Core {
 
   sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_sd_data_file_event_packet(f, this.scratch));
+  }
+
+  sdDataFileButtonLogMode(f: Handle): number {
+    return this.x.shimmer_logandstream_sd_data_file_button_log_mode(f);
+  }
+
+  sdDataFileAudioMode(f: Handle): number {
+    return this.x.shimmer_logandstream_sd_data_file_audio_mode(f);
   }
 
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle {
@@ -1860,6 +2060,14 @@ export class WasmCore implements Core {
     return this.bytesOut(this.x.shimmer_logandstream_sd_session_event_packet(s, this.scratch));
   }
 
+  sdSessionButtonLogMode(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_button_log_mode(s);
+  }
+
+  sdSessionAudioMode(s: Handle): number {
+    return this.x.shimmer_logandstream_sd_session_audio_mode(s);
+  }
+
   // --- The factory test report -----------------------------------------------------------------
 
   factoryTestReportParse(text: string): Handle {
@@ -2002,6 +2210,44 @@ export class WasmCore implements Core {
 
   verisenseSessionEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_verisense_session_event_bytes(s, this.scratch));
+  }
+
+  verisenseSessionReadCalibration(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_read_calibration(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionWriteCalibration(s: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_verisense_session_write_calibration(s, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  verisenseSessionMax86xxxLedTest(s: Handle, start: boolean, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_max86xxx_led_test(s, start ? 1 : 0, BigInt(monotonicMs));
+  }
+
+  verisenseSessionDebugCommand(s: Handle, command: number, arg0: number, arg1: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_verisense_session_debug_command(s, command, arg0, arg1, BigInt(monotonicMs));
+  }
+
+  verisenseSessionRunFactoryTestReport(
+    s: Handle,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    suite: number,
+    quietMs: number,
+    monotonicMs: number,
+  ): number {
+    return this.x.shimmer_logandstream_verisense_session_run_factory_test_report(
+      s,
+      hardwareMajor,
+      hardwareMinor,
+      hardwareInternal,
+      suite,
+      BigInt(quietMs),
+      BigInt(monotonicMs),
+    );
   }
 
   verisenseConnectRetryNew(retries: number): Handle {
@@ -2238,6 +2484,133 @@ export class WasmCore implements Core {
 
   verisenseFactoryTestReportParse(text: string): Handle {
     return this.withText(text, (textPtr) => this.x.shimmer_logandstream_verisense_factory_test_report_parse(textPtr));
+  }
+
+  // --- The files written beside a data file ----------------------------------------------------
+
+  eventFileParse(data: Uint8Array): Handle {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_event_file_parse(ptr, len));
+  }
+
+  audioWavHeaderParse(data: Uint8Array, fileLength: number): Handle {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_audio_wav_header_parse(ptr, len, BigInt(fileLength)),
+    );
+  }
+
+  audioFingerprintFileParse(data: Uint8Array): Handle {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_logandstream_audio_fingerprint_file_parse(ptr, len));
+  }
+
+  fileRecordsFree(r: Handle): void {
+    this.x.shimmer_logandstream_file_records_free(r);
+  }
+
+  fileRecordsRefusal(r: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_file_records_refusal(r));
+  }
+
+  fileRecordsRecordCount(r: Handle): number {
+    return this.x.shimmer_logandstream_file_records_record_count(r);
+  }
+
+  fileRecordsFieldCount(r: Handle, record: number): number {
+    return this.x.shimmer_logandstream_file_records_field_count(r, record);
+  }
+
+  fileRecordsFieldKey(r: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_file_records_field_key(r, record, i));
+  }
+
+  fileRecordsFieldNumber(r: Handle, record: number, i: number): number {
+    return this.x.shimmer_logandstream_file_records_field_number(r, record, i);
+  }
+
+  fileRecordsFieldText(r: Handle, record: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_file_records_field_text(r, record, i));
+  }
+
+  // --- A Verisense host's utilities ------------------------------------------------------------
+
+  verisensePairingPin(m: Handle, uniqueId: string): string | null {
+    return this.withText(uniqueId, (id) => this.text(this.x.shimmer_logandstream_verisense_pairing_pin(m, id)));
+  }
+
+  verisenseDefaultPasskey(passkeyId: string): string | null {
+    return this.withText(passkeyId, (id) => this.text(this.x.shimmer_logandstream_verisense_default_passkey(id)));
+  }
+
+  verisenseAdvertisedNamePart(m: Handle, name: string, part: number): string | null {
+    return this.withText(name, (n) => this.text(this.x.shimmer_logandstream_verisense_advertised_name_part(m, n, part)));
+  }
+
+  verisenseBuildAdvertisedName(m: Handle, prefix: string, passkeyId: string, uniqueId: string): string | null {
+    return this.withText(prefix, (a) =>
+      this.withText(passkeyId, (b) =>
+        this.withText(uniqueId, (c) => this.text(this.x.shimmer_logandstream_verisense_build_advertised_name(m, a, b, c))),
+      ),
+    );
+  }
+
+  verisenseMacIdFromName(m: Handle, name: string): string | null {
+    return this.withText(name, (n) => this.text(this.x.shimmer_logandstream_verisense_mac_id_from_name(m, n)));
+  }
+
+  verisenseDeviceFileTag(m: Handle, idOrName: string): string | null {
+    return this.withText(idOrName, (n) => this.text(this.x.shimmer_logandstream_verisense_device_file_tag(m, n)));
+  }
+
+  verisenseBinaryFileName(m: Handle, uploadTimeMs: number, firstPayloadIndex: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_binary_file_name(m, BigInt(uploadTimeMs), firstPayloadIndex));
+  }
+
+  verisenseCalibrationFileName(m: Handle, readTimeMs: number, calibrationCrc: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_calibration_file_name(m, BigInt(readTimeMs), calibrationCrc));
+  }
+
+  verisenseParsedCsvFileName(m: Handle, startTimeMs: number, dataSource: string, firstPayloadIndex: number): string | null {
+    return this.withText(dataSource, (source) =>
+      this.text(
+        this.x.shimmer_logandstream_verisense_parsed_csv_file_name(m, BigInt(startTimeMs), source, firstPayloadIndex),
+      ),
+    );
+  }
+
+  verisenseSensorFolder(m: Handle, trialId: string, participantId: string, sensorUniqueId: string, i: number): string | null {
+    return this.withText(trialId, (a) =>
+      this.withText(participantId, (b) =>
+        this.withText(sensorUniqueId, (c) => this.text(this.x.shimmer_logandstream_verisense_sensor_folder(m, a, b, c, i))),
+      ),
+    );
+  }
+
+  verisenseDuplicateFileName(m: Handle, fileName: string, duplicateIndex: number): string | null {
+    return this.withText(fileName, (n) =>
+      this.text(this.x.shimmer_logandstream_verisense_duplicate_file_name(m, n, duplicateIndex)),
+    );
+  }
+
+  verisenseNextAvailableFileName(m: Handle, fileName: string, existing: Uint8Array): string | null {
+    return this.withText(fileName, (n) =>
+      this.withBytes(existing, (ptr, len) =>
+        this.text(this.x.shimmer_logandstream_verisense_next_available_file_name(m, n, ptr, len)),
+      ),
+    );
+  }
+
+  verisenseChargerStatusText(
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    statusValue: number,
+  ): string | null {
+    return this.text(
+      this.x.shimmer_logandstream_verisense_charger_status_text(hardwareMajor, hardwareMinor, hardwareInternal, statusValue),
+    );
+  }
+
+  verisenseFirmwareVersionText(m: Handle, major: number, minor: number, internal: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_firmware_version_text(m, major, minor, internal));
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------

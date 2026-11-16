@@ -13,6 +13,7 @@ import 'configure.dart';
 import 'device.dart';
 import 'event_log.dart';
 import 'figures.dart';
+import 'markers.dart';
 import 'names_card.dart';
 import 'sd_card.dart';
 
@@ -48,6 +49,7 @@ bool csvIsWhole(File file, int rows) {
 }
 
 /// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
+/// the event markers and audio view (before any other configuration write),
 /// write the sampling rate, edit the configuration and write it, read the calibrations and write
 /// one, start and stop logging and update the SD configuration file, the names, the SD card, the
 /// data-rate test, the factory test and its report, the Bluetooth module's version, the MAC, the
@@ -114,6 +116,84 @@ Future<List<String>> runCheck(
   step('record: $rows rows in ${file ?? 'no file'}', file != null && csvIsWhole(File(file), rows));
   await d.stopStreaming();
   step('stop', d.figures().ready);
+
+  // The event markers and audio view: what the probes at READY said; then, as the recorded sensor
+  // holds it, its three settings written, the markers on, the records listed, both statuses read,
+  // the markers off. Before any other configuration write: the recorded sensor answers every
+  // read-back after this one with these settings in. On a unit, only what the probes said and the
+  // status reads, each where its probe said yes.
+  final bool asRecorded = changes && target.transport == Transport.recorded;
+  f = d.figures();
+  step(
+    'event markers and audio: the firmware has event markers ${asked(f.eventChannel)}, '
+    'audio recording ${asked(f.audio)}',
+    asRecorded ? f.eventChannel == true && f.audio == true : f.eventChannel != null && f.audio != null,
+  );
+  if (asRecorded) {
+    final Configuration? edit = d.editConfiguration();
+    if (edit == null) {
+      step('event markers and audio: no configuration to edit', false);
+    } else {
+      // The recorded edit, in its order: presses recorded only, the TTL input recorded, the
+      // fingerprint. It keeps no raw audio, so Write does not ask.
+      String? refused;
+      try {
+        edit.set('button_mode', 5);
+        edit.set('ttl_input', 1);
+        edit.set('audio_mode', 1);
+      } on LogAndStreamException catch (e) {
+        refused = '$e';
+      }
+      final int changed = changedBytes(edit.bytes, d.deviceConfiguration);
+      final int writes = d.f.configurationWrites;
+      var questions = 0;
+      Future<bool> answer(String question) async {
+        questions++;
+        return false;
+      }
+
+      final bool written = refused == null && await d.writeEdit(edit, confirm: answer);
+      edit.dispose();
+      f = d.figures();
+      final List<int> held = d.deviceConfiguration;
+      final bool stored = held.length > 233 && held[232] == 0x25 && held[233] == 0x01;
+      final bool once = questions == 0 && changed == 2 && f.firmwareChecks == 0 && f.configurationWrites == writes + 1;
+      step(
+        'event markers and audio: Button Mode, Record TTL Input and Audio Recording written ($changed bytes, '
+        "the firmware's checks changed ${f.firmwareChecks ?? '-'}): "
+        '${refused ?? f.configurationResult ?? 'no result'}',
+        written && once && f.configurationComplete == true && f.ready && stored,
+      );
+    }
+    d.clearMarkers();
+    await d.setEventStream(true);
+    final bool arrived = await eventually(5, () => d.markers.records.length >= 3);
+    f = d.figures();
+    final List<String> listed = d.markers.records.reversed.map((m) => '${m.seq} ${m.text}').toList();
+    final bool inOrder = listed.join('|') == '0 Initial state|1 Button pressed|2 Button released';
+    step(
+      'event markers on: ${f.eventStream ?? 'no result'}; $listed, ${d.markers.lost} lost',
+      arrived && f.eventStreaming && inOrder && d.markers.lost == 0,
+    );
+  }
+  if (f.eventChannel == true) {
+    final int before = count('event status:');
+    await d.readEventStatus();
+    step('event status: ${d.f.eventStatus ?? 'no answer'}', count('event status:') > before);
+  }
+  if (f.audio == true) {
+    final int before = count('audio status:');
+    await d.readAudioStatus();
+    step('audio status: ${d.f.audioStatus ?? 'no answer'}', count('audio status:') > before);
+  }
+  if (asRecorded) {
+    await d.setEventStream(false);
+    f = d.figures();
+    step(
+      'event markers off: ${f.eventStream ?? 'no result'}',
+      !f.eventStreaming && (f.eventStream?.startsWith('event stream off: acknowledged') ?? false),
+    );
+  }
 
   if (changes) {
     final rate = d.f.rateHz;

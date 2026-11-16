@@ -28,15 +28,25 @@ recording.
 The report a factory test printed (``FactoryTestResult.report``) is read test by test by
 ``FactoryTestReport.parse``, and a Verisense's by ``FactoryTestReport.parse_verisense``.
 
+The files the firmware writes beside a data file (an event file, an audio WAV's header, an audio
+fingerprint file) are read by ``FileRecords``, and found by ``sd_companion_kinds`` and
+``LogAndStreamProtocol.sd_companion_path``.
+
 A Verisense on one link is driven by ``VerisenseSession`` (its bootstrap, streaming, the operational
 configuration's write and the logged data's transfer), its connection retried by
 ``VerisenseConnectRetry``; its firmware updated by ``VerisenseDfu`` (and its bootloader entered by
 ``VerisenseDfu.buttonless``), the attempts weighed by ``VerisenseDfuAttempts``; and its calibration
-blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with.
+blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with. From
+READY a session also reads and writes the calibration blob, runs the MAX86xxx PPG LED test, sends
+the debug commands (``VerisenseDebugCommand``) and runs the factory test report, each ending with
+an OPERATION_RESULT. What a host does around a Verisense (its advertised name, its pairing PIN, the
+names of the files it syncs) is in ``verisense_utilities``.
 
 A device's configuration is edited with ``Configuration``, as the Java driver changes it: a
 connected device's from ``LogAndStreamProtocol.edit_configuration()``, then written with
-``write_configuration``.
+``write_configuration``. Configuration byte 232's button mode is split into its two settings (press
+recording, and what a press does to logging) by ``split_button_mode`` and joined by
+``join_button_mode``.
 
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
@@ -51,9 +61,25 @@ the files ``VerisenseDataFile`` reads.
 """
 
 from .ble import SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, BleLink, GattProfile, is_shimmer, matches_name, shown_name
-from .configuration import Configuration, Setting, SettingOption
+from .configuration import (
+    ButtonLogging,
+    ButtonLoggingOption,
+    ButtonMode,
+    ButtonModeParts,
+    Configuration,
+    Setting,
+    SettingOption,
+    audio_mode_records_speech,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    split_button_mode,
+    with_press_recording,
+)
 from .protocol import (
     ActiveSlot,
+    AudioStatus,
+    AudioSupport,
     BaseOutcome,
     BaseRequest,
     BaseResult,
@@ -67,6 +93,9 @@ from .protocol import (
     DockRequest,
     DockResult,
     Event,
+    EventChannelStatus,
+    EventRecord,
+    EventStreamResult,
     EventType,
     FactoryTestOutcome,
     Calibration,
@@ -83,17 +112,20 @@ from .protocol import (
     NamesResult,
     Output,
     SdCommand,
+    SdCompanionKind,
     SdEntry,
     SdResult,
     SlotAccess,
     State,
     library_version,
     monotonic_ms,
+    sd_companion_kinds,
     wall_ms,
 )
 from .dock import DockProtocol
 from .smart_dock import SmartDockProtocol
 from .factory_test_report import FactoryTestReport, FailedTest, TestResult
+from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .sd_data_file import SdDataFile, SdDataFileError
 from .sd_session import SdSession
@@ -131,7 +163,10 @@ from .verisense_dfu import (
 from .verisense_session import (
     VerisenseCause,
     VerisenseConnectRetry,
+    VerisenseDebugCommand,
     VerisenseEventType,
+    VerisenseOperation,
+    VerisensePpgLedTestFailure,
     VerisenseRetry,
     VerisenseSession,
     VerisenseSessionEvent,
@@ -139,13 +174,21 @@ from .verisense_session import (
     VerisenseSessionRequest,
     VerisenseWrite,
 )
+from . import verisense_utilities
+from .verisense_utilities import VerisenseAdvertisedName
 
 __all__ = [
     "ActiveSlot",
+    "AudioStatus",
+    "AudioSupport",
     "BaseOutcome",
     "BaseRequest",
     "BaseResult",
     "BaseVersion",
+    "ButtonLogging",
+    "ButtonLoggingOption",
+    "ButtonMode",
+    "ButtonModeParts",
     "SHIMMER3R_GATT",
     "SHIMMER3_GATT",
     "SHIMMER_NAME_PREFIXES",
@@ -167,6 +210,9 @@ __all__ = [
     "DockRequest",
     "DockResult",
     "Event",
+    "EventChannelStatus",
+    "EventRecord",
+    "EventStreamResult",
     "EventType",
     "FactoryTestOutcome",
     "FactoryTestReport",
@@ -176,6 +222,7 @@ __all__ = [
     "FactoryTestResult",
     "FactoryTestVerdict",
     "FailedTest",
+    "FileRecords",
     "Format",
     "GattProfile",
     "If820Update",
@@ -189,6 +236,7 @@ __all__ = [
     "NamesResult",
     "Output",
     "SdCommand",
+    "SdCompanionKind",
     "SdDataFile",
     "SdDataFileError",
     "SdEntry",
@@ -203,6 +251,7 @@ __all__ = [
     "State",
     "TestResult",
     "UpdateStep",
+    "VerisenseAdvertisedName",
     "VerisenseCalibration",
     "VerisenseCalibrationBlock",
     "VerisenseCause",
@@ -212,6 +261,7 @@ __all__ = [
     "VerisenseDataChannel",
     "VerisenseDataFile",
     "VerisenseDataStream",
+    "VerisenseDebugCommand",
     "VerisenseDfu",
     "VerisenseDfuAttempts",
     "VerisenseDfuOutcome",
@@ -220,9 +270,11 @@ __all__ = [
     "VerisenseEventType",
     "VerisenseFilePayload",
     "VerisenseMessages",
+    "VerisenseOperation",
     "VerisenseOperationalConfig",
     "VerisensePayload",
     "VerisensePayloadKind",
+    "VerisensePpgLedTestFailure",
     "VerisenseReceived",
     "VerisenseRequest",
     "VerisenseRetry",
@@ -231,8 +283,16 @@ __all__ = [
     "VerisenseSessionOutput",
     "VerisenseSessionRequest",
     "VerisenseWrite",
+    "audio_mode_records_speech",
+    "button_logging_options",
+    "can_record_presses_with",
+    "join_button_mode",
     "library_version",
     "monotonic_ms",
+    "sd_companion_kinds",
+    "split_button_mode",
+    "verisense_utilities",
+    "with_press_recording",
     "wall_ms",
     "update_available",
 ]

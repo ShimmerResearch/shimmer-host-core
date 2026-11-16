@@ -132,6 +132,15 @@ final class SdSession implements Finalizable {
   /// Records dropped because the firmware never stamped them, in all the session's files.
   int get droppedRecords => shimmer_logandstream_sd_session_dropped_records(_handle);
 
+  /// The header's byte 225 (C ABI 22), of the session's last file whose header was accepted:
+  /// configuration byte 232, the event channel's settings, as the firmware acted on it for the
+  /// file, raw (0xFF from firmware before the field). Null until a header is read.
+  int? get buttonLogMode => byteOf(shimmer_logandstream_sd_session_button_log_mode(_handle));
+
+  /// A Shimmer3R header's byte 226 (C ABI 22), of the same file: configuration byte 233, the audio
+  /// recording's settings, likewise. Null until a header is read, and for a Shimmer3.
+  int? get audioMode => byteOf(shimmer_logandstream_sd_session_audio_mode(_handle));
+
   /// Where a channel is in [Event.values]; null if there is none.
   int? channelIndex(String name, {Format format = Format.calibrated}) => channelIndexIn(_channels, name, format);
 

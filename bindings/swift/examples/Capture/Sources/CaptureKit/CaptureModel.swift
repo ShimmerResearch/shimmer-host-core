@@ -34,6 +34,7 @@ public final class CaptureModel: ObservableObject {
     /// Each device's SD card view, kept across its reconnections to resume a download.
     private var sdCards: [Target.ID: SdCard] = [:]
     private var namesCards: [DeviceSession.ID: NamesCard] = [:]
+    private var eventsCards: [DeviceSession.ID: EventsCard] = [:]
 
     public init(recordingFolder: URL? = nil) {
         self.recordingFolder = recordingFolder ?? Self.defaultFolder()
@@ -79,6 +80,14 @@ public final class CaptureModel: ObservableObject {
         if let card = namesCards[session.id] { return card }
         let card = NamesCard(session: session)
         namesCards[session.id] = card
+        return card
+    }
+
+    /// The device's event markers and audio view, for this session.
+    public func eventsCard(for session: DeviceSession) -> EventsCard {
+        if let card = eventsCards[session.id] { return card }
+        let card = EventsCard(session: session)
+        eventsCards[session.id] = card
         return card
     }
 

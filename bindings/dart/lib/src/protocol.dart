@@ -13,6 +13,10 @@ final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerLogAndStream>)>>(shimmer_logandstream_free).cast(),
 );
 
+/// The core's handle of a protocol, for this package's other classes (a configuration's
+/// `applyFirmwareRules`). Not exported.
+Pointer<ShimmerLogAndStream> protocolHandle(LogAndStreamProtocol protocol) => protocol._handle;
+
 /// The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
 /// device model behind it: the shimmer-logandstream library every platform uses, here through its
 /// C ABI.
@@ -172,13 +176,15 @@ final class LogAndStreamProtocol implements Finalizable {
   Output setRealTimeClock({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_real_time_clock(p, m, w));
 
-  /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging. It
-  /// ends with one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its
-  /// status ([readStatus]).
+  /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
+  /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends with
+  /// one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its status
+  /// ([readStatus]).
   Output startLogging({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_start_logging(p, m, w));
 
-  /// Stops logging to the device's SD card, from READY; it ends as [startLogging] ends.
+  /// Stops logging to the device's SD card, from READY or while streaming; it ends as
+  /// [startLogging] ends.
   Output stopLogging({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_stop_logging(p, m, w));
 
@@ -281,6 +287,56 @@ final class LogAndStreamProtocol implements Finalizable {
     (p, m, w) => using((a) => shimmer_logandstream_configure(p, bytesIn(a, data), data.length, m, w)),
   );
 
+  // The event channel and audio recording (C ABI 22). Each from READY; a call in another state
+  // fails the protocol. No version says whether a firmware has the event channel, and one release
+  // has to be asked whether it records audio, so a host asks: the two probes. [editConfiguration]
+  // offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only once the
+  // device has said it has the event channel, and byte 233's (audio_mode, sound_level) only once
+  // it has said it records audio: probe first, then take the configuration to edit.
+
+  /// Asks whether the firmware has the event channel, without changing anything (SET_FEATURE with
+  /// the event stream off, as a link starts): one EVENT_STREAM_RESULT ([Event.eventStream]),
+  /// complete if the device acknowledged it, and [eventChannel] then answers. A NACK says the
+  /// firmware has none; firmware older than SET_FEATURE (a Shimmer3 before LogAndStream v1.00.017,
+  /// a Shimmer3R before v1.00.052) is not sent it, and has none.
+  Output probeEventChannel({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_probe_event_channel(p, m, w));
+
+  /// Opts this link in to the event channel's records, or out: one EVENT_STREAM_RESULT. Once in,
+  /// each record comes as an EVENT_RECORD ([Event.eventRecord]), the inputs' state at the opt-in
+  /// first, then every button and TTL edge and every loss, whether the device is idle, streaming,
+  /// logging or sending a file from its card; not during the data-rate test or the factory test, so
+  /// opt out before either. It lasts for this link only.
+  Output setEventStream(bool enabled, {int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_event_stream(p, enabled ? 1 : 0, m, w));
+
+  /// Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
+  /// ([Event.eventChannelStatus]). It is sent only once the device has said it has the event
+  /// channel; otherwise a DISCARDED says so.
+  Output readEventChannelStatus({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_event_channel_status(p, m, w));
+
+  /// Asks whether the firmware records audio: one AUDIO_SUPPORT ([Event.audioSupport]), and [audio]
+  /// then answers. LogAndStream v1.01.026 is the first release with it and is not asked: its
+  /// version says yes, as every earlier release's and every Shimmer3's says no. Only v1.01.025,
+  /// which the builds before that release report, is sent GET_AUDIO_STATUS: a reply within a second
+  /// says yes, silence no, and does not fail the protocol.
+  Output probeAudio({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_probe_audio(p, m, w));
+
+  /// Reads the audio recorder's status: an AUDIO_STATUS ([Event.audioStatus]). It is sent only once
+  /// the device has said it records audio; otherwise a DISCARDED says so.
+  Output readAudioStatus({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_audio_status(p, m, w));
+
+  /// Whether the firmware has the event channel and configuration byte 232, as the device answered
+  /// [probeEventChannel]; null until it has been asked.
+  bool? get eventChannel => answerOf(shimmer_logandstream_event_channel(_handle));
+
+  /// Whether the firmware records audio and has configuration byte 233, as [probeAudio] found; null
+  /// until it has been asked.
+  bool? get audio => answerOf(shimmer_logandstream_audio(_handle));
+
   // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from
   // READY and ends with one SD_RESULT; a device or path that cannot take it is refused at once.
   // Paths are 1 to 96 characters of printable ASCII, "/" for the card's root.
@@ -324,6 +380,21 @@ final class LogAndStreamProtocol implements Finalizable {
   String sdBackupPath(String cardPath, {required String importStamp}) => using(
     (a) => string(shimmer_logandstream_sd_backup_path(_handle, stringIn(a, cardPath), stringIn(a, importStamp))) ?? '',
   );
+
+  /// A data path's companion of a [kind] (C ABI 22; an `SdCompanionKind.index`): a folder's folder,
+  /// or a file's file, with the [fileExtension]th of the kind's extensions where it has them. Null
+  /// when [dataPath] is not under data/, and for a kind or an extension out of range. Pairing by
+  /// path is a first guess: a copied file is paired by its header, whose `file_open_ticks` or
+  /// `data_file_ticks` is the data file's own initial timestamp.
+  String? sdCompanionPath(String dataPath, {required int kind, int? fileExtension}) {
+    final index = fileExtension ?? SHIMMER_SD_COMPANION_NO_EXTENSION;
+    return using((a) => string(shimmer_logandstream_sd_companion_path(_handle, stringIn(a, dataPath), kind, index)));
+  }
+
+  /// The data path a companion path belongs with (C ABI 22); null when [path] is under no kind's
+  /// root.
+  String? sdDataPathForCompanion(String path) =>
+      using((a) => string(shimmer_logandstream_sd_data_path_for_companion(_handle, stringIn(a, path))));
 
   // The device's names: the brand record in the expansion board's EEPROM. Only a Shimmer3R on
   // LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has it. From READY.

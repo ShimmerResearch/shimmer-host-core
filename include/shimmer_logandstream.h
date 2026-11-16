@@ -1,12 +1,14 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 21).
+ * (ABI version 22).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
  * decoding; a reader for the files the same firmware logs to its SD card, one at a time or a
- * session's together (see "SD data files" and "SD sessions" below); and a reader for the factory
- * test's report (see "The factory test report" below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
+ * session's together (see "SD data files" and "SD sessions" below); a reader for the factory
+ * test's report (see "The factory test report" below); and readers for the files the firmware
+ * writes beside a data file, the event file and the audio files (see "The files written beside a
+ * data file" below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
  * configuration (see "Verisense" below), and its sensors' data, streamed or in the files it logs
  * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
  * Rust (src/ffi.rs).
@@ -30,6 +32,8 @@
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
+ *   probe_event_channel / set_event_stream / read_event_channel_status
+ *   probe_audio / read_audio_status
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
@@ -125,21 +129,29 @@
  * still awaited. A read that goes unanswered while streaming is given up after 2 s with a
  * DISCARDED. BATTERY's event_values are three doubles: volts, percent (-1 if the reading is not a
  * battery's) and the charger's status byte (0xC0 suspended, 0x40 fully charged, 0x80 charging,
- * 0x00 bad battery, as the Java driver reads it). STATUS's are nine, each 1 or 0: docked, sensing,
- * RTC set, SD logging, streaming, SD card present, SD error, red LED on, and USB plugged in (-1 if
- * the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does). Both have an
- * event_text summary.
+ * 0x00 bad battery, as the Java driver reads it). STATUS's are eleven (nine before ABI 22), each 1
+ * or 0: docked, sensing, RTC set, SD logging, streaming, SD card present, SD error, red LED on, USB
+ * plugged in, and from ABI 22 audio recording and audio fault. The last three are -1 where the
+ * firmware does not send the status byte that holds them: only a Shimmer3R from LogAndStream
+ * v1.00.024 does. Firmware that does not record audio sends 0 for the audio two, so a 0 is the
+ * device's word only where audio is 1. Audio fault stays set after logging stops, until the next
+ * session starts. Both events have an event_text summary; a STATUS's does not name the audio two.
  *
  * The device's clock (ABI 7). read_real_time_clock, from READY, asks for the device's clock
  * (GET_RWC): a REAL_TIME_CLOCK event when the reply comes, its event_values one double, the clock
  * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
  * sets the clock to wall_ms (SET_RWC), as the handshake does for a device not logging.
  *
- * SD logging (ABI 8). start_logging, from READY, tells the device to log to its SD card, as the
- * Java driver's startSDLogging: the device's clock set to wall_ms first (SET_RWC), unless the core
- * knows the device is logging already, then START_LOGGING_ONLY (0x92). stop_logging, from READY,
- * tells it to stop (STOP_LOGGING_ONLY, 0x93). The device then logs, or stops, on its own: the state
- * stays READY, and the host can stream, disconnect, or come back later to stop it. Each call ends
+ * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
+ * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
+ * (SET_RWC), unless the core knows the device is logging already, then START_LOGGING_ONLY (0x92).
+ * stop_logging, from READY or while streaming, tells it to stop (STOP_LOGGING_ONLY, 0x93). The
+ * device then logs, or stops, on its own: the state stays as it was (READY, or STREAMING with the
+ * stream going on), and the host can stream, disconnect, or come back later to stop it. While
+ * streaming, the command is sent at once and its ACK taken from between two packets, as
+ * toggle_led's is; the clock is not set first (the handshake set it, and set again it would step
+ * under the running stream), and a NACK there ends the call not complete. Neither is taken while a
+ * stream is starting or stopping: the protocol fails, as for any call in the wrong state. Each call ends
  * with exactly one LOGGING_RESULT: its event_values are two doubles, complete (1 if the device
  * acknowledged the command, else 0) and start (1 for start_logging's, 0 for stop_logging's), and
  * its event_text says what happened. The firmware refuses neither command, and an acknowledged
@@ -259,6 +271,123 @@
  * with a result at once, not complete, saying which, and nothing is sent. On such a release
  * set_sampling_rate, write_configuration and write_exg_registers write through configure too. On
  * v0.5.4 and later, configure is write_configuration.
+ *
+ * The event channel (ABI 22). Firmware with the event channel records the user button's and the
+ * TTL input's edges, each with its own RTC time (32768 ticks a second), in an event file beside
+ * every SD data file, and sends them to a Bluetooth host that opts in. No version says whether a
+ * firmware has it (the builds that do report the release before them), so a host asks. Each call
+ * is from READY, a call in another state failing the protocol:
+ *   probe_event_channel asks without changing anything (SET_FEATURE, 0xB7, with the event stream
+ *     off, as a link starts): an EVENT_STREAM_RESULT, its event_values complete (1 if the device
+ *     acknowledged it, else 0) and enabled (0), its event_text what happened. A NACK says the
+ *     firmware has none; firmware older than SET_FEATURE (a Shimmer3 before LogAndStream v1.00.017,
+ *     a Shimmer3R before v1.00.052) is not sent it, and has none. event_channel then answers 1 or
+ *     0; -1 until the device has been asked.
+ *   set_event_stream opts this link in (enabled non-zero) or out: an EVENT_STREAM_RESULT
+ *     (complete, and enabled as asked). Once in, each record comes as an EVENT_RECORD, the inputs'
+ *     state at the opt-in first, then every button and TTL edge and every loss, whether the device
+ *     is idle, streaming, logging or sending a file from its card; not during the data-rate test
+ *     or the factory test, so opt out before either. It lasts for this link only. A record can
+ *     come after packets sampled later than its edge: order by its ticks.
+ *     EVENT_RECORD's event_values are seven: the record's type (1 an edge, 2 the inputs' state, 3
+ *     a heartbeat, 4 edges lost), its flags (bit 0 a time latched by hardware, bit 1 an edge put
+ *     back by the debounce, bit 2 read late, bit 7 the last record of a file), its sequence number
+ *     (the link's own, from 0 at the opt-in: a gap is records the link lost), its ticks, its
+ *     channel (0 the button, 1 the TTL input, 255 none), every input's state after it (bit 0 the
+ *     button held, bit 1 the TTL input high) and the edges dropped since the opt-in. Its
+ *     event_text says what it is ("Button pressed", "TTL low", "Initial state").
+ *   read_event_channel_status reads the status (GET_EVENT_CHANNEL_STATUS, 0xB9): an
+ *     EVENT_CHANNEL_STATUS, its event_values ten: the inputs the configuration enables (bit 0 the
+ *     button, bit 1 the TTL input); five flags, each 1 or 0 (streaming to this link, an event file
+ *     open, the event file stopped by an error, the TTL input armed, the TTL input switched off
+ *     after a flood); each input's state now; the link's next sequence number; the edges dropped
+ *     this session; and the records the link lost. Its event_text is a summary. It is sent only
+ *     once the device has said it has the event channel; otherwise a DISCARDED says so.
+ * If the link is lost or the protocol fails first, the EVENT_STREAM_RESULT comes, not complete,
+ * before the LINK_LOST or ERROR.
+ *
+ * Audio recording (ABI 22). A Shimmer3R whose firmware records audio captures its microphone while
+ * it logs to its SD card, into files beside each data file: the raw 16 kHz audio (a WAV), its
+ * fingerprint (landmark hashes, no audio), or both, as configuration byte 233 says. Raw audio
+ * records speech: ask the user before writing a mode that keeps it (audio_mode_records_speech),
+ * and everyone near the device needs to know. Each call is from READY:
+ *   probe_audio asks whether the firmware records audio: an AUDIO_SUPPORT, its event_values one,
+ *     1 yes, 0 no, -1 if the probe could not finish (the link lost, the protocol failed), its
+ *     event_text what happened. LogAndStream v1.01.026 is the first release with it and is not
+ *     asked: its version says yes, as every earlier release's and every Shimmer3's says no. Only
+ *     v1.01.025, which the builds before that release report, is sent GET_AUDIO_STATUS (0xBC): a
+ *     reply within a second says yes, silence no, and does not fail the protocol. audio then
+ *     answers 1 or 0; -1 until the device has been asked.
+ *   read_audio_status reads the recorder's status: an AUDIO_STATUS, its event_values twelve: the
+ *     payload's version (1), the mode configured (0 off, 1 the fingerprint, 2 the fingerprint and
+ *     raw audio, 3 raw audio), the state (0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by
+ *     a fault), the session's first fault (0 none, 1 a file could not be made, 2 the microphone
+ *     would not start, 3 a write failed, 4 the card fell behind and silence was written, 5 the
+ *     fingerprint fell behind and skipped chunks), the seconds recorded, the samples written as
+ *     silence, the escape drains, the write errors, the ADF errors, those of them that were
+ *     saturation, the fingerprint chunks and those skipped. Its event_text is a summary. It is
+ *     sent only once the device has said it records audio; otherwise a DISCARDED says so.
+ * The STATUS event carries the recorder too, in its last two values, audio recording and audio
+ * fault, which a device pushes whenever either changes.
+ *
+ * Configuration bytes 232 and 233 (ABI 22). Byte 232 holds the event channel's settings:
+ * button_mode (what a press does, and whether presses are recorded), log_triggers (what else
+ * starts SD logging) and ttl_input (whether the TTL input is recorded). Byte 233 holds a
+ * Shimmer3R's audio_mode and sound_level (the microphone's A-weighted level, a channel in the
+ * data). A configuration offers a byte's settings only where the firmware has the byte:
+ * config_new_from_device's where the device had said so when the handle was made (probe first),
+ * and bytes read some other way (config_new, config_new_from_dock) once the host says so with
+ * config_set_event_channel and config_set_audio; list the settings again after either.
+ * config_apply_firmware_rules makes on a configuration the checks the connected device's firmware
+ * will make when it takes it, so that what is written is what reads back: the TCXO setting
+ * cleared, always; where the device has said it has the event channel, byte 232 corrected, single
+ * touch cleared and Start Logging On Button Press held at the button mode's nearest equivalent
+ * (and on an SR48-6-0 board no press recording and no TTL input); where it has said it records
+ * audio, byte 233 corrected. It returns how many bytes it changed. Call it before
+ * write_configuration.
+ *
+ * The files written beside a data file (ABI 22). Each kind has a root of its own on the card, with
+ * the data file's path under it: events/ for the event file, which has the data file's name, and
+ * audio/ for the WAV and the fingerprint file, which add .WAV and .AFP to it.
+ * sd_companion_kind_count, _kind_name, _extension_count and _extension list them;
+ * sd_companion_path gives a data path's companion (a folder's folder, or a file's file with one of
+ * the kind's extensions), and sd_data_path_for_companion the data path a companion belongs with.
+ * Pairing by path is a first guess: a copied file is paired by its header, whose file_open_ticks
+ * or data_file_ticks is the data file's own initial timestamp. An SD header says what the firmware
+ * acted on for its file: sd_data_file_button_log_mode and _audio_mode (and sd_session_'s two) give
+ * its bytes 225 and 226, configuration bytes 232 and 233, raw.
+ * Each file is read once from its bytes into a ShimmerFileRecords: records of named fields, read
+ * as a factory test report's are (file_records_record_count, _field_count, _field_key,
+ * _field_number, _field_text). A file that does not read has no records, and file_records_refusal
+ * says why. A flag is 1 or 0, and ticks are the Shimmer clock's, 32768 a second.
+ *   event_file_parse reads an event file, whole. Record 0 is its header: version, header_length,
+ *     record_length, hardware_version, file_open_ticks (the data file's initial timestamp),
+ *     rtc_offset_ticks (a Shimmer3's offset to real-world time, added to a record's ticks),
+ *     config_time, firmware_identifier, firmware_major, firmware_minor, firmware_internal,
+ *     first_seq, opened_for (1 the session's start, 2 a split) and inputs; then trailing_bytes
+ *     (bytes after the last whole record) and complete (1 if it ends with a final record; a file
+ *     without one was cut short). Each record after it is one event record: kind, flags, seq,
+ *     ticks, channel, state and dropped, as an EVENT_RECORD's values, then describe, text, what
+ *     it says.
+ *   audio_wav_header_parse reads a WAV's header from the file's first 512 bytes or more of it.
+ *     file_length is the whole file's length in bytes, from which a file cut short has its sample
+ *     count; 0 where it is not known, and then the count is from len where more than the header
+ *     was given. One record: format_version, hardware_version, mode, opened_for (0 the session's
+ *     start, 1 a split), file_number, data_file_ticks, config_time, firmware_identifier,
+ *     firmware_major, firmware_minor, firmware_internal, mac (text), decimation, gain, closed (0
+ *     for a file cut short, whose sizes and summary are not to be trusted), fault, escape_drains,
+ *     write_errors, adf_errors, adf_saturation and adf_overflow; then data_offset,
+ *     samples_in_header, data_bytes_in_header, samples (the samples the file holds; not there
+ *     where that is not known), first_sample_ticks, last_sample_ticks and silence_samples.
+ *   audio_fingerprint_file_parse reads a fingerprint file, whole. Record 0 is its header: the
+ *     same fields from format_version to adf_overflow, then layout_version, header_length,
+ *     sample_rate_hz, frame_hop_samples, chunk_header_length, record_length, chunk_samples,
+ *     chunk_hop_samples, first_chunk_ticks, chunks, last_chunk_ticks, records and chunks_skipped;
+ *     then last_chunk_truncated (1 where the last chunk holds fewer records than it says: ignore
+ *     that chunk) and trailing_bytes. Then, in the file's order, a record per chunk, its kind the
+ *     text CHUNK, with index, start_ticks, declared_records and records (those the file holds),
+ *     each followed by a record per landmark of it, its kind the text LANDMARK, with raw, t1, dt,
+ *     df, f1, hash (audfprint's) and record_ticks (when it occurred).
  *
  * The MAC address (ABI 10). mac_address is the device's Bluetooth MAC from its configuration, as the
  * Java driver gives it: 12 upper-case hex digits, e.g. "E747AA7D2F31". NULL before the handshake
@@ -761,6 +890,88 @@
  * mask's bits, each named by the test the report printed with its number, or by the report's
  * numbering where it printed none.
  *
+ * A Verisense session's operations (ABI 23). From READY, beside streaming and the transfer, a host
+ * asks a session for one operation at a time; each ends with one VERISENSE_OPERATION_RESULT
+ * [operation, complete, command] and its text, the operation a SHIMMER_VERISENSE_OPERATION_* (and
+ * for a debug command its SHIMMER_VERISENSE_DEBUG_*, -1 for the others), the state left as it was.
+ * Its other events come before the result, after the session's own events of the same call:
+ *   verisense_session_read_calibration reads the calibration blob (READ of CMD_AR_CFG_CALIB,
+ *     firmware v2.00.004 on; earlier firmware NACKs it), the whole blob waited for 8 s however
+ *     many notifications carry it: a VERISENSE_CALIBRATION [blocks] (-1 where the bytes do not
+ *     read as a blob, the result saying why) and its bytes (verisense_session_event_bytes), to read
+ *     with verisense_calibration_parse.
+ *   verisense_session_write_calibration writes one in chunks of 128 bytes, each once the device has
+ *     ACKed the one before, each waited for 3 s; a NACK or a chunk unanswered ends it, the device
+ *     then holding a part-written blob until it is written again or restarts. Refused unsent, the
+ *     result saying why: unless the device reports v2.00.006 or later (before it, a chunk overran
+ *     the firmware's receive buffer and corrupted the blob); a blob that does not read as one, one
+ *     in a format other than version 2, and one over the firmware's 1280 bytes.
+ *   verisense_session_max86xxx_led_test lights the MAX86xxx PPG's LEDs (start non-zero) or turns
+ *     them off, complete on the device's ACK. Otherwise a VERISENSE_PPG_LED_TEST_FAILED [failure,
+ *     support] comes first: the failure a SHIMMER_VERISENSE_PPG_LED_TEST_*, support whether the
+ *     board has a MAX86xxx (1, 0, -1 not known). The firmware NACKs the test alike when the
+ *     MAX86xxx does not answer, on a board without one and when it does not know the test, so the
+ *     board decides: PPG_COMMS on a board with one (a PPG bus fault; its LEDs are not known to be
+ *     dead), NOT_SUPPORTED on one without, UNKNOWN on a board not known and for the link lost,
+ *     NO_RESPONSE after 3 s. Show an operator the failure, not "LEDs dead".
+ *   verisense_session_debug_command sends a debug command (FW_DEBUG), its code the firmware's
+ *     debug mode, SHIMMER_VERISENSE_DEBUG_*, waited for 3 s: complete on its ACK, or for the two
+ *     the device answers, on its reply, a VERISENSE_DEBUG_REPLY [command] and the reply's bytes
+ *     first. The payload CRC check's reply is followed by a VERISENSE_PAYLOAD_CRC_ERRORS whose
+ *     values are the bank indexes that fail (at most SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST, the
+ *     firmware's limit, so a full list may leave some out). The test lookup table erases the
+ *     logged data, and only firmware built with it runs it. The system reset is complete on its
+ *     ACK: the device resets when the link next closes. The flash erases are refused by the
+ *     firmware, there for completeness. A NACK ends one, saying why the firmware refuses it.
+ *   verisense_session_run_factory_test_report runs the factory test report (test mode 0xFE) with
+ *     the board's hardware version, the device's own as its production configuration reports it
+ *     (the firmware takes the board from the request), and the suite (0 everything, 1 the LEDs, 2
+ *     the chips, 3 the LED states; another is not sent, the result saying why). After its ACK,
+ *     waited for 3 s, every byte the link carries is the report's text until the end of its
+ *     TEST END line: VERISENSE_FACTORY_TEST_REPORT_TEXT and its text as it comes (each byte a
+ *     character, the firmware's degree sign 0xB0 included, control bytes but TAB, CR and LF
+ *     left out), then VERISENSE_FACTORY_TEST_REPORT [outcome] (a SHIMMER_FACTORY_TEST_* outcome)
+ *     and the report as far as it came, to read with verisense_factory_test_report_parse, then the
+ *     result. It is given up once the link has been quiet for quiet_ms
+ *     (SHIMMER_VERISENSE_REPORT_QUIET_MS unless the host has another; at least
+ *     SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS), counted from the last bytes received, never from the
+ *     start, so a long report that keeps printing runs to its end: the device is then told to stop
+ *     (test mode 0x00), and what it still sends is swallowed until its TEST END line or 3 s of
+ *     quiet before the result, INCOMPLETE. A NACK ends it REFUSED (the firmware runs no test while
+ *     a sensor records or streams); a start never ACKed is stopped all the same, UNANSWERED; the
+ *     link lost ends it LINK_LOST with what came, and no stop.
+ * Another call while one runs, or one out of READY, fails the session, as any call out of place
+ * does.
+ *
+ * The button mode in two parts (ABI 23). Configuration byte 232's button_mode (bits 0-2) holds two
+ * settings a host can show apart: whether every press and release is recorded, and what a press
+ * does to logging (SHIMMER_BUTTON_LOGGING_*: as before, where Start Logging On Button Press
+ * decides; none; a single press; a double press). button_mode_records_presses and
+ * button_mode_logging split a value of the byte, read as the firmware reads it (corrected first);
+ * join_button_mode joins the two into the mode to set (SHIMMER_BUTTON_MODE_*), refused where the
+ * firmware has no mode for them together: presses are recorded only with no press or a double
+ * press (can_record_presses_with). with_press_recording turns recording on in a value of the byte,
+ * a single press moving to a double press, and as before to what Start Logging On Button Press
+ * (byte 217 bit 5) made of it. button_logging_option_count, _value and _label list the choices of
+ * what a press does, as a setting offers them.
+ *
+ * A Verisense host's utilities (ABI 23). What a host does around a Verisense, named by the library
+ * so that every host does it the same. Finding a unit by its advertised name,
+ * <prefix>-<passkey ID>-<ID>: verisense_advertised_name_part splits it, the prefix keeping its
+ * dashes; verisense_build_advertised_name builds it; verisense_mac_id_from_name gives the MAC ID at
+ * its end. Pairing: verisense_pairing_pin, the PIN a unit with no passkey set pairs with, from its
+ * ID; verisense_default_passkey, the fixed passkey of passkey ID 01. Naming what it syncs, which
+ * stays the host's to write: verisense_binary_file_name, verisense_calibration_file_name and
+ * verisense_parsed_csv_file_name by the time the host passes (ms since 1970, written as UTC: pass
+ * the device's clock to name them by local time); verisense_sensor_folder, the trial, participant
+ * and sensor folders, each refused where it is empty or holds a path separator, with the
+ * SHIMMER_VERISENSE_*_FOLDER folders under the sensor's; verisense_duplicate_file_name and
+ * verisense_next_available_file_name, a duplicate's " (n)"; and verisense_device_file_tag, the tag
+ * a host puts in a device's file names. verisense_charger_status_text says what a charger status
+ * means on a board's charger, and verisense_firmware_version_text writes a firmware version. Each
+ * that gives text of its own keeps it on a messages handle (verisense_new), NULL where there is
+ * none, and where the library refused, verisense_refusal says why (empty after every other).
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
@@ -773,9 +984,11 @@
  * or verisense_files_recover_rtc for all they hold, their blocks among it; for a dock, as for a
  * protocol, with its own queries and name calls as each says; for a base, as for a protocol; for an
  * SD session, as for an SD data file, and the next sd_session_choose_files for its files and
- * refusal; for a factory test report, everything it holds, which never changes; for a Verisense
+ * refusal; for a factory test report or a file's records, everything it holds, which never changes;
+ * for sd_companion_path and sd_data_path_for_companion, the next call of each; for a Verisense
  * session, as for a protocol, its production fields and operational configuration until the next
- * input call; for a DFU, as for the module update; for a connection's retries or the DFU attempts,
+ * input call; from ABI 23, a messages handle's utilities' text until its next utility call; for a
+ * DFU, as for the module update; for a connection's retries or the DFU attempts,
  * the next failed call; for a calibration, the next parse or seed for its bytes and refusal, the
  * next of the value calls for their values) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
  * as long as the handle. Copy what you keep.
@@ -801,7 +1014,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 21
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 23
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -846,7 +1059,7 @@ extern "C" {
 #define SHIMMER_EVENT_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
 #define SHIMMER_EVENT_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
 #define SHIMMER_EVENT_BATTERY 10 /* event_values, event_text: the battery (above) */
-#define SHIMMER_EVENT_STATUS 11  /* event_values, event_text: the device's status (above) */
+#define SHIMMER_EVENT_STATUS 11  /* event_values (eleven from ABI 22), event_text: the device's status (above) */
 #define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
 #define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
 #define SHIMMER_EVENT_FACTORY_TEST_RESULT 14 /* event_values, event_text: a factory test's end and report (ABI 9) */
@@ -1793,7 +2006,8 @@ const char *shimmer_logandstream_verisense_session_event_text(ShimmerVerisenseSe
 /* NULL: no values */
 const double *shimmer_logandstream_verisense_session_event_values(ShimmerVerisenseSession *session,
                                                                   uint32_t *count);
-/* NULL: not VERISENSE_STREAM or VERISENSE_SYNC_DATA */
+/* NULL: not VERISENSE_STREAM, VERISENSE_SYNC_DATA, or from ABI 23 VERISENSE_CALIBRATION or
+   VERISENSE_DEBUG_REPLY */
 const uint8_t *shimmer_logandstream_verisense_session_event_bytes(ShimmerVerisenseSession *session,
                                                                   uint32_t *len);
 
@@ -1945,6 +2159,278 @@ int32_t shimmer_logandstream_verisense_files_set_calibration(ShimmerVerisenseFil
 
 /* The Verisense factory test report (ABI 20, above): read with the factory_test_report_ calls */
 ShimmerFactoryTestReport *shimmer_logandstream_verisense_factory_test_report_parse(const char *text);
+
+/* The event channel and audio recording (ABI 22, above) */
+#define SHIMMER_EVENT_EVENT_STREAM_RESULT 30  /* event_values [complete, enabled], event_text */
+#define SHIMMER_EVENT_EVENT_RECORD 31 /* event_values [type, flags, sequence number, ticks, channel, state, dropped], event_text */
+#define SHIMMER_EVENT_EVENT_CHANNEL_STATUS 32 /* event_values [inputs enabled, streaming, file open, file error, TTL armed, TTL throttled, state, next sequence number, dropped this session, lost on the link], event_text */
+#define SHIMMER_EVENT_AUDIO_SUPPORT 33 /* event_values [1 yes, 0 no, -1 not finished], event_text */
+#define SHIMMER_EVENT_AUDIO_STATUS 34 /* event_values [version, mode, state, fault, seconds, silence samples, escape drains, write errors, ADF errors, ADF saturation, fingerprint chunks, chunks skipped], event_text */
+
+/* ABI 22: each from READY or while streaming (its ACK taken from between two packets; not while a
+   stream starts or stops), ending with an EVENT_STREAM_RESULT */
+int32_t shimmer_logandstream_probe_event_channel(ShimmerLogAndStream *protocol,
+                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 22. enabled: non-zero to opt in, 0 to opt out */
+int32_t shimmer_logandstream_set_event_stream(ShimmerLogAndStream *protocol, uint32_t enabled,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 22: an EVENT_CHANNEL_STATUS, or a DISCARDED where the device has not said it has the event
+   channel */
+int32_t shimmer_logandstream_read_event_channel_status(ShimmerLogAndStream *protocol,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 22: an AUDIO_SUPPORT */
+int32_t shimmer_logandstream_probe_audio(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                         uint64_t wall_ms);
+/* ABI 22: an AUDIO_STATUS, or a DISCARDED where the device has not said it records audio */
+int32_t shimmer_logandstream_read_audio_status(ShimmerLogAndStream *protocol,
+                                               uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 22: whether the firmware has the event channel and configuration byte 232, as the device
+   answered: 1 yes, 0 no, -1 not known yet (and for a NULL handle) */
+int32_t shimmer_logandstream_event_channel(ShimmerLogAndStream *protocol);
+/* ABI 22: whether the firmware records audio and has configuration byte 233, as probe_audio found:
+   1 yes, 0 no, -1 not known yet (and for a NULL handle) */
+int32_t shimmer_logandstream_audio(ShimmerLogAndStream *protocol);
+
+/* Configuration bytes 232 and 233 (ABI 22, above) */
+/* ABI 22: says whether the firmware the bytes are for has the event channel (on non-zero), which
+   brings byte 232's settings in or takes them out. SHIMMER_OK; ignored for bytes too short */
+int32_t shimmer_logandstream_config_set_event_channel(ShimmerConfiguration *config, uint32_t on);
+/* ABI 22: the same for audio recording and byte 233's settings. SHIMMER_OK; ignored on a Shimmer3 */
+int32_t shimmer_logandstream_config_set_audio(ShimmerConfiguration *config, uint32_t on);
+/* ABI 22: the connected device's firmware's own checks made on the configuration. How many bytes
+   it changed, 0 for none; SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_logandstream_config_apply_firmware_rules(ShimmerLogAndStream *protocol,
+                                                         ShimmerConfiguration *config);
+/* ABI 22: 1 if a value of byte 233, or of its audio_mode setting, keeps raw audio (modes 2 and 3,
+   by its bits 0-1), else 0; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
+int32_t shimmer_logandstream_audio_mode_records_speech(uint32_t value);
+
+/* The files written beside a data file (ABI 22, above) */
+typedef struct ShimmerFileRecords ShimmerFileRecords;
+
+/* ABI 22: an event file, whole. NULL only for a NULL pointer with a length; a file that does not
+   read gives a handle whose file_records_refusal says why. Free it with file_records_free */
+ShimmerFileRecords *shimmer_logandstream_event_file_parse(const uint8_t *data, uint32_t len);
+/* ABI 22: an audio WAV's header, from the file's first 512 bytes or more. file_length: the whole
+   file's length in bytes, or 0 where it is not known */
+ShimmerFileRecords *shimmer_logandstream_audio_wav_header_parse(const uint8_t *data, uint32_t len,
+                                                                uint64_t file_length);
+/* ABI 22: an audio fingerprint file, whole */
+ShimmerFileRecords *shimmer_logandstream_audio_fingerprint_file_parse(const uint8_t *data,
+                                                                      uint32_t len);
+void shimmer_logandstream_file_records_free(ShimmerFileRecords *records); /* NULL is ignored */
+/* ABI 22: why the file does not read; NULL for one that does */
+const char *shimmer_logandstream_file_records_refusal(ShimmerFileRecords *records);
+/* ABI 22: 1 (the header) and one per record read; 0 for a file that does not read */
+uint32_t shimmer_logandstream_file_records_record_count(ShimmerFileRecords *records);
+/* ABI 22. As a factory test report's: 0, NULL or NaN out of range; text NULL for a number, number
+   NaN for text */
+uint32_t shimmer_logandstream_file_records_field_count(ShimmerFileRecords *records,
+                                                       uint32_t record);
+const char *shimmer_logandstream_file_records_field_key(ShimmerFileRecords *records,
+                                                        uint32_t record, uint32_t i);
+double shimmer_logandstream_file_records_field_number(ShimmerFileRecords *records, uint32_t record,
+                                                      uint32_t i);
+const char *shimmer_logandstream_file_records_field_text(ShimmerFileRecords *records,
+                                                         uint32_t record, uint32_t i);
+
+/* ABI 22: sd_companion_path's extension for none: a folder, or a kind whose files have none */
+#define SHIMMER_SD_COMPANION_NO_EXTENSION (-1)
+
+/* ABI 22: how many kinds of file the firmware writes beside a data file (2) */
+uint32_t shimmer_logandstream_sd_companion_kind_count(void);
+/* ABI 22: a kind's name, the root of its tree on the card ("events", "audio"); NULL out of range.
+   It lasts as long as the library */
+const char *shimmer_logandstream_sd_companion_kind_name(uint32_t kind);
+/* ABI 22: how many extensions a kind's files have, one file each: 0 for the event file, which has
+   the data file's own name, and out of range */
+uint32_t shimmer_logandstream_sd_companion_extension_count(uint32_t kind);
+/* ABI 22: a kind's extension, with its dot (".WAV"); NULL out of range. It lasts as long as the
+   library */
+const char *shimmer_logandstream_sd_companion_extension(uint32_t kind, uint32_t i);
+/* ABI 22: a data path's companion of a kind. extension: an index into the kind's extensions for a
+   file's companion file, or SHIMMER_SD_COMPANION_NO_EXTENSION. NULL when data_path is not under
+   data/, for a kind or an extension out of range, and for a NULL string. Valid until the next
+   call to this function */
+const char *shimmer_logandstream_sd_companion_path(ShimmerLogAndStream *protocol,
+                                                   const char *data_path, uint32_t kind,
+                                                   int32_t extension);
+/* ABI 22: the data path a companion path belongs with; NULL when path is under no kind's root,
+   and for a NULL string. Valid until the next call to this function */
+const char *shimmer_logandstream_sd_data_path_for_companion(ShimmerLogAndStream *protocol,
+                                                            const char *path);
+/* ABI 22: an SD header's byte 225, configuration byte 232 as the firmware acted on it for the
+   file, raw (0xFF from firmware before the field); -1 until the header is read */
+int32_t shimmer_logandstream_sd_data_file_button_log_mode(ShimmerSdDataFile *file);
+/* ABI 22: a Shimmer3R SD header's byte 226, configuration byte 233 likewise; -1 until the header
+   is read, and for a Shimmer3 */
+int32_t shimmer_logandstream_sd_data_file_audio_mode(ShimmerSdDataFile *file);
+/* ABI 22: the same of the session's last file whose header was accepted */
+int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session);
+int32_t shimmer_logandstream_sd_session_audio_mode(ShimmerSdSession *session);
+
+/* A Verisense session's operations (ABI 23, above) */
+#define SHIMMER_EVENT_VERISENSE_CALIBRATION 35 /* event_values [blocks, or -1], verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED 36 /* event_values [failure, support 1, 0 or -1] */
+#define SHIMMER_EVENT_VERISENSE_DEBUG_REPLY 37 /* event_values [command], verisense_session_event_bytes */
+#define SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS 38 /* event_values: the bank indexes that fail */
+#define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT 39 /* event_text: the report's next part */
+#define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT 40 /* event_values [outcome], event_text: the report */
+#define SHIMMER_EVENT_VERISENSE_OPERATION_RESULT 41 /* event_values [operation, complete, command or -1], event_text */
+
+/* A VERISENSE_OPERATION_RESULT's operation, its first value */
+#define SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION 0
+#define SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION 1
+#define SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST 2
+#define SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST 3
+#define SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND 4 /* its third value the command */
+#define SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT 5
+/* Why the PPG LED test did not pass, a VERISENSE_PPG_LED_TEST_FAILED's first value */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS 0     /* refused on a board with a MAX86xxx */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED 1 /* refused on a board without one: not a fault */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE 2   /* no reply in 3 s: no verdict */
+#define SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN 3       /* refused on a board not known, or the link lost */
+/* The debug commands, each the firmware's debug mode */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE 0x02 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH 0x04    /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 0x05 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 0x06 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE 0x0C   /* erases the logged data; answered */
+#define SHIMMER_VERISENSE_DEBUG_LED_TEST 0x0D                 /* arg0: the status LED, 0xFF all off */
+#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered */
+#define SHIMMER_VERISENSE_DEBUG_POWER_PROFILER 0x11           /* run once the link closes */
+#define SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET 0x13             /* made when the link next closes */
+#define SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST 0x14 /* arg0: loops; arg1: stage interval, ms */
+#define SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS 0x15         /* every bonded host must pair again */
+#define SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST 4 /* the most bank indexes the check's reply holds */
+#define SHIMMER_VERISENSE_REPORT_QUIET_MS 120000   /* the factory test report's quiet period by default */
+#define SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS 1000 /* and the shortest it takes */
+
+/* ABI 23: each from READY, ending with one VERISENSE_OPERATION_RESULT */
+int32_t shimmer_logandstream_verisense_session_read_calibration(ShimmerVerisenseSession *session,
+                                                                uint64_t monotonic_ms);
+/* ABI 23: a blob's bytes, as verisense_calibration_bytes or a VERISENSE_CALIBRATION gives them */
+int32_t shimmer_logandstream_verisense_session_write_calibration(ShimmerVerisenseSession *session,
+                                                                 const uint8_t *data, uint32_t len,
+                                                                 uint64_t monotonic_ms);
+/* ABI 23. start: non-zero to light the LEDs, 0 to turn them off */
+int32_t shimmer_logandstream_verisense_session_max86xxx_led_test(ShimmerVerisenseSession *session,
+                                                                 uint32_t start,
+                                                                 uint64_t monotonic_ms);
+/* ABI 23. command: a SHIMMER_VERISENSE_DEBUG_*; arg0 and arg1 as it says (0 to 255 for the LED,
+   0 to 65535 each for the power-consumption test), else ignored. SHIMMER_ERROR_ARGUMENT for
+   another code or an argument out of range */
+int32_t shimmer_logandstream_verisense_session_debug_command(ShimmerVerisenseSession *session,
+                                                             uint32_t command, uint32_t arg0,
+                                                             uint32_t arg1, uint64_t monotonic_ms);
+/* ABI 23. The board's hardware major and minor (0 to 255) and internal version (0 to 65535), the
+   suite (0 to 3; another, up to 255, ends with the result unsent), and the quiet period.
+   SHIMMER_ERROR_ARGUMENT for a number out of range */
+int32_t shimmer_logandstream_verisense_session_run_factory_test_report(
+    ShimmerVerisenseSession *session, uint32_t hardware_major, uint32_t hardware_minor,
+    uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms);
+
+/* The button mode in two parts (ABI 23, above) */
+#define SHIMMER_BUTTON_MODE_LEGACY 0          /* as before: Start Logging On Button Press decides */
+#define SHIMMER_BUTTON_MODE_DISABLED 1
+#define SHIMMER_BUTTON_MODE_SINGLE_PRESS 2    /* a press starts and stops logging */
+#define SHIMMER_BUTTON_MODE_DOUBLE_PRESS 3    /* a double press starts and stops logging */
+#define SHIMMER_BUTTON_MODE_DOUBLE_RECORDED 4 /* a double press, and every press recorded */
+#define SHIMMER_BUTTON_MODE_RECORDED 5        /* every press recorded, logging untouched */
+/* What a press does to logging */
+#define SHIMMER_BUTTON_LOGGING_AS_BEFORE 0   /* Start Logging On Button Press decides (mode 0) */
+#define SHIMMER_BUTTON_LOGGING_NONE 1        /* modes 1 and 5 */
+#define SHIMMER_BUTTON_LOGGING_SINGLE_PRESS 2 /* mode 2 */
+#define SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS 3 /* modes 3 and 4 */
+
+/* ABI 23: 1 or 0, as the firmware reads the value (corrected first); SHIMMER_ERROR_ARGUMENT for a
+   value that is not a byte */
+int32_t shimmer_logandstream_button_mode_records_presses(uint32_t raw);
+/* ABI 23: a SHIMMER_BUTTON_LOGGING_*; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
+int32_t shimmer_logandstream_button_mode_logging(uint32_t raw);
+/* ABI 23: a SHIMMER_BUTTON_MODE_*; SHIMMER_ERROR_REFUSED where the firmware has no mode for the
+   two together, SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
+int32_t shimmer_logandstream_join_button_mode(uint32_t records_presses, int32_t logging);
+/* ABI 23: 1 or 0; SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
+int32_t shimmer_logandstream_can_record_presses_with(int32_t logging);
+/* ABI 23: the byte, corrected, with press recording on. user_button_enable: byte 217 bit 5,
+   non-zero for on. SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
+int32_t shimmer_logandstream_with_press_recording(uint32_t raw, uint32_t user_button_enable);
+/* ABI 23: the choices of what a press does, as before first: each one's SHIMMER_BUTTON_LOGGING_*
+   (-1 out of range) and label (NULL out of range; it lasts as long as the library) */
+uint32_t shimmer_logandstream_button_logging_option_count(void);
+int32_t shimmer_logandstream_button_logging_option_value(uint32_t i);
+const char *shimmer_logandstream_button_logging_option_label(uint32_t i);
+
+/* A Verisense host's utilities (ABI 23, above) */
+#define SHIMMER_VERISENSE_BINARY_FILES_FOLDER "BinaryFiles"
+#define SHIMMER_VERISENSE_CALIBRATION_PARAMETERS_FOLDER "CalibrationParameters"
+#define SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER "SensorCalibration"
+
+/* ABI 23. Each that takes a messages handle gives text valid until its next such call: NULL where
+   it has none, for a NULL handle or string, and for a number out of its field's range;
+   verisense_refusal says why where the library refused, and is empty otherwise */
+/* The six-digit PIN from a unit's ID (trimmed, a leading "Verisense-" dropped); refused unless at
+   least 8 hex digits are left */
+const char *shimmer_logandstream_verisense_pairing_pin(ShimmerVerisenseMessages *messages,
+                                                       const char *unique_id);
+/* "123456" for passkey ID "01"; NULL for any other. It lasts as long as the library */
+const char *shimmer_logandstream_verisense_default_passkey(const char *passkey_id);
+/* part: 0 the prefix, 1 the passkey ID, 2 the ID. NULL for a name that is not one (fewer than
+   three parts, or one empty) */
+const char *shimmer_logandstream_verisense_advertised_name_part(ShimmerVerisenseMessages *messages,
+                                                                const char *name, uint32_t part);
+/* NULL where a part, trimmed, is empty */
+const char *shimmer_logandstream_verisense_build_advertised_name(ShimmerVerisenseMessages *messages,
+                                                                 const char *prefix,
+                                                                 const char *passkey_id,
+                                                                 const char *unique_id);
+/* The last four hex digits of the name's last part, upper case; NULL where it has fewer */
+const char *shimmer_logandstream_verisense_mac_id_from_name(ShimmerVerisenseMessages *messages,
+                                                            const char *name);
+/* The last four hex digits anywhere in an ID or a name, upper case; empty where it has fewer */
+const char *shimmer_logandstream_verisense_device_file_tag(ShimmerVerisenseMessages *messages,
+                                                           const char *id_or_name);
+/* yyMMdd_HHmmss_00000.bin. first_payload_index: 0 to 65535 */
+const char *shimmer_logandstream_verisense_binary_file_name(ShimmerVerisenseMessages *messages,
+                                                            int64_t upload_time_ms,
+                                                            uint32_t first_payload_index);
+/* yyMMdd_HHmmss_XXXX.calib. calibration_crc: 0 to 65535 (verisense_calibration_crc) */
+const char *shimmer_logandstream_verisense_calibration_file_name(ShimmerVerisenseMessages *messages,
+                                                                 int64_t read_time_ms,
+                                                                 uint32_t calibration_crc);
+/* yyMMdd_HHmmss_<source>_00000.csv; refused for a source empty once trimmed */
+const char *shimmer_logandstream_verisense_parsed_csv_file_name(ShimmerVerisenseMessages *messages,
+                                                                int64_t start_time_ms,
+                                                                const char *data_source,
+                                                                uint32_t first_payload_index);
+/* i: 0 the trial's folder, 1 the participant's, 2 the sensor's, each trimmed; refused where any is
+   empty, "." or "..", or holds a slash or a backslash */
+const char *shimmer_logandstream_verisense_sensor_folder(ShimmerVerisenseMessages *messages,
+                                                         const char *trial_id,
+                                                         const char *participant_id,
+                                                         const char *sensor_unique_id, uint32_t i);
+/* The name with " (n)" before its extension; refused for n under 2 */
+const char *shimmer_logandstream_verisense_duplicate_file_name(ShimmerVerisenseMessages *messages,
+                                                               const char *file_name,
+                                                               uint32_t duplicate_index);
+/* The first of file_name and its duplicates from " (2)" up that is none of existing: the names
+   already there, each UTF-8 and ended by a NUL, one after another, len bytes in all (NULL for
+   none). NULL where they are not UTF-8 or the last is not ended */
+const char *shimmer_logandstream_verisense_next_available_file_name(
+    ShimmerVerisenseMessages *messages, const char *file_name, const uint8_t *existing,
+    uint32_t len);
+/* What a charger status value (0 to 7) means on the charger of the board of this hardware version
+   and internal version: "Not read yet" for 7, "Unknown" for a value its chip does not give or a
+   board whose chip is not known. NULL for a number out of range. It lasts as long as the library */
+const char *shimmer_logandstream_verisense_charger_status_text(uint32_t hardware_major,
+                                                               uint32_t hardware_minor,
+                                                               uint32_t hardware_internal,
+                                                               uint32_t status_value);
+/* major.minor.internal, each unpadded ("2.1.3") */
+const char *shimmer_logandstream_verisense_firmware_version_text(ShimmerVerisenseMessages *messages,
+                                                                 uint32_t major, uint32_t minor,
+                                                                 uint32_t internal);
 
 #ifdef __cplusplus
 }

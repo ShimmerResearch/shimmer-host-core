@@ -112,7 +112,36 @@ public final class Event {
 		/** The base restarted, and routes no slot. */
 		BASE_RESTARTED,
 		/** How a {@link SmartDockProtocol} request ended; see {@link #base}. */
-		BASE_RESULT
+		BASE_RESULT,
+		/**
+		 * How {@link LogAndStreamProtocol#probeEventChannel} or
+		 * {@link LogAndStreamProtocol#setEventStream} ended (C ABI 22); each ends with exactly one. See
+		 * {@link #eventStream}, and {@link #message} for what happened.
+		 */
+		EVENT_STREAM_RESULT,
+		/**
+		 * One record of the event channel, on a link that has opted in
+		 * ({@link LogAndStreamProtocol#setEventStream}): the inputs' state at the opt-in first, then
+		 * every button and TTL edge and every loss. See {@link #eventRecord}, and {@link #message} for
+		 * what it says.
+		 */
+		EVENT_RECORD,
+		/**
+		 * The event channel's status, from the reply to
+		 * {@link LogAndStreamProtocol#readEventChannelStatus}. See {@link #eventChannelStatus}, and
+		 * {@link #message} for a summary.
+		 */
+		EVENT_CHANNEL_STATUS,
+		/**
+		 * How {@link LogAndStreamProtocol#probeAudio} ended; each ends with exactly one. See
+		 * {@link #audioSupport}, and {@link #message} for what happened.
+		 */
+		AUDIO_SUPPORT,
+		/**
+		 * The audio recorder's status, from the reply to {@link LogAndStreamProtocol#readAudioStatus}.
+		 * See {@link #audioStatus}, and {@link #message} for a summary.
+		 */
+		AUDIO_STATUS
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -134,8 +163,9 @@ public final class Event {
 	public final LogAndStreamProtocol.State state;
 	/**
 	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT,
-	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, and FACTORY_TEST_RESULT's
-	 * report; null for others.
+	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, FACTORY_TEST_RESULT's
+	 * report, and the text of EVENT_STREAM_RESULT, EVENT_RECORD, EVENT_CHANNEL_STATUS, AUDIO_SUPPORT
+	 * and AUDIO_STATUS; null for others.
 	 */
 	public final String message;
 	/**
@@ -143,9 +173,12 @@ public final class Event {
 	 * {@link LogAndStreamProtocol#getChannels()} or {@link SdDataFile#getChannels()}; the data-rate
 	 * events' seven figures, as the C
 	 * ABI gives them (see {@link #dataRate}); CONFIGURATION_RESULT's two; BATTERY's three and STATUS's
-	 * nine (see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one (see
-	 * {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; FACTORY_TEST_RESULT's
-	 * five; null for other events.
+	 * eleven (nine before C ABI 22; see {@link #battery} and {@link #status}); REAL_TIME_CLOCK's one
+	 * (see {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; FACTORY_TEST_RESULT's
+	 * five; EVENT_STREAM_RESULT's two, EVENT_RECORD's seven, EVENT_CHANNEL_STATUS's ten,
+	 * AUDIO_SUPPORT's one and AUDIO_STATUS's twelve (see {@link #eventStream}, {@link #eventRecord},
+	 * {@link #eventChannelStatus}, {@link #audioSupport} and {@link #audioStatus}); null for other
+	 * events.
 	 */
 	public final double[] values;
 	/**
@@ -180,6 +213,19 @@ public final class Event {
 	public final ActiveSlot activeSlot;
 	/** BASE_RESULT's; null for others. */
 	public final BaseResult base;
+	/** EVENT_STREAM_RESULT's; null for others. */
+	public final EventStreamResult eventStream;
+	/** EVENT_RECORD's; null for others. */
+	public final EventRecord eventRecord;
+	/** EVENT_CHANNEL_STATUS's; null for others. */
+	public final EventChannelStatus eventChannelStatus;
+	/**
+	 * AUDIO_SUPPORT's: whether the firmware records audio, or null if the probe could not finish (the
+	 * link lost, the protocol failed); null for others.
+	 */
+	public final Boolean audioSupport;
+	/** AUDIO_STATUS's; null for others. */
+	public final AudioStatus audioStatus;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null, null);
@@ -209,6 +255,11 @@ public final class Event {
 		this.occupancy = type == Type.OCCUPANCY ? occupancyOf(values) : null;
 		this.activeSlot = type == Type.ACTIVE_SLOT ? ActiveSlot.of(values) : null;
 		this.base = type == Type.BASE_RESULT ? new BaseResult(values, message) : null;
+		this.eventStream = type == Type.EVENT_STREAM_RESULT ? new EventStreamResult(values, message) : null;
+		this.eventRecord = type == Type.EVENT_RECORD ? new EventRecord(values, message) : null;
+		this.eventChannelStatus = type == Type.EVENT_CHANNEL_STATUS ? new EventChannelStatus(values, message) : null;
+		this.audioSupport = type == Type.AUDIO_SUPPORT && values[0] >= 0 ? Boolean.valueOf(values[0] != 0) : null;
+		this.audioStatus = type == Type.AUDIO_STATUS ? new AudioStatus(values, message) : null;
 	}
 
 	private static boolean[] occupancyOf(double[] values) {

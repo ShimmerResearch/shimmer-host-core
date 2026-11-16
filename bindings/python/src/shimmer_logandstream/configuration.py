@@ -3,10 +3,143 @@
 from __future__ import annotations
 
 import ctypes
+import enum
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from . import _native
+
+if TYPE_CHECKING:
+    from .protocol import LogAndStreamProtocol
+
+
+def audio_mode_records_speech(value: int) -> bool:
+    """Whether a value of configuration byte 233, or of its ``audio_mode`` setting, keeps raw audio
+    (modes 2 and 3, by its bits 0-1). Raw audio records speech: ask the user before writing a mode
+    that keeps it, and everyone near the device needs to know. Raises ValueError for a value that
+    is not a byte."""
+    keeps = _native.lib().shimmer_logandstream_audio_mode_records_speech(value)
+    if keeps < 0:
+        raise ValueError(f"an audio mode is a byte, not {value}")
+    return keeps == 1
+
+
+class ButtonMode(enum.IntEnum):
+    """Configuration byte 232's button mode (bits 0-2, its ``button_mode`` setting): what a press
+    does to logging, and whether every press and release is recorded."""
+
+    LEGACY = _native.BUTTON_MODE_LEGACY
+    """As before: Start Logging On Button Press (byte 217 bit 5) decides."""
+    DISABLED = _native.BUTTON_MODE_DISABLED
+    SINGLE_PRESS = _native.BUTTON_MODE_SINGLE_PRESS
+    """A press starts and stops logging."""
+    DOUBLE_PRESS = _native.BUTTON_MODE_DOUBLE_PRESS
+    """A double press starts and stops logging."""
+    DOUBLE_RECORDED = _native.BUTTON_MODE_DOUBLE_RECORDED
+    """A double press starts and stops logging, and every press is recorded."""
+    RECORDED = _native.BUTTON_MODE_RECORDED
+    """Every press recorded, logging untouched."""
+
+
+class ButtonLogging(enum.IntEnum):
+    """What a press does to logging: one of the two settings byte 232's button mode holds."""
+
+    AS_BEFORE = _native.BUTTON_LOGGING_AS_BEFORE
+    """Start Logging On Button Press (byte 217 bit 5) decides (mode 0)."""
+    NONE = _native.BUTTON_LOGGING_NONE
+    """A press never starts or stops logging (modes 1 and 5)."""
+    SINGLE_PRESS = _native.BUTTON_LOGGING_SINGLE_PRESS
+    """A press starts and stops logging (mode 2)."""
+    DOUBLE_PRESS = _native.BUTTON_LOGGING_DOUBLE_PRESS
+    """A double press starts and stops logging (modes 3 and 4)."""
+
+
+@dataclass(frozen=True)
+class ButtonModeParts:
+    """Byte 232's button mode as the two settings it holds, which a host can show apart: press
+    recording as an enable of its own, and what a press does as a choice."""
+
+    records_presses: bool
+    """Whether every press and release is recorded."""
+    logging: ButtonLogging
+    """What a press does to logging."""
+
+
+@dataclass(frozen=True)
+class ButtonLoggingOption:
+    """One choice of what a press does to logging, with its label (``button_logging_options``)."""
+
+    logging: ButtonLogging
+    label: str
+
+
+def _button_mode_byte(value: int) -> int:
+    """A value of byte 232, as the C ABI takes it; ValueError for one that is not a byte."""
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError(f"a button mode is a byte, not {value}")
+    return value
+
+
+def _button_checked(value: int, result: int) -> int:
+    """A button mode call's answer; ValueError where the library said the value is not a byte."""
+    if result == _native.ERROR_ARGUMENT:
+        raise ValueError(f"a button mode is a byte, not {value}")
+    return result
+
+
+def split_button_mode(value: int) -> ButtonModeParts:
+    """A value of byte 232 (or of its ``button_mode`` setting) as its two parts, read as the
+    firmware reads it, corrected first: a reserved mode, or a byte with bit 7 set, is as before.
+    Raises ValueError for a value that is not a byte."""
+    lib, raw = _native.lib(), _button_mode_byte(value)
+    records = _button_checked(value, lib.shimmer_logandstream_button_mode_records_presses(raw))
+    logging = _button_checked(value, lib.shimmer_logandstream_button_mode_logging(raw))
+    return ButtonModeParts(records == 1, ButtonLogging(logging))
+
+
+def join_button_mode(records_presses: bool, logging: ButtonLogging) -> Optional[ButtonMode]:
+    """The button mode to set for the two parts; None where the firmware has no mode for them
+    together: presses are recorded only with no press or a double press
+    (``can_record_presses_with``). Raises ValueError for a ``logging`` that is not one."""
+    mode = _native.lib().shimmer_logandstream_join_button_mode(1 if records_presses else 0, int(logging))
+    if mode == _native.ERROR_REFUSED:
+        return None
+    if mode < 0:
+        raise ValueError(f"what a press does to logging is a ButtonLogging, not {logging}")
+    return ButtonMode(mode)
+
+
+def can_record_presses_with(logging: ButtonLogging) -> bool:
+    """Whether presses can be recorded while a press does ``logging``: for none and for a double
+    press. Raises ValueError for a ``logging`` that is not one."""
+    can = _native.lib().shimmer_logandstream_can_record_presses_with(int(logging))
+    if can < 0:
+        raise ValueError(f"what a press does to logging is a ButtonLogging, not {logging}")
+    return can == 1
+
+
+def with_press_recording(value: int, user_button_enable: bool) -> int:
+    """A value of byte 232, corrected, with press recording turned on: what a press does moved to
+    the nearest choice that goes with recording (a single press to a double press), and as before
+    to what Start Logging On Button Press (``user_button_enable``, byte 217 bit 5) made of it.
+    Raises ValueError for a value that is not a byte."""
+    raw = _button_mode_byte(value)
+    return _button_checked(
+        value, _native.lib().shimmer_logandstream_with_press_recording(raw, 1 if user_button_enable else 0)
+    )
+
+
+def button_logging_options() -> tuple[ButtonLoggingOption, ...]:
+    """The choices of what a press does to logging, as before first, with their labels, as a
+    setting offers them."""
+    lib = _native.lib()
+    return tuple(
+        ButtonLoggingOption(
+            ButtonLogging(lib.shimmer_logandstream_button_logging_option_value(i)),
+            lib.shimmer_logandstream_button_logging_option_label(i).decode("utf-8"),
+        )
+        for i in range(lib.shimmer_logandstream_button_logging_option_count())
+    )
 
 
 @dataclass(frozen=True)
@@ -45,6 +178,12 @@ class Configuration:
     ``settings`` lists those this device has, with the Java driver's labels, their options and why
     one is read-only, and ``get``, ``set``, ``get_text`` and ``set_text`` read and change them. A
     range change also writes the device's calibration for the new range, as the driver does.
+    The settings of configuration bytes 232 (the event channel's: "button_mode", "log_triggers",
+    "ttl_input") and 233 (a Shimmer3R's "audio_mode" and "sound_level") are offered only where the
+    firmware has the byte: a connected device's where the device had said so when the
+    configuration was taken (``LogAndStreamProtocol.probe_event_channel`` and ``probe_audio``
+    first), and bytes read some other way once the host says so (``set_event_channel``,
+    ``set_audio``).
     Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules:
     ``set_sensor_enabled`` turns off the sensors a change conflicts with, applies each sensor's
     defaults and the expansion power, and returns what else it changed. ``problems`` says what the
@@ -211,6 +350,33 @@ class Configuration:
             lib.shimmer_logandstream_config_problem(c, i).decode("utf-8")
             for i in range(lib.shimmer_logandstream_config_problem_count(c))
         )
+
+    def set_event_channel(self, on: bool) -> None:
+        """Says whether the firmware these bytes are for has the event channel, which brings
+        configuration byte 232's settings in ("button_mode", "log_triggers", "ttl_input") or takes
+        them out: list ``settings`` again after it. For bytes read some other way (this
+        constructor, ``DockProtocol.edit_configuration``); a connected device's have them where the
+        device had said so. Ignored for bytes too short to hold the byte."""
+        self._check(self._lib.shimmer_logandstream_config_set_event_channel(self._config(), 1 if on else 0))
+
+    def set_audio(self, on: bool) -> None:
+        """Says whether the firmware these bytes are for records audio, which brings configuration
+        byte 233's settings in ("audio_mode", "sound_level") or takes them out: list ``settings``
+        again after it. As ``set_event_channel``. Ignored on a Shimmer3, which has no
+        microphone."""
+        self._check(self._lib.shimmer_logandstream_config_set_audio(self._config(), 1 if on else 0))
+
+    def apply_firmware_rules(self, protocol: "LogAndStreamProtocol") -> int:
+        """Makes on these bytes the checks the device ``protocol`` is connected to will make when
+        it takes them, so that what is written is what reads back; returns how many bytes that
+        changed, 0 for none. The TCXO setting is cleared, always; where the device has said it has
+        the event channel, byte 232 is corrected, single touch cleared and Start Logging On Button
+        Press held at the button mode's nearest equivalent (and on an SR48-6-0 board no press
+        recording and no TTL input); where it has said it records audio, byte 233 is corrected.
+        Call it before ``LogAndStreamProtocol.write_configuration``."""
+        changed = self._lib.shimmer_logandstream_config_apply_firmware_rules(protocol._protocol(), self._config())
+        self._check(changed)
+        return changed
 
     def close(self) -> None:
         """Frees the core's configuration. Further calls raise; closing again does nothing."""

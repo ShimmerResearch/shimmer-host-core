@@ -29,7 +29,8 @@ final class RefusedCall extends LogAndStreamException {
 }
 
 /// A change refused, with the core's reason: no such setting or sensor, a read-only setting, a
-/// value it does not take; or a Verisense request or payload it would not build or read.
+/// value it does not take; or a Verisense request or payload it would not build or read; or a file
+/// written beside a data file that it does not read.
 final class Refused extends LogAndStreamException {
   const Refused(this.reason);
   final String reason;

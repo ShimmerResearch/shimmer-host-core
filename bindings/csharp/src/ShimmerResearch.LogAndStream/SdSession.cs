@@ -97,6 +97,19 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Records dropped because the firmware never stamped them, in all the session's files.</summary>
         public long DroppedRecords => Native.shimmer_logandstream_sd_session_dropped_records(Handle);
 
+        /// <summary>
+        /// The header's byte 225 (C ABI 22) of the session's last file whose header was accepted:
+        /// configuration byte 232, the event channel's settings, as the firmware acted on it, raw;
+        /// 0xFF from firmware before the field. Null until a header is read.
+        /// </summary>
+        public int? ButtonLogMode => SdDataFile.HeaderByte(Native.shimmer_logandstream_sd_session_button_log_mode(Handle));
+
+        /// <summary>
+        /// A Shimmer3R header's byte 226 (C ABI 22), of the same file: configuration byte 233, audio
+        /// recording's settings. Null until a header is read, and for a Shimmer3.
+        /// </summary>
+        public int? AudioMode => SdDataFile.HeaderByte(Native.shimmer_logandstream_sd_session_audio_mode(Handle));
+
         /// <summary>The columns of every sample, the same in every file: known from the Initialised event on. Empty before.</summary>
         public IReadOnlyList<Channel> Channels => _channels;
 

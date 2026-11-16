@@ -120,6 +120,69 @@ before LogAndStream v0.5.4, configured by its settings' own commands; and the do
 `enterBootloader(seconds:)`, with `DockRequest` 8 to 10 (`.readClockSetTime`,
 `.writeExpansionBoardId`, `.enterBootloader`).
 
+C ABI 22's event channel and audio recording. No version says whether a firmware has the event
+channel, so a host asks: `probeEventChannel()`, then `eventChannel` (nil until the device has been
+asked); `setEventStream(_:)` opts the link in to its records or out, and `readEventChannelStatus()`
+reads its status. `probeAudio()` asks whether the firmware records audio, then `audio` (nil
+likewise), and `readAudioStatus()` reads the recorder's status. Their events are
+`.eventStreamResult` (`Event.eventStream`, an `EventStreamResult`: `complete`, `enabled`),
+`.eventRecord` (`Event.eventRecord`, an `EventRecord`: `kind`, `flags`, `seq`, `ticks`, `channel`,
+`state`, `dropped`), `.eventChannelStatus` (`Event.eventChannelStatus`), `.audioSupport`
+(`Event.audioSupport`, its `supported` nil where the probe could not finish) and `.audioStatus`
+(`Event.audioStatus`), each with its `message`; and a STATUS now carries the recorder,
+`DeviceStatus.audioRecording` and `audioFault` (nil where the firmware does not say).
+
+`editConfiguration()` offers configuration byte 232's settings (`button_mode`, `log_triggers`,
+`ttl_input`) where the device had said it has the event channel, and byte 233's (`audio_mode`,
+`sound_level`) where it had said it records audio: probe first, then take the configuration again.
+Bytes read some other way get them with `Configuration.setEventChannel(_:)` and `setAudio(_:)`.
+`applyFirmwareRules(of:)` makes on a configuration the checks the connected device's firmware will
+make, so that what is written is what reads back: call it before `writeConfiguration(_:)`.
+`Configuration.audioModeRecordsSpeech(_:)` says whether an `audio_mode` keeps raw audio, which
+records speech: ask the user before writing one.
+
+The files the firmware writes beside a data file: `SdCompanionKind.all` lists their kinds (`events`,
+and `audio` with `.WAV` and `.AFP`), and `sdCompanionPath(_:kind:fileExtension:)` and
+`sdDataPath(forCompanion:)` give the paths either way. `FileRecords.parseEventFile(_:)`,
+`parseAudioWavHeader(_:fileLength:)` and `parseAudioFingerprintFile(_:)` read each into records of
+named fields, its `header` first (a file that does not read throws `LogAndStreamError.refused` with
+why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configuration bytes 232 and
+233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
+Shimmer3).
+
+C ABI 23's Verisense operations, button mode in two parts and host utilities. From READY a
+`VerisenseSession` runs one operation at a time: `readCalibration()`, `writeCalibration(_:)`,
+`max86xxxLedTest(_:)`, `debugCommand(_:arg0:arg1:)` (a `VerisenseDebugCommand`, with its library
+`name`) and `runFactoryTestReport(hardwareMajor:hardwareMinor:hardwareInternal:suite:quietMs:)`
+(given up after `VerisenseSession.reportQuietMs` of quiet by default). Each ends with one
+`.verisenseOperationResult` (`Event.verisenseOperationResult`: a `VerisenseOperation`, the
+`VerisenseDebugCommand` where it is one, `complete`, `message`); before it come
+`.verisenseCalibration` (`Event.verisenseCalibration`: the block count, nil where the bytes do not
+read as a blob, and the bytes), `.verisensePpgLedTestFailed` (`Event.ppgLedTestFailed`: a
+`VerisensePpgLedTestFailure` and whether the board has a MAX86xxx, nil where it is not known; a
+`.ppgComms` failure is a PPG that did not answer, not LEDs that are dead), `.verisenseDebugReply`
+(`Event.verisenseDebugReply`), `.verisensePayloadCrcErrors` (`Event.payloadCrcErrors`, at most
+`VerisenseSession.payloadCrcCheckMost`), `.verisenseFactoryTestReportText` (its `message`) and
+`.verisenseFactoryTestReport` (`Event.verisenseFactoryTestReport`: a `FactoryTestOutcome` and the
+report, for `FactoryTestReport.parseVerisense(_:)`).
+
+`Configuration.splitButtonMode(_:)` reads a value of byte 232's `button_mode` as its two settings, a
+`ButtonModeParts` (`recordsPresses`, and `logging`, a `ButtonLogging`), and
+`joinButtonMode(recordsPresses:logging:)` gives the `ButtonMode` to set, nil where the firmware has
+none for them together (`canRecordPressesWith(_:)`); `withPressRecording(_:userButtonEnable:)` turns
+recording on in a value, and `buttonLoggingOptions()` lists the choices with their labels. A value
+that is not a byte throws `LogAndStreamError.invalidArgument`.
+
+`VerisenseUtilities` is what a host does around a Verisense: `pairingPin(_:)`,
+`defaultPasskeyForId(_:)`, `parseAdvertisedName(_:)` (a `VerisenseAdvertisedName`),
+`buildAdvertisedName(prefix:passkeyId:uniqueId:)`, `macIdFromName(_:)`, `deviceFileTag(_:)`;
+`uploadBinaryFileName`, `calibrationFileName`, `parsedCsvFileName`, `sensorFolderSegments` (with the
+folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the sensor's),
+`applyDuplicateSuffix(_:duplicateIndex:)` and `nextAvailableDuplicateFileName(_:existing:)`; and
+`chargerStatusText` and `firmwareVersionText`. Where the library refuses, they throw
+`LogAndStreamError.refused` with its reason; a number out of its field's range throws
+`LogAndStreamError.invalidArgument`.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
@@ -178,6 +241,9 @@ view yet.
 ## Tests
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
-(`conformance/`) through the binding, each a case of its own, and must reproduce every line;
+(`conformance/`) through the binding, each a case of its own, the file records traces through
+`FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
+reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
+the host utilities' through `VerisenseUtilities`;
 `APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.

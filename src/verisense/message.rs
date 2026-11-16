@@ -153,7 +153,15 @@ pub const fn header(command: Command, property: Property) -> u8 {
 /// firmware is to do.
 pub mod debug_mode {
     pub const FLASH_LOOKUP_TABLE_READ: u8 = 0x01;
+    /// Refused by the firmware (NACK_GENERIC): its handler is disabled.
+    pub const FLASH_LOOKUP_TABLE_ERASE: u8 = 0x02;
     pub const RWC_SCHEDULE_READ: u8 = 0x03;
+    /// Refused by the firmware (NACK_GENERIC): its handler is disabled.
+    pub const ERASE_LONG_TERM_FLASH: u8 = 0x04;
+    /// Refused by the firmware (NACK_GENERIC): it has no handler.
+    pub const ERASE_SHORT_TERM_FLASH_1: u8 = 0x05;
+    /// Refused by the firmware (NACK_GENERIC): it has no handler.
+    pub const ERASE_SHORT_TERM_FLASH_2: u8 = 0x06;
     pub const ERASE_OPERATIONAL_CONFIG: u8 = 0x07;
     pub const ERASE_PRODUCTION_CONFIG: u8 = 0x08;
     pub const CLEAR_PENDING_EVENTS: u8 = 0x09;
@@ -161,12 +169,20 @@ pub mod debug_mode {
     pub const ERASE_FLASH_AND_LOOKUP: u8 = 0x0A;
     /// For the firmware's own testing.
     pub const TRANSFER_LOOP: u8 = 0x0B;
+    /// Fills the flash from a test lookup table, in firmware built with one.
+    pub const LOAD_TEST_LOOKUP_TABLE: u8 = 0x0C;
+    /// Lights one status LED.
+    pub const LED_TEST: u8 = 0x0D;
     pub const MAX86XXX_LED_TEST: u8 = 0x0E;
     /// Answered by the bank indexes of the payloads whose CRC fails
     /// (`payloads::payload_crc_error_bank_indexes`).
     pub const CHECK_PAYLOADS_FOR_CRC_ERRORS: u8 = 0x0F;
     pub const EVENT_LOG: u8 = 0x10;
+    pub const POWER_PROFILER: u8 = 0x11;
     pub const RECORD_BUFFER_DETAILS: u8 = 0x12;
+    pub const SYSTEM_RESET: u8 = 0x13;
+    pub const IC_POWER_CONSUMPTION_TEST: u8 = 0x14;
+    pub const DELETE_ALL_BONDS: u8 = 0x15;
     /// DEBUG_BLE_LINK_PARAMS_READ (firmware v1.04.023 on, BLE only): answered by
     /// `payloads::BleLinkParameters`.
     pub const BLE_LINK_PARAMS_READ: u8 = 0x16;
@@ -303,8 +319,8 @@ pub enum Received {
 ///
 /// A message ends when its length has arrived; the firmware's framing has no timeout. A message
 /// never finished is kept, its bytes taken as its payload, until the host calls `reset`, which it
-/// does as it writes each request: the bytes of a reply it no longer waits for are then dropped,
-/// and the next reply starts clean. The Java instead gives a message up when more than two
+/// does when it gives a reply up (its wait ran out, or the link went) and as the link opens: the
+/// bytes of a reply it no longer waits for are then dropped, and the next reply starts clean. The Java instead gives a message up when more than two
 /// seconds pass between notifications (`VerisenseMessage.isExpired`).
 #[derive(Default)]
 pub struct MessageAssembler {
@@ -316,8 +332,8 @@ impl MessageAssembler {
         MessageAssembler::default()
     }
 
-    /// Drops the bytes of a message not yet finished, if any: called as the host writes a
-    /// request.
+    /// Drops the bytes of a message not yet finished, if any: called when the host gives a reply
+    /// up, and as the link opens.
     pub fn reset(&mut self) {
         self.buffer.clear();
     }
@@ -593,10 +609,228 @@ pub fn write_erase_logged_data() -> Vec<u8> {
     debug_request(debug_mode::ERASE_FLASH_AND_LOOKUP)
 }
 
+/// Reads the calibration blob (CMD_AR_CFG_CALIB, firmware v2.00.004 on,
+/// `calibration::FIRMWARE_WITH_BLOB`): answered by one response holding the whole blob, which the
+/// link carries in as many notifications as it needs and `MessageAssembler` joins. Earlier firmware
+/// NACKs it or lets it go unanswered (verisense-firmware: docs/VERISENSE_CALIBRATION.md, section 7).
+pub fn read_calibration() -> Vec<u8> {
+    request(Command::Read, Property::Calibration, &[])
+}
+
+/// The most blob bytes one write of the calibration carries: the firmware's chunk limit
+/// (asm_calibration.c, AsmCalib_ramWrite), which NACKs a longer one.
+pub const CALIBRATION_CHUNK: usize = 128;
+
+/// The most a calibration blob can be: the firmware's RAM copy of it (asm_calibration.h,
+/// SC_RAM_MAX), past which a chunk is NACKed.
+pub const CALIBRATION_MAX_BYTES: usize = 1280;
+
+/// Writes a calibration blob (`calibration::CalibrationBlob::bytes`), as the requests to make one
+/// after another, each once the device has ACKed the one before: the blob in `CALIBRATION_CHUNK`s
+/// from its start, each request's payload the chunk's offset in the blob (u16, LSB first), then the
+/// chunk (asm_payload_parse.c, CMD_OP_WRITE, CMD_AR_CFG_CALIB). The first chunk carries the blob's
+/// length field, from which the firmware knows its end; it takes the blob, and saves it, once that
+/// many bytes have come, and ACKs every chunk, the last included, or NACKs one it cannot take.
+///
+/// Refused unsent, where the firmware would take it wrongly or NACK it: a blob that does not read
+/// as one (`CalibrationBlob::parse`; a length field that is not its length less 2 would have the
+/// firmware end the write early or never); one in a layout other than
+/// `calibration::FORMAT_VERSION`, which the firmware takes and ACKs but does not load at its next
+/// start, falling back to its defaults (asm_calibration.c, AsmCalib_loadFromStore); or one over
+/// `CALIBRATION_MAX_BYTES`. The firmware's version is the session's to check
+/// (`calibration::firmware_takes_blob_write`).
+pub fn write_calibration(blob: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let parsed = super::calibration::CalibrationBlob::parse(blob)?;
+    if parsed.format_version != super::calibration::FORMAT_VERSION {
+        return Err(format!(
+            "the blob's format version is {}; the firmware loads only version {} at its next \
+             start, and would fall back to its default calibration",
+            parsed.format_version,
+            super::calibration::FORMAT_VERSION
+        ));
+    }
+    if blob.len() > CALIBRATION_MAX_BYTES {
+        return Err(format!(
+            "the firmware holds a calibration blob of at most {} bytes; this is {}",
+            CALIBRATION_MAX_BYTES,
+            blob.len()
+        ));
+    }
+    Ok(blob
+        .chunks(CALIBRATION_CHUNK)
+        .enumerate()
+        .map(|(i, chunk)| {
+            let mut payload = ((i * CALIBRATION_CHUNK) as u16).to_le_bytes().to_vec();
+            payload.extend_from_slice(chunk);
+            request(Command::Write, Property::Calibration, &payload)
+        })
+        .collect())
+}
+
+/// Starts the MAX86xxx PPG LED test, which lights the PPG's LEDs for an operator to see, or stops
+/// it (`start` false), which turns them off: `debug_mode::MAX86XXX_LED_TEST` and 1 or 0
+/// (asm_payload_parse.c, CMD_AR_TEST_CMD). The device ACKs it once the LEDs are set, and NACKs it
+/// (NACK_GENERIC) alike when the MAX86xxx does not answer, when the board has none, and when the
+/// firmware does not know the test (`ppg_led_test`).
+pub fn write_max86xxx_led_test(start: bool) -> Vec<u8> {
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::MAX86XXX_LED_TEST, u8::from(start)],
+    )
+}
+
+// The debug commands the firmware ACKs, or answers with a reply (asm_payload_parse.c,
+// CMD_AR_TEST_CMD, which takes a debug write by its length: 1, 2, 3 or 5 bytes, the mode first).
+
+/// Lights the status LED at `index` and turns the board's others off; 0xFF turns them all off
+/// (`debug_mode::LED_TEST`). ACKed; NACKed on a board without status LEDs. The LEDs by index: on
+/// the dev board and the GSR+ three, on the Pulse+ from SR68-7 (internal 1) two; on other boards
+/// none, though the firmware ACKs it where it has LEDs at all.
+pub fn write_led_test(index: u8) -> Vec<u8> {
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::LED_TEST, index],
+    )
+}
+
+/// Starts the firmware's power-profiler sequence (`debug_mode::POWER_PROFILER`): ACKed, then the
+/// device runs it once the link closes (asm_payload_parse.c sets it; main.c runs it on the
+/// disconnect).
+pub fn write_power_profiler() -> Vec<u8> {
+    debug_request(debug_mode::POWER_PROFILER)
+}
+
+/// Resets the device (`debug_mode::SYSTEM_RESET`): ACKed at once, and the reset made when the link
+/// next closes (AppProcessDisconnect), so the host disconnects to have it.
+pub fn write_system_reset() -> Vec<u8> {
+    debug_request(debug_mode::SYSTEM_RESET)
+}
+
+/// Starts the ICs' power-consumption test (`debug_mode::IC_POWER_CONSUMPTION_TEST`): `loops`
+/// rounds of its stages, each `stage_interval_ms` long, both u16 LSB first. ACKed, then the device
+/// runs it.
+pub fn write_ic_power_consumption_test(loops: u16, stage_interval_ms: u16) -> Vec<u8> {
+    let [l0, l1] = loops.to_le_bytes();
+    let [s0, s1] = stage_interval_ms.to_le_bytes();
+    let payload = [debug_mode::IC_POWER_CONSUMPTION_TEST, l0, l1, s0, s1];
+    request(Command::Write, Property::FwDebug, &payload)
+}
+
+/// Deletes every BLE bonding the device holds (`debug_mode::DELETE_ALL_BONDS`): ACKed, the bonds
+/// deleted once advertising stops; NACKed while a DFU request is pending in the same connection.
+/// Every host bonded to it has to pair again.
+pub fn write_delete_all_bonds() -> Vec<u8> {
+    debug_request(debug_mode::DELETE_ALL_BONDS)
+}
+
+/// Erases the flash lookup table (`debug_mode::FLASH_LOOKUP_TABLE_ERASE`). The firmware refuses it
+/// (NACK_GENERIC), its handler disabled; were it run, the logged data's index would go.
+pub fn write_erase_flash_lookup_table() -> Vec<u8> {
+    debug_request(debug_mode::FLASH_LOOKUP_TABLE_ERASE)
+}
+
+/// Erases the long-term flash (`debug_mode::ERASE_LONG_TERM_FLASH`). The firmware refuses it
+/// (NACK_GENERIC), its handler disabled; were it run, the logged data would go.
+/// `write_erase_logged_data` is the erase the firmware runs.
+pub fn write_erase_long_term_flash() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_LONG_TERM_FLASH)
+}
+
+/// Erases the first short-term flash (`debug_mode::ERASE_SHORT_TERM_FLASH_1`). The firmware has no
+/// handler for it and refuses it (NACK_GENERIC).
+pub fn write_erase_short_term_flash_1() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_SHORT_TERM_FLASH_1)
+}
+
+/// Erases the second short-term flash (`debug_mode::ERASE_SHORT_TERM_FLASH_2`). The firmware has
+/// no handler for it and refuses it (NACK_GENERIC).
+pub fn write_erase_short_term_flash_2() -> Vec<u8> {
+    debug_request(debug_mode::ERASE_SHORT_TERM_FLASH_2)
+}
+
+/// Stops the sensors, **erases all the logged data**, fills the flash from the firmware's test
+/// lookup table, and answers with the lookup table as `read_flash_lookup_table` is answered
+/// (`payloads::MemoryLookupTable`) (`debug_mode::LOAD_TEST_LOOKUP_TABLE`). Only firmware built
+/// with the test table runs it; other firmware refuses it (NACK_GENERIC).
+pub fn write_load_test_lookup_table() -> Vec<u8> {
+    debug_request(debug_mode::LOAD_TEST_LOOKUP_TABLE)
+}
+
+/// Checks every logged payload's CRC (`debug_mode::CHECK_PAYLOADS_FOR_CRC_ERRORS`): answered by an
+/// FW_DEBUG response, no ACK first, holding the bank indexes of those that fail
+/// (`payloads::payload_crc_error_bank_indexes`), none if every one passes.
+pub fn read_payload_crc_errors() -> Vec<u8> {
+    debug_request(debug_mode::CHECK_PAYLOADS_FOR_CRC_ERRORS)
+}
+
+/// Has the device send dummy data as fast as the link takes it for `duration_ms`
+/// (`debug_mode::TRANSFER_LOOP`, u16 LSB first; the firmware runs at most 60000 ms, a longer one
+/// cut to that): ACKed, then the bytes, which are no messages.
+/// The request alone: measuring the link is the host's.
+pub fn write_test_data_transfer_loop(duration_ms: u16) -> Vec<u8> {
+    let [d0, d1] = duration_ms.to_le_bytes();
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::TRANSFER_LOOP, d0, d1],
+    )
+}
+
 /// DFU_MODE, with no payload (asm_payload_parse.c, CMD_AR_DFU_MODE): over BLE the application turns
 /// on its DFU service and ACKs; over USB a unit whose bootloader takes USB DFU ACKs and reboots into
 /// it ~300 ms later, and one whose bootloader does not NACKs (`dfu::usb_dfu_refused`). The update
 /// itself is `dfu`'s.
 pub fn write_dfu_mode() -> Vec<u8> {
     request(Command::Write, Property::DfuMode, &[])
+}
+
+/// The test modes a factory test report is run with (hal_factoryTest.h, test_mode_id_t): TEST_EXIT
+/// stops any test under way, a report being printed included; TEST_REPORT prints the report.
+pub const TEST_MODE_EXIT: u8 = 0x00;
+pub const TEST_MODE_REPORT: u8 = 0xFE;
+
+/// A test mode's write (asm_payload_parse.c, CMD_AR_TEST_MODE): the mode, then the board's
+/// hardware version as the firmware reads it, its major, its minor and its internal (u16, LSB
+/// first).
+fn test_mode(mode: u8, hardware: super::HardwareVersion, hardware_internal: u16) -> Vec<u8> {
+    let [i0, i1] = hardware_internal.to_le_bytes();
+    vec![mode, hardware.major, hardware.minor, i0, i1]
+}
+
+/// Starts the factory test report (test mode 0xFE, VERISENSE_COMMUNICATION_PROTOCOL.md 7.9) with
+/// its suite, `factory_test::FACTORY_TEST_MAIN` to `FACTORY_TEST_LED_STATES` (the firmware's
+/// factory_test_t): the device ACKs it, then prints the report as plain text, which
+/// `factory_test_run` takes from the link and `factory_test_report` reads. It NACKs it while any
+/// sensor is recording or streaming.
+///
+/// The firmware takes the board's hardware version from this write, for the report and after it
+/// (main.c sets the production configuration it holds in RAM from it), so the version to give is
+/// the device's own, as its production configuration reports it. Refused unsent: a suite the
+/// firmware has none of, for which it would print the banners alone.
+pub fn write_factory_test_report(
+    hardware: super::HardwareVersion,
+    hardware_internal: u16,
+    suite: u8,
+) -> Result<Vec<u8>, String> {
+    if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
+        return Err(format!(
+            "the firmware has factory test suites 0 to {}; this is {}",
+            crate::factory_test::FACTORY_TEST_LED_STATES,
+            suite
+        ));
+    }
+    let mut payload = test_mode(TEST_MODE_REPORT, hardware, hardware_internal);
+    payload.push(suite);
+    Ok(request(Command::Write, Property::FwTest, &payload))
+}
+
+/// Stops the test under way, a factory test report being printed included (test mode 0x00,
+/// TEST_EXIT). The firmware acts on it as it is received (isReceivedCommandTestModeStop), since
+/// its main loop is blocked while a report runs, and answers nothing. Harmless when no test is
+/// running.
+pub fn write_test_mode_exit(hardware: super::HardwareVersion, hardware_internal: u16) -> Vec<u8> {
+    let payload = test_mode(TEST_MODE_EXIT, hardware, hardware_internal);
+    request(Command::Write, Property::FwTest, &payload)
 }

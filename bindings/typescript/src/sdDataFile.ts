@@ -73,6 +73,22 @@ export class SdDataFile {
     return this.core.sdDataFileDroppedRecords(this.handle());
   }
 
+  /** The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as
+   * the firmware acted on it for this file, raw (0xFF from firmware before the field); null until
+   * the header is read. */
+  get buttonLogMode(): number | null {
+    const mode = this.core.sdDataFileButtonLogMode(this.handle());
+    return mode < 0 ? null : mode;
+  }
+
+  /** A Shimmer3R's header's byte 226 (C ABI 22): configuration byte 233, audio recording's
+   * settings, as the firmware acted on it for this file, raw; null until the header is read, and
+   * for a Shimmer3. */
+  get audioMode(): number | null {
+    const mode = this.core.sdDataFileAudioMode(this.handle());
+    return mode < 0 ? null : mode;
+  }
+
   /** The columns of every sample, in the order of a SAMPLE's `values`: known from the INITIALISED
    * event on. Empty before. */
   get channels(): readonly Channel[] {

@@ -15,6 +15,7 @@ export const PLOT_PANELS = [
   'ExG',
   'GSR',
   'PPG',
+  'Sound level',
   'Other',
 ] as const;
 export type PlotPanel = (typeof PLOT_PANELS)[number];
@@ -35,6 +36,8 @@ export function plotPanel(name: string): PlotPanel | null {
   if (/^(ExG[12]_CH|Test_CHIP[12]_CH|ECG_|EMG_)/.test(name) && !/_Status\d$/.test(name)) return 'ExG';
   if (name.startsWith('GSR_')) return 'GSR';
   if (/^PPG\d?_A\d+$/.test(name)) return 'PPG';
+  // A panel of its own: a few dB of change would be lost on an axis shared with the battery's percentage.
+  if (name === 'Sound_Level') return 'Sound level';
   return 'Other';
 }
 

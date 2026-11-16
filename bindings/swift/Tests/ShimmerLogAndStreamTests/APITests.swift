@@ -27,11 +27,28 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
     return nil
 }
 
+/// Replays a whole trace into `p`, its queries left out; every event its calls produced, in order.
+func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
+    let queries: Set<String> = [
+        "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
+        "calibrations", "eventchannel", "audio", "firmwarerules",
+    ]
+    var events: [Event] = []
+    for line in try lines(of: trace) {
+        let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard fields[0] == "call", !queries.contains(fields[1]) else { continue }
+        let args: [String] = fields.count > 4 ? Array(fields[4...]) : [""]
+        let out: Output = try call(p, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args)
+        events += out.events
+    }
+    return events
+}
+
 @Suite struct ProtocolTests {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 21)
+        #expect(libraryAbiVersion() == 23)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -152,6 +169,28 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(DockRequest.enterBootloader.rawValue == 10)
     }
 
+    @Test func theEventChannelAndAudioCallsAreFromReadyOnly() throws {
+        let calls: [(String, (LogAndStreamProtocol) throws -> Output)] = [
+            ("probe_event_channel", { try $0.probeEventChannel(monotonicMs: 1010, wallMs: 2010) }),
+            ("set_event_stream", { try $0.setEventStream(true, monotonicMs: 1010, wallMs: 2010) }),
+            ("read_event_channel_status", { try $0.readEventChannelStatus(monotonicMs: 1010, wallMs: 2010) }),
+            ("probe_audio", { try $0.probeAudio(monotonicMs: 1010, wallMs: 2010) }),
+            ("read_audio_status", { try $0.readAudioStatus(monotonicMs: 1010, wallMs: 2010) }),
+        ]
+        for (name, call) in calls {
+            let p = LogAndStreamProtocol()
+            // Neither is known until the device has been asked.
+            #expect(p.eventChannel == nil && p.audio == nil)
+            _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
+            let out = try call(p)
+            #expect(out.writes.isEmpty)
+            #expect(out.events.first?.message == "\(name)() called in state Connecting")
+            #expect(try p.state == .failed)
+            #expect(p.eventChannel == nil && p.audio == nil)
+        }
+        #expect(EventType.eventStreamResult.rawValue == 30 && EventType.audioStatus.rawValue == 34)
+    }
+
     @Test func aHostReadsTheMacAddressAfterTheHandshake() throws {
         let p = LogAndStreamProtocol()
         try handshake(p, from: "bt_version_read.trace", until: "readbtversion")
@@ -176,6 +215,238 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(p.samplingRate == 51.2)
         #expect(p.channelIndex("Timestamp", format: .raw) != nil)
         #expect(p.channelIndex("No such channel") == nil)
+    }
+}
+
+/// The event channel and audio recording (C ABI 22), against the devices the traces script: what
+/// the traces replay as values, read here into the binding's own types.
+@Suite struct EventChannelAndAudioTests {
+    @Test func aProbeAnsweredBringsByte232sSettingsAndItsFirmwaresChecks() throws {
+        let p = LogAndStreamProtocol()
+        try handshake(p, from: "event_channel_probe_answered.trace", until: "eventchannel")
+        #expect(p.eventChannel == nil && p.audio == nil)
+        let before = try #require(p.editConfiguration())
+        let keysBefore: [String] = before.settings.map(\.key)
+        #expect(!keysBefore.contains("button_mode"))
+
+        // The probe is SET_FEATURE with the event stream off; the device acknowledges it.
+        #expect(try p.probeEventChannel(monotonicMs: 3487, wallMs: 1_790_960_002_487).writes
+            == [Data([0xB7, 0x03, 0x00])])
+        let out = try p.receive(Data([0xFF, 0xF4]), monotonicMs: 3507, wallMs: 1_790_960_002_507)
+        #expect(out.events.first?.type == .eventStreamResult)
+        let result: EventStreamResult = try #require(out.events.first?.eventStream)
+        let acknowledged = EventStreamResult(
+            complete: true, enabled: false,
+            message: "event stream off: acknowledged; the firmware has the event channel")
+        #expect(result == acknowledged)
+        #expect(p.eventChannel == true && p.audio == nil)
+
+        // The configuration taken again has byte 232's settings, and not byte 233's.
+        let config = try #require(p.editConfiguration())
+        let keys: [String] = config.settings.map(\.key)
+        #expect(keys.contains("button_mode") && keys.contains("log_triggers") && keys.contains("ttl_input"))
+        #expect(!keys.contains("audio_mode") && !keys.contains("sound_level"))
+
+        // The device's own configuration needs no correcting twice.
+        try config.applyFirmwareRules(of: p)
+        #expect(try config.applyFirmwareRules(of: p) == 0)
+        // Every press recorded and an undock start: a press cannot start logging, so the firmware
+        // holds Start Logging On Button Press off, and the check does it first.
+        try config.set("button_mode", to: 5)
+        try config.set("log_triggers", to: 1)
+        try config.set("button_start", to: 1)
+        #expect(try config.applyFirmwareRules(of: p) == 1)
+        #expect(try config.get("button_start") == 0)
+        #expect(try config.get("button_mode") == 5)
+        #expect(try config.applyFirmwareRules(of: p) == 0)
+    }
+
+    @Test func theEventChannelsRecordsAndStatusAreReadIntoTheirFields() throws {
+        let p = LogAndStreamProtocol()
+        let idle = try replay("event_channel_records_while_idle.trace", into: p)
+        // An opt-in acknowledged says the firmware has the event channel, as a probe does.
+        #expect(p.eventChannel == true)
+        let results: [EventStreamResult] = idle.compactMap { $0.eventStream }
+        #expect(results.count == 1 && results[0].complete && results[0].enabled)
+        let records: [EventRecord] = idle.compactMap { $0.eventRecord }
+        // The inputs' state at the opt-in, then each edge, numbered from it.
+        let expected: [EventRecord] = [
+            EventRecord(kind: 2, flags: 0, seq: 0, ticks: 1000, channel: 255, state: 0, dropped: 0, message: "Initial state"),
+            EventRecord(kind: 1, flags: 0, seq: 1, ticks: 5000, channel: 0, state: 1, dropped: 0, message: "Button pressed"),
+            EventRecord(kind: 1, flags: 0, seq: 2, ticks: 6000, channel: 0, state: 0, dropped: 0, message: "Button released"),
+            EventRecord(kind: 1, flags: 0, seq: 3, ticks: 7000, channel: 0, state: 1, dropped: 0, message: "Button pressed"),
+        ]
+        #expect(records == expected)
+
+        let statusRead = try replay("event_channel_status_read.trace", into: LogAndStreamProtocol())
+        let status: [EventChannelStatus] = statusRead.compactMap { $0.eventChannelStatus }
+        let summary: String =
+            "inputs 0x03, streaming, TTL armed, state 0x01, next seq 4, 0 dropped this session, 2 lost on the link"
+        let expectedStatus = EventChannelStatus(
+            inputsEnabled: 3, streaming: true, fileOpen: false, fileError: false, ttlArmed: true,
+            ttlThrottled: false, state: 1, nextSeq: 4, sessionDropped: 0, linkLost: 2, message: summary)
+        #expect(status == [expectedStatus])
+        // Before the probe the status is not sent, and a DISCARDED says so.
+        let discarded: [String?] = statusRead.filter { $0.type == .discarded }.map(\.message)
+        let notSent: String = "read_event_channel_status() not sent; "
+            + "the device has not said whether it has the event channel (probe_event_channel)"
+        #expect(discarded == [notSent])
+
+        // A probe refused: the firmware has none.
+        let refused = LogAndStreamProtocol()
+        let nack: [EventStreamResult] = try replay("event_channel_probe_refused.trace", into: refused)
+            .compactMap { $0.eventStream }
+        let refusal = EventStreamResult(
+            complete: false, enabled: false,
+            message: "event stream off: refused (NACK); the firmware has no event channel")
+        #expect(nack == [refusal])
+        #expect(refused.eventChannel == false)
+    }
+
+    @Test func theAudioProbeAndTheRecordersStatusAreReadIntoTheirFields() throws {
+        let p = LogAndStreamProtocol()
+        let events = try replay("audio_status_read.trace", into: p)
+        #expect(p.audio == true && p.eventChannel == nil)
+        let support: [AudioSupport] = events.compactMap { $0.audioSupport }
+        let answered = AudioSupport(
+            supported: true, message: "audio recording: answered GET_AUDIO_STATUS; the firmware records audio")
+        #expect(support == [answered])
+        let status: [AudioStatus] = events.compactMap { $0.audioStatus }
+        let summary: String = "mode 2, Recording, fault: The card fell behind; silence was written, 240 s, "
+            + "65536 silence samples, 140 escape drains, 0 write errors, 270 ADF errors (266 saturation), "
+            + "59 chunks, 3 skipped"
+        let recording = AudioStatus(
+            version: 1, mode: 2, state: 2, fault: 4, seconds: 240, silenceSamples: 65536, escapeDrains: 140,
+            writeErrors: 0, adfErrors: 270, adfSaturation: 266, fingerprintChunks: 59,
+            fingerprintChunksSkipped: 3, message: summary)
+        #expect(status == [recording])
+
+        // Silence for a second says no, and leaves the link READY.
+        let silent = LogAndStreamProtocol()
+        let no: [AudioSupport] = try replay("audio_probe_unanswered.trace", into: silent).compactMap { $0.audioSupport }
+        #expect(no.count == 1 && no[0].supported == false)
+        #expect(silent.audio == false)
+        #expect(try silent.state == .ready)
+
+        // A probe the link's loss ended did not finish: neither yes nor no.
+        let lost = LogAndStreamProtocol()
+        let unfinished: [AudioSupport] = try replay("audio_probe_link_lost.trace", into: lost)
+            .compactMap { $0.audioSupport }
+        let notFinished = AudioSupport(supported: nil, message: "audio recording: not finished; the link was lost")
+        #expect(unfinished == [notFinished])
+        #expect(lost.audio == nil)
+    }
+
+    @Test func theStatusCarriesTheAudioRecorder() throws {
+        let pushed: [DeviceStatus] = try replay("audio_status_pushed_with_its_bits.trace", into: LogAndStreamProtocol())
+            .compactMap { $0.status }
+        // The handshake's, one pushed with audio recording set, one pushed with audio fault and USB
+        // set, and one read with neither.
+        #expect(pushed.map(\.audioRecording) == [false, true, false, false])
+        #expect(pushed.map(\.audioFault) == [false, false, true, false])
+        #expect(pushed.map(\.usbPluggedIn) == [false, false, true, false])
+        #expect(pushed.map(\.sdLogging) == [false, true, false, false])
+
+        // A Shimmer3 sends one status byte: the firmware does not say.
+        let shimmer3: [DeviceStatus] = try replay("status_read_shimmer3.trace", into: LogAndStreamProtocol())
+            .compactMap { $0.status }
+        #expect(shimmer3.count == 2)
+        #expect(shimmer3.allSatisfy { $0.audioRecording == nil && $0.audioFault == nil && $0.usbPluggedIn == nil })
+    }
+}
+
+/// The files written beside a data file (C ABI 22): their kinds and paths, and their records.
+@Suite struct CompanionFileTests {
+    @Test func theKindsOfFileWrittenBesideADataFile() {
+        let kinds: [SdCompanionKind] = [
+            SdCompanionKind(index: 0, name: "events", extensions: []),
+            SdCompanionKind(index: 1, name: "audio", extensions: [".WAV", ".AFP"]),
+        ]
+        #expect(SdCompanionKind.all == kinds)
+    }
+
+    @Test func aDataPathAndItsCompanionsEitherWay() {
+        // The paths need no device: a protocol before any link gives them.
+        let p = LogAndStreamProtocol()
+        let file = "data/T_1/S-000/001"
+        #expect(p.sdCompanionPath(file, kind: 0) == "events/T_1/S-000/001")
+        #expect(p.sdCompanionPath(file, kind: 1, fileExtension: 0) == "audio/T_1/S-000/001.WAV")
+        #expect(p.sdCompanionPath(file, kind: 1, fileExtension: 1) == "audio/T_1/S-000/001.AFP")
+        #expect(p.sdCompanionPath("data/T_1/S-000", kind: 0) == "events/T_1/S-000")
+        #expect(p.sdCompanionPath("data/T_1/S-000", kind: 1) == "audio/T_1/S-000")
+        // An extension the kind has not, a kind there is not, a path outside data/.
+        #expect(p.sdCompanionPath(file, kind: 0, fileExtension: 0) == nil)
+        #expect(p.sdCompanionPath(file, kind: 1, fileExtension: 2) == nil)
+        #expect(p.sdCompanionPath(file, kind: 2) == nil)
+        #expect(p.sdCompanionPath(file, kind: -1) == nil)
+        #expect(p.sdCompanionPath("events/T_1/S-000/001", kind: 0) == nil)
+
+        #expect(p.sdDataPath(forCompanion: "audio/T_1/S-000/001.AFP") == file)
+        #expect(p.sdDataPath(forCompanion: "AUDIO/T_1/S-000/001.afp") == file)
+        #expect(p.sdDataPath(forCompanion: "events/T_1/S-000/001") == file)
+        #expect(p.sdDataPath(forCompanion: "audio/T_1/S-000") == "data/T_1/S-000")
+        #expect(p.sdDataPath(forCompanion: file) == nil)
+    }
+
+    @Test func aFileThatDoesNotReadIsRefusedWithWhy() {
+        #expect(throws: LogAndStreamError.refused("too short to be an event file")) {
+            _ = try FileRecords.parseEventFile(Data())
+        }
+        #expect(throws: LogAndStreamError.refused("an audio WAV's header is 512 bytes; got 2")) {
+            _ = try FileRecords.parseAudioWavHeader(Data([0x52, 0x49]))
+        }
+        #expect(throws: LogAndStreamError.refused("too short to be a fingerprint file")) {
+            _ = try FileRecords.parseAudioFingerprintFile(Data())
+        }
+    }
+
+    @Test func anEventFilesHeaderAndItsRecords() throws {
+        // A header (SEVT, version 1, a 64-byte header, 16-byte records, a Shimmer3R) and one
+        // record, the file's last.
+        var file = Data([0x53, 0x45, 0x56, 0x54, 0x01, 0x40, 0x10, 0x0A]) + Data(count: 72)
+        file[64] = 3
+        file[65] = 0x80
+        file[76] = 0xFF
+        let events = try FileRecords.parseEventFile(file)
+        #expect(events.records.count == 2)
+        #expect(events.header.number("header_length") == 64 && events.header.number("record_length") == 16)
+        #expect(events.header.number("hardware_version") == 10 && events.header.number("complete") == 1)
+        let last = events.records[1]
+        #expect(last.number("kind") == 3 && last.number("flags") == 0x80 && last.number("channel") == 255)
+        #expect(last.text("describe") == "End of file")
+        // A number is not text, nor text a number, and a field the record has not is not there.
+        #expect(last.number("describe") == nil && last.text("kind") == nil && last.number("no_such_field") == nil)
+    }
+
+    @Test func aWavCutShortHasItsSampleCountFromTheFilesLength() throws {
+        // The trace's WAV that was cut short, which it reads with the file's length: 1000 samples
+        // and a byte over.
+        let calls: [[String]] = try lines(of: "file_records_audio_wav_headers.trace")
+            .filter { $0.hasPrefix("call\taudiowav\t") }
+            .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+        let cutShort = try #require(calls.first { $0[2] == "2513" })
+        let wavHeader = bytes(hex: cutShort[3])
+        #expect(wavHeader.count == 512)
+        let alone = try FileRecords.parseAudioWavHeader(wavHeader)
+        #expect(alone.records.count == 1)
+        #expect(alone.header.number("closed") == 0 && alone.header.number("samples") == nil)
+        #expect(alone.header.text("mac") == "CF9B9E3615BC" && alone.header.number("mode") == 3)
+        let withLength = try FileRecords.parseAudioWavHeader(wavHeader, fileLength: 2513)
+        #expect(withLength.header.number("samples") == 1000)
+        // Exactly its header: no samples.
+        #expect(try FileRecords.parseAudioWavHeader(wavHeader, fileLength: 512).header.number("samples") == 0)
+    }
+
+    @Test func aFingerprintFilesChunksAndLandmarks() throws {
+        let line = try #require(try lines(of: "file_records_audio_fingerprint_files.trace")
+            .first { $0.hasPrefix("call\taudiofingerprint\t") })
+        let file = try FileRecords.parseAudioFingerprintFile(bytes(hex: String(line.split(separator: "\t")[2])))
+        #expect(file.header.number("chunks") == 2 && file.header.number("chunks_skipped") == 1)
+        #expect(file.header.number("last_chunk_truncated") == 0)
+        let kinds: [String?] = file.records.dropFirst().map { $0.text("kind") }
+        #expect(kinds == ["CHUNK", "LANDMARK", "LANDMARK", "CHUNK", "LANDMARK"])
+        #expect(file.records[1].number("start_ticks") == 100_000 && file.records[1].number("records") == 2)
+        #expect(file.records[2].number("hash") == 336_592_899)
     }
 }
 
@@ -241,6 +512,76 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(copy.samplingRate == 51.2)
         #expect(throws: LogAndStreamError.self) { try Configuration(Data([1, 2, 3]), device: identity) }
     }
+
+    @Test func bytes232And233sSettingsComeInWhereTheHostSaysTheFirmwareHasThem() throws {
+        // This device was never asked, so its configuration has neither byte's settings; nor have
+        // the same bytes read some other way, until the host says so.
+        let wanted: [String] = ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]
+        let listed = { (c: Configuration) -> [String] in c.settings.map(\.key).filter { wanted.contains($0) } }
+        let identity = try #require(p.deviceIdentity)
+        let other = try Configuration(held, device: identity)
+        let both: [Configuration] = [config, other]
+        for c in both {
+            let plain = c.settings.count
+            #expect(listed(c).isEmpty)
+            try c.setEventChannel(true)
+            #expect(listed(c) == ["button_mode", "log_triggers", "ttl_input"])
+            try c.setAudio(true)
+            #expect(listed(c) == wanted)
+            #expect(c.settings.count == plain + 5, "and nothing else changed")
+            try c.setEventChannel(false)
+            try c.setAudio(false)
+            #expect(listed(c).isEmpty && c.settings.count == plain)
+            #expect(c.bytes == held)
+        }
+    }
+
+    @Test func aProtocolThatHasReadNoDeviceMakesOnlyTheTcxosCheck() throws {
+        let fresh = LogAndStreamProtocol()
+        #expect(try config.applyFirmwareRules(of: fresh) == 0)
+        #expect(config.bytes == held)
+        // The TCXO setting (byte 218, bit 4) is cleared, always.
+        var changed = held
+        changed[218] |= 0x10
+        let identity = try #require(p.deviceIdentity)
+        let tcxo = try Configuration(changed, device: identity)
+        #expect(try tcxo.applyFirmwareRules(of: fresh) == 1)
+        #expect(tcxo.bytes == held)
+    }
+
+    @Test func theAudioModesThatKeepRawAudioRecordSpeech() {
+        // Modes 2 and 3, by the value's bits 0-1, whatever else the byte holds; not a value that
+        // is no byte.
+        let values: [Int] = [0, 1, 2, 3, 0xFE, 0xFD, 255, 256, -1]
+        let speech: [Bool] = values.map { Configuration.audioModeRecordsSpeech($0) }
+        #expect(speech == [false, false, true, true, true, false, true, false, false])
+    }
+}
+
+/// The button mode in two parts (C ABI 23): what the button mode trace replays as codes, read here
+/// into the binding's own types; and a value that is not a byte, which no trace holds.
+@Suite struct ButtonModeTests {
+    @Test func aModeSplitsIntoItsPartsAndJoinsWhereTheFirmwareHasAModeForThem() throws {
+        #expect(try Configuration.splitButtonMode(4) == ButtonModeParts(recordsPresses: true, logging: .doublePress))
+        #expect(try Configuration.splitButtonMode(0x86) == ButtonModeParts(recordsPresses: false, logging: .asBefore))
+        #expect(Configuration.joinButtonMode(recordsPresses: true, logging: .doublePress) == .doubleRecorded)
+        #expect(Configuration.joinButtonMode(recordsPresses: true, logging: .singlePress) == nil)
+        #expect(ButtonLogging.allCases.filter { Configuration.canRecordPressesWith($0) } == [ButtonLogging.none, .doublePress])
+        // A single press moves to a double press, to record presses with.
+        #expect(try Configuration.withPressRecording(2, userButtonEnable: false) == 4)
+        let options = Configuration.buttonLoggingOptions()
+        #expect(options.map(\.logging) == ButtonLogging.allCases)
+        #expect(options.map(\.label) == ["As before (Start Logging On Button Press decides)", "No", "Single press", "Double press"])
+    }
+
+    @Test func aValueThatIsNotAByteIsAnArgumentError() {
+        #expect(throws: LogAndStreamError.invalidArgument("256 is not a byte, as a value of configuration byte 232 is")) {
+            _ = try Configuration.splitButtonMode(256)
+        }
+        #expect(throws: LogAndStreamError.invalidArgument("-1 is not a byte, as a value of configuration byte 232 is")) {
+            _ = try Configuration.withPressRecording(-1, userButtonEnable: true)
+        }
+    }
 }
 
 /// SdDataFile as a host uses it: a whole recording read from a file, and a file it does not read.
@@ -293,6 +634,28 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         }
         #expect(try f.receive(data).isEmpty, "nothing more is read after the error")
         #expect(f.channels.isEmpty)
+    }
+
+    @Test func anSdHeadersButtonLogModeAndAudioMode() throws {
+        // The header's bytes 225 and 226, from a file's reader and from a session's: nil before the
+        // header is read, and byte 226 only from a Shimmer3R. Both files are from firmware before
+        // the fields, which leaves 0xFF.
+        let files: [(String, Bool)] = [("shimmer3r_bmp390_gsr.bin", true), ("shimmer3_gsr_ppg.bin", false)]
+        for (name, shimmer3r) in files {
+            let data = try Data(contentsOf: sd.appendingPathComponent(name))
+            let f = SdDataFile()
+            let s = SdSession()
+            #expect(f.buttonLogMode == nil && f.audioMode == nil)
+            #expect(s.buttonLogMode == nil && s.audioMode == nil)
+            _ = try f.receive(data)
+            _ = try s.startFile("000")
+            _ = try s.receive(data)
+            let audioMode: Int? = shimmer3r ? Int(data[226]) : nil
+            #expect(f.buttonLogMode == Int(data[225]) && f.buttonLogMode == 255)
+            #expect(f.audioMode == audioMode)
+            #expect(s.buttonLogMode == 255 && s.audioMode == audioMode)
+            #expect(shimmer3r ? audioMode == 255 : audioMode == nil)
+        }
     }
 }
 
@@ -402,6 +765,42 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         try r.cancel()
         #expect(try r.failed(.linkLost) == .cancelled)
     }
+
+    @Test func anOperationsNumbersOutOfRangeAreArgumentErrorsThatLeaveTheSessionAsItWas() throws {
+        let s = VerisenseSession()
+        #expect(throws: LogAndStreamError.invalidArgument("led_test's arguments 256 and 0 are out of their range")) {
+            _ = try s.debugCommand(.ledTest, arg0: 256)
+        }
+        for (arg0, arg1) in [(65536, 0), (0, 65536), (-1, 0)] {
+            #expect(throws: LogAndStreamError.self) {
+                _ = try s.debugCommand(.icPowerConsumptionTest, arg0: arg0, arg1: arg1)
+            }
+        }
+        for (major, minor, version, suite) in [(256, 9, 0, 0), (68, 256, 0, 0), (68, 9, 65536, 0), (68, 9, 0, 256)] {
+            #expect(throws: LogAndStreamError.self) {
+                _ = try s.runFactoryTestReport(
+                    hardwareMajor: major, hardwareMinor: minor, hardwareInternal: version, suite: suite)
+            }
+        }
+        #expect(try s.state == .disconnected)
+        #expect(s.nextDeadline == nil)
+        // Before the bootstrap an operation is out of place: the session fails, as for any call.
+        let out = try s.readCalibration(monotonicMs: 1000)
+        #expect(out.events.first { $0.type == .error }?.verisenseCause == .refused)
+        #expect(try s.state == .failed)
+    }
+
+    @Test func theConstantsAreTheFirmwaresAndTheLibrarys() {
+        #expect(VerisenseSession.payloadCrcCheckMost == 4)
+        #expect(VerisenseSession.reportQuietMs == 120_000)
+        #expect(VerisenseSession.reportQuietMinMs == 1000)
+        #expect(VerisenseDebugCommand.ledTest.name == "led_test" && VerisenseDebugCommand.ledTest.rawValue == 0x0D)
+        #expect(VerisensePpgLedTestFailure.ppgComms.name == "ppg-comms")
+        #expect(VerisenseOperation.allCases.map(\.name) == [
+            "read_calibration", "write_calibration", "start_ppg_led_test", "stop_ppg_led_test", "debug_command",
+            "factory_test_report",
+        ])
+    }
 }
 
 @Suite struct VerisenseDfuTests {
@@ -468,5 +867,54 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
         #expect(VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 4))
         #expect(!VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 3))
         #expect(VerisenseCalibration.crc(Data("123456789".utf8)) == 0x29B1)
+    }
+}
+
+/// A host's Verisense utilities (C ABI 23): what the vectors do not cover, a refusal's message the
+/// library's and a number out of its field's range the binding's argument error.
+@Suite struct VerisenseUtilitiesTests {
+    @Test func aRefusalSaysTheLibrarysReason() {
+        #expect(throws: LogAndStreamError.refused("the ID \"2107150\" is not a Verisense ID: at least 8 hex digits")) {
+            _ = try VerisenseUtilities.pairingPin("2107150")
+        }
+        #expect(throws: LogAndStreamError.refused("a duplicate's index is 2 or more, not 1")) {
+            _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: 1)
+        }
+    }
+
+    @Test func aNumberOutOfItsFieldsRangeIsAnArgumentError() {
+        #expect(throws: LogAndStreamError.invalidArgument("a first payload index is 0 to 65535, not 65536")) {
+            _ = try VerisenseUtilities.uploadBinaryFileName(uploadTimeMs: 0, firstPayloadIndex: 65536)
+        }
+        #expect(throws: LogAndStreamError.invalidArgument("a calibration's CRC is 0 to 65535, not -1")) {
+            _ = try VerisenseUtilities.calibrationFileName(readTimeMs: 0, calibrationCrc: -1)
+        }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 256, minor: 0, internal: 0) }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 0, minor: 0, internal: 65536) }
+        #expect(throws: LogAndStreamError.self) {
+            _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 0, statusValue: 256)
+        }
+        #expect(throws: LogAndStreamError.self) {
+            _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 65536, statusValue: 2)
+        }
+        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: -2) }
+    }
+
+    @Test func theNamesAlreadyThereAreEachTheirOwn() throws {
+        #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv"]) == "a (2).csv")
+        #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: []) == "a.csv")
+        #expect(throws: LogAndStreamError.invalidArgument("\"a.csv\0b\" holds a NUL, which no file name does")) {
+            _ = try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv\0b"])
+        }
+    }
+
+    @Test func anAdvertisedNameSplitsAndIsBuiltAgain() {
+        let name = VerisenseUtilities.parseAdvertisedName("My-Trial-00-21071503ABCD")
+        #expect(name == VerisenseAdvertisedName(prefix: "My-Trial", passkeyId: "00", uniqueId: "21071503ABCD"))
+        #expect(VerisenseUtilities.parseAdvertisedName("Verisense-2107150342A9") == nil)
+        #expect(VerisenseUtilities.buildAdvertisedName(prefix: "My-Trial", passkeyId: "00", uniqueId: "21071503ABCD")
+            == "My-Trial-00-21071503ABCD")
+        #expect(VerisenseUtilities.defaultPasskeyForId("01") == "123456")
+        #expect(VerisenseUtilities.defaultPasskeyForId("00") == nil)
     }
 }

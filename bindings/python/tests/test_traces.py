@@ -1,10 +1,11 @@
 """Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 Python binding: each call made through LogAndStreamProtocol, or for an SD trace through SdDataFile,
 a module update's through If820Update, a dock's through DockProtocol, a base's through
-SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through SdSession and
-a factory report's through FactoryTestReport, a Verisense session's through VerisenseSession and
-VerisenseConnectRetry, and a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, and what
-it produced
+SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through SdSession,
+a factory report's through FactoryTestReport and a file records trace's through FileRecords, a
+Verisense session's through VerisenseSession (its operations among it) and
+VerisenseConnectRetry, a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, and a
+button mode trace's through split_button_mode and its kin, and what it produced
 written back in the trace's form, must be the trace's lines exactly. Values
 are compared as their IEEE bits."""
 
@@ -17,8 +18,12 @@ from pathlib import Path
 import pytest
 
 from shimmer_logandstream import (
+    ButtonLogging,
+    ButtonMode,
+    Configuration,
     DockProtocol,
     FactoryTestReport,
+    FileRecords,
     If820Update,
     EventType,
     Format,
@@ -33,11 +38,18 @@ from shimmer_logandstream import (
     SdSession,
     VerisenseCause,
     VerisenseConnectRetry,
+    VerisenseDebugCommand,
     VerisenseDfu,
     VerisenseDfuAttempts,
     VerisenseDfuOutcome,
     VerisenseEventType,
+    VerisenseOperation,
     VerisenseSession,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    split_button_mode,
+    with_press_recording,
 )
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
@@ -48,8 +60,10 @@ DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
 SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1"
 SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
 FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1"
+FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1"
 VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1"
 VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1"
+BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -60,6 +74,23 @@ def calibration(values: str) -> tuple[list[float], list[float], list[float]]:
     """A writecalibration call's 15 values, from their IEEE bits: offset, sensitivity, alignment."""
     v = [struct.unpack(">d", bytes.fromhex(b))[0] for b in values.split(" ")]
     return v[0:3], v[3:6], v[6:15]
+
+
+def typed_values(result) -> list[float]:
+    """A typed result's numbers as the C ABI's values again, None as -1, so that its reading of the
+    values is checked too."""
+    return [-1.0 if v is None else float(v) for v in astuple(result) if not isinstance(v, str)]
+
+
+# The event channel's and audio recording's events (C ABI 22): the trace's name for each, and the
+# typed result its values are written from.
+EVENT_CHANNEL_EVENTS = {
+    EventType.EVENT_STREAM_RESULT: ("eventstream", lambda e: e.event_stream),
+    EventType.EVENT_RECORD: ("eventrecord", lambda e: e.event_record),
+    EventType.EVENT_CHANNEL_STATUS: ("eventstatus", lambda e: e.event_channel_status),
+    EventType.AUDIO_SUPPORT: ("audiosupport", lambda e: e.audio_support),
+    EventType.AUDIO_STATUS: ("audiostatus", lambda e: e.audio_status),
+}
 
 
 def trace_lines(out, p: LogAndStreamProtocol) -> list[str]:
@@ -90,9 +121,14 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\trateresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         elif e.type is EventType.CONFIGURATION_RESULT:
             lines.append(f"event\tconfigresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
-        elif e.type in (EventType.BATTERY, EventType.STATUS):
-            name = e.type.name.lower()
-            lines.append(f"event\t{name}\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.BATTERY:
+            lines.append(f"event\tbattery\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
+        elif e.type is EventType.STATUS:
+            # From the typed status: its eleven flags, the audio two among them, None where -1.
+            lines.append(f"event\tstatus\t{' '.join(bits(v) for v in typed_values(e.status))}\t{e.message}")
+        elif e.type in EVENT_CHANNEL_EVENTS:
+            name, typed = EVENT_CHANNEL_EVENTS[e.type]
+            lines.append(f"event\t{name}\t{' '.join(bits(v) for v in typed_values(typed(e)))}\t{e.message}")
         elif e.type is EventType.REAL_TIME_CLOCK:
             lines.append(f"event\tclock\t{' '.join(bits(v) for v in e.values)}")
         elif e.type is EventType.LOGGING_RESULT:
@@ -152,6 +188,11 @@ CALLS = {
         int(offset), bytes.fromhex(data), m, w
     ),
     "configure": lambda p, m, w, data: p.configure(bytes.fromhex(data), m, w),
+    "probeevents": lambda p, m, w, arg: p.probe_event_channel(m, w),
+    "eventstream": lambda p, m, w, enabled: p.set_event_stream(enabled == "1", m, w),
+    "readeventstatus": lambda p, m, w, arg: p.read_event_channel_status(m, w),
+    "probeaudio": lambda p, m, w, arg: p.probe_audio(m, w),
+    "readaudiostatus": lambda p, m, w, arg: p.read_audio_status(m, w),
     "sdfreespace": lambda p, m, w, arg: p.sd_free_space(m, w),
     "sdlist": lambda p, m, w, start, path: p.sd_list_directory(path, int(start), m, w),
     "sdinfo": lambda p, m, w, path: p.sd_file_info(path, m, w),
@@ -172,12 +213,43 @@ CALLS = {
     "crc": lambda p, m, w, arg: Output([], []),
     "memoryread": lambda p, m, w, arg: Output([], []),
     "olderconfig": lambda p, m, w, arg: Output([], []),
+    "eventchannel": lambda p, m, w, arg: Output([], []),
+    "audio": lambda p, m, w, arg: Output([], []),
+    "firmwarerules": lambda p, m, w, data: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
     "readstatus": lambda p, m, w, arg: p.read_status(m, w),
     "linklost": lambda p, m, w, arg: p.link_lost(arg, m, w),
 }
+
+
+def answer(known) -> int:
+    """A query's yes, no or not known yet, as the C ABI gives it: 1, 0 or -1."""
+    return -1 if known is None else int(known)
+
+
+def firmware_rules_line(p: LogAndStreamProtocol, data: bytes) -> str:
+    """A firmwarerules call's answer: a configuration of the trace's bytes for the connected
+    device, the firmware's checks made on it, and its bytes afterwards; none where the bytes make
+    no configuration."""
+    d = p.device_identity
+    try:
+        c = Configuration(
+            data,
+            d.hardware_version,
+            d.firmware_major,
+            d.firmware_minor,
+            d.firmware_internal,
+            d.expansion_board_id,
+            d.expansion_board_revision,
+            d.expansion_board_special,
+        )
+    except ValueError:
+        return "firmwarerules\tnone"
+    with c:
+        changed = c.apply_firmware_rules(p)
+        return f"firmwarerules\t{changed}\t{c.bytes.hex()}"
 
 
 @pytest.mark.parametrize("trace", sorted(TRACES.glob("*.trace")), ids=lambda t: t.stem)
@@ -201,11 +273,17 @@ def test_replays_identically(trace: Path) -> None:
     if lines[0] == FACTORY_REPORT_HEADER:
         replay_factory_report(lines)
         return
+    if lines[0] == FILE_RECORDS_HEADER:
+        replay_file_records(lines)
+        return
     if lines[0] == VERISENSE_SESSION_HEADER:
         replay_verisense_session(lines)
         return
     if lines[0] == VERISENSE_DFU_HEADER:
         replay_verisense_dfu(lines)
+        return
+    if lines[0] == BUTTON_MODE_HEADER:
+        replay_button_mode(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -242,6 +320,12 @@ def test_replays_identically(trace: Path) -> None:
                 got.append("olderconfig\tnone" if c is None else f"olderconfig\t{c.bytes.hex()}")
                 if c is not None:
                     c.close()
+            if fields[1] == "eventchannel":
+                got.append(f"eventchannel\t{answer(p.event_channel)}")
+            if fields[1] == "audio":
+                got.append(f"audio\t{answer(p.audio)}")
+            if fields[1] == "firmwarerules":
+                got.append(firmware_rules_line(p, bytes.fromhex(args[0])))
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":
@@ -403,6 +487,36 @@ def replay_factory_report(lines: list[str]) -> None:
         i = end
 
 
+def replay_file_records(lines: list[str]) -> None:
+    """A file records trace through FileRecords' three readers: each record, the header first; a
+    file that does not read raises ValueError, written back as the trace's refused line."""
+    i = 1
+    while i < len(lines):
+        fields = lines[i].split("\t")
+        assert fields[0] == "call", f"line {i + 1}"
+        op, args = fields[1], fields[2:] + [""]
+        try:
+            if op == "eventfile":
+                r = FileRecords.parse_event_file(bytes.fromhex(args[0]))
+            elif op == "audiowav":
+                # The file's length first: 0 where the host does not know it.
+                r = FileRecords.parse_audio_wav_header(bytes.fromhex(args[1]), int(args[0]) or None)
+            elif op == "audiofingerprint":
+                r = FileRecords.parse_audio_fingerprint_file(bytes.fromhex(args[0]))
+            else:
+                raise AssertionError(f"line {i + 1}: unknown call {op}")
+            got = ["record\t0", *record_lines(r.header)]
+            for n, record in enumerate(r.records, 1):
+                got += [f"record\t{n}", *record_lines(record)]
+        except ValueError as e:
+            got = [f"refused\t{e}"]
+        end = i + 1
+        while end < len(lines) and not lines[end].startswith("call\t"):
+            end += 1
+        assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+        i = end
+
+
 CAUSES = {"timeout": VerisenseCause.TIMEOUT, "linklost": VerisenseCause.LINK_LOST,
           "unexpectedreply": VerisenseCause.UNEXPECTED_REPLY, "refused": VerisenseCause.REFUSED}
 CAUSE_NAMES = {v: k for k, v in CAUSES.items()}
@@ -432,11 +546,50 @@ def verisense_lines(out, s: VerisenseSession) -> list[str]:
             lines.append(f"event\tsyncresult\t{int(e.complete)}\t{e.payloads}\t{e.message}")
         elif t is VerisenseEventType.DISCARDED:
             lines.append(f"event\tdiscarded\t{e.message}")
-        else:
+        elif t is VerisenseEventType.ERROR:
             lines.append(f"event\terror\t{CAUSE_NAMES[e.cause]}\t{e.message}")
+        else:
+            lines.append(operation_event_line(e))
     deadline = s.next_deadline
     lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
     return lines
+
+
+def operation_event_line(e) -> str:
+    """An event of a session's operations (C ABI 23) in the trace's form, from its typed fields."""
+    t = e.type
+    if t is VerisenseEventType.CALIBRATION:
+        blocks = "none" if e.blocks is None else e.blocks
+        return f"event\tcalibration\t{blocks}\t{e.payload.hex()}"
+    if t is VerisenseEventType.PPG_LED_TEST_FAILED:
+        support = "unknown" if e.has_max86xxx is None else int(e.has_max86xxx)
+        return f"event\tppgledtestfailed\t{e.failure.library_name}\t{support}"
+    if t is VerisenseEventType.DEBUG_REPLY:
+        return f"event\tdebugreply\t{e.debug_command.library_name}\t{e.payload.hex()}"
+    if t is VerisenseEventType.PAYLOAD_CRC_ERRORS:
+        banks = ",".join(str(i) for i in e.bank_indexes)
+        return f"event\tpayloadcrcerrors\t{len(e.bank_indexes)}\t{banks}"
+    if t is VerisenseEventType.FACTORY_TEST_REPORT_TEXT:
+        return f"event\tfactorytestreporttext\t{e.text.encode('utf-8').hex()}"
+    if t is VerisenseEventType.FACTORY_TEST_REPORT:
+        return f"event\tfactorytestreport\t{int(e.outcome)}\t{e.text.encode('utf-8').hex()}"
+    if t is VerisenseEventType.OPERATION_RESULT:
+        # A debug command's result is named by the command, the others by the operation.
+        if e.operation is VerisenseOperation.DEBUG_COMMAND:
+            name = e.debug_command.library_name
+        else:
+            assert e.debug_command is None
+            name = e.operation.library_name
+        return f"event\toperation\t{name}\t{int(e.complete)}\t{e.message}"
+    raise AssertionError(f"unknown event {t}")
+
+
+def debug_command_arguments(request: bytes) -> tuple[VerisenseDebugCommand, int, int]:
+    """A trace's debugcommand request as the call's arguments: the debug mode after the header and
+    the length, then the first argument (one byte, or two LSB first) and the second (two, LSB
+    first), 0 where absent."""
+    args = request[4:]
+    return VerisenseDebugCommand(request[3]), int.from_bytes(args[:2], "little"), int.from_bytes(args[2:], "little")
 
 
 def replay_verisense_session(lines: list[str]) -> None:
@@ -474,6 +627,13 @@ def replay_verisense_session(lines: list[str]) -> None:
                     "stop": lambda: s.stop_streaming(t),
                     "writeconfig": lambda: s.write_operational_config(bytes.fromhex(args[1]), t),
                     "sync": lambda: s.sync(t),
+                    "readcalibration": lambda: s.read_calibration(t),
+                    "writecalibration": lambda: s.write_calibration(bytes.fromhex(args[1]), t),
+                    "ppgledtest": lambda: s.max86xxx_led_test(args[1] == "1", t),
+                    "debugcommand": lambda: s.debug_command(*debug_command_arguments(bytes.fromhex(args[1])), t),
+                    "factorytestreport": lambda: s.run_factory_test_report(
+                        int(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]), t
+                    ),
                 }
                 got = verisense_lines(calls[op](), s)
             end = i + 1
@@ -485,6 +645,50 @@ def replay_verisense_session(lines: list[str]) -> None:
         s.close()
         if r is not None:
             r.close()
+
+
+# The trace's codes for what a press does to logging and for the button modes, by the order the
+# header gives them: a table of the test's own, not the binding's values, so that a binding whose
+# member carries another member's code fails the replay.
+BUTTON_LOGGINGS = (ButtonLogging.AS_BEFORE, ButtonLogging.NONE, ButtonLogging.SINGLE_PRESS, ButtonLogging.DOUBLE_PRESS)
+BUTTON_MODES = (
+    ButtonMode.LEGACY,
+    ButtonMode.DISABLED,
+    ButtonMode.SINGLE_PRESS,
+    ButtonMode.DOUBLE_PRESS,
+    ButtonMode.DOUBLE_RECORDED,
+    ButtonMode.RECORDED,
+)
+
+
+def replay_button_mode(lines: list[str]) -> None:
+    """A button mode trace through split_button_mode, join_button_mode, can_record_presses_with,
+    with_press_recording and button_logging_options: each code read into a ButtonLogging and
+    written back from one, so that a wrong mapping fails."""
+    i = 1
+    while i < len(lines):
+        fields = lines[i].split("\t")
+        assert fields[0] == "call", f"line {i + 1}"
+        op, args = fields[1], fields[2:]
+        if op == "split":
+            parts = split_button_mode(int(args[0]))
+            got = [f"split\t{int(parts.records_presses)}\t{BUTTON_LOGGINGS.index(parts.logging)}"]
+        elif op == "join":
+            mode = join_button_mode(args[0] == "1", BUTTON_LOGGINGS[int(args[1])])
+            got = ["join\tnone" if mode is None else f"join\t{BUTTON_MODES.index(mode)}"]
+        elif op == "canrecord":
+            got = [f"canrecord\t{int(can_record_presses_with(BUTTON_LOGGINGS[int(args[0])]))}"]
+        elif op == "withrecording":
+            got = [f"withrecording\t{with_press_recording(int(args[0]), args[1] == '1')}"]
+        elif op == "options":
+            got = [f"option\t{BUTTON_LOGGINGS.index(o.logging)}\t{o.label}" for o in button_logging_options()]
+        else:
+            raise AssertionError(f"line {i + 1}: unknown call {op}")
+        end = i + 1
+        while end < len(lines) and not lines[end].startswith("call\t"):
+            end += 1
+        assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+        i = end
 
 
 def dfu_lines(steps, d: VerisenseDfu) -> list[str]:
@@ -569,15 +773,16 @@ def replay_verisense_dfu(lines: list[str]) -> None:
 
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
-    assert len(traces) >= 20
+    assert len(traces) >= 329
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
     assert len([t for t in traces if t.name.startswith("smart_dock_")]) >= 20
     assert len([t for t in traces if t.name.startswith("sd_session_")]) >= 3
     assert len([t for t in traces if t.name.startswith("factory_report_")]) >= 11
-    assert len([t for t in traces if t.name.startswith("verisense_session_")]) >= 8
+    assert len([t for t in traces if t.name.startswith("verisense_session_")]) >= 19
     assert len([t for t in traces if t.name.startswith("verisense_dfu_")]) >= 6
+    assert len([t for t in traces if t.name.startswith("button_mode_")]) >= 1
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),

@@ -1,6 +1,6 @@
 """Every Verisense vector file (conformance/verisense; see conformance/README.md) replayed through the
 Python binding: each call made through VerisenseMessages, VerisenseOperationalConfig,
-VerisenseDataStream, VerisenseDataFile or VerisenseCalibration, and what it gave written back in the vectors' form, must be
+VerisenseDataStream, VerisenseDataFile, VerisenseCalibration or verisense_utilities, and what it gave written back in the vectors' form, must be
 the file's lines exactly. Numbers are compared as their IEEE bits."""
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from shimmer_logandstream import (
     VerisenseOperationalConfig,
     VerisensePayloadKind,
     VerisenseRequest,
+    verisense_utilities,
 )
 
 VECTORS = Path(__file__).resolve().parents[3] / "conformance" / "verisense"
@@ -202,6 +203,8 @@ class Replay:
                 lines += [f"option\t{o.value}\t{o.label}" for o in s.options]
             lines += [f"sensor\t{key}\t{int(c.sensor_enabled(key))}" for key in c.sensors]
             return lines
+        if op in UTILITIES or op == "parsename":
+            return utility_lines(call)
         c = self.c
         assert c is not None
         if op == "set":
@@ -214,6 +217,45 @@ class Replay:
         if op == "sensor":
             return changed(c, lambda: c.set_sensor_enabled(call[2], call[3] == "1"))
         raise AssertionError(f"unknown call {op}")
+
+
+def maybe(what: str, text: Optional[str]) -> str:
+    """A utility's text in the vectors' form, or none."""
+    return f"{what}\tnone" if text is None else f"{what}\t{text}"
+
+
+# A host's utilities (C ABI 23): each call's one line, made through verisense_utilities.
+UTILITIES: dict[str, Callable[[list[str]], str]] = {
+    "pairingpin": lambda a: f"pin\t{verisense_utilities.pairing_pin(a[0])}",
+    "defaultpasskey": lambda a: maybe("passkey", verisense_utilities.default_passkey_for_id(a[0])),
+    "buildname": lambda a: maybe("name", verisense_utilities.build_advertised_name(a[0], a[1], a[2])),
+    "macid": lambda a: maybe("macid", verisense_utilities.mac_id_from_name(a[0])),
+    "filetag": lambda a: f"filetag\t{verisense_utilities.device_file_tag(a[0])}",
+    "binaryfilename": lambda a: f"filename\t{verisense_utilities.upload_binary_file_name(int(a[0]), int(a[1]))}",
+    "calibrationfilename": lambda a: f"filename\t{verisense_utilities.calibration_file_name(int(a[0]), int(a[1]))}",
+    "csvfilename": lambda a: f"filename\t{verisense_utilities.parsed_csv_file_name(int(a[0]), a[1], int(a[2]))}",
+    "folders": lambda a: "\t".join(
+        ["folders", verisense_utilities.BINARY_FILES, verisense_utilities.CALIBRATION_PARAMETERS,
+         verisense_utilities.SENSOR_CALIBRATION]
+    ),
+    "sensorfolders": lambda a: "\t".join(["segments", *verisense_utilities.sensor_folder_segments(a[0], a[1], a[2])]),
+    "duplicate": lambda a: f"filename\t{verisense_utilities.apply_duplicate_suffix(a[0], int(a[1]))}",
+    "nextavailable": lambda a: f"filename\t{verisense_utilities.next_available_duplicate_file_name(a[0], a[1:])}",
+    "chargerstatus": lambda a: f"charger\t{verisense_utilities.charger_status_text(*(int(n) for n in a[:4]))}",
+    "firmwaretext": lambda a: f"firmware\t{verisense_utilities.firmware_version_text(*(int(n) for n in a[:3]))}",
+}
+
+
+def utility_lines(call: list[str]) -> list[str]:
+    """A utility call's line; a refusal, the library's reason, as the vectors' refused line."""
+    op, args = call[1], call[2:]
+    if op == "parsename":
+        name = verisense_utilities.parse_advertised_name(args[0])
+        return ["name\tnone" if name is None else f"name\t{name.prefix}\t{name.passkey_id}\t{name.unique_id}"]
+    try:
+        return [UTILITIES[op](args)]
+    except ValueError as e:
+        return [f"refused\t{e}"]
 
 
 def calibration_lines(c: VerisenseCalibration) -> list[str]:
@@ -231,7 +273,7 @@ def vector_files() -> list[str]:
 
 
 def test_there_are_vectors() -> None:
-    assert len(vector_files()) == 8
+    assert len(vector_files()) == 9
 
 
 @pytest.mark.parametrize("name", vector_files())

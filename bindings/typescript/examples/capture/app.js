@@ -6,7 +6,8 @@
  * The library does the protocol: the handshake, the stream, the decoding and calibration, the
  * configuration write, the data-rate test, the factory self-test, the battery and the status, the
  * device's clock, the red LED, the Bluetooth module's version, logging to the SD card, the card's
- * files over Bluetooth, the device's names, and the configuration, edited as the Java driver edits it. Over USB (a
+ * files over Bluetooth, the device's names, the event markers and audio recording, and the
+ * configuration, edited as the Java driver edits it. Over USB (a
  * Shimmer3R's USB-C port, or a dock's, through Web Serial) it speaks the dock protocol instead, through
  * `DockSession`: the battery, the clock, the configuration, the names, the factory test and the
  * Bluetooth module's version, with the rest greyed out, saying why. A multi-slot dock (a Base6 or a
@@ -51,7 +52,9 @@ import {
 } from "./vendor/logandstream/web.js";
 import {
   FACTORY_SUITES,
+  MarkersView,
   StreamFigures,
+  askedText,
   changedBytes as changedBytesOf,
   csvLine,
   driftSlope,
@@ -59,12 +62,14 @@ import {
   importStamp,
   localMinute,
   plainLabel,
+  probeMarkersAndAudio,
   recordingColumns,
   recordingName,
   sdChild,
   sdParent,
   sdUnverified,
   steadyKibPerS,
+  writeChecked,
 } from "./vendor/logandstream/capture.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
@@ -84,8 +89,12 @@ import {
 const WASM_URL = "./vendor/logandstream/shimmer_logandstream.wasm";
 /** The recorded sensor's answers: the first trace that records a write answers it. */
 const MOCK_TRACES = [
-  // The recorded Shimmer3R's handshake with its firmware version set to v1.01.022, the first the
-  // module's update is offered on; then the unit as it was recorded.
+  // The event markers and audio view, first: the recorded Shimmer3R's handshake with its firmware
+  // version set to v1.01.026, which has both (and the module's update, offered from v1.01.022), the
+  // two probes, the view's configuration write, the markers and the two statuses. Then the list as
+  // it was: the same handshake at v1.01.022, which the first now answers, and the unit as it was
+  // recorded.
+  "events_and_audio_view",
   "if820_shimmer3r_v1_01_022",
   "shimmer3r_session",
   "status_read_on_demand_while_ready",
@@ -133,6 +142,10 @@ const NOT_OVER_USB = {
   btnSdDownload: "not over USB: the SD card is read over Bluetooth",
   btnLed: "not over USB: the dock protocol has no LED command",
   btnNamesReboot: "not over USB: the reboot on disconnect is a Bluetooth command; the sensor takes new names at its next Bluetooth start",
+  btnMarkersOn: "not over USB: the event markers are sent over Bluetooth; the dock protocol has none of it",
+  btnMarkersOff: "not over USB: the event markers are sent over Bluetooth; the dock protocol has none of it",
+  btnEventStatus: "not over USB: the event channel's status is read over Bluetooth",
+  btnAudioStatus: "not over USB: the audio recorder's status is read over Bluetooth",
   btnModuleUpdate: "only over BLE",
   moduleImage: "only over BLE",
 };
@@ -194,6 +207,13 @@ let drift = null;
 /** The device's configuration under edit (`Configuration`), and what the last change noted. */
 let edit = null;
 let editNotes = [];
+/** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
+let firmwareChecks = null;
+/** The event markers and audio view of the sensor connected: what the probes said, the markers and
+ * the two statuses. */
+let markers = new MarkersView();
+/** The list shows every record that has arrived. */
+let markersDrawn = true;
 
 /** The sensors' names, as bindings/CAPTURE.md gives them; a sensor not here shows its key. */
 const SENSOR_NAMES = {
@@ -282,6 +302,16 @@ function render() {
   const moduleWhy = moduleBlocked();
   if (moduleWhy !== null) $("btnModuleUpdate").disabled = true;
   $("btnModuleUpdate").title = moduleWhy ?? "";
+  // The event markers and the two statuses, each only where its probe said yes.
+  for (const [id, why] of [
+    ["btnMarkersOn", markers.eventsBlocked],
+    ["btnMarkersOff", markers.eventsBlocked],
+    ["btnEventStatus", markers.eventsBlocked],
+    ["btnAudioStatus", markers.audioBlocked],
+  ]) {
+    if (why !== null) $(id).disabled = true;
+    $(id).title = why ?? "";
+  }
   // Write once the record has been read, every name as typed one the sensor takes.
   if (!session?.protocol.names || nameProblems().some((p) => p !== null)) $("btnNamesWrite").disabled = true;
   const resumable = sdRun !== null && sdRun.done.size < sdRun.files.length && sdRun.mac === (s?.macAddress ?? null);
@@ -311,6 +341,7 @@ function showSensor() {
   $("idRate").textContent = s?.identity ? fmtHz(s.samplingRate) : "–";
   $("idMac").textContent = s?.macAddress ?? "–";
   $("idBt").textContent = s ? (btVersion ?? "not read") : "–";
+  renderMarkers();
   if (!s) {
     $("idBatt").textContent = "–";
     $("idStatus").textContent = "–";
@@ -332,6 +363,12 @@ const STATUS_FLAGS = [
   ["redLedOn", "red LED"],
   ["usbPluggedIn", "USB"],
 ];
+/** The status's two audio flags, shown where the firmware records audio: one that does not sends
+ * them clear. */
+const AUDIO_FLAGS = [
+  ["audioRecording", "recording audio"],
+  ["audioFault", "audio fault"],
+];
 
 function showStatus(status) {
   $("sdLogPill").textContent = status.sdLogging ? "logging" : "not logging";
@@ -340,7 +377,7 @@ function showStatus(status) {
   $("ledPill").className = "pill" + (status.redLedOn ? " err" : "");
   const host = $("idStatus");
   host.replaceChildren();
-  for (const [key, label] of STATUS_FLAGS) {
+  for (const [key, label] of [...STATUS_FLAGS, ...(markers.audio === true ? AUDIO_FLAGS : [])]) {
     const v = status[key];
     if (v === null) continue; // the firmware does not say
     const span = document.createElement("span");
@@ -356,6 +393,14 @@ function showStatus(status) {
 
 function onEvent(e, s) {
   if (s !== session) return;
+  if (markers.onEvent(e, s)) {
+    // A record is drawn with the next tick, a few times a second: a TTL input can send many.
+    if (e.type === EventType.EVENT_RECORD) markersDrawn = false;
+    else {
+      renderMarkers();
+      render(); // the view's controls follow what the probes said
+    }
+  }
   switch (e.type) {
     case EventType.STATE_CHANGED:
       render();
@@ -384,6 +429,22 @@ function onEvent(e, s) {
     case EventType.SD_RESULT:
       // Each SD call says how it ended where it is made; a refusal before sending is said here.
       if (e.sd.status === null && !e.sd.complete) log.warn(e.message);
+      break;
+    // The event markers and audio recording. A record is listed, not logged: a TTL input sends many.
+    case EventType.AUDIO_SUPPORT:
+      log.log(e.message);
+      // The status read in the handshake came before this: its audio flags show from now.
+      if (s.status) showStatus(s.status);
+      break;
+    case EventType.EVENT_STREAM_RESULT:
+      if (e.eventStream.complete) log.log(e.message);
+      else log.warn(e.message);
+      break;
+    case EventType.EVENT_CHANNEL_STATUS:
+      log.log(`event status: ${e.message}`);
+      break;
+    case EventType.AUDIO_STATUS:
+      log.log(`audio status: ${e.message}`);
       break;
     case EventType.ERROR:
       log.error(`the library failed: ${e.message}`);
@@ -470,6 +531,18 @@ async function connect(open, how, usb = false) {
     await s.start();
     showSensor();
     $("selRate").value = String(s.samplingRate);
+    // Asked once, at READY, over Bluetooth: whether the firmware records audio and has the event
+    // markers. Neither changes the sensor, and they decide which settings its configuration has, so
+    // the configuration is taken after them.
+    if (!usb) {
+      try {
+        await probeMarkersAndAudio(s);
+      } catch (e) {
+        if (s !== session || s.state !== State.READY) throw e;
+        log.warn(`event markers and audio: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    showSensor();
     takeEdit();
   } catch (e) {
     if (s === session) {
@@ -569,6 +642,9 @@ async function finish() {
   takeNames();
   $("namesResult").textContent = "not written";
   $("namesResult").className = "pill";
+  markers = new MarkersView();
+  firmwareChecks = null;
+  $("cfgChecks").textContent = "not checked";
   if (recorder) saveRecording("the session ended");
   endStream();
   showSensor();
@@ -637,6 +713,7 @@ function showStats() {
 setInterval(() => {
   if (stream) showStats();
   if (recorder) render();
+  if (!markersDrawn) renderMarkers();
 }, 250);
 
 // ---------------------------------------------------------------------------
@@ -1443,6 +1520,67 @@ $("btnNamesReboot").addEventListener("click", () =>
 );
 
 // ---------------------------------------------------------------------------
+// Event markers and audio recording (bindings/CAPTURE.md)
+// ---------------------------------------------------------------------------
+
+/** What the probes said, the markers' result and list, and the two statuses. */
+function renderMarkers() {
+  const s = session;
+  const v = markers;
+  markersDrawn = true;
+  const said = (has) => (!s ? "–" : overUsb(s) ? "not over USB" : askedText(has));
+  $("idEvents").textContent = $("markersHas").textContent = said(v.eventChannel);
+  $("idAudio").textContent = $("audioHas").textContent = said(v.audio);
+  $("markersPill").textContent = v.streaming === null ? "–" : v.streaming ? "on" : "off";
+  $("markersPill").className = "pill" + (v.streaming ? " on" : "");
+  $("markersResult").textContent = v.streamResult ?? "";
+  $("eventStatus").textContent = v.eventStatus ?? "not read";
+  $("audioStatus").textContent = v.audioStatus ?? "not read";
+  const list = v.markers.list;
+  $("markersCount").textContent = list.length ? `${list.length} record(s), the newest first` : "no records";
+  $("markersLost").textContent = `${v.markers.lost} lost on the link`;
+  $("btnMarkersClear").disabled = list.length === 0;
+  $("markersList").replaceChildren(
+    ...(list.length
+      ? list.map((m) =>
+          el(
+            "div",
+            { className: "marker", dataset: { seq: String(m.seq) } },
+            el("span", {}, String(m.seq)),
+            el("span", {}, `${m.seconds.toFixed(3)} s`),
+            el("span", {}, m.text),
+          ),
+        )
+      : [el("div", { className: "muted" }, "Turn the event markers on to list them.")]),
+  );
+}
+
+/** A status read, shown in the library's words: its summary, or why the library did not send it. */
+async function readMarkersStatus(field, read) {
+  try {
+    await read();
+  } catch (e) {
+    if (session) markers[field] = e instanceof Error ? e.message : String(e);
+    renderMarkers();
+    throw e;
+  }
+}
+
+$("btnMarkersOn").addEventListener("click", () => step("turning the event markers on", (s) => s.setEventStream(true)));
+$("btnMarkersOff").addEventListener("click", () => step("turning the event markers off", (s) => s.setEventStream(false)));
+$("btnMarkersClear").addEventListener("click", () => {
+  markers.markers.clear();
+  renderMarkers();
+});
+$("btnEventStatus").addEventListener("click", () =>
+  step("reading the event status", (s) => readMarkersStatus("eventStatus", () => s.readEventChannelStatus())),
+);
+$("btnAudioStatus").addEventListener("click", () =>
+  step("reading the audio status", (s) => readMarkersStatus("audioStatus", () => s.readAudioStatus())),
+);
+renderMarkers();
+
+// ---------------------------------------------------------------------------
 // Clock drift: the device's clock against this computer's, fitted by least squares
 // ---------------------------------------------------------------------------
 
@@ -1612,18 +1750,32 @@ $("btnCfgRevert").addEventListener("click", () => {
 $("btnCfgWrite").addEventListener("click", () =>
   step("writing the configuration", async (s) => {
     if (!edit) return;
-    const before = s.configuration;
-    const bytes = edit.bytes;
     $("cfgResult").textContent = "writing…";
     $("cfgResult").className = "pill";
-    // The ExG chips take their registers from their own command, before the configuration; the
-    // dock protocol has none, and writes them as configuration bytes.
-    if (!overUsb(s) && bytes.subarray(10, 30).some((b, i) => b !== before[10 + i])) {
-      const r = await s.writeExgRegisters(bytes.slice(10, 30));
-      log.log(r.message);
-      if (!r.complete) throw new Error(r.message);
+    let r;
+    if (overUsb(s)) {
+      // The dock protocol has no command for the ExG registers, which go as configuration bytes, and
+      // none of the firmware's checks: the edit goes as it is.
+      r = await s.writeConfiguration(edit.bytes);
+    } else {
+      // The firmware's own checks first; the question, where the edit's Audio Recording keeps raw
+      // audio and the sensor's does not already; the ExG chips' registers by their own command,
+      // before the configuration.
+      const w = await writeChecked(lib, s, edit, (question) => globalThis.confirm(question), (corrected) => {
+        firmwareChecks = corrected;
+        $("cfgChecks").textContent = `the firmware's checks changed ${corrected} byte(s)`;
+        log.log(`the firmware's checks changed ${corrected} byte(s) of the edit`);
+      });
+      if (w.exg) log.log(w.exg.message);
+      if (w.result === null) {
+        $("cfgResult").textContent = "not written";
+        $("cfgResult").className = "pill warn";
+        log.log("the configuration was not written: its Audio Recording keeps raw audio, and the answer was no");
+        renderConfig();
+        return;
+      }
+      r = w.result;
     }
-    const r = await s.writeConfiguration(bytes);
     $("cfgResult").textContent = r.complete ? "written" : "not all written";
     $("cfgResult").className = "pill" + (r.complete ? " on" : " warn");
     log.log(r.message);
@@ -1842,6 +1994,26 @@ globalThis.capture = {
   /** The configuration under edit: its sensors on, the bytes it changes, and its problems. */
   get configuration() {
     return edit ? { sensors: edit.sensors.filter((k) => edit.sensorEnabled(k)), changed: changedBytes(), problems: edit.problems } : null;
+  },
+  /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
+  get firmwareChecks() {
+    return firmwareChecks;
+  },
+  /** The event markers and audio view: what each probe said (true, false, or null, not asked yet),
+   * whether the markers are on and the last result, the records listed (the newest first) and those
+   * the link lost, and the two statuses as last read. */
+  get markers() {
+    const v = markers;
+    return {
+      eventChannel: v.eventChannel,
+      audio: v.audio,
+      streaming: v.streaming,
+      streamResult: v.streamResult,
+      list: v.markers.list.map((m) => ({ ...m })),
+      lost: v.markers.lost,
+      eventStatus: v.eventStatus,
+      audioStatus: v.audioStatus,
+    };
   },
   /** The calibration shown: its sensor, range, whether it is the sensor's own, and the inputs. */
   get calibration() {

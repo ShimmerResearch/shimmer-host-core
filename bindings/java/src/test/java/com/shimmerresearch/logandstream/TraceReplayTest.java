@@ -22,8 +22,10 @@ import org.junit.runners.Parameterized.Parameters;
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
  * {@link SdDataFile}, a module update's through {@link If820Update}, a dock's through
  * {@link DockProtocol}, a base's through {@link SmartDockProtocol}, an SD session's through
- * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a Verisense session's
- * through {@link VerisenseSession} and a Verisense DFU's through {@link VerisenseDfu}, and what it
+ * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a file records trace's
+ * through {@link FileRecords}, a Verisense session's
+ * through {@link VerisenseSession}, a Verisense DFU's through {@link VerisenseDfu} and a button mode
+ * trace's through {@link Configuration}'s button mode calls, and what it
  * produced
  * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
@@ -38,8 +40,10 @@ public class TraceReplayTest {
 	static final String SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 	static final String SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 	static final String FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
+	static final String FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 	static final String VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 	static final String VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+	static final String BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -97,12 +101,20 @@ public class TraceReplayTest {
 			replayFactoryReports(name, lines);
 			return;
 		}
+		if (lines.get(0).equals(FILE_RECORDS_HEADER)) {
+			replayFileRecords(name, lines);
+			return;
+		}
 		if (lines.get(0).equals(VERISENSE_SESSION_HEADER)) {
 			replayVerisenseSession(name, lines);
 			return;
 		}
 		if (lines.get(0).equals(VERISENSE_DFU_HEADER)) {
 			replayVerisenseDfu(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(BUTTON_MODE_HEADER)) {
+			replayButtonMode(name, lines);
 			return;
 		}
 		assertEquals(name, HEADER, lines.get(0));
@@ -205,6 +217,21 @@ public class TraceReplayTest {
 				case "configure":
 					out = p.configure(unhex(call[4]), mono, wall);
 					break;
+				case "probeevents":
+					out = p.probeEventChannel(mono, wall);
+					break;
+				case "eventstream":
+					out = p.setEventStream(call[4].equals("1"), mono, wall);
+					break;
+				case "readeventstatus":
+					out = p.readEventChannelStatus(mono, wall);
+					break;
+				case "probeaudio":
+					out = p.probeAudio(mono, wall);
+					break;
+				case "readaudiostatus":
+					out = p.readAudioStatus(mono, wall);
+					break;
 				case "sdfreespace":
 					out = p.sdFreeSpace(mono, wall);
 					break;
@@ -244,6 +271,9 @@ public class TraceReplayTest {
 				case "crc":
 				case "memoryread":
 				case "olderconfig":
+				case "eventchannel":
+				case "audio":
+				case "firmwarerules":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -295,6 +325,36 @@ public class TraceReplayTest {
 				if (call[1].equals("olderconfig")) {
 					try (Configuration c = p.editOlderConfiguration()) {
 						got.add(c == null ? "olderconfig\tnone" : "olderconfig\t" + hex(c.getBytes()));
+					}
+				}
+				if (call[1].equals("eventchannel")) {
+					got.add("eventchannel\t" + known(p.getEventChannel()));
+				}
+				if (call[1].equals("audio")) {
+					got.add("audio\t" + known(p.getAudio()));
+				}
+				if (call[1].equals("firmwarerules")) {
+					// A configuration of the trace's bytes for the connected device, then the firmware's
+					// checks made on it for that device.
+					DeviceIdentity id = p.getDeviceIdentity();
+					Configuration c = null;
+					try {
+						c = id == null ? null
+								: new Configuration(unhex(call[4]), id.hardwareVersion, id.firmwareMajor, id.firmwareMinor,
+										id.firmwareInternal, id.expansionBoardId, id.expansionBoardRevision,
+										id.expansionBoardSpecial);
+					} catch (IllegalArgumentException noConfiguration) {
+						// Bytes that make no configuration.
+					}
+					if (c == null) {
+						got.add("firmwarerules\tnone");
+					} else {
+						try {
+							int changed = c.applyFirmwareRules(p);
+							got.add("firmwarerules\t" + changed + "\t" + hex(c.getBytes()));
+						} finally {
+							c.close();
+						}
 					}
 				}
 				if (call[1].equals("sdbackuppath")) {
@@ -743,6 +803,47 @@ public class TraceReplayTest {
 	}
 
 	/**
+	 * Replays a file records trace through {@link FileRecords}, a file per call: why it does not read,
+	 * or each of its records.
+	 */
+	static void replayFileRecords(String name, List<String> lines) {
+		int i = 1;
+		while (i < lines.size()) {
+			String[] call = lines.get(i).split("\t", -1);
+			assertEquals(name + " line " + (i + 1), "call", call[0]);
+			FileRecords file;
+			switch (call[1]) {
+			case "eventfile":
+				file = FileRecords.parseEventFile(unhex(call[2]));
+				break;
+			case "audiowav":
+				// The file's length, then the bytes.
+				file = FileRecords.parseAudioWavHeader(unhex(call[3]), Long.parseLong(call[2]));
+				break;
+			case "audiofingerprint":
+				file = FileRecords.parseAudioFingerprintFile(unhex(call[2]));
+				break;
+			default:
+				throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + call[1]);
+			}
+			List<String> got = new ArrayList<String>();
+			if (file.getRefusal() != null) {
+				got.add("refused\t" + file.getRefusal());
+			} else {
+				for (int r = 0; r < file.getRecords().size(); r++) {
+					recordLines(r, file.getRecords().get(r), got);
+				}
+			}
+			int end = i + 1;
+			while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+				end++;
+			}
+			assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+			i = end;
+		}
+	}
+
+	/**
 	 * Replays a Verisense session trace through {@link VerisenseSession}, made afresh at each new, and
 	 * {@link VerisenseConnectRetry}.
 	 */
@@ -780,6 +881,30 @@ public class TraceReplayTest {
 					break;
 				case "sync":
 					out = s.sync(Long.parseLong(c[2]));
+					break;
+				case "readcalibration":
+					out = s.readCalibration(Long.parseLong(c[2]));
+					break;
+				case "writecalibration":
+					out = s.writeCalibration(unhex(c[3]), Long.parseLong(c[2]));
+					break;
+				case "ppgledtest":
+					out = s.max86xxxLedTest(c[3].equals("1"), Long.parseLong(c[2]));
+					break;
+				case "debugcommand": {
+					// The request the trace gives, as the command and its arguments: the debug mode after the
+					// header and the length, then arg0 (one byte, or two LSB first) and arg1 (two, LSB first).
+					byte[] request = unhex(c[3]);
+					VerisenseSession.DebugCommand command = VerisenseSession.DebugCommand.of(request[3] & 0xFF);
+					assertTrue(name + " line " + (i + 1) + ": a debug command", command != null);
+					int arg0 = littleEndian(request, 4, Math.min(6, request.length));
+					int arg1 = littleEndian(request, 6, Math.min(8, request.length));
+					out = s.debugCommand(command, arg0, arg1, Long.parseLong(c[2]));
+					break;
+				}
+				case "factorytestreport":
+					out = s.runFactoryTestReport(Integer.parseInt(c[3]), Integer.parseInt(c[4]), Integer.parseInt(c[5]),
+							Integer.parseInt(c[6]), Long.parseLong(c[7]), Long.parseLong(c[2]));
 					break;
 				case "new":
 					s.close();
@@ -882,6 +1007,40 @@ public class TraceReplayTest {
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + causeName(e.cause) + "\t" + e.message);
+				break;
+			// An operation's events, each from its typed fields, so that their reading of the values is
+			// checked too.
+			case CALIBRATION:
+				lines.add("event\tcalibration\t" + (e.calibrationBlocks == null ? "none" : e.calibrationBlocks.toString())
+						+ "\t" + (e.bytes == null ? "" : hex(e.bytes)));
+				break;
+			case PPG_LED_TEST_FAILED:
+				lines.add("event\tppgledtestfailed\t" + e.ppgLedTestFailure.libraryName + "\t"
+						+ (e.hasMax86xxx == null ? "unknown" : e.hasMax86xxx ? "1" : "0"));
+				break;
+			case DEBUG_REPLY:
+				lines.add("event\tdebugreply\t" + e.debugCommand.libraryName + "\t" + hex(e.bytes));
+				break;
+			case PAYLOAD_CRC_ERRORS: {
+				StringBuilder banks = new StringBuilder();
+				for (int bank : e.bankIndexes) {
+					banks.append(banks.length() == 0 ? "" : ",").append(bank);
+				}
+				lines.add("event\tpayloadcrcerrors\t" + e.bankIndexes.length + "\t" + banks);
+				break;
+			}
+			case FACTORY_TEST_REPORT_TEXT:
+				lines.add("event\tfactorytestreporttext\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
+				break;
+			case FACTORY_TEST_REPORT:
+				lines.add("event\tfactorytestreport\t" + e.factoryTestOutcome + "\t"
+						+ hex(e.message.getBytes(StandardCharsets.UTF_8)));
+				break;
+			case OPERATION_RESULT:
+				lines.add("event\toperation\t"
+						+ (e.operation == VerisenseSession.Operation.DEBUG_COMMAND ? e.debugCommand.libraryName
+								: e.operation.libraryName)
+						+ "\t" + (e.complete ? 1 : 0) + "\t" + e.message);
 				break;
 			}
 		}
@@ -1004,6 +1163,72 @@ public class TraceReplayTest {
 		}
 	}
 
+	/** The little-endian value of {@code bytes[from..to)}; 0 where there are none. */
+	private static int littleEndian(byte[] bytes, int from, int to) {
+		int value = 0;
+		for (int i = to - 1; i >= from; i--) {
+			value = (value << 8) | (bytes[i] & 0xFF);
+		}
+		return value;
+	}
+
+	/**
+	 * The trace's button logging codes, SHIMMER_BUTTON_LOGGING_*, as the binding's choices: the
+	 * replay's own table, so that a wrong code in the binding fails it.
+	 */
+	private static final Configuration.ButtonLogging[] BUTTON_LOGGING = { Configuration.ButtonLogging.AS_BEFORE,
+			Configuration.ButtonLogging.NONE, Configuration.ButtonLogging.SINGLE_PRESS,
+			Configuration.ButtonLogging.DOUBLE_PRESS };
+
+	private static int buttonLoggingCode(Configuration.ButtonLogging logging) {
+		return Arrays.asList(BUTTON_LOGGING).indexOf(logging);
+	}
+
+	/**
+	 * Replays a button mode trace through {@link Configuration}'s button mode calls, each a pure call:
+	 * the trace's codes made the binding's types going in, and its types made codes coming out.
+	 */
+	static void replayButtonMode(String name, List<String> lines) {
+		int i = 1;
+		while (i < lines.size()) {
+			String[] c = lines.get(i).split("\t", -1);
+			assertEquals(name + " line " + (i + 1), "call", c[0]);
+			List<String> got = new ArrayList<String>();
+			switch (c[1]) {
+			case "split": {
+				Configuration.ButtonModeParts parts = Configuration.splitButtonMode(Integer.parseInt(c[2]));
+				got.add("split\t" + (parts.recordsPresses ? 1 : 0) + "\t" + buttonLoggingCode(parts.logging));
+				break;
+			}
+			case "join": {
+				Integer mode = Configuration.joinButtonMode(c[2].equals("1"), BUTTON_LOGGING[Integer.parseInt(c[3])]);
+				got.add("join\t" + (mode == null ? "none" : mode.toString()));
+				break;
+			}
+			case "canrecord":
+				got.add("canrecord\t"
+						+ (Configuration.canRecordPressesWith(BUTTON_LOGGING[Integer.parseInt(c[2])]) ? 1 : 0));
+				break;
+			case "withrecording":
+				got.add("withrecording\t" + Configuration.withPressRecording(Integer.parseInt(c[2]), c[3].equals("1")));
+				break;
+			case "options":
+				for (Configuration.ButtonLoggingOption o : Configuration.buttonLoggingOptions()) {
+					got.add("option\t" + buttonLoggingCode(o.logging) + "\t" + o.label);
+				}
+				break;
+			default:
+				throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+			}
+			int end = i + 1;
+			while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+				end++;
+			}
+			assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+			i = end;
+		}
+	}
+
 	/** A report's record in the trace's form: its index, then each field, text as the hex of its UTF-8. */
 	static void recordLines(int index, VerisensePayload.Record record, List<String> lines) {
 		lines.add("record\t" + index);
@@ -1111,6 +1336,23 @@ public class TraceReplayTest {
 			case BASE_RESULT:
 				lines.add("event\tbaseresult\t" + bits(e.base.values()) + "\t" + e.base.message);
 				break;
+			// The event channel's and audio recording's events, each from its typed result, so that
+			// its reading of the values is checked too.
+			case EVENT_STREAM_RESULT:
+				lines.add("event\teventstream\t" + bits(e.eventStream.values()) + "\t" + e.eventStream.message);
+				break;
+			case EVENT_RECORD:
+				lines.add("event\teventrecord\t" + bits(e.eventRecord.values()) + "\t" + e.eventRecord.message);
+				break;
+			case EVENT_CHANNEL_STATUS:
+				lines.add("event\teventstatus\t" + bits(e.eventChannelStatus.values()) + "\t" + e.eventChannelStatus.message);
+				break;
+			case AUDIO_SUPPORT:
+				lines.add("event\taudiosupport\t" + bits(new double[] { known(e.audioSupport) }) + "\t" + e.message);
+				break;
+			case AUDIO_STATUS:
+				lines.add("event\taudiostatus\t" + bits(e.audioStatus.values()) + "\t" + e.audioStatus.message);
+				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);
 				break;
@@ -1122,6 +1364,11 @@ public class TraceReplayTest {
 				break;
 			}
 		}
+	}
+
+	/** An answer that may not be known yet, as the C ABI gives it: 1, 0, or -1 for not known. */
+	static int known(Boolean answer) {
+		return answer == null ? -1 : answer ? 1 : 0;
 	}
 
 	/** Doubles as the 16 hex digits of their IEEE bits, separated by spaces. */

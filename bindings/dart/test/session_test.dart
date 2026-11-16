@@ -1,8 +1,8 @@
 // ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
 // session: the handshake, a stream, a stop, the battery and status, the device's clock, logging,
 // the factory test, the SD card, a dropped link, a link that does not open, and bytes a byte at a
-// time; and the Bluetooth module's update over the recorded sensor's update channel. As the
-// TypeScript binding's session tests check it.
+// time; the event markers and audio recording (C ABI 22); and the Bluetooth module's update over
+// the recorded sensor's update channel. As the TypeScript binding's session tests check it.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -234,6 +234,76 @@ void main() {
         s.protocol.sdBackupPath(path, importStamp: '2026-11-03_14.25.01'),
         '2026-11-03_14.25.01/e747aa7d2f31/$path',
       );
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the event markers and audio recording over the recorded sensor (C ABI 22)', () async {
+    // As each Capture app runs the view (bindings/CAPTURE.md), but for its configuration write.
+    final link = TraceSensor([trace('events_and_audio_view')]);
+    final records = <EventRecord>[];
+    final s = ShimmerSession(
+      link,
+      onEvent: (e, _) {
+        if (e.type == EventType.eventRecord) records.add(e.eventRecord!);
+      },
+    );
+    try {
+      await s.start();
+      expect((s.eventChannel, s.audio), (null, null));
+      // Not asked yet: the library sends neither read, and each fails at once, saying why.
+      await expectLater(
+        s.readEventChannelStatus(),
+        throwsA(
+          isA<SessionException>().having(
+            (e) => e.message,
+            'message',
+            startsWith('read_event_channel_status() not sent; the device has not said whether it has'),
+          ),
+        ),
+      );
+      await expectLater(
+        s.readAudioStatus(),
+        throwsA(
+          isA<SessionException>().having((e) => e.message, 'message', startsWith('read_audio_status() not sent; ')),
+        ),
+      );
+      expect(s.state, State.ready, reason: 'a read that is not sent fails nothing else');
+
+      final audio = await s.probeAudio();
+      expect(audio.supported, isTrue, reason: audio.message);
+      final probe = await s.probeEventChannel();
+      expect((probe.complete, probe.enabled), (true, false), reason: probe.message);
+      expect(link.writes.last, [0xb7, 0x03, 0x00], reason: 'SET_FEATURE, the event stream off');
+      expect((s.eventChannel, s.audio), (true, true));
+      // Taken afresh after the probes, the configuration has both bytes' settings.
+      final c = s.editConfiguration()!;
+      expect(
+        c.settings.map((setting) => setting.key),
+        containsAll(['button_mode', 'log_triggers', 'ttl_input', 'audio_mode', 'sound_level']),
+      );
+      c.dispose();
+
+      final on = await s.setEventStream(true);
+      expect((on.complete, on.enabled), (true, true), reason: on.message);
+      // The inputs' state comes with the ACK; the press and its release as recorded, 1.5 s on.
+      for (var waited = 0; records.length < 3 && waited < 5000; waited += 50) {
+        await sleep(50);
+      }
+      expect(records.map((r) => (r.seq, r.kind, r.channel, r.state, r.message)), [
+        (0, 2, 255, 0, 'Initial state'),
+        (1, 1, 0, 1, 'Button pressed'),
+        (2, 1, 0, 0, 'Button released'),
+      ]);
+      final status = await s.readEventChannelStatus();
+      expect((status.inputsEnabled, status.streaming, status.ttlArmed, status.nextSeq), (3, true, true, 3));
+      final recorder = await s.readAudioStatus();
+      expect((recorder.mode, recorder.state, recorder.fault), (1, 0, 0));
+      expect(recorder.message, startsWith('mode 1, Off, fault: None'));
+      final off = await s.setEventStream(false);
+      expect((off.complete, off.enabled), (true, false), reason: off.message);
+      expect(s.state, State.ready);
     } finally {
       await s.close();
     }

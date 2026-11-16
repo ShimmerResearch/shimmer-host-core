@@ -28,13 +28,17 @@ java {
 
 // Opt-in physical hardware checks (hil/SPEC.md). The USB runner drives DockProtocol through a serial
 // port it sets up with stty, so it runs on macOS and Linux, not Windows; the Classic runner drives
-// LogAndStreamProtocol through a paired unit's Bluetooth serial port (jSerialComm, hil only). They
+// LogAndStreamProtocol through a paired unit's Bluetooth serial port (jSerialComm, not the binding's). They
 // are source sets of their own, so a normal Gradle test run never opens hardware. hilTest holds the
 // runners' offline tests (their arithmetic, arguments and report), which touch no hardware.
+// serial is the serial link (SerialLink) the Classic runner and Java Shimmer Capture share.
 sourceSets {
+    serial {
+        java.srcDir 'src/serial/java'
+    }
     hil {
         java.srcDir 'src/hil/java'
-        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        compileClasspath += sourceSets.main.output + sourceSets.serial.output + configurations.compileClasspath
         runtimeClasspath += output + compileClasspath
     }
     hilTest {
@@ -44,10 +48,12 @@ sourceSets {
     }
 }
 
-// The HIL's own dependencies, never the binding's: the jar and its POM take none of them.
+// The HIL's and the app's own dependencies, never the binding's: the jar and its POM take none of them.
+// jSerialComm: Apache-2.0 (dual-licensed with LGPL-3.0), the serial port.
+def jSerialComm = 'com.fazecast:jSerialComm:2.11.0'
 dependencies {
-    // Apache-2.0 (dual-licensed with LGPL-3.0). The Classic runner's serial port.
-    hilImplementation 'com.fazecast:jSerialComm:2.11.0'
+    serialImplementation jSerialComm
+    hilImplementation jSerialComm
     hilTestImplementation 'junit:junit:4.13.2'
 }
 
@@ -144,3 +150,55 @@ tasks.register('checkJar', JavaExec) {
     classpath = files(jar.archiveFile) + configurations.runtimeClasspath
     mainClass = 'com.shimmerresearch.logandstream.NativeLibraryCheck'
 }
+
+// Java Shimmer Capture (examples/capture, bindings/CAPTURE.md): a Swing app over the binding and the
+// serial link, with the recorded sensor from the conformance traces. Its own source sets, so the jar
+// takes none of it. ./gradlew runCapture starts it; captureTest, part of check, opens no window or port.
+sourceSets {
+    capture {
+        java.srcDir 'examples/capture/src/main/java'
+        compileClasspath += sourceSets.main.output + sourceSets.serial.output + configurations.compileClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+    captureTest {
+        java.srcDir 'examples/capture/src/test/java'
+        compileClasspath += sourceSets.capture.output + sourceSets.capture.compileClasspath
+        runtimeClasspath += output + compileClasspath + sourceSets.capture.runtimeClasspath
+    }
+}
+
+dependencies {
+    captureImplementation jSerialComm
+    captureTestImplementation 'junit:junit:4.13.2'
+}
+
+tasks.register('runCapture', JavaExec) {
+    group = 'application'
+    description = 'Runs Java Shimmer Capture'
+    dependsOn tasks.named('captureClasses')
+    classpath = sourceSets.capture.runtimeClasspath
+    mainClass = 'com.shimmerresearch.logandstream.capture.ShimmerCapture'
+    systemProperty 'jna.library.path', nativeDir.absolutePath
+    systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
+    // -PcaptureArgs="--check recorded recorded-usb" runs the check of bindings/CAPTURE.md with no window.
+    if (project.hasProperty('captureArgs')) {
+        args project.property('captureArgs').toString().trim().split(/\s+/)
+    }
+}
+
+def captureTest = tasks.register('captureTest', Test) {
+    group = 'verification'
+    description = 'Runs the tests of Java Shimmer Capture (no window, no hardware)'
+    testClassesDirs = sourceSets.captureTest.output.classesDirs
+    classpath = sourceSets.captureTest.runtimeClasspath
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'jna.library.path', nativeDir.absolutePath
+    systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
+    inputs.dir new File(coreRoot, 'conformance/traces')
+    inputs.files fileTree(nativeDir) { include nativeNames }
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'full'
+    }
+}
+tasks.named('check') { dependsOn captureTest }

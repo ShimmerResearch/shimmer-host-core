@@ -1,0 +1,393 @@
+package com.shimmerresearch.logandstream;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import org.junit.Test;
+
+/**
+ * The event channel and audio recording (C ABI 22) as a host reads them: each event's values by
+ * name, the status's two audio flags, and configuration bytes 232 and 233 with the firmware's checks.
+ * The devices are the conformance traces'; the values themselves are the core's, replayed by
+ * {@link TraceReplayTest}.
+ */
+public class EventChannelAndAudioTest {
+
+	/** Makes a trace's calls on {@code p}, the queries left out; every event they produced, in order. */
+	static List<Event> replay(LogAndStreamProtocol p, String trace) throws IOException {
+		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		List<Event> events = new ArrayList<Event>();
+		for (String line : Files.readAllLines(new File(dir, trace + ".trace").toPath(), StandardCharsets.UTF_8)) {
+			String[] call = line.split("\t", -1);
+			if (!call[0].equals("call")) {
+				continue;
+			}
+			long mono = Long.parseLong(call[2]);
+			long wall = Long.parseLong(call[3]);
+			Output out;
+			switch (call[1]) {
+			case "connect":
+				out = p.connect(mono, wall);
+				break;
+			case "receive":
+				out = p.receive(TraceReplayTest.unhex(call[4]), mono, wall);
+				break;
+			case "tick":
+				out = p.tick(mono, wall);
+				break;
+			case "probeevents":
+				out = p.probeEventChannel(mono, wall);
+				break;
+			case "eventstream":
+				out = p.setEventStream(call[4].equals("1"), mono, wall);
+				break;
+			case "readeventstatus":
+				out = p.readEventChannelStatus(mono, wall);
+				break;
+			case "probeaudio":
+				out = p.probeAudio(mono, wall);
+				break;
+			case "readaudiostatus":
+				out = p.readAudioStatus(mono, wall);
+				break;
+			case "readstatus":
+				out = p.readStatus(mono, wall);
+				break;
+			case "linklost":
+				out = p.linkLost(call[4], mono, wall);
+				break;
+			case "eventchannel":
+			case "audio":
+			case "firmwarerules":
+				continue;
+			default:
+				throw new AssertionError(trace + ": unknown call " + call[1]);
+			}
+			events.addAll(out.getEvents());
+		}
+		return events;
+	}
+
+	private static List<Event> ofType(List<Event> events, Event.Type type) {
+		List<Event> found = new ArrayList<Event>();
+		for (Event e : events) {
+			if (e.type == type) {
+				found.add(e);
+			}
+		}
+		return found;
+	}
+
+	private static List<String> keys(Configuration c) {
+		List<String> keys = new ArrayList<String>();
+		for (Configuration.Setting s : c.getSettings()) {
+			keys.add(s.key);
+		}
+		return keys;
+	}
+
+	private static final List<String> BYTE_232 = Arrays.asList("button_mode", "log_triggers", "ttl_input");
+	private static final List<String> BYTE_233 = Arrays.asList("audio_mode", "sound_level");
+
+	@Test
+	public void anOptInsResultAndItsRecordsAreReadByName() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertNull("not known before the device is asked", p.getEventChannel());
+			List<Event> events = replay(p, "event_channel_records_while_idle");
+			assertEquals(Boolean.TRUE, p.getEventChannel());
+
+			EventStreamResult in = ofType(events, Event.Type.EVENT_STREAM_RESULT).get(0).eventStream;
+			assertTrue(in.complete);
+			assertTrue(in.enabled);
+			assertTrue(in.message, in.message.startsWith("event stream on: acknowledged"));
+
+			List<Event> records = ofType(events, Event.Type.EVENT_RECORD);
+			EventRecord first = records.get(0).eventRecord;
+			assertEquals(EventRecord.INITIAL_STATE, first.kind);
+			assertEquals(0, first.flags);
+			assertEquals(0, first.seq);
+			assertEquals(1000, first.ticks);
+			assertEquals(EventRecord.CHANNEL_NONE, first.channel);
+			assertEquals(0, first.state);
+			assertEquals(0, first.dropped);
+			assertEquals("Initial state", first.message);
+			assertEquals("Initial state", records.get(0).message);
+
+			EventRecord pressed = records.get(1).eventRecord;
+			assertEquals(EventRecord.EDGE, pressed.kind);
+			assertEquals(1, pressed.seq);
+			assertEquals(5000, pressed.ticks);
+			assertEquals(EventRecord.CHANNEL_BUTTON, pressed.channel);
+			assertEquals(EventRecord.INPUT_BUTTON, pressed.state);
+			assertEquals("Button pressed", pressed.message);
+			EventRecord released = records.get(2).eventRecord;
+			assertEquals(2, released.seq);
+			assertEquals(6000, released.ticks);
+			assertEquals(0, released.state);
+			assertEquals("Button released", released.message);
+			assertArrayEquals(records.get(2).values, released.values(), 0);
+		}
+	}
+
+	@Test
+	public void anOptOutAndALinkLostFirstAreReadByName() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> results = ofType(replay(p, "event_channel_opted_in_and_out"), Event.Type.EVENT_STREAM_RESULT);
+			EventStreamResult out = results.get(results.size() - 1).eventStream;
+			assertTrue(out.complete);
+			assertFalse(out.enabled);
+			assertEquals("event stream off: acknowledged; the firmware has the event channel", out.message);
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> events = replay(p, "event_channel_link_lost");
+			EventStreamResult lost = ofType(events, Event.Type.EVENT_STREAM_RESULT).get(0).eventStream;
+			assertFalse(lost.complete);
+			assertTrue(lost.enabled);
+			assertEquals("event stream on: not finished; the link was lost", lost.message);
+			assertArrayEquals(new double[] { 0, 1 }, lost.values(), 0);
+		}
+	}
+
+	@Test
+	public void theEventChannelsStatusIsReadByName() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> events = replay(p, "event_channel_status_read");
+			// Asked for before the probe, it is not sent.
+			List<Event> discarded = ofType(events, Event.Type.DISCARDED);
+			assertEquals("read_event_channel_status() not sent; the device has not said whether it has the event channel"
+					+ " (probe_event_channel)", discarded.get(discarded.size() - 1).message);
+
+			Event event = ofType(events, Event.Type.EVENT_CHANNEL_STATUS).get(0);
+			EventChannelStatus s = event.eventChannelStatus;
+			assertEquals(EventRecord.INPUT_BUTTON | EventRecord.INPUT_TTL, s.inputsEnabled);
+			assertTrue(s.streaming);
+			assertFalse(s.fileOpen);
+			assertFalse(s.fileError);
+			assertTrue(s.ttlArmed);
+			assertFalse(s.ttlThrottled);
+			assertEquals(EventRecord.INPUT_BUTTON, s.state);
+			assertEquals(4, s.nextSeq);
+			assertEquals(0, s.sessionDropped);
+			assertEquals(2, s.linkLost);
+			assertEquals("inputs 0x03, streaming, TTL armed, state 0x01, next seq 4, 0 dropped this session, 2 lost on the link",
+					s.message);
+			assertArrayEquals(event.values, s.values(), 0);
+		}
+	}
+
+	@Test
+	public void theAudioProbeAndTheRecordersStatusAreReadByName() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertNull("not known before the device is asked", p.getAudio());
+			List<Event> events = replay(p, "audio_status_read");
+			assertEquals(Boolean.TRUE, p.getAudio());
+			Event support = ofType(events, Event.Type.AUDIO_SUPPORT).get(0);
+			assertEquals(Boolean.TRUE, support.audioSupport);
+			assertEquals("audio recording: answered GET_AUDIO_STATUS; the firmware records audio", support.message);
+
+			Event event = ofType(events, Event.Type.AUDIO_STATUS).get(0);
+			AudioStatus s = event.audioStatus;
+			assertEquals(1, s.version);
+			assertEquals(AudioStatus.MODE_FINGERPRINT_RAW, s.mode);
+			assertEquals(AudioStatus.STATE_RECORDING, s.state);
+			assertEquals(AudioStatus.FAULT_OVERRUN, s.fault);
+			assertEquals(240, s.seconds);
+			assertEquals(65536, s.silenceSamples);
+			assertEquals(140, s.escapeDrains);
+			assertEquals(0, s.writeErrors);
+			assertEquals(270, s.adfErrors);
+			assertEquals(266, s.adfSaturation);
+			assertEquals(59, s.fingerprintChunks);
+			assertEquals(3, s.fingerprintChunksSkipped);
+			assertTrue(s.message, s.message.startsWith("mode 2, Recording, fault: "));
+			assertArrayEquals(event.values, s.values(), 0);
+		}
+		// Silence for a second says no, and the link stays READY.
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> events = replay(p, "audio_probe_unanswered");
+			assertEquals(Boolean.FALSE, ofType(events, Event.Type.AUDIO_SUPPORT).get(0).audioSupport);
+			assertEquals(Boolean.FALSE, p.getAudio());
+			assertEquals(LogAndStreamProtocol.State.READY, p.getState());
+		}
+		// The link lost first: the probe did not finish, and nothing is known.
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> events = replay(p, "audio_probe_link_lost");
+			Event support = ofType(events, Event.Type.AUDIO_SUPPORT).get(0);
+			assertNull(support.audioSupport);
+			assertArrayEquals(new double[] { -1 }, support.values, 0);
+			assertNull(p.getAudio());
+		}
+	}
+
+	@Test
+	public void aStatusCarriesTheRecordersTwoFlags() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			List<Event> status = ofType(replay(p, "audio_status_pushed_with_its_bits"), Event.Type.STATUS);
+			List<Event> last = status.subList(status.size() - 3, status.size());
+			assertEquals(11, last.get(0).values.length);
+			DeviceStatus recording = last.get(0).status;
+			assertEquals(Boolean.TRUE, recording.audioRecording);
+			assertEquals(Boolean.FALSE, recording.audioFault);
+			assertEquals(Boolean.FALSE, recording.usbPluggedIn);
+			assertTrue(recording.sdLogging);
+			DeviceStatus fault = last.get(1).status;
+			assertEquals(Boolean.FALSE, fault.audioRecording);
+			assertEquals(Boolean.TRUE, fault.audioFault);
+			assertEquals(Boolean.TRUE, fault.usbPluggedIn);
+			DeviceStatus neither = last.get(2).status;
+			assertEquals(Boolean.FALSE, neither.audioRecording);
+			assertEquals(Boolean.FALSE, neither.audioFault);
+		}
+		// A Shimmer3 sends one status byte: the firmware does not say.
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			DeviceStatus s = ofType(replay(p, "status_read_shimmer3"), Event.Type.STATUS).get(0).status;
+			assertTrue(s.docked);
+			assertNull(s.usbPluggedIn);
+			assertNull(s.audioRecording);
+			assertNull(s.audioFault);
+		}
+	}
+
+	/**
+	 * A connected device's configuration has byte 232's settings where the device had said it has the
+	 * event channel when it was taken, and byte 233's where it had said it records audio: taken again
+	 * after the probe, it has them.
+	 */
+	@Test
+	public void aConnectedDevicesConfigurationHasABytesSettingsOnceTheDeviceHasSaidSo() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "event_channel_probe_answered");
+			assertEquals(Boolean.TRUE, p.getEventChannel());
+			assertNull(p.getAudio());
+			try (Configuration c = p.editConfiguration()) {
+				assertTrue(keys(c).containsAll(BYTE_232));
+				assertFalse(keys(c).contains("audio_mode"));
+				assertFalse(keys(c).contains("sound_level"));
+			}
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "event_channel_probe_refused");
+			assertEquals(Boolean.FALSE, p.getEventChannel());
+			try (Configuration c = p.editConfiguration()) {
+				assertFalse(keys(c).contains("button_mode"));
+			}
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "audio_probe_answered");
+			assertNull(p.getEventChannel());
+			assertEquals(Boolean.TRUE, p.getAudio());
+			try (Configuration c = p.editConfiguration()) {
+				assertTrue(keys(c).containsAll(BYTE_233));
+				assertFalse(keys(c).contains("button_mode"));
+			}
+		}
+	}
+
+	/** Bytes read some other way have neither byte's settings until the host says so. */
+	@Test
+	public void bytesReadSomeOtherWayHaveABytesSettingsOnceTheHostSaysSo() throws IOException {
+		byte[] held;
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			held = ConfigurationTest.handshake(p);
+		}
+		try (Configuration c = new Configuration(held, 10, 1, 1, 16, 48, 8, 1)) {
+			List<String> plain = keys(c);
+			assertFalse(plain.contains("button_mode"));
+			assertFalse(plain.contains("audio_mode"));
+			c.setEventChannel(true);
+			assertTrue(keys(c).containsAll(BYTE_232));
+			assertFalse(keys(c).contains("audio_mode"));
+			c.setAudio(true);
+			List<String> all = keys(c);
+			assertTrue(all.containsAll(BYTE_232));
+			assertTrue(all.containsAll(BYTE_233));
+			assertEquals("and nothing else changed", plain.size() + 5, all.size());
+			c.setEventChannel(false);
+			c.setAudio(false);
+			assertEquals(plain, keys(c));
+		}
+		// A Shimmer3 has no microphone: saying it records audio brings nothing in.
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "status_read_shimmer3");
+			try (Configuration c = p.editConfiguration()) {
+				List<String> before = keys(c);
+				c.setAudio(true);
+				assertEquals(before, keys(c));
+			}
+		}
+	}
+
+	/**
+	 * The firmware's checks, made for the connected device: its own configuration needs no correcting
+	 * twice, and a press that cannot start logging has Start Logging On Button Press held off.
+	 */
+	@Test
+	public void theFirmwaresChecksAreMadeOnAConfiguration() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "event_channel_probe_answered");
+			byte[] bytes;
+			try (Configuration c = p.editConfiguration()) {
+				c.applyFirmwareRules(p);
+				assertEquals(0, c.applyFirmwareRules(p));
+				// Every press recorded and an undock start: a press cannot start logging.
+				c.set("button_mode", 5);
+				c.set("log_triggers", 1);
+				c.set("button_start", 1);
+				assertEquals(1, c.applyFirmwareRules(p));
+				assertEquals(0, c.get("button_start"));
+				assertEquals(5, c.get("button_mode"));
+				assertEquals(0, c.applyFirmwareRules(p));
+				bytes = c.getBytes();
+			}
+			// A protocol that has read no device: only the TCXO rule, whatever the bytes hold.
+			bytes[218] |= 0x10;
+			bytes[232] = (byte) 0xFF;
+			bytes[233] = (byte) 0xFF;
+			try (Configuration other = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1);
+					LogAndStreamProtocol fresh = new LogAndStreamProtocol()) {
+				assertEquals(1, other.applyFirmwareRules(fresh));
+				byte[] after = other.getBytes();
+				assertEquals(0, after[218] & 0x10);
+				assertEquals((byte) 0xFF, after[232]);
+				assertEquals((byte) 0xFF, after[233]);
+				fresh.close();
+				try {
+					other.applyFirmwareRules(fresh);
+					fail("a closed protocol was used");
+				} catch (IllegalStateException expected) {
+					assertTrue(expected.getMessage().contains("closed"));
+				}
+			}
+		}
+	}
+
+	/** Modes 2 and 3 keep raw audio, whatever else the byte holds; a value that is not a byte is refused. */
+	@Test
+	public void theModesThatRecordSpeechAreTold() {
+		for (int value = 0; value <= 255; value++) {
+			assertEquals("0x" + Integer.toHexString(value), (value & 3) >= 2, Configuration.audioModeRecordsSpeech(value));
+		}
+		assertTrue(Configuration.audioModeRecordsSpeech(AudioStatus.MODE_RAW));
+		assertFalse(Configuration.audioModeRecordsSpeech(AudioStatus.MODE_FINGERPRINT));
+		for (int value : new int[] { 256, -1 }) {
+			try {
+				Configuration.audioModeRecordsSpeech(value);
+				fail("a mode that is not a byte: " + value);
+			} catch (IllegalArgumentException expected) {
+				assertEquals("an audio mode is a byte, not " + value, expected.getMessage());
+			}
+		}
+	}
+}

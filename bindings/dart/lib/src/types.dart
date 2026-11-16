@@ -6,7 +6,20 @@ import 'dart:typed_data';
 import 'dock.dart' show DockResult;
 import 'smart_dock.dart' show ActiveSlot, BaseResult, SlotAccess;
 import 'verisense_session.dart'
-    show VerisenseCause, VerisenseSession, VerisenseSessionRequest, VerisenseSessionResult, VerisenseSyncResult;
+    show
+        VerisenseCalibrationRead,
+        VerisenseCause,
+        VerisenseDebugCommand,
+        VerisenseDebugReply,
+        VerisenseFactoryTestReport,
+        VerisenseOperation,
+        VerisenseOperationResult,
+        VerisensePpgLedTestFailed,
+        VerisensePpgLedTestFailure,
+        VerisenseSession,
+        VerisenseSessionRequest,
+        VerisenseSessionResult,
+        VerisenseSyncResult;
 
 enum State {
   disconnected(0),
@@ -127,7 +140,44 @@ enum EventType {
   verisenseSyncData(28),
 
   /// How the logged data's transfer ended; see [Event.verisenseSyncResult].
-  verisenseSyncResult(29);
+  verisenseSyncResult(29),
+
+  /// How an event channel probe, opt-in or opt-out ended (C ABI 22); see [Event.eventStream].
+  eventStreamResult(30),
+
+  /// One record of the event channel: the inputs' state, a button or TTL edge, a heartbeat or a
+  /// loss; see [Event.eventRecord].
+  eventRecord(31),
+
+  /// The event channel's status; see [Event.eventChannelStatus].
+  eventChannelStatus(32),
+
+  /// Whether the firmware records audio, as a probe found (C ABI 22); see [Event.audioSupport].
+  audioSupport(33),
+
+  /// The audio recorder's status; see [Event.audioStatus].
+  audioStatus(34),
+
+  /// The calibration blob a [VerisenseSession] read (C ABI 23); see [Event.verisenseCalibration].
+  verisenseCalibration(35),
+
+  /// The PPG LED test did not pass, and why; see [Event.verisensePpgLedTestFailed].
+  verisensePpgLedTestFailed(36),
+
+  /// An answered debug command's reply; see [Event.verisenseDebugReply].
+  verisenseDebugReply(37),
+
+  /// The payload CRC check's bank indexes that fail; see [Event.verisensePayloadCrcErrors].
+  verisensePayloadCrcErrors(38),
+
+  /// The factory test report's next part, as it came; see [Event.verisenseFactoryTestReportText].
+  verisenseFactoryTestReportText(39),
+
+  /// The factory test report's end, the whole report; see [Event.verisenseFactoryTestReport].
+  verisenseFactoryTestReport(40),
+
+  /// How a [VerisenseSession] operation ended; see [Event.verisenseOperationResult].
+  verisenseOperationResult(41);
 
   const EventType(this.code);
   final int code;
@@ -224,7 +274,9 @@ final class DeviceStatus {
       sdPresent = v[5] != 0,
       sdError = v[6] != 0,
       redLedOn = v[7] != 0,
-      usbPluggedIn = v[8] < 0 ? null : v[8] != 0;
+      usbPluggedIn = v[8] < 0 ? null : v[8] != 0,
+      audioRecording = v.length > 9 && v[9] >= 0 ? v[9] != 0 : null,
+      audioFault = v.length > 10 && v[10] >= 0 ? v[10] != 0 : null;
 
   final bool docked;
   final bool sensing;
@@ -237,6 +289,242 @@ final class DeviceStatus {
 
   /// Null when the firmware does not say: only a Shimmer3R from LogAndStream v1.00.024 does.
   final bool? usbPluggedIn;
+
+  /// Whether the device is recording audio (C ABI 22); null when the firmware does not send the
+  /// status byte that holds it, as [usbPluggedIn]. Firmware that does not record audio sends false,
+  /// so false is the device's word only where `LogAndStreamProtocol.audio` is true.
+  final bool? audioRecording;
+
+  /// Whether the audio recorder has had a fault (C ABI 22); null as [audioRecording]. It stays set
+  /// after logging stops, until the next session starts.
+  final bool? audioFault;
+}
+
+/// How an event channel probe, opt-in or opt-out ended (C ABI 22): an EVENT_STREAM_RESULT.
+final class EventStreamResult {
+  EventStreamResult._(List<double> v, this.message) : complete = v[0] != 0, enabled = v[1] != 0;
+
+  /// The device acknowledged it. Not complete for a NACK (the firmware has no event channel), for
+  /// firmware that is not sent it, and where the link was lost or the protocol failed first.
+  final bool complete;
+
+  /// What was asked: true for an opt-in, false for an opt-out or the probe.
+  final bool enabled;
+  final String message;
+}
+
+/// One record of the event channel (C ABI 22): an EVENT_RECORD.
+final class EventRecord {
+  EventRecord._(List<double> v, this.message)
+    : kind = _integer(v[0]),
+      flags = _integer(v[1]),
+      seq = _integer(v[2]),
+      ticks = _integer(v[3]),
+      channel = _integer(v[4]),
+      state = _integer(v[5]),
+      dropped = _integer(v[6]);
+
+  /// 1 an edge, 2 the inputs' state, 3 a heartbeat, 4 edges lost.
+  final int kind;
+
+  /// Bit 0 a time latched by hardware, bit 1 an edge put back by the debounce, bit 2 read late,
+  /// bit 7 the last record of a file.
+  final int flags;
+
+  /// The link's own sequence number, from 0 at the opt-in: a gap is records the link lost.
+  final int seq;
+
+  /// Its time on the device's clock, 32768 ticks a second. A record can come after packets sampled
+  /// later than its edge: order by this.
+  final int ticks;
+
+  /// 0 the button, 1 the TTL input, 255 none.
+  final int channel;
+
+  /// Every input's state after it: bit 0 the button held, bit 1 the TTL input high.
+  final int state;
+
+  /// The edges dropped since the opt-in.
+  final int dropped;
+
+  /// What it is, in the library's words ("Button pressed", "TTL low", "Initial state").
+  final String message;
+}
+
+/// The event channel's status (C ABI 22): an EVENT_CHANNEL_STATUS.
+final class EventChannelStatus {
+  EventChannelStatus._(List<double> v, this.message)
+    : inputsEnabled = _integer(v[0]),
+      streaming = v[1] != 0,
+      fileOpen = v[2] != 0,
+      fileError = v[3] != 0,
+      ttlArmed = v[4] != 0,
+      ttlThrottled = v[5] != 0,
+      state = _integer(v[6]),
+      nextSeq = _integer(v[7]),
+      sessionDropped = _integer(v[8]),
+      linkLost = _integer(v[9]);
+
+  /// The inputs the configuration enables: bit 0 the button, bit 1 the TTL input.
+  final int inputsEnabled;
+
+  /// The records are being sent to this link.
+  final bool streaming;
+
+  /// An event file is open.
+  final bool fileOpen;
+
+  /// The event file was stopped by an error.
+  final bool fileError;
+
+  /// The TTL input is armed.
+  final bool ttlArmed;
+
+  /// The TTL input was switched off after a flood.
+  final bool ttlThrottled;
+
+  /// Each input's state now: bit 0 the button held, bit 1 the TTL input high.
+  final int state;
+
+  /// The link's next sequence number.
+  final int nextSeq;
+
+  /// The edges dropped this session.
+  final int sessionDropped;
+
+  /// The records the link lost.
+  final int linkLost;
+
+  /// The status in the library's words.
+  final String message;
+}
+
+/// Whether the firmware records audio, as a probe found (C ABI 22): an AUDIO_SUPPORT.
+final class AudioSupport {
+  AudioSupport._(List<double> v, this.message) : supported = v[0] < 0 ? null : v[0] != 0;
+
+  /// Null if the probe could not finish: the link was lost, or the protocol failed.
+  final bool? supported;
+  final String message;
+}
+
+/// The audio recorder's status (C ABI 22): an AUDIO_STATUS.
+final class AudioStatus {
+  AudioStatus._(List<double> v, this.message)
+    : version = _integer(v[0]),
+      mode = _integer(v[1]),
+      state = _integer(v[2]),
+      fault = _integer(v[3]),
+      seconds = _integer(v[4]),
+      silenceSamples = _integer(v[5]),
+      escapeDrains = _integer(v[6]),
+      writeErrors = _integer(v[7]),
+      adfErrors = _integer(v[8]),
+      adfSaturation = _integer(v[9]),
+      fingerprintChunks = _integer(v[10]),
+      fingerprintChunksSkipped = _integer(v[11]);
+
+  /// The payload's version (1).
+  final int version;
+
+  /// The mode configured: 0 off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw audio.
+  final int mode;
+
+  /// 0 off, 1 starting, 2 recording, 3 stopped, 4 stopped by a fault.
+  final int state;
+
+  /// The session's first fault: 0 none, 1 a file could not be made, 2 the microphone would not
+  /// start, 3 a write failed, 4 the card fell behind and silence was written, 5 the fingerprint fell
+  /// behind and skipped chunks.
+  final int fault;
+
+  /// The seconds recorded.
+  final int seconds;
+
+  /// The samples written as silence.
+  final int silenceSamples;
+  final int escapeDrains;
+  final int writeErrors;
+
+  /// The ADF errors, and those of them that were saturation.
+  final int adfErrors;
+  final int adfSaturation;
+
+  /// The fingerprint chunks, and those skipped.
+  final int fingerprintChunks;
+  final int fingerprintChunksSkipped;
+
+  /// The status in the library's words.
+  final String message;
+}
+
+/// Configuration byte 232's button modes, its bits 0-2, as its `button_mode` setting takes them
+/// (C ABI 23, SHIMMER_BUTTON_MODE_*). `Configuration.splitButtonMode` reads one as its two settings,
+/// and `Configuration.joinButtonMode` makes one from them.
+abstract final class ButtonMode {
+  /// As before: Start Logging On Button Press (byte 217 bit 5) decides.
+  static const legacy = 0;
+  static const disabled = 1;
+
+  /// A press starts and stops logging.
+  static const singlePress = 2;
+
+  /// A double press starts and stops logging.
+  static const doublePress = 3;
+
+  /// A double press starts and stops logging, and every press and release is recorded.
+  static const doubleRecorded = 4;
+
+  /// Every press and release is recorded, logging untouched.
+  static const recorded = 5;
+}
+
+/// What a press of the button does to logging, the second of the button mode's two settings (C ABI
+/// 23, SHIMMER_BUTTON_LOGGING_*).
+enum ButtonLogging {
+  /// Start Logging On Button Press (byte 217 bit 5) decides: mode 0.
+  asBefore(0),
+
+  /// A press never starts or stops logging: modes 1 and 5.
+  none(1),
+
+  /// A press starts and stops logging: mode 2.
+  singlePress(2),
+
+  /// A double press starts and stops logging: modes 3 and 4.
+  doublePress(3);
+
+  const ButtonLogging(this.code);
+  final int code;
+
+  static ButtonLogging? fromCode(int code) => values.where((l) => l.code == code).firstOrNull;
+}
+
+/// The button mode as the two settings it holds (C ABI 23), which a host can show apart: whether
+/// every press and release is recorded (an enable of its own, beside the sensors), and what a press
+/// does to logging. Presses are recorded only with no press or a double press.
+final class ButtonModeParts {
+  const ButtonModeParts(this.recordsPresses, this.logging);
+  final bool recordsPresses;
+  final ButtonLogging logging;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ButtonModeParts && other.recordsPresses == recordsPresses && other.logging == logging;
+
+  @override
+  int get hashCode => Object.hash(recordsPresses, logging);
+
+  @override
+  String toString() => 'ButtonModeParts(recordsPresses: $recordsPresses, logging: ${logging.name})';
+}
+
+/// A choice of what a press does to logging, as a setting offers it
+/// (`Configuration.buttonLoggingOptions`).
+final class ButtonLoggingOption {
+  const ButtonLoggingOption(this.logging, this.label);
+  final ButtonLogging logging;
+  final String label;
 }
 
 /// What the handshake read of the device: its hardware, firmware and expansion board.
@@ -525,6 +813,26 @@ final class Event {
   NamesResult? get names =>
       type == EventType.namesResult && values.length >= 3 ? NamesResult._(values, message ?? '') : null;
 
+  /// EVENT_STREAM_RESULT's.
+  EventStreamResult? get eventStream =>
+      type == EventType.eventStreamResult && values.length >= 2 ? EventStreamResult._(values, message ?? '') : null;
+
+  /// EVENT_RECORD's.
+  EventRecord? get eventRecord =>
+      type == EventType.eventRecord && values.length >= 7 ? EventRecord._(values, message ?? '') : null;
+
+  /// EVENT_CHANNEL_STATUS's.
+  EventChannelStatus? get eventChannelStatus =>
+      type == EventType.eventChannelStatus && values.length >= 10 ? EventChannelStatus._(values, message ?? '') : null;
+
+  /// AUDIO_SUPPORT's.
+  AudioSupport? get audioSupport =>
+      type == EventType.audioSupport && values.isNotEmpty ? AudioSupport._(values, message ?? '') : null;
+
+  /// AUDIO_STATUS's.
+  AudioStatus? get audioStatus =>
+      type == EventType.audioStatus && values.length >= 12 ? AudioStatus._(values, message ?? '') : null;
+
   /// EXPANSION_BOARD_MEMORY's host offset, where its bytes ([packet]) were read from.
   int? get memoryOffset => type == EventType.expansionBoardMemory && values.isNotEmpty ? _integer(values.first) : null;
 
@@ -559,6 +867,54 @@ final class Event {
   /// VERISENSE_SYNC_DATA's: the data response's index (its payload is [packet]).
   int? get verisenseSyncIndex =>
       type == EventType.verisenseSyncData && values.isNotEmpty ? _integer(values.first) : null;
+
+  /// VERISENSE_CALIBRATION's (C ABI 23): the blob's blocks and bytes.
+  VerisenseCalibrationRead? get verisenseCalibration => type == EventType.verisenseCalibration && values.isNotEmpty
+      ? VerisenseCalibrationRead(values[0] < 0 ? null : _integer(values[0]), packet ?? Uint8List(0))
+      : null;
+
+  /// VERISENSE_PPG_LED_TEST_FAILED's (C ABI 23).
+  VerisensePpgLedTestFailed? get verisensePpgLedTestFailed {
+    if (type != EventType.verisensePpgLedTestFailed || values.length < 2) return null;
+    final failure = VerisensePpgLedTestFailure.fromCode(values[0].toInt());
+    return failure == null ? null : VerisensePpgLedTestFailed(failure, values[1] < 0 ? null : values[1] != 0);
+  }
+
+  /// VERISENSE_DEBUG_REPLY's (C ABI 23): the command and its reply's payload.
+  VerisenseDebugReply? get verisenseDebugReply {
+    if (type != EventType.verisenseDebugReply || values.isEmpty) return null;
+    final command = VerisenseDebugCommand.fromCode(values[0].toInt());
+    return command == null ? null : VerisenseDebugReply(command, packet ?? Uint8List(0));
+  }
+
+  /// VERISENSE_PAYLOAD_CRC_ERRORS's (C ABI 23): the bank indexes whose payload fails its CRC, none if
+  /// every one passes; at most `VerisenseSession.payloadCrcCheckMost`, so a full list may leave some
+  /// out.
+  List<int>? get verisensePayloadCrcErrors =>
+      type == EventType.verisensePayloadCrcErrors ? [for (final v in values) _integer(v)] : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT_TEXT's (C ABI 23): the report's next part, each byte the device
+  /// sent a character (its degree sign 0xB0 included), control bytes but TAB, CR and LF left out.
+  String? get verisenseFactoryTestReportText =>
+      type == EventType.verisenseFactoryTestReportText ? message ?? '' : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT's (C ABI 23): the outcome and the whole report.
+  VerisenseFactoryTestReport? get verisenseFactoryTestReport =>
+      type == EventType.verisenseFactoryTestReport && values.isNotEmpty
+      ? VerisenseFactoryTestReport(
+          FactoryTestOutcome.values.elementAtOrNull(_integer(values[0])) ?? FactoryTestOutcome.incomplete,
+          message ?? '',
+        )
+      : null;
+
+  /// VERISENSE_OPERATION_RESULT's (C ABI 23).
+  VerisenseOperationResult? get verisenseOperationResult {
+    if (type != EventType.verisenseOperationResult || values.length < 3) return null;
+    final operation = VerisenseOperation.fromCode(values[0].toInt());
+    if (operation == null) return null;
+    final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
+    return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
+  }
 
   /// A [VerisenseSession]'s ERROR's cause.
   VerisenseCause? get verisenseCause =>

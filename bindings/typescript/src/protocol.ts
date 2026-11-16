@@ -1,15 +1,20 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, check, type Core, type Handle } from "./core.ts";
+import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, check, type Core, type Handle } from "./core.ts";
 import {
   EventType,
   Format,
+  audioStatusFrom,
+  audioSupportFrom,
   batteryFrom,
   calibrationValuesFrom,
   factoryTestFrom,
   dataRateFrom,
   deviceStatusFrom,
+  eventChannelStatusFrom,
+  eventRecordFrom,
+  eventStreamResultFrom,
   monotonicMs,
   nameOf,
   sdEntryFrom,
@@ -164,18 +169,19 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.setRealTimeClock(p, m, w), t);
   }
 
-  /** Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: the
-   * device's clock set first, unless the device is known to be logging, then START_LOGGING_ONLY.
-   * The device then logs on its own, and the state stays READY. It ends with one LOGGING_RESULT; an
-   * acknowledged start does not say the device logs (it does only if it can: an SD card in and
-   * usable, not docked), so read its status (`readStatus`). A start the device does not
-   * acknowledge ends not complete, and the link is kept. */
+  /** Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
+   * startSDLogging: from READY, the device's clock set first, unless the device is known to be
+   * logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken from
+   * between two packets. The device then logs on its own, and the state stays as it was. It ends
+   * with one LOGGING_RESULT; an acknowledged start does not say the device logs (it does only if it
+   * can: an SD card in and usable, not docked), so read its status (`readStatus`). A start the
+   * device does not acknowledge ends not complete, and the link is kept. */
   startLogging(...t: Times): Output {
     return this.call((p, m, w) => this.core.startLogging(p, m, w), t);
   }
 
-  /** Stops logging to the device's SD card, from READY, as the Java driver's stopSDLogging
-   * (STOP_LOGGING_ONLY); it ends as `startLogging` ends. */
+  /** Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
+   * stopSDLogging (STOP_LOGGING_ONLY); it ends as `startLogging` ends. */
   stopLogging(...t: Times): Output {
     return this.call((p, m, w) => this.core.stopLogging(p, m, w), t);
   }
@@ -319,6 +325,73 @@ export class LogAndStreamProtocol {
     return c ? new Configuration(this.core, c) : null;
   }
 
+  // The event channel and audio recording (C ABI 22), each from READY; a call in another state
+  // fails the protocol. No version says whether a firmware has either, so a host asks: both probes
+  // once READY, then the configuration taken afresh (`editConfiguration`), since what they find
+  // decides which of its settings the device has.
+
+  /** Asks whether the firmware has the event channel, changing nothing (SET_FEATURE with the event
+   * stream off, as a link starts): one EVENT_STREAM_RESULT, complete if the device acknowledged it,
+   * and `eventChannel` then answers. A NACK says the firmware has none; firmware older than
+   * SET_FEATURE (a Shimmer3 before LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not
+   * sent it, and has none. */
+  probeEventChannel(...t: Times): Output {
+    return this.call((p, m, w) => this.core.probeEventChannel(p, m, w), t);
+  }
+
+  /** Opts this link in to the event channel's records, or out: one EVENT_STREAM_RESULT. Once in,
+   * each record comes as an EVENT_RECORD, the inputs' state at the opt-in first, then every button
+   * and TTL edge and every loss, whether the device is idle, streaming, logging or sending a file
+   * from its card; not during the data-rate test or the factory test, so opt out before either. It
+   * lasts for this link only. */
+  setEventStream(enabled: boolean, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.setEventStream(p, enabled, m, w), t);
+  }
+
+  /** Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS when the
+   * reply comes. It is sent only once the device has said it has the event channel
+   * (`probeEventChannel`); otherwise a DISCARDED says so, at once. */
+  readEventChannelStatus(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readEventChannelStatus(p, m, w), t);
+  }
+
+  /** Asks whether the firmware records audio: one AUDIO_SUPPORT, and `audio` then answers.
+   * LogAndStream v1.01.026 is the first release with it and is not asked: its version says yes, as
+   * every earlier release's and every Shimmer3's says no. Only v1.01.025, which the builds before
+   * that release report, is sent GET_AUDIO_STATUS: a reply within a second says yes, silence no,
+   * and does not fail the protocol. */
+  probeAudio(...t: Times): Output {
+    return this.call((p, m, w) => this.core.probeAudio(p, m, w), t);
+  }
+
+  /** Reads the audio recorder's status (GET_AUDIO_STATUS): an AUDIO_STATUS when the reply comes. It
+   * is sent only once the device has said it records audio (`probeAudio`); otherwise a DISCARDED
+   * says so, at once. The STATUS event carries the recorder too, in `audioRecording` and
+   * `audioFault`, which a device pushes whenever either changes. */
+  readAudioStatus(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readAudioStatus(p, m, w), t);
+  }
+
+  /** Whether the firmware has the event channel and configuration byte 232, as the device answered
+   * `probeEventChannel`; null until it has been asked. */
+  get eventChannel(): boolean | null {
+    const has = this.core.eventChannel(this.handle());
+    return has < 0 ? null : has === 1;
+  }
+
+  /** Whether the firmware records audio and has configuration byte 233, as `probeAudio` found;
+   * null until the device has been asked. */
+  get audio(): boolean | null {
+    const has = this.core.audio(this.handle());
+    return has < 0 ? null : has === 1;
+  }
+
+  /** @internal Use `Configuration.applyFirmwareRules()`. The connected device's firmware's checks
+   * made on the core's configuration `config`: how many bytes they changed. */
+  applyFirmwareRules(config: Handle): number {
+    return this.core.configApplyFirmwareRules(this.handle(), config);
+  }
+
   // The SD card over Bluetooth: a Shimmer3R on LogAndStream v1.01.011 or later. Each call is from
   // READY and ends with one SD_RESULT; a device or path that cannot take it is refused at once,
   // nothing sent. Paths are 1 to 96 characters of printable ASCII, "/" for the card's root. The
@@ -444,6 +517,23 @@ export class LogAndStreamProtocol {
     return this.core.sdBackupPath(this.handle(), cardPath, importStamp) ?? "";
   }
 
+  /** Where on the card the firmware writes a kind of file beside the data at `dataPath` (C ABI
+   * 22): `kind` is an index into `LogAndStream.sdCompanionKinds`, and `extension` an index into
+   * that kind's extensions, for a data file's companion file ("data/T_1/S-000/001" has
+   * "audio/T_1/S-000/001.WAV"); with no extension, a folder's folder, or the file of a kind whose
+   * files have the data file's own name ("events/T_1/S-000/001"). Null when `dataPath` is not under
+   * data/, and for a kind or an extension there is not. Pairing by path is a first guess: a copied
+   * file is paired by its header (`LogAndStream.parseEventFile`). */
+  sdCompanionPath(dataPath: string, kind: number, extension: number | null = null): string | null {
+    return this.core.sdCompanionPath(this.handle(), dataPath, kind, extension ?? SD_COMPANION_NO_EXTENSION);
+  }
+
+  /** The data path a companion path belongs with ("audio/T_1/S-000/001.AFP" belongs with
+   * "data/T_1/S-000/001"); null when `path` is under no kind's root (C ABI 22). */
+  sdDataPathForCompanion(path: string): string | null {
+    return this.core.sdDataPathForCompanion(this.handle(), path);
+  }
+
   /**
    * Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply comes.
    * While streaming, it comes among the packets; in another state than READY or STREAMING, it is
@@ -548,7 +638,10 @@ export class LogAndStreamProtocol {
 
   /** The configuration the device holds (`configuration`), to edit as the Java driver changes it;
    * null before the handshake has read it. It does not depend on this protocol afterwards; write its
-   * bytes with `writeConfiguration`, and close it when done. */
+   * bytes with `writeConfiguration`, and close it when done. It offers the event channel's settings
+   * (configuration byte 232) and audio recording's (byte 233) only where the device had said it has
+   * them when this was called: probe first (`probeEventChannel`, `probeAudio`), then take it
+   * afresh. */
   editConfiguration(): Configuration | null {
     const c = this.core.configNewFromDevice(this.handle());
     return c ? new Configuration(this.core, c) : null;
@@ -664,6 +757,31 @@ export class LogAndStreamProtocol {
       case EventType.REAL_TIME_CLOCK: {
         const values = this.values(p);
         return { type: kind, values, realTimeClockMs: values[0]! };
+      }
+      case EventType.EVENT_STREAM_RESULT: {
+        const values = this.values(p);
+        const message = this.message(p);
+        return { type: kind, values, eventStream: eventStreamResultFrom(values, message), message };
+      }
+      case EventType.EVENT_RECORD: {
+        const values = this.values(p);
+        const message = this.message(p);
+        return { type: kind, values, record: eventRecordFrom(values, message), message };
+      }
+      case EventType.EVENT_CHANNEL_STATUS: {
+        const values = this.values(p);
+        const message = this.message(p);
+        return { type: kind, values, eventChannelStatus: eventChannelStatusFrom(values, message), message };
+      }
+      case EventType.AUDIO_SUPPORT: {
+        const values = this.values(p);
+        const message = this.message(p);
+        return { type: kind, values, audioSupport: audioSupportFrom(values, message), message };
+      }
+      case EventType.AUDIO_STATUS: {
+        const values = this.values(p);
+        const message = this.message(p);
+        return { type: kind, values, audioStatus: audioStatusFrom(values, message), message };
       }
       case EventType.INITIALISED:
         this._channels = this.readChannels(p);

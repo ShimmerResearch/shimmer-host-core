@@ -1,0 +1,73 @@
+package com.shimmerresearch.logandstream.capture;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+/**
+ * bindings/CAPTURE.md's check with no hardware, on the JVM: the same {@link CaptureCheck} that
+ * CaptureCheckTest runs on a phone, through the app's {@link Device} against the recorded sensor,
+ * with a desktop build of the library. It runs only when given one ({@code -PnativeDir=<folder>});
+ * otherwise it is skipped.
+ */
+public class CaptureCheckJvmTest {
+
+	@Rule
+	public TemporaryFolder mFolder = new TemporaryFolder();
+
+	@Test
+	public void everyCommandRunsAgainstTheRecordedSensorWithoutAnError() throws Exception {
+		assumeTrue("needs -PnativeDir", System.getProperty("shimmer.nativeDir") != null);
+		File traces = new File(System.getProperty("shimmer.traces"));
+		List<String> texts = new ArrayList<String>();
+		for (String name : RecordedSensor.CAPTURE_TRACES) {
+			texts.add(new String(CsvFiles.readAll(new File(traces, name + ".trace")), StandardCharsets.UTF_8));
+		}
+		List<String> said = Collections.synchronizedList(new ArrayList<String>());
+		List<String> problems = CaptureCheck.run(() -> new RecordedSensor(texts), RecordedSensor.NAME, mFolder.getRoot(), 3,
+				said::add);
+		System.out.println(String.join("\n", said));
+		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
+		// The event markers and audio view's step ran, after the first stop and before the sampling-rate
+		// write, where its Write is one configuration write.
+		List<String> steps = new ArrayList<String>();
+		for (String line : said) {
+			if (line.startsWith("ok   ")) {
+				steps.add(line.substring(5));
+			}
+		}
+		int stop = first(steps, "stop");
+		int rate = first(steps, "write the sampling rate: ");
+		String[] view = { "event markers and audio: the firmware has the event markers yes, records audio yes",
+				"event markers and audio: Button Mode, Record TTL Input and Audio Recording written (2 bytes; the firmware's checks changed 0): "
+						+ "configuration: 1 configuration chunk(s) written and read back",
+				"event markers on: ", "event markers: listed the newest first ", "read event status: ", "read audio status: ",
+				"event markers off: " };
+		int at = stop;
+		for (String step : view) {
+			int next = first(steps, step);
+			assertTrue(step + " after " + steps.get(at), next > at);
+			at = next;
+		}
+		assertTrue(String.join("\n", steps), at < rate);
+	}
+
+	private static int first(List<String> steps, String start) {
+		for (int i = 0; i < steps.size(); i++) {
+			if (steps.get(i).startsWith(start)) {
+				return i;
+			}
+		}
+		throw new AssertionError("no step \"" + start + "\" in\n" + String.join("\n", steps));
+	}
+}

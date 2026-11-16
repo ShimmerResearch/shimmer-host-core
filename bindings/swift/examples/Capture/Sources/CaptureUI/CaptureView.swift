@@ -189,6 +189,7 @@ struct DeviceControls: View {
     @SwiftUI.State private var showingCalibration = false
     @SwiftUI.State private var showingSdCard = false
     @SwiftUI.State private var showingNames = false
+    @SwiftUI.State private var showingEvents = false
     @SwiftUI.State private var showingModule = false
     @SwiftUI.State private var driftSaved: String?
 
@@ -217,6 +218,13 @@ struct DeviceControls: View {
                     Text("Battery -")
                 }
                 Text("Status: \(f?.statusText ?? "-")").lineLimit(1)
+                // The status's two audio flags, where the firmware records audio; and what the probes
+                // at READY said of the firmware.
+                if let f, let flags = audioFlagsText(f) { Text(flags).lineLimit(1) }
+                if let f {
+                    Text("Event markers: \(probeText(f.eventChannel)). Audio recording: \(probeText(f.audio)).")
+                        .lineLimit(1)
+                }
             }
             .font(.caption)
             HStack {
@@ -229,9 +237,12 @@ struct DeviceControls: View {
                 Button("Read status") { session?.readStatus() }.disabled(!(ready || streaming))
                 Button("Configure...") { showingConfiguration = true }.disabled(!(ready || streaming))
                 Button("Calibration...") { showingCalibration = true }.disabled(!(ready || streaming))
-                Button("SD card...") { showingSdCard = true }.disabled(!ready)
-                Button("Names...") { showingNames = true }.disabled(!ready)
-                Button("Module...") { showingModule = true }.disabled(!ready)
+                Group {
+                    Button("SD card...") { showingSdCard = true }.disabled(!ready)
+                    Button("Names...") { showingNames = true }.disabled(!ready)
+                    Button("Events and audio...") { showingEvents = true }.disabled(!(ready || streaming))
+                    Button("Module...") { showingModule = true }.disabled(!ready)
+                }
                 Spacer()
                 Picker("Commands", selection: $part) {
                     ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
@@ -274,6 +285,11 @@ struct DeviceControls: View {
         .sheet(isPresented: $showingNames) {
             if let session {
                 NamesView(card: model.namesCard(for: session))
+            }
+        }
+        .sheet(isPresented: $showingEvents) {
+            if let session {
+                EventsView(card: model.eventsCard(for: session))
             }
         }
         .sheet(isPresented: $showingModule) {
@@ -501,6 +517,10 @@ struct ConfigurationView: View {
     @SwiftUI.State private var notes: [String] = []
     @SwiftUI.State private var refused: String?
     @SwiftUI.State private var writing = false
+    /// How many bytes the firmware's own checks changed of the edit, at the last Write.
+    @SwiftUI.State private var corrected: Int?
+    /// Raw audio records speech: Write is asking first.
+    @SwiftUI.State private var confirmingSpeech = false
 
     private var f: DeviceFigures? { model.figures[session.id] }
 
@@ -514,6 +534,7 @@ struct ConfigurationView: View {
                     .foregroundStyle(changed == 0 ? Color.secondary : Color.orange)
                 Spacer()
                 if writing { ProgressView().controlSize(.small) }
+                if let corrected { Text("the firmware's checks changed \(corrected) byte(s);").font(.caption) }
                 Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
             }
             if let c = edit {
@@ -554,16 +575,27 @@ struct ConfigurationView: View {
                 Spacer()
                 Button("Close") { dismiss() }
                 Button("Write") {
-                    guard let c = edit else { return }
-                    writing = true
-                    session.writeConfiguration(c.bytes)
+                    // The firmware's own checks made on the edit first; then the question, where raw
+                    // audio records speech; then the write.
+                    guard let c = edit, let checked = session.checkEdit(c) else { return }
+                    corrected = checked.corrected
+                    revision += 1
+                    if checked.asksSpeech {
+                        confirmingSpeech = true
+                    } else {
+                        writing = true
+                        session.writeConfiguration(c.bytes)
+                    }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(changed == 0 || writing || f?.ready != true)
             }
-            Text("Nothing reaches the device until Write, which writes the ExG registers if they changed, then the "
-                + "configuration, and reads it back. The device refuses a write while it is logging.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("Nothing reaches the device until Write, which makes the firmware's own checks on the edit (what the "
+                + "device would correct when it takes it), writes the ExG registers if they changed, then the "
+                + "configuration, and reads it back. The device refuses a write while it is logging. Where the "
+                + "firmware has them, Button Mode, What Else Starts Logging and Record TTL Input are the event "
+                + "markers' settings, and Audio Recording and Sound Level the microphone's.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .frame(minWidth: 680, minHeight: 560)
@@ -571,6 +603,21 @@ struct ConfigurationView: View {
         .onChange(of: f?.configurationWrites) { _ in
             writing = false
             take()
+        }
+        // The probes decide which settings the device has: the configuration is taken afresh after them.
+        .onChange(of: f?.eventChannel) { _ in take() }
+        .onChange(of: f?.audio) { _ in take() }
+        .alert("Raw audio records speech", isPresented: $confirmingSpeech) {
+            Button("Write", role: .destructive) {
+                guard let c = edit else { return }
+                writing = true
+                session.writeConfiguration(c.bytes)
+            }
+            Button("Cancel", role: .cancel) {
+                session.note(.info, "configuration: not written; raw audio records speech, and the answer was no")
+            }
+        } message: {
+            Text(speechQuestion)
         }
     }
 
@@ -939,6 +986,97 @@ struct NamesView: View {
         guard let r = card.record else { return "NOT READ" }
         return !r.valid ? "NOT VALID: THE STOCK NAMES IN USE" : card.stock ? "THE STOCK NAMES" : "THE DEVICE'S OWN NAMES"
     }
+
+    private func act(_ body: @escaping () async -> String?) {
+        problem = nil
+        Task { problem = await body() }
+    }
+}
+
+/// The event markers and audio recording (bindings/CAPTURE.md): whether the firmware has each, as
+/// the probes at READY found; the event markers turned on and off, and each record listed as it
+/// arrives, the newest first; the event channel's status and the audio recorder's status read.
+struct EventsView: View {
+    @ObservedObject var card: EventsCard
+    @Environment(\.dismiss) private var dismiss
+    @SwiftUI.State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Event markers and audio of \(card.session.target.name)").font(.headline)
+                Spacer()
+                if card.busy { ProgressView().controlSize(.small) }
+            }
+            Text("The firmware has the event markers: \(probeText(card.eventChannel)). It records audio: "
+                + "\(probeText(card.audio)). The event markers are \(card.markersOn ? "on" : "off").")
+                .font(.caption.bold())
+            if let flags = card.audioFlags { Text(flags).font(.caption) }
+            // Each from READY, and only where its probe said yes.
+            HStack {
+                Button("Event markers on") { act { await card.setMarkers(true) } }.disabled(!events)
+                Button("Event markers off") { act { await card.setMarkers(false) } }.disabled(!events)
+                Button("Read event status") { act { await card.readEventStatus() } }.disabled(!events)
+                Button("Read audio status") { act { await card.readAudioStatus() } }.disabled(!audio)
+            }
+            Group {
+                if let r = card.streamResult {
+                    Text(r.message).font(.caption).foregroundStyle(r.complete ? Color.secondary : Color.red).lineLimit(3)
+                }
+                if let status = card.eventStatus { Text("Event status: \(status)").font(.caption).lineLimit(3) }
+                if let status = card.audioStatus { Text("Audio status: \(status)").font(.caption).lineLimit(3) }
+                if let problem, problem != card.streamResult?.message, problem != card.eventStatus,
+                   problem != card.audioStatus
+                {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                }
+            }
+            HStack {
+                Text("\(card.markers.records.count) record(s) listed, the newest first; \(card.markers.lost) lost on the link")
+                    .font(.caption)
+                Spacer()
+                Button("Clear") { card.clear() }
+            }
+            List {
+                ForEach(card.markers.records.indices, id: \.self) { i in
+                    let r = card.markers.records[i]
+                    HStack {
+                        Text("\(r.seq)").frame(width: 60, alignment: .trailing)
+                        Text("\(eventSeconds(r.ticks)) s").frame(width: 170, alignment: .trailing)
+                        Text(r.message)
+                        Spacer()
+                    }
+                    .font(.callout.monospaced())
+                }
+            }
+            .frame(minHeight: 200)
+            HStack {
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("A Shimmer3R on LogAndStream v1.01.026 or later records the user button's presses and the TTL "
+                + "input's edges, each with its own time, and its microphone, beside its data while it logs to its SD "
+                + "card; the app asks once, at READY, whether the firmware has each. With the event markers on, the "
+                + "device sends every record on this connection, in any state, until they are turned off or the link "
+                + "drops: the inputs' state first. Each is listed with its sequence number, its time on the device's "
+                + "clock in seconds, and what it is; a gap in the sequence numbers is records the link lost. The "
+                + "settings are in Configure. Every command here needs the device READY, and its probe to have "
+                + "said yes.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(minWidth: 640, minHeight: 520)
+        .task {
+            while !Task.isCancelled {
+                await card.refresh()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
+    }
+
+    /// Whether the event markers' commands can be made now, and the audio status read.
+    private var events: Bool { !card.busy && card.ready && card.eventChannel == true }
+    private var audio: Bool { !card.busy && card.ready && card.audio == true }
 
     private func act(_ body: @escaping () async -> String?) {
         problem = nil

@@ -5,7 +5,7 @@
  */
 
 import { FactoryTestOutcome, type LogAndStream } from '@shimmerresearch/logandstream';
-import { factoryVerdict } from '@shimmerresearch/logandstream/capture';
+import { askedText, factoryVerdict } from '@shimmerresearch/logandstream/capture';
 
 import conformance from '../conformance.generated.json';
 import { clockDifference } from './clock';
@@ -105,6 +105,78 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
     const points = model.reception.get(d) ?? [];
     ok(`the Reception chart: ${points.length} points`, points.length >= 2 && points.some((p) => p.samples > 0));
 
+    // Event markers and audio recording: asked once, as it connected, both yes. Then the view as
+    // the recorded sensor holds it, before any other configuration write (it answers every
+    // read-back after the first write with these settings in): every press recorded, the TTL input
+    // recorded and the audio fingerprint, the firmware's checks made, written and read back; a
+    // write that keeps raw audio asked about and declined; the markers on, the inputs' state and a
+    // press and its release arriving; both statuses read; the markers off.
+    const v = d.markers;
+    ok(
+      `event markers and audio: the firmware has the event markers ${askedText(v.eventChannel)}, audio recording ${askedText(v.audio)}`,
+      v.eventChannel === true && v.audio === true,
+    );
+    const edits: readonly [string, number][] = [['button_mode', 5], ['ttl_input', 1], ['audio_mode', 1]];
+    const ec = d.editConfiguration();
+    if (!ec) step('event markers and audio: the three settings', 'no configuration to edit');
+    else {
+      const questions: string[] = [];
+      const noRawAudio = (question: string): boolean => {
+        questions.push(question);
+        return false;
+      };
+      let refused: string | null = null;
+      try {
+        for (const [key, value] of edits) ec.set(key, value);
+      } catch (e) {
+        refused = e instanceof Error ? e.message : String(e);
+      }
+      const before = d.f.configurationWrites;
+      if (refused === null) await d.writeConfiguration(ec, noRawAudio);
+      ec.close();
+      f = d.figures();
+      let kept = false;
+      const back = d.editConfiguration();
+      try {
+        kept = back !== null && edits.every(([key, value]) => back.get(key) === value);
+      } catch {
+        // a setting the device does not have: not kept
+      }
+      ok(
+        `event markers and audio: every press recorded, the TTL input recorded and the audio fingerprint written and read back (the firmware's checks changed ${f.firmwareChecks ?? '-'} byte(s)): ${refused ?? f.configurationResult ?? 'no result'}`,
+        refused === null && questions.length === 0 && f.firmwareChecks === 0 && f.configurationWrites === before + 1 && f.configurationComplete === true && kept,
+      );
+      // Raw audio records speech: Write asks first, and a no writes nothing.
+      if (back) {
+        try {
+          back.set('audio_mode', 2);
+          await d.writeConfiguration(back, noRawAudio);
+        } catch (e) {
+          questions.push(`refused: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        back.close();
+        ok(
+          `event markers and audio: a write that keeps raw audio asks first, and a no writes nothing: ${d.f.configurationResult ?? 'no result'}`,
+          questions.length === 1 && /records speech/.test(questions[0] ?? '') && d.f.configurationWrites === before + 1,
+          `${questions.length} question(s), ${d.f.configurationWrites - before} write(s)`,
+        );
+      }
+    }
+    d.clearMarkers();
+    await d.setEventStream(true);
+    await eventually(5000, () => v.markers.list.length >= 3);
+    const listed = [...v.markers.list].reverse().map((m) => `${m.seq} ${m.text}`).join(', ');
+    ok(
+      `event markers on: ${v.streamResult ?? 'no result'}; [${listed}], ${v.markers.lost} lost on the link`,
+      v.streaming === true && v.markers.lost === 0 && listed === '0 Initial state, 1 Button pressed, 2 Button released',
+    );
+    await d.readEventStatus();
+    ok(`event status: ${v.eventStatus ?? 'no answer'}`, v.eventStatus !== null);
+    await d.readAudioStatus();
+    ok(`audio status: ${v.audioStatus ?? 'no answer'}`, v.audioStatus !== null);
+    await d.setEventStream(false);
+    ok(`event markers off: ${v.streamResult ?? 'no result'}`, v.streaming === false && d.ready);
+
     let writes = d.f.configurationWrites;
     await d.setSamplingRate(d.f.rateHz === 256 ? 51.2 : 256);
     ok(`write the sampling rate: ${d.f.configurationResult ?? 'no result'}`, d.f.configurationWrites > writes);
@@ -123,9 +195,9 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
       }
       const bytes = c.bytes;
       const changed = bytes.reduce((n, b, i) => n + (b !== d.deviceConfiguration[i] ? 1 : 0), 0);
-      c.close();
       writes = d.f.configurationWrites;
-      await d.writeConfiguration(bytes);
+      await d.writeConfiguration(c);
+      c.close();
       f = d.figures();
       ok(
         `write the configuration (${off ? sensorName(off) : 'no sensor'} on${noted.length ? `, ${noted.join('; ')}` : ''}, the gyro's range; ${changed} bytes): ${f.configurationResult ?? 'no result'}`,
@@ -269,7 +341,7 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
     f = u.figures();
     ok(`connect over USB: ${f.hardware ?? '-'}`, u.ready && f.macAddress === 'E747AA7D2F31', `${f.state}, MAC ${f.macAddress}, ${f.lastError}`);
     ok(`over USB, the sampling rate from the configuration: ${formatted(f.rateHz, 1)} Hz`, f.rateHz === 51.2);
-    const greyed = (['stream', 'status', 'dataRate', 'logging', 'sdCard', 'led', 'calibration', 'reboot', 'module'] as const).filter(
+    const greyed = (['stream', 'status', 'dataRate', 'logging', 'sdCard', 'led', 'calibration', 'reboot', 'markers', 'module'] as const).filter(
       (k) => u.usbBlocks(k) !== NOT_OVER_USB[k],
     );
     ok("over USB, what the dock cannot do is greyed out, saying why", greyed.length === 0 && u.moduleUpdateBlocked === NOT_OVER_USB.module, greyed.join(', '));
@@ -286,10 +358,9 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
     else {
       if (uc.sensors.includes('pressure') && !uc.sensorEnabled('pressure')) uc.setSensorEnabled('pressure', true);
       if (uc.settings.some((st) => st.key === 'gyro_range')) uc.set('gyro_range', 2);
-      const bytes = uc.bytes;
-      uc.close();
       writes = u.f.configurationWrites;
-      await u.writeConfiguration(bytes);
+      await u.writeConfiguration(uc);
+      uc.close();
       ok(`over USB, the configuration written: ${u.f.configurationResult ?? 'no result'}`, u.f.configurationWrites > writes && u.f.configurationComplete === true);
     }
     const un = model.namesCard(u);

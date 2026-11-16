@@ -103,9 +103,14 @@ const checks = [
       await waitFor(idle("READY"), 30000, "READY");
       const [hw, fw, rate, battery] = [await text("idHw"), await text("idFw"), await text("idRate"), await text("idBatt")];
       check(/^Shimmer3R /.test(hw), `hardware: ${hw}`);
-      check(/^LogAndStream v\d/.test(fw), `firmware: ${fw}`);
+      // The recorded sensor's first trace is the event markers and audio view's: v1.01.026.
+      check(fw === "LogAndStream v1.01.026", `firmware: ${fw}`);
       check(rate === "51.2 Hz", `sampling rate: ${rate}`);
       check(/ V\b/.test(battery), `battery, from the handshake: ${battery}`);
+      // Asked once, as it connected: the firmware has the event markers, and records audio.
+      const asked = await evaluate(`capture.markers`);
+      check(asked.eventChannel === true && asked.audio === true, `the probes: ${JSON.stringify(asked)}`);
+      check((await text("idEvents")) === "yes" && (await text("idAudio")) === "yes", `the Sensor card: ${await text("idEvents")}, ${await text("idAudio")}`);
     },
   ],
   [
@@ -115,8 +120,11 @@ const checks = [
       await click("btnBattery");
       await waitFor(`/ V\\b/.test(document.getElementById("idBatt").textContent)`, 10000, "the battery");
       await waitFor(idle("READY"), 5000, "READY");
+      // The firmware records audio: the status's two audio flags show beside the nine, from the probe on.
+      check(/recording audio.*audio fault/.test(await text("idStatus")), `the audio flags: ${await text("idStatus")}`);
+      await evaluate(`document.getElementById("idStatus").replaceChildren()`);
       await click("btnStatus");
-      await waitFor(`document.querySelectorAll("#idStatus span").length >= 8`, 10000, "the status flags");
+      await waitFor(`document.querySelectorAll("#idStatus span").length >= 11`, 10000, "the status flags");
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],
@@ -186,6 +194,70 @@ const checks = [
     },
   ],
   [
+    "event markers and audio: the three settings checked and written, a raw-audio write declined, the markers on and listed, both statuses read, the markers off",
+    async () => {
+      // Before any other configuration write: the recorded sensor answers every read-back after the
+      // first write with the view's settings in, and its Write would then find nothing to write.
+      const asked = await evaluate(`capture.markers`);
+      check(asked.eventChannel === true && asked.audio === true && asked.list.length === 0, `the probes: ${JSON.stringify(asked)}`);
+      check((await text("markersHas")) === "yes" && (await text("audioHas")) === "yes", `the view: ${await text("markersHas")}, ${await text("audioHas")}`);
+      // The settings the probes brought into the configuration, set as the recording set them.
+      const setting = (key) => `document.querySelector('#cfgSettings [data-setting="${key}"]')`;
+      const set = (key, value) => evaluate(`(() => { const s = ${setting(key)}; s.value = "${value}"; s.dispatchEvent(new Event("change")); })()`);
+      for (const key of ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]) {
+        check(await evaluate(`${setting(key)} !== null`), `${key} is not among the settings`);
+      }
+      await set("button_mode", 5);
+      await set("ttl_input", 1);
+      await set("audio_mode", 1);
+      check((await evaluate(`capture.configuration.changed`)) === 2, `the edit: ${await text("cfgChanges")}`);
+      // A fingerprint keeps no raw audio: Write does not ask. The firmware's checks change nothing.
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), false); })()`);
+      await click("btnCfgWrite");
+      await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the write's result");
+      await waitFor(idle("READY"), 5000, "READY");
+      check((await text("cfgResult")) === "written", `the write: ${await text("cfgResult")}`);
+      check((await evaluate(`capture.firmwareChecks`)) === 0, `the firmware's checks: ${await text("cfgChecks")}`);
+      check((await evaluate(`questions.length`)) === 0, "asked about a mode that keeps no raw audio");
+      const kept = await evaluate(`["button_mode", "ttl_input", "audio_mode"].map((k) => document.querySelector('#cfgSettings [data-setting="' + k + '"]').value).join()`);
+      check(kept === "5,1,1" && (await evaluate(`capture.configuration.changed`)) === 0, `read back: ${kept}`);
+      // Raw audio records speech: Write asks first, and a no writes nothing.
+      await set("audio_mode", 2);
+      await click("btnCfgWrite");
+      await waitFor(`document.getElementById("cfgResult").textContent === "not written" && !capture.busy`, 5000, "the write declined");
+      const questions = await evaluate(`questions`);
+      check(questions.length === 1 && /raw audio, which records speech/.test(questions[0]), `the question: ${JSON.stringify(questions)}`);
+      check((await evaluate(`capture.configuration.changed`)) === 1, "the edit kept, and nothing written");
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "Revert takes it afresh");
+      // The markers on: the inputs' state, then the recorded press and its release, the newest first.
+      check(asked.streaming === false && (await text("markersPill")) === "off", "the markers are off after connecting");
+      await click("btnMarkersOn");
+      await waitFor(`capture.markers.list.length === 3 && document.querySelectorAll("#markersList .marker").length === 3`, 10000, "the three records");
+      const m = await evaluate(`capture.markers`);
+      const listed = m.list.map((r) => `${r.seq} ${r.text}`).join(", ");
+      check(listed === "2 Button released, 1 Button pressed, 0 Initial state", `the records: ${listed}`);
+      check(m.lost === 0 && (await text("markersLost")) === "0 lost on the link", `lost: ${m.lost}`);
+      check(m.streaming === true && /^event stream on: acknowledged/.test(m.streamResult), `the result: ${m.streamResult}`);
+      check(Math.abs(m.list[0].seconds - m.list[1].seconds - 0.25) < 0.001, "the release 250 ms after the press, on the sensor's clock");
+      const rows = await evaluate(`[...document.querySelectorAll("#markersList .marker")].map((r) => r.textContent)`);
+      check(rows.length === 3 && /^2\d+\.\d{3} sButton released$/.test(rows[0]), `the list shown: ${JSON.stringify(rows)}`);
+      await waitFor(idle("READY"), 5000, "READY");
+      await click("btnEventStatus");
+      await waitFor(`capture.markers.eventStatus !== null && !capture.busy`, 5000, "the event status");
+      check(/^inputs 0x03, streaming, TTL armed/.test(await text("eventStatus")), `the event status: ${await text("eventStatus")}`);
+      await click("btnAudioStatus");
+      await waitFor(`capture.markers.audioStatus !== null && !capture.busy`, 5000, "the audio status");
+      check(/^mode 1, /.test(await text("audioStatus")), `the audio status: ${await text("audioStatus")}`);
+      await click("btnMarkersOff");
+      await waitFor(`capture.markers.streaming === false && !capture.busy`, 5000, "the markers off");
+      check(/^event stream off: acknowledged/.test(await text("markersResult")), `the result: ${await text("markersResult")}`);
+      await click("btnMarkersClear");
+      check((await evaluate(`capture.markers.list.length + capture.markers.lost`)) === 0, "Clear empties the list and the count");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "logs to the SD card: start, stop, and the configuration file",
     async () => {
       await evaluate(`document.getElementById("sdLogPill").textContent = ""`);
@@ -227,6 +299,9 @@ const checks = [
       await click("btnCfgWrite");
       await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the write's result");
       await waitFor(idle("READY"), 5000, "READY");
+      // Write makes the firmware's checks on the edit first, and says how many bytes they changed.
+      check(typeof (await evaluate(`capture.firmwareChecks`)) === "number", "the firmware's checks made");
+      check(/^the firmware's checks changed \d+ byte\(s\)$/.test(await text("cfgChecks")), `the checks shown: ${await text("cfgChecks")}`);
       // The recorded sensor reads back what was recorded: the edit, taken afresh, changes nothing.
       check((await evaluate(`capture.configuration.changed`)) === 0, "the edit taken afresh after the write");
       await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = "3"; s.dispatchEvent(new Event("change")); })()`);
@@ -433,10 +508,12 @@ const checks = [
       check(fw === "LogAndStream v1.01.016", `firmware: ${fw}`);
       check(mac === "E747AA7D2F31", `the MAC: ${mac}`);
       check(rate === "51.2 Hz", `the sampling rate, from the configuration: ${rate}`);
-      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnNamesReboot", "btnModuleUpdate"]) {
+      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
         const why = await evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b.disabled ? b.title : ""; })()`);
         check(/not over USB|only over BLE/.test(why), `${id} over USB: ${why || "enabled"}`);
       }
+      // The probes are Bluetooth's: over USB neither is asked.
+      check((await text("idEvents")) === "not over USB" && (await evaluate(`capture.markers.eventChannel`)) === null, `the event markers over USB: ${await text("idEvents")}`);
     },
   ],
   [

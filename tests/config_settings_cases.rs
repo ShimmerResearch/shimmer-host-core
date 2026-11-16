@@ -136,7 +136,8 @@ fn every_setting_s_options_are_distinct_labelled_and_fit_their_byte() {
     }
 }
 
-/// Every option of every setting is taken, and read back; a part's single range is read-only.
+/// Every option of every setting is taken, and read back; a part's single range is read-only,
+/// and so is single touch start, which reads what the bytes hold.
 #[test]
 fn every_option_of_every_setting_is_taken_and_read_back() {
     for config in every_configuration() {
@@ -144,7 +145,9 @@ fn every_option_of_every_setting_is_taken_and_read_back() {
             for &(value, _) in s.options {
                 let mut c = with_bytes(&config, &[]);
                 if s.read_only.is_some() {
-                    assert_eq!(c.get(s.key), Some(value), "{}", s.key);
+                    if s.options.len() == 1 {
+                        assert_eq!(c.get(s.key), Some(value), "{}", s.key);
+                    }
                     assert!(c.set(s.key, value).is_err(), "{}", s.key);
                     continue;
                 }
@@ -392,8 +395,6 @@ fn the_sd_and_trial_settings_are_where_the_firmware_has_them() {
             ("rtc_error_leds", 217, 0x10),
             ("bluetooth_disabled", 217, 0x08),
             ("sd_error_leds", 217, 0x01),
-            ("single_touch", 218, 0x80),
-            ("tcxo", 218, 0x10),
             ("low_power_autostop", 218, 0x01),
         ] {
             config.set(key, 1).unwrap();
@@ -401,7 +402,61 @@ fn the_sd_and_trial_settings_are_where_the_firmware_has_them() {
             assert_eq!(config.get(key), Some(1), "{}", key);
         }
         assert_eq!(config.bytes()[217], 0x39);
-        assert_eq!(config.bytes()[218], 0x91);
+        assert_eq!(config.bytes()[218], 0x01);
+    }
+}
+
+/// Single touch start, byte 218 bit 7, is deprecated: no LogAndStream release is built with it
+/// (`IS_SUPPORTED_SINGLE_TOUCH` is 0), and the firmware clears the bit on every configuration it
+/// takes (`ShimConfig_checkAndCorrectConfig`). So it is offered, read as the bytes hold it, and
+/// not set, with a reason that says it is deprecated. The Java driver still sets it
+/// (tests/config_settings.rs keeps its value beside this).
+#[test]
+fn single_touch_start_is_read_and_not_set_because_it_is_deprecated() {
+    for config in [shimmer3(), shimmer3r()] {
+        let setting = config
+            .settings()
+            .into_iter()
+            .find(|s| s.key == "single_touch")
+            .expect("offered");
+        let why = setting.read_only.expect("read-only");
+        assert!(why.to_lowercase().contains("deprecated"), "{}", why);
+
+        for stored in [0x00, 0x80, 0x91] {
+            let mut held = with_bytes(&config, &[(218, stored)]);
+            assert_eq!(held.get("single_touch"), Some((stored >> 7) as i64));
+            for value in [0, 1] {
+                let refused = held.set("single_touch", value).unwrap_err();
+                assert!(refused.contains("deprecated"), "{}", refused);
+            }
+            assert_eq!(held.bytes()[218], stored, "left as stored");
+        }
+    }
+}
+
+/// The TCXO, byte 218 bit 4, is not offered at all: no LogAndStream build supports one
+/// (`IS_SUPPORTED_TCXO`), and the firmware clears the bit on every configuration it takes, as
+/// `apply_tcxo_rule` does before a write. The Java driver still sets it (tests/config_settings.rs
+/// keeps what it writes beside this).
+#[test]
+fn the_tcxo_is_not_a_setting_because_no_firmware_build_supports_one() {
+    for config in [shimmer3(), shimmer3r()] {
+        for stored in [0x00, 0x10] {
+            let mut held = with_bytes(&config, &[(218, stored)]);
+            assert!(!held.settings().iter().any(|s| s.key == "tcxo"));
+            assert_eq!(held.get("tcxo"), None);
+            for value in [0, 1] {
+                assert_eq!(held.set("tcxo", value), Err("no setting tcxo".to_string()));
+            }
+            assert_eq!(held.bytes()[218], stored, "left as stored");
+            let cleared = held.apply_tcxo_rule();
+            assert_eq!(cleared.is_empty(), stored == 0);
+            assert_eq!(
+                held.bytes()[218],
+                0x00,
+                "cleared before a write, as the firmware does"
+            );
+        }
     }
 }
 

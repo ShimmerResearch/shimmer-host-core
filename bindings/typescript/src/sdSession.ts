@@ -94,6 +94,20 @@ export class SdSession {
     return this.core.sdSessionDroppedRecords(this.handle());
   }
 
+  /** The header's byte 225 of the session's last file whose header was accepted, as
+   * `SdDataFile.buttonLogMode` (C ABI 22); null before one. */
+  get buttonLogMode(): number | null {
+    const mode = this.core.sdSessionButtonLogMode(this.handle());
+    return mode < 0 ? null : mode;
+  }
+
+  /** A Shimmer3R's header's byte 226 of the session's last file whose header was accepted, as
+   * `SdDataFile.audioMode` (C ABI 22); null before one, and for a Shimmer3. */
+  get audioMode(): number | null {
+    const mode = this.core.sdSessionAudioMode(this.handle());
+    return mode < 0 ? null : mode;
+  }
+
   /** The columns of every sample, the same in every file: known from the INITIALISED event on.
    * Empty before. */
   get channels(): readonly Channel[] {

@@ -4,3 +4,5 @@ tests/data/** text eol=lf
 tests/data/**/*.bin binary
 conformance/** text eol=lf
 *.bat text eol=crlf
+# Generated, and its test compares it byte for byte with what the generator writes.
+bindings/typescript/react-native/cpp/NativeCoreFunctions.cpp text eol=lf

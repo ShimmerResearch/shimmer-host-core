@@ -1,0 +1,98 @@
+package com.shimmerresearch.logandstream.capture;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+/**
+ * The check of bindings/CAPTURE.md ("Checked with no hardware"), as {@code --check} runs it, against
+ * the recorded sensor over Bluetooth and on USB: it fails on any error.
+ */
+public class CaptureCheckTest {
+
+	@Rule
+	public TemporaryFolder folder = new TemporaryFolder();
+
+	private final List<String> said = Collections.synchronizedList(new ArrayList<String>());
+
+	@Test
+	public void everyCommandPassesAgainstTheRecordedSensor() throws Exception {
+		List<String> problems = CaptureCheck.bluetooth(() -> {
+			try {
+				return new Device(RecordedSensor.NAME, RecordedSensor.forCapture(RecordingTest.TRACES), false, said::add);
+			} catch (java.io.IOException e) {
+				throw new IllegalStateException(e);
+			}
+		}, folder.getRoot(), 1, true, true, said::add);
+		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
+		// Every step CAPTURE.md lists over Bluetooth, the module's update aside (BLE only).
+		assertEquals(String.join("\n", said), 43, steps());
+		// The event markers and audio view's six, as the recorded sensor holds it.
+		assertTrue(String.join("\n", said),
+				said.contains("ok   event markers and audio: the firmware has the event markers yes, audio recording yes"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event markers and audio: presses recorded, the TTL input "
+				+ "recorded and the audio fingerprint written and read back ("));
+		String on = null;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith("ok   event markers on: ")) {
+					on = line;
+				}
+			}
+		}
+		assertTrue(String.join("\n", said), on != null
+				&& on.endsWith("; [0 Initial state, 1 Button pressed, 2 Button released], 0 lost on the link"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event status: inputs 0x03"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   audio status: mode 1"));
+		assertEquals(String.join("\n", said), 1, saidStarting("ok   event markers off: event stream off: acknowledged"));
+	}
+
+	private int saidStarting(String start) {
+		int n = 0;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith(start)) {
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+
+	@Test
+	public void everyCommandOverUsbPassesAgainstTheRecordedSensorOnUsb() throws Exception {
+		Device device = new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(RecordingTest.TRACES), true, said::add);
+		List<String> problems = CaptureCheck.usb(device, folder.getRoot(), true, said::add);
+		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
+		assertEquals(String.join("\n", said), 19, steps());
+		assertTrue(String.join("\n", said), said.contains("ok   connect over USB: Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, MAC E747AA7D2F31"));
+	}
+
+	@Test
+	public void theCheckCommandRunsBothRecordedSensorsAndCountsWhatFailed() throws Exception {
+		File traces = RecordingTest.TRACES;
+		assertEquals(0, ShimmerCapture.check(new String[] { "recorded-usb" }, traces, folder.getRoot()));
+		assertEquals(1, ShimmerCapture.check(new String[] { "recorded-usb" }, new File(folder.getRoot(), "no traces"),
+				folder.getRoot()));
+	}
+
+	private int steps() {
+		int n = 0;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith("ok   ") || line.startsWith("FAIL ")) {
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+}

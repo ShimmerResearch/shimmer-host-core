@@ -1,6 +1,6 @@
 // The chosen device's other views (bindings/CAPTURE.md): the configuration editor, the calibration
-// view, the SD card, the names, the Bluetooth module's update, and the factory test's report. Each is
-// a window over the device; the library does the work.
+// view, the event markers and audio, the SD card, the names, the Bluetooth module's update, and the
+// factory test's report. Each is a window over the device; the library does the work.
 
 using System;
 using System.Collections.Generic;
@@ -68,7 +68,7 @@ namespace ShimmerCapture
         private readonly TextBlock _result = Ui.Label("", 12, wrap: true);
         private readonly Button _write;
         private Configuration? _config;
-        private int _writes = -1;
+        private (int Writes, int Probes) _taken = (-1, -1);
         private bool _writing;
 
         public ConfigureWindow(Device device) : base(device, "Configure", 720, 820)
@@ -78,9 +78,20 @@ namespace ShimmerCapture
                 if (_config == null) return;
                 _writing = true;
                 _result.Text = "Writing...";
-                await Device.WriteConfigurationAsync(_config.Bytes);
+                // An Audio Recording that keeps raw audio, where the device's own does not: asked first.
+                var written = await Device.WriteConfigurationAsync(_config,
+                    question => Ui.Ask(this, "Raw audio records speech", question, "Write", "Cancel"));
                 _writing = false;
-                Take();
+                if (written)
+                {
+                    Take();
+                }
+                else
+                {
+                    // Not written: the edit stays, as the firmware's checks left it.
+                    Rebuild();
+                    ShowResult();
+                }
             });
             Frame(_body, Ui.Button("Revert", Take), Ui.Button("Close", Close), _write);
             Closed += (_, _) => _config?.Dispose();
@@ -92,24 +103,38 @@ namespace ShimmerCapture
         {
             _config?.Dispose();
             _config = Device.EditConfiguration();
-            _writes = Device.Figures().ConfigurationWrites;
-            _notes.Text = "";
             var f = Device.Figures();
-            _result.Text = f.ConfigurationResult == null ? "" : $"Last write: {f.ConfigurationResult}";
+            _taken = (f.ConfigurationWrites, f.Probes);
+            _notes.Text = "";
+            ShowResult();
             Rebuild();
+        }
+
+        /// <summary>How many bytes the firmware's checks changed of the last edit written, and how the last write ended.</summary>
+        private void ShowResult()
+        {
+            var f = Device.Figures();
+            _result.Text = string.Join(" ", new[]
+            {
+                f.FirmwareChecksChanged == null ? "" : $"The firmware's checks changed {f.FirmwareChecksChanged} byte(s) of the edit.",
+                f.ConfigurationResult == null ? "" : $"Last write: {f.ConfigurationResult}",
+            }.Where(t => t.Length > 0));
         }
 
         protected override void Tick()
         {
             var f = Device.Figures();
             _write.IsEnabled = _config != null && f.Ready && !_writing;
-            // A write from elsewhere (the sampling rate) changes the device's configuration: take it again.
-            if (!_writing && f.ConfigurationWrites != _writes) Take();
+            // A write from elsewhere (the sampling rate) changes the device's configuration, and what the
+            // probes find decides which settings it has: take it again.
+            if (!_writing && (f.ConfigurationWrites, f.Probes) != _taken) Take();
         }
 
         private void Rebuild()
         {
             _body.Children.Clear();
+            // The notes line is kept between rebuilds: out of the section it was in, to go in the new one.
+            (_notes.Parent as Panel)?.Children.Remove(_notes);
             var c = _config;
             if (c == null)
             {
@@ -149,8 +174,9 @@ namespace ShimmerCapture
             }
             _body.Children.Add(Ui.Section("Settings", grid));
             _body.Children.Add(Ui.Label($"This edit changes {Configure.ChangedBytes(c.Bytes, Device.DeviceConfiguration())} byte(s) of the device's configuration. " +
-                "Nothing reaches the device until Write, which writes the ExG registers first if they changed, then the configuration, read back. " +
-                "The device refuses it while it is logging.", 11, brush: Ui.Muted, wrap: true));
+                "Nothing reaches the device until Write, which first makes the firmware's own checks on the edit (what the device would correct), " +
+                "then writes the ExG registers if they changed, then the configuration, read back. It asks before writing an Audio Recording that keeps raw audio, " +
+                "which records speech. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true));
             _body.Children.Add(_result);
         }
 
@@ -331,6 +357,67 @@ namespace ShimmerCapture
             var f = Device.Figures();
             _write.IsEnabled = Chosen != null && f.Ready && !_writing;
             if (!_writing && f.ConfigurationWrites != _writes) Take();
+        }
+    }
+
+    // --- Event markers and audio recording ----------------------------------------------------------------
+
+    internal sealed class MarkersWindow : DeviceWindow
+    {
+        private readonly TextBlock _has = Ui.Label("", 13, wrap: true);
+        private readonly TextBlock _stream = Ui.Label("", 12, wrap: true);
+        private readonly TextBlock _count = Ui.Label("", 12, brush: Ui.Muted);
+        private readonly ListBox _list = new ListBox { FontFamily = Ui.Mono, FontSize = 11, Height = 240 };
+        private readonly TextBlock _eventStatus = Ui.Label("", 12, wrap: true);
+        private readonly TextBlock _audioStatus = Ui.Label("", 12, wrap: true);
+        private readonly Button _on;
+        private readonly Button _off;
+        private readonly Button _readEvents;
+        private readonly Button _readAudio;
+        private string _shown = "";
+
+        public MarkersWindow(Device device) : base(device, "Event markers and audio", 660, 760)
+        {
+            _on = Ui.Button("Event markers on", () => _ = Device.SetEventStreamAsync(true));
+            _off = Ui.Button("Event markers off", () => _ = Device.SetEventStreamAsync(false));
+            _readEvents = Ui.Button("Read event status", () => _ = Device.ReadEventStatusAsync());
+            _readAudio = Ui.Button("Read audio status", () => _ = Device.ReadAudioStatusAsync());
+            // The list's columns, over it: as a marker's line is laid out.
+            var columns = Ui.Label($"{"seq",5}  {"seconds",14}    what", 11, brush: Ui.Muted);
+            columns.FontFamily = Ui.Mono;
+            var body = Ui.Column(10, _has,
+                Ui.Label("A Shimmer3R on LogAndStream v1.01.026 or later records the user button's presses and the TTL input's edges, each with its own time, " +
+                    "and its microphone, beside its data while it logs to its SD card. Their settings are in Configure..., where the device has them: " +
+                    "Button Mode, What Else Starts Logging and Record TTL Input; Audio Recording and Sound Level.", 11, brush: Ui.Muted, wrap: true),
+                Ui.Section("Event markers", Ui.Wrap(_on, _off), _stream,
+                    Ui.Row(_count, Ui.Button("Clear", Device.ClearMarkers)),
+                    columns, _list,
+                    Ui.Label("On, the device sends every button and TTL record on this connection, in any state, until they are turned off or the link drops: " +
+                        "the inputs' state first. The time is the device's clock's. A gap in the sequence numbers is records the link lost.", 11, brush: Ui.Muted, wrap: true)),
+                Ui.Section("Event status", Ui.Wrap(_readEvents), _eventStatus),
+                Ui.Section("Audio status", Ui.Wrap(_readAudio), _audioStatus));
+            Frame(body, Ui.Button("Close", Close));
+        }
+
+        protected override void Tick()
+        {
+            var f = Device.Figures();
+            // The markers on and off, and each status, only where its probe said yes.
+            _on.IsEnabled = f.Ready && f.EventChannel == true;
+            _off.IsEnabled = f.Ready && f.EventChannel == true;
+            _readEvents.IsEnabled = f.Ready && f.EventChannel == true;
+            _readAudio.IsEnabled = f.Ready && f.Audio == true;
+            _has.Text = $"The firmware has the event markers: {Text.Asked(f.EventChannel)}. It records audio: {Text.Asked(f.Audio)}.";
+            _stream.Text = (f.EventStream == null ? "Not turned on." : f.EventStream.Value ? "On." : "Off.") +
+                (f.EventStreamResult == null ? "" : $" {f.EventStreamResult}");
+            _count.Text = $"{f.Markers} listed, the newest first; {f.MarkersLost} lost on the link";
+            _eventStatus.Text = f.EventStatus ?? (f.EventChannel == true ? "Not read." : "The firmware has not said it has the event markers.");
+            _audioStatus.Text = f.AudioStatus ?? (f.Audio == true ? "Not read." : "The firmware has not said it records audio.");
+            var markers = Device.Markers();
+            var shown = markers.Count == 0 ? "" : $"{markers.Count}:{markers[0].Sequence}:{markers[0].Seconds}";
+            if (shown == _shown) return;
+            _shown = shown;
+            _list.ItemsSource = markers.Select(m => m.Line).ToList();
         }
     }
 

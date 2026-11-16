@@ -44,12 +44,14 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
+| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
+| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
-| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar |
+| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
@@ -71,12 +73,13 @@ BMP390, BMP581), and the channels the Java adds to every packet (battery %, rece
 timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12, LIS2MDL, and the ADXL371 high-g accel and
 LIS3MDL second mag) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR;
 KXRB5-2042, MPU9150, LSM303DLHC; and the alternative accel and mag, the MPU9x50's or ICM-20948's
-own, raw only as the Java gives them). A channel ID the Java does not know is only sized, so the
-packet layout stays right. As the Java does, a Shimmer3R decodes the high-g accel and second mag
-even on a board that does not carry them, at their default calibrations. The channels decoded last
-(DEV-1339, and the Shimmer3's alternative accel and mag, DEV-1451) are checked against the Java
-driver's buildMsg, streamed and from SD data files, every value to the last bit: 42 cases, 630
-packets, every range of the second mag and every BMP180 oversampling
+own, raw only as the Java gives them). A Shimmer3R's sound level (0x38, DEV-1413), which the
+firmware has and the Java does not, is decoded too (below). A channel ID the Java does not know is
+only sized, so the packet layout stays right. As the Java does, a Shimmer3R decodes the high-g
+accel and second mag even on a board that does not carry them, at their default calibrations. The
+channels decoded last (DEV-1339, and the Shimmer3's alternative accel and mag, DEV-1451) are
+checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
+last bit: 42 cases, 630 packets, every range of the second mag and every BMP180 oversampling
 (`tests/data/java_sensor_decode.txt`, made by `tools/java-reference`).
 
 **Configuration writes** (DEV-1256). The sampling rate (`set_sampling_rate`) is set as the
@@ -117,6 +120,10 @@ the Java driver changes them; the host then writes them with `write_configuratio
   respiration settings, each with the Java driver's label and options for the device. A range
   change writes the device's own calibration for the new range into its block, as the driver does:
   the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+  Two settings depart from the driver, which sets both, because the firmware clears both on every
+  configuration it takes (`ShimConfig_checkAndCorrectConfig`): the TCXO is not offered, as no
+  firmware build supports one (`apply_tcxo_rule` clears it before a write), and Single Touch Start
+  is read and not set, as deprecated (no release is built with it).
 - **Sensors on and off** (`src/sensor_rules.rs`) with the driver's rules
   (`setSensorEnabledState`): the sensors a change conflicts with turned off, each sensor's defaults
   (an ExG sensor's registers, the ECG, EMG, test-signal, respiration and other presets), the
@@ -142,22 +149,27 @@ value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calib
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
 Not yet run on a device.
 
-**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY, tell the
-device to log to its SD card, or to stop, as the Java driver's `startSDLogging` and `stopSDLogging`
-do: the device's clock set first (SET_RWC) unless it is known to be logging already, then
-START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the link stays READY, and
-each call ends with one LOGGING_RESULT. The firmware refuses neither command, and acknowledges a
-start it cannot carry out (no SD card, a bad file, docked or on USB) all the same, so the device's
-STATUS says whether it logs. A command left unanswered ends not complete and keeps the link, as the
-driver's ACK timer does. While the device logs, it refuses configuration, ExG and calibration writes,
-and each result says so. A device found logging when the host connects keeps its clock: the
-handshake reads the status (GET_STATUS) and sets the clock only if the device is not logging, as
-the Java driver does (`processInstreamResponse`); if the status does not come, the clock is left as
-it is. Checked against the Java driver on both recorded units: what each call sends, the logging
-state the driver takes after each ACK, after silence and after a status, and whether the
-handshake's status sets the clock (54 cases, `tests/data/java_sd_logging.txt`). Not yet run on a
-device. The driver's setting of the clock when a later status says it is not set (a device that
-stopped logging, say) is left out.
+**SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY or while
+streaming, tell the device to log to its SD card, or to stop, as the Java driver's `startSDLogging`
+and `stopSDLogging` do. From READY: the device's clock set first (SET_RWC) unless it is known to be
+logging already, then START_LOGGING_ONLY; or STOP_LOGGING_ONLY. The device then logs on its own, the
+link stays READY, and each call ends with one LOGGING_RESULT. While streaming, the firmware adds a
+log to the running stream, or takes it away, and sends the command's ACK between two packets: the
+command is sent at once (START_LOGGING_ONLY alone, the clock not set under a running stream), its
+ACK is taken from among the packets on every link and in every checksum mode, the state stays
+STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has not
+come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware
+refuses neither command, and acknowledges a start it cannot carry out (no SD card, a bad file,
+docked or on USB) all the same, so the device's STATUS says whether it logs. A command left
+unanswered ends not complete and keeps the link, as the driver's ACK timer does. While the device
+logs, it refuses configuration, ExG and calibration writes, and each result says so. A device found
+logging when the host connects keeps its clock: the handshake reads the status (GET_STATUS) and sets
+the clock only if the device is not logging, as the Java driver does (`processInstreamResponse`); if
+the status does not come, the clock is left as it is. Checked against the Java driver on both
+recorded units: what each call sends, the logging state the driver takes after each ACK, after
+silence and after a status, and whether the handshake's status sets the clock (54 cases,
+`tests/data/java_sd_logging.txt`). Not yet run on a device. The driver's setting of the clock when a
+later status says it is not set (a device that stopped logging, say) is left out.
 
 Streaming and logging together (C ABI 19, and every binding):
 `start_streaming_and_logging`, from READY, sends START_SDBT, as the Java driver's
@@ -294,7 +306,8 @@ a device.
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
 none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
-(16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/` only),
+(16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/`,
+`events/` on firmware with the event channel, and `audio/` on firmware that records audio),
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
 quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
@@ -307,6 +320,170 @@ drives it against a card scripted after the firmware's builders (`000`/`001` rea
 one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
 listing, its dates, the layout); 24 traces carry it to every binding.
 Not yet run on a device.
+
+**The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in every binding):
+the user button's and the TTL input's edges, each with its own RTC time, which LogAndStream firmware
+with the event channel writes to an event file beside each SD data file and sends to a Bluetooth host
+that opts in; and configuration byte 232, which sets what the button does, what else may start SD
+logging and whether the TTL input is recorded. From log-and-stream-common's documents and source, as
+the Java driver has none of it: `docs/SHIMMER3_EVENT_CHANNEL.md`,
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §7.15 and `docs/SHIMMER3_CONFIGURATION_INFOMEM.md` §8.3.
+
+- **Byte 232**: the firmware's rules (`Configuration/shimmer_button_log_mode.c`) for all 256 values,
+  0xFF, which older firmware leaves, reading as "as before"; the settings `button_mode`,
+  `log_triggers` and `ttl_input` on a `Configuration` whose firmware has the byte
+  (`Configuration::event_channel`), which leaves the byte as stored, 0xFF included, until one of
+  them is set; and `apply_button_log_mode_rules`, the firmware's own checks on
+  the byte before a write (the byte corrected, single touch cleared, Start Logging On Button Press
+  held at the mode's nearest equivalent, and on SR48-6-0 no press recording or TTL input), so that
+  what is written is what the device holds. The button mode can also be shown as the two settings
+  it holds, whether presses are recorded and what a press does to logging (as before, nothing, a
+  single press or a double press): `split_button_mode` and `join_button_mode`, with
+  `can_record_presses_with` for the pairs the firmware has a mode for (recording goes with no
+  press or a double press only). `with_press_recording` turns recording on in a byte, moving a
+  single press to a double press and "as before" to what Start Logging On Button Press made of
+  it, as `without_press_recording` takes it out. Through C ABI 23, in every binding: the first
+  four, and `BUTTON_LOGGING_OPTIONS` as choices a host can list (`button_mode_records_presses`,
+  `button_mode_logging`, `join_button_mode`, `can_record_presses_with`, `with_press_recording`,
+  `button_logging_option_*`); `without_press_recording` stays in the library, since splitting a
+  byte and joining it with recording off gives the same byte.
+- **The records**: an event file (`EventFile`, the 64-byte `SEVT` header and 16-byte records, its
+  own lengths honoured), the frame (`[0x8A][0xBB][length][record][CRC-16]`, no ACK, its own CRC
+  whatever the link's mode), the status, and an SD header's byte 225 (`sd_button_log_mode`).
+- **Over Bluetooth**, from READY: LogAndStream_Shimmer3R v1.01.026 is the first Shimmer3R release
+  with the event channel and no Shimmer3 release has it yet, and the builds before a release
+  report the version of the release before them, so `probe_event_channel` asks the device (an
+  opt-out, which changes nothing, ACKed by firmware with it and NACKed by firmware without), and
+  `event_channel` holds the answer. `set_event_stream` opts the link in or out, and
+  `read_event_channel_status` reads the status; each ends with its own event. Neither SET_FEATURE
+  call goes to firmware older than SET_FEATURE itself (LogAndStream v1.00.017 on a Shimmer3,
+  v1.00.052 on a Shimmer3R), which would run its bytes as commands and ACK them. Once the link opts
+  in, each record comes as an `Event::EventRecord`, its frame taken once its CRC checks out, whether
+  idle, in front of or behind a reply, cut across notifications, between data packets, or among an
+  SD download's frames; not during the data-rate test or the factory test, so a host opts out
+  first. A link that has not opted in is read exactly as before. The probe and the opt-in go while
+  streaming too: SET_FEATURE is sent at once, its ACK (or the NACK of firmware without the event
+  channel) is taken from between two packets in every checksum mode, every packet of the running
+  stream is kept, and frames are looked for from the moment it is sent, the inputs' state the
+  firmware sends straight after the ACK included. Unanswered after 2 s it ends not complete and
+  the stream carries on.
+- **Companion files**: the event file is the first file written beside a data file, at its path under
+  a root of its own (`events/` for `data/`). `sd_transfer::COMPANION_KINDS` lists the kinds, and
+  `companion_path` and `data_path_for_companion` pair them by path, so a further kind is one more
+  entry, as it is in the firmware's tables.
+
+- **Through the C ABI** (22): `probe_event_channel`, `set_event_stream` and
+  `read_event_channel_status`, with the query `event_channel` (1, 0, or -1 until the device has been
+  asked), and three events, each with values and a text: EVENT_STREAM_RESULT (complete, enabled),
+  EVENT_RECORD (the record's type, flags, sequence number, ticks, channel, state and dropped count;
+  what it says) and EVENT_CHANNEL_STATUS (its ten figures; its summary). A connected device's
+  configuration handle has byte 232's settings exactly where the device has said it has the event
+  channel, and `config_set_event_channel` says so for bytes read some other way.
+  `config_apply_firmware_rules` makes the firmware's checks on a configuration for the connected
+  device (`Configuration::apply_firmware_rules`: the TCXO rule always, byte 232's where the device
+  has the event channel, byte 233's where it records audio) and returns how many bytes it changed.
+  An event file is read with `event_file_parse` into records of named fields (`file_records_*`):
+  its header, then each record with what it says. `sd_companion_*` and
+  `sd_data_path_for_companion` list the kinds of companion file and pair their paths, and
+  `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
+
+`tests/event_channel.rs` (69 tests) holds byte 232 to the firmware's rules for every value, decodes the
+documents' worked event file and frame byte for byte, CRC included, and drives the protocol against
+a device scripted after the recorded Shimmer3R. Its protocol runs are 14 conformance traces
+(`event_channel_*`), with a fifteenth, `events_and_audio_view`, that holds what the Capture apps do
+in their event markers and audio view for their recorded sensor to answer (the handshake on
+v1.01.026, both probes, bytes 232 and 233 edited and written, the opt-in and three records, both
+statuses, the opt-out), and its event files a file records trace (`file_records_event_files`), which
+`tests/abi.rs`, the WebAssembly interpreter and every binding replay through the C ABI. The button
+mode in two parts is a button mode trace of its own (`button_mode_parts`, C ABI 23). Nothing has
+been run against a device.
+
+**Audio recording** (DEV-99; `src/audio.rs`; C ABI 22, in every binding): a Shimmer3R
+whose firmware records from its microphone while it logs to SD, into a WAV of the raw 16 kHz audio
+and a file of its fingerprint beside each data file; and configuration byte 233, which says which it
+keeps. From log-and-stream-common's documents and source, as the Java driver has none of it:
+`docs/SHIMMER3R_AUDIO.md`, `docs/SHIMMER3_CONFIGURATION_INFOMEM.md` §8.5 and
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §5.3.
+
+- **Byte 233**: the firmware's rule (`Configuration/shimmer_audio_mode.c`) for all 256 values: 0
+  off, 1 the fingerprint, 2 the fingerprint and raw audio, 3 raw audio, and bit 7 set (0xFF, which
+  older firmware leaves), a reserved gain preset or a mode not built reading as off; the setting
+  `audio_mode` on a Shimmer3R `Configuration` whose firmware has the byte (`Configuration::audio`);
+  and `apply_audio_mode_rules`, the firmware's check before a write. **Modes 2 and 3 record
+  speech**: `audio::mode_records_speech` says which, and a host asks the user before setting them.
+- **Status**: status byte 1's bits 1 and 2, audio recording and audio fault
+  (`DeviceStatus::audio_recording`, `audio_fault`; the STATUS event's tenth and eleventh values
+  from C ABI 22, -1 where the firmware sends one status byte), beside USB
+  in bit 0; and GET_AUDIO_STATUS (`0xBC` → `0xBD` and 32 bytes, `AudioStatus`).
+- **Over Bluetooth**, from READY: LogAndStream_Shimmer3R v1.01.026 is the first release that
+  records audio, and the builds before it that do report the release they were cut from, v1.01.025.
+  So `probe_audio` sends nothing to firmware its version rules out (`audio::may_record_audio`) or
+  rules in (v1.01.026 or later, `audio::records_audio`), and on v1.01.025 sends GET_AUDIO_STATUS:
+  a reply within a second says yes, silence no, and does not fail the protocol. 0xBC was never a command before DEV-99 and takes
+  no arguments, so firmware without audio drops it, with nothing after it to run as a command.
+  `audio` holds the answer, and `read_audio_status` reads the status once it is yes.
+- **The files**: `AudioWavHeader` (the `shim` chunk: the data file's initial timestamp to pair on,
+  the first and last sample clocks, whether the file closed, the session's fault and counters, and
+  the sample count of a file cut short from its length), `sample_ticks` to place a sample on the
+  Shimmer clock between the two, and `AudioFingerprintFile` (the `SAFP` header, then each chunk and
+  its landmark records, audfprint's hash with each, a last chunk cut short flagged). `audio` is the
+  second of `sd_transfer::COMPANION_KINDS`, with `.WAV` and `.AFP`, and an SD header's byte 226 is
+  `sd_audio_mode`.
+
+- **Through the C ABI** (22): `probe_audio` and `read_audio_status`, with the query `audio` (1, 0,
+  or -1 until the device has been asked), and two events, each with values and a text:
+  AUDIO_SUPPORT (1 yes, 0 no, -1 not finished) and AUDIO_STATUS (the status's twelve fields in
+  their order; its summary). The STATUS event's values grew from nine to eleven, audio recording
+  and audio fault last, which changed the status lines of 158 existing traces and nothing else in
+  them. A connected device's configuration handle has byte 233's settings (`audio_mode`,
+  `sound_level`) exactly where the device has said it records audio, and `config_set_audio` says so
+  for bytes read some other way; `audio_mode_records_speech` tells a host which values to ask the
+  user about, and `config_apply_firmware_rules` corrects the byte before a write. A WAV's header
+  is read with `audio_wav_header_parse` (from its first 512 bytes and the file's length, so a host
+  need not pass a large file in) and a fingerprint file with `audio_fingerprint_file_parse`, each
+  into records of named fields (`file_records_*`): a fingerprint file's header, then each chunk
+  and each landmark in the file's order, a landmark with its hash and its time. `sd_companion_*`
+  gives the `audio/` paths, and `sd_data_file_audio_mode` and `sd_session_audio_mode` an SD
+  header's byte 226.
+
+`tests/audio.rs` (37 tests) holds byte 233 to the firmware's rule for every value, reads files packed
+as the firmware packs them with its host test's values, and drives the probe and the status against a
+device scripted after the recorded Shimmer3R, one that answers and one that does not. Its protocol
+runs are 9 conformance traces (`audio_*`, a tenth from `tests/sound_level.rs`) and its files two
+file records traces (`file_records_audio_wav_headers`, `file_records_audio_fingerprint_files`),
+which `tests/abi.rs`, the WebAssembly interpreter and every binding replay through the C ABI.
+Nothing has been run against a device.
+
+**The sound level** (DEV-1413; `src/audio.rs` and the device model): a Shimmer3R channel, ID 0x38,
+the A-weighted level, LAeq over the most recent completed 128 ms block of microphone audio, as a
+signed 16-bit little-endian count of 0.01 dB(A) SPL. Unlike the audio files it is in the data,
+streamed and logged, so every binding gets it as a column with no change to the C ABI. From the
+firmware's specification, as the Java driver has none of it.
+
+- **The column**: `Sound_Level`, calibrated in dB(A) (`audio::sound_level_db_a`) and raw, after
+  GSR's columns. It is **nominal**: the firmware adds the fitted microphone's datasheet sensitivity,
+  and no unit has been checked against a calibrated sound level meter. `0x8000` says there is no
+  level (capture settling, for about its first 256 ms, stopped or failed) and calibrates to NaN,
+  never -327.68 dB; the column stays, so every sample keeps its width.
+- **Timing**: a value describes the block that ended 0-128 ms before its packet's timestamp, and the
+  firmware's main loop can add up to about 0.2 s more while an SD card is slow. Not corrected.
+- **Layout**: two bytes on a Shimmer3R, none on a Shimmer3, which has no microphone and never lists
+  it. The firmware puts it just before GSR, the ADCs and the battery, so the battery stays last; the
+  inquiry's channel list, or a Shimmer3R SD header's, places it like any channel.
+- **Byte 233's bit 4** turns it on, whatever the mode in bits 0-1, which still governs only what goes
+  to the SD card. `audio::correct` keeps bit 4 and clears bits 5-6; bit 7 or a reserved gain preset
+  still makes the whole byte 0. `sound_level` reads it and `with_sound_level` sets it, and the
+  setting `sound_level` sits beside `audio_mode`. Firmware without the channel clears the bit when
+  it corrects the byte, so a host writes it and reads the configuration back
+  (`sound_level_supported_by_readback`); only on firmware that has byte 233, as older firmware
+  stores the byte as written. `mode_records_speech` reads a whole byte by its bits 0-1.
+
+`tests/sound_level.rs` (6 tests) decodes it from an inquiry's channel list and from an SD data file,
+no level included, and `tests/audio.rs` holds bit 4 to the rule. It also replays 200 packets a
+Shimmer3R streamed on the channel's firmware build (`tests/data/shimmer3r_sound_level_stream.bin`)
+against the levels the firmware's own test rig decoded from them, a run that is the conformance
+trace `audio_sound_level_stream`. LogAndStream_Shimmer3R v1.01.026 is the first release with the
+channel. Its setting, `sound_level`, reaches a host with byte 233's other setting (C ABI 22, above).
 
 **The dock protocol** (DEV-1134, `src/dock.rs`; C ABI 17): what a Shimmer3R speaks over
 its USB-C port and a docked Shimmer3 over its dock's UART, a different protocol from the Bluetooth
@@ -338,7 +515,7 @@ is edited with the configuration handle (`config_new_from_dock`), and the names 
 through the memory calls and the library's name record (`dock_read_names`, `dock_build_names`). Every
 binding wraps it as `DockProtocol`, beside its `LogAndStreamProtocol`; 24 dock traces carry it to
 every binding. `bindings/HOST.md` gives the USB link it runs over (115200 8N1, no flow control, as
-Consensys opens a dock's port), and the TypeScript and Python Capture apps connect over USB, greying
+Consensys opens a dock's port), and the TypeScript, Python and Java Capture apps connect over USB, greying
 out what the dock cannot do. Through C ABI 21, in every binding (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to
 `_ENTER_BOOTLOADER`, 8 to 10): reading when
 the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
@@ -530,12 +707,21 @@ given up, or a status the firmware pushed, is taken whole and reported: its 0xFF
 that command's ACK, as the firmware documents. While
 streaming, the framer knows a status frame's length too, so one pushed, or a late reply, is
 framed between packets rather than dropped byte by byte, where a Shimmer3R's second status byte,
-usually 0x00, could pass for a packet's header.
+usually 0x00, could pass for a packet's header. A status pushed without its ACK prefix,
+`[0x8A][0x71][status]` with the checksum over those bytes, is read the same way, while READY,
+before a command's ACK and between packets: the firmware sends it where a host before this one
+turned the prefix off (SET_INSTREAM_RESPONSE_ACK_PREFIX_STATE, which the core never sends) and never
+saw that link drop (log-and-stream-common `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §5.4). Its
+checksum must check out or, with checksums off, the bytes after it must start a frame, as after a
+packet; before, such a push was dropped as noise, and with checksums off cost the packet before it
+too, or came through as part of a sample.
 
-Bindings, each replaying all 269 traces identically (168 of the protocol, 11 of SD data files, 3 of
-SD sessions, 14 of the Bluetooth module's update, 24 of the dock, 21 of the multi-slot docks, 11 of
-factory test reports, 10 of Verisense sessions and 7 of Verisense firmware updates), and the
-eight Verisense vector files (below):
+Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
+At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
+reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
+button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
+binding below replay, each at C ABI 23:
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -546,7 +732,7 @@ eight Verisense vector files (below):
 | TypeScript, over the WebAssembly, in Node (`bindings/typescript`) | Linux |
 | Android: the Java binding in the AAR, on an emulator (`bindings/android`) | Linux (Android 14, x86_64) |
 | Swift, over the XCFramework (`bindings/swift`) | macOS |
-| C# (P/Invoke), on .NET 8 (`bindings/csharp`): the traces, not yet the Verisense vectors | Windows, macOS, Linux |
+| C# (P/Invoke), on .NET 8 (`bindings/csharp`): the traces and the `utilities` vectors, not yet the other Verisense vectors | Windows, macOS, Linux |
 | Dart, over the shared library its build hook builds (`bindings/dart`) | Windows, macOS, Linux |
 
 The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
@@ -747,9 +933,83 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   - a repeat after a lost ACK acknowledged but not handed over twice;
   - nothing for 5 s asks again;
   - five refusals in a row end it.
+- **The factory test report run** (`run_factory_test_report`, with `verisense::factory_test_run`;
+  C ABI 23, in every binding): from READY, test mode 0xFE written with the board's
+  hardware version and the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states), the
+  firmware the reference (`asm_payload_parse.c`'s CMD_AR_TEST_MODE, `Test/shimmer_test.c`,
+  `Test/hal_factoryTest.c`, and VERISENSE_COMMUNICATION_PROTOCOL.md 7.9).
+  - The device ACKs it, waited for 3 s, then prints the report as plain text with no framing:
+    every byte after the ACK is the report's, however the link cuts it, the ACK's own bytes
+    included, until the end of its `TEST END` line. What follows that line is messages again.
+  - The text is given as it comes, then whole with how the run ended, then one result, in
+    `Output::operations`; the state stays READY, and nothing else runs beside it. Each byte is a
+    character (the firmware prints its degree sign as 0xB0 alone), without the control bytes
+    that are not TAB, CR or LF. `factory_test_report` reads it.
+  - It is given up when the link has been quiet for the quiet period (120 s unless the host gives
+    another, at least 1 s), counted from the last bytes received and never from the start: a
+    long report that keeps printing is not cut off. The device is then told to stop (test mode
+    0x00, TEST_EXIT, which the firmware acts on as it is received and does not answer), what it
+    still sends (over USB, its closing lines) is swallowed until its `TEST END` line or 3 s of
+    quiet, and only then is the result given, incomplete, with the report as far as it came.
+  - A NACK ends it refused, nothing to stop: the firmware runs no test while a sensor is recording
+    or streaming. A start never ACKed is stopped all the same, the ACK perhaps what was lost.
+    A link lost ends it with what came, and no stop: the firmware ends the report itself.
+  - The hardware version given is the device's own, as its production configuration reports it:
+    the firmware takes it from the write, for the report and after it. A suite the firmware has
+    none of is not sent.
+
+  `tests/verisense_factory_test_run.rs` drives it against the firmware's replies and reports cut
+  at every byte, and writes three session traces (`verisense_session_factory_test_report*`) every
+  binding replays. Through the C ABI, `verisense_session_run_factory_test_report` and three events,
+  the text as it comes, the report whole with its outcome, and the result. Not yet run on a device.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
+
+**The session's operations** (C ABI 23, in every binding): three
+operations a host asks for from READY, each ending with one result in `Output::operations`, the
+state left as it was.
+- **The calibration blob over the link** (`read_calibration`, `write_calibration`; the read from
+  firmware v2.00.004, the write from v2.00.006; docs/VERISENSE_CALIBRATION.md §7 the reference). The
+  read is READ of CMD_AR_CFG_CALIB (`1D 00 00`), answered by one response holding the whole blob,
+  joined from however many notifications carry it and waited for 8 s; it gives the blob's bytes and
+  the `CalibrationBlob` they read as. The write sends the blob in chunks of 128 bytes, each WRITE of
+  CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
+  has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
+  saying the device holds a part-written blob until it is written again or restarts. Refused unsent:
+  a write unless the device reports v2.00.006 or later (before it, a 128-byte chunk overran the
+  firmware's receive buffer and corrupted the blob; firmware not known is refused too); a blob that
+  does not read as one; one in a format other than version 2, which the firmware ACKs but drops for
+  its defaults at its next start; and one over the firmware's 1280 bytes.
+- **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
+  LEDs or 0 to turn them off, passed on its ACK. The firmware NACKs it alike when the MAX86xxx does
+  not answer, on a board without one, and when it does not know the test, so the board decides
+  what a NACK is (`ppg_led_test`, with the firmware's rule for a MAX86xxx): `ppg-comms` (a PPG bus
+  fault; the LEDs are not known to be dead) on a board with one, `not-supported` on one without,
+  `unknown` (inconclusive) on a board not known; `no-response` after 3 s; `unknown` for the link
+  lost.
+- **The debug commands** (`debug_command`, a `DebugCommand`; each also a request builder in
+  `message`), FW_DEBUG writes of a mode and its arguments, waited for 3 s:
+  - ACKed: a status LED lit by index (0x0D; 0xFF all off), the power profiler (0x11; run once the
+    link closes), the system reset (0x13; ACKed at once, the reset made when the link next closes),
+    the ICs' power-consumption test with its loops and stage interval (0x14), and every BLE bond
+    deleted (0x15; refused while a DFU request is pending).
+  - Answered: the payload CRC check (0x0F), whose reply gives the bank indexes that fail, at most
+    4 (the firmware's limit, so a full list may leave some out); and the test lookup table
+    (0x0C), which erases the logged data, and is run only by firmware built with the table.
+  - Refused by the firmware, the requests there for completeness: the flash lookup table's erase
+    (0x02) and the flash erases 0x04 to 0x06. `write_erase_logged_data` is the erase it runs.
+  - A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a request builder
+    only, with no measurement.
+
+Through the C ABI: `verisense_session_read_calibration`, `_write_calibration`,
+`_max86xxx_led_test` and `_debug_command` (the command by the firmware's debug mode,
+`SHIMMER_VERISENSE_DEBUG_*`), their events in the session's queue after its own (the blob read, the
+LED test's failure, a debug command's reply, the failing banks, and one result per operation).
+`tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
+firmware's handlers, and writes their traces (`verisense_session_calibration_*`,
+`verisense_session_ppg_led_test*`, `verisense_session_debug_commands`,
+`verisense_session_operations_link_lost`), which every binding replays. Not yet run on a device.
 
 **The firmware update** (`verisense::dfu`; C ABI 20, in every binding, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
@@ -796,8 +1056,8 @@ the doc's layout, its seed (each value, and the whole by its CRC), its math, and
 seed against the defaults.
 
 **A host's utilities** (`verisense::identity` and `verisense::file_names`, with
-`payloads::charger_status_text` and `FirmwareVersion`'s text; the library only, not yet in the C
-ABI): the pairing PIN from a device's ID, as the firmware derives its clinical trials passkey (each
+`payloads::charger_status_text` and `FirmwareVersion`'s text; C ABI 23, in every binding, as
+`VerisenseUtilities`): the pairing PIN from a device's ID, as the firmware derives its clinical trials passkey (each
 of three digits modulo 10, so A to F give 0 to 5), and `ProductionConfig::clinical_trial_passkey`
 for a 12-digit ID; the fixed passkey of passkey ID `01`; the advertised name
 `<prefix>-<passkey ID>-<ID>` split into its parts, the prefix keeping its dashes, and built back
@@ -807,10 +1067,14 @@ first payload's index), a calibration blob (`yyMMdd_HHmmss_XXXX.calib`, by its C
 file (`yyMMdd_HHmmss_<source>_00000.csv`), the trial, participant and sensor folders and the
 `BinaryFiles`, `CalibrationParameters` and `SensorCalibration` folders under a sensor's, and a
 duplicate's ` (n)` suffix. The charger's status as text for its chip, and a firmware version as
-`major.minor.internal`. `tests/verisense_utilities.rs` holds them.
+`major.minor.internal`. `tests/verisense_utilities.rs` holds them, and its cases are the
+`utilities` vectors every binding replays. Through the C ABI each that gives text keeps it on a
+messages handle, with the library's refusal in `verisense_refusal`.
 
-Not yet: through the session, the other reads (status, time, pending events), the calibration blob
-read and written over the link, and the factory test report taken from it; the algorithm hub's
+Not yet: through the session, the other reads (status, time, pending events), and a host's own
+stop of a report under way; the debug commands' request builders, the PPG LED test's and the
+calibration blob's requests, and the operational configuration's interlock and guard as functions
+of the bytes, through the C ABI (the session sends them); the algorithm hub's
 blocks, the MAX86150, payload designs before v8, a file's header configuration as settings, and a
 logged file decoded with the calibration its payloads' tag names.
 
@@ -824,6 +1088,7 @@ cargo test --release                         # the core, the traces, the C ABI
 cargo build --release                        # the shared library, in target/release
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library
+./gradlew captureTest                        # Java Shimmer Capture's tests; ./gradlew runCapture starts it
 
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
@@ -844,7 +1109,7 @@ When the core's behaviour changes on purpose, regenerate the traces with
 ## Next
 
 1. The USB connection in the Swift app (serial ports on macOS) and the Android app (a USB serial
-   driver), as the TypeScript and Python apps have it (`bindings/CAPTURE.md`).
+   driver), as the TypeScript, Python and Java apps have it (`bindings/CAPTURE.md`).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
 3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
@@ -855,11 +1120,17 @@ When the core's behaviour changes on purpose, regenerate the traces with
    publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework, the NuGet
    package).
 4. Verisense (DEV-1381): a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
-   for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; the session reading the
-   calibration blob over the link, and a file decoded with the blob its payloads' CRC names; and
-   C#'s Verisense messages, configuration, stream and files classes, and its replay of the vectors.
+   for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; a file decoded with the blob
+   its payloads' CRC names; and C#'s Verisense messages, configuration, stream and files classes,
+   and its replay of the other vectors.
 5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
-   `tool/ffigen.dart` and every trace and Verisense vector file replayed. Still to come: a USB
-   link and a dock session for Dart.
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
+   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run.
+   Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
+7. The event channel (DEV-971): in the library, the C ABI (22, and the button mode in two parts in
+   23), its traces, every binding and the Capture apps. Still to come: a run against a unit, once
+   a firmware release has it.
+8. Audio recording (DEV-99): in the library, the C ABI (22), its traces, every binding and the
+   Capture apps. Still to come: a run against a unit, once a firmware release has it.

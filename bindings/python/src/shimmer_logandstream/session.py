@@ -1,7 +1,7 @@
 """One device on one link, for a host that runs one link at a time from ordinary (not asyncio) code:
 the handshake, streaming, configuration writes, SD logging, the data-rate test, the factory test,
-the battery, the status, the device's clock and its SD card, each a call that returns once it is
-done.
+the battery, the status, the device's clock, its SD card, its event channel and its audio recorder,
+each a call that returns once it is done.
 
     from shimmer_logandstream import Session
 
@@ -33,12 +33,16 @@ from typing import Any, Callable, Optional, Sequence
 from .configuration import Configuration
 from .if820_update import If820Update, ModuleUpdateResult
 from .protocol import (
+    AudioStatus,
+    AudioSupport,
     Battery,
     Channel,
     DataRate,
     DeviceIdentity,
     DeviceStatus,
     Event,
+    EventChannelStatus,
+    EventStreamResult,
     EventType,
     FactoryTestResult,
     Format,
@@ -370,6 +374,65 @@ class Session:
             self._p.read_status, self._when_event(EventType.STATUS, lambda e: e.status), STEP_S, "the status"
         )
 
+    def probe_event_channel(self) -> EventStreamResult:
+        """Asks whether the firmware has the event channel
+        (``LogAndStreamProtocol.probe_event_channel``), until its result, complete or not;
+        ``event_channel`` then answers. Take the configuration afresh after it
+        (``edit_configuration``)."""
+        return self._do(
+            self._p.probe_event_channel,
+            self._when_event(EventType.EVENT_STREAM_RESULT, lambda e: e.event_stream),
+            STEP_S,
+            "the event channel probe",
+        )
+
+    def set_event_stream(self, enabled: bool) -> EventStreamResult:
+        """Opts this link in to the event channel's records, or out
+        (``LogAndStreamProtocol.set_event_stream``), until its result, complete or not. Once in,
+        each record is an EVENT_RECORD that ``on_event`` hears (``Event.event_record``), in any
+        state."""
+        return self._do(
+            lambda: self._p.set_event_stream(enabled),
+            self._when_event(EventType.EVENT_STREAM_RESULT, lambda e: e.event_stream),
+            STEP_S,
+            "the event stream",
+        )
+
+    def read_event_channel_status(self) -> EventChannelStatus:
+        """The event channel's status (``LogAndStreamProtocol.read_event_channel_status``). Raises
+        SessionError with the protocol's reason where it is not sent: the device has not said it
+        has the event channel (``probe_event_channel`` first)."""
+        return self._status_read(
+            self._p.read_event_channel_status,
+            EventType.EVENT_CHANNEL_STATUS,
+            lambda e: e.event_channel_status,
+            "read_event_channel_status",
+            "the event channel's status",
+        )
+
+    def probe_audio(self) -> AudioSupport:
+        """Asks whether the firmware records audio (``LogAndStreamProtocol.probe_audio``), until its
+        answer; ``audio`` then answers. Take the configuration afresh after it
+        (``edit_configuration``)."""
+        return self._do(
+            self._p.probe_audio,
+            self._when_event(EventType.AUDIO_SUPPORT, lambda e: e.audio_support),
+            STEP_S,
+            "the audio probe",
+        )
+
+    def read_audio_status(self) -> AudioStatus:
+        """The audio recorder's status (``LogAndStreamProtocol.read_audio_status``). Raises
+        SessionError with the protocol's reason where it is not sent: the device has not said it
+        records audio (``probe_audio`` first)."""
+        return self._status_read(
+            self._p.read_audio_status,
+            EventType.AUDIO_STATUS,
+            lambda e: e.audio_status,
+            "read_audio_status",
+            "the audio recorder's status",
+        )
+
     # --- Queries ------------------------------------------------------------------------------
 
     @property
@@ -408,10 +471,28 @@ class Session:
         """The device's calibrations (``LogAndStreamProtocol.calibrations``)."""
         return self._query(lambda: self._p.calibrations)
 
+    @property
+    def event_channel(self) -> Optional[bool]:
+        """Whether the firmware has the event channel (``LogAndStreamProtocol.event_channel``); None
+        until the device has been asked."""
+        return self._query(lambda: self._p.event_channel)
+
+    @property
+    def audio(self) -> Optional[bool]:
+        """Whether the firmware records audio (``LogAndStreamProtocol.audio``); None until the
+        device has been asked."""
+        return self._query(lambda: self._p.audio)
+
     def edit_configuration(self) -> Optional[Configuration]:
         """The configuration the device holds, to edit (``LogAndStreamProtocol.edit_configuration``);
         write its bytes with ``write_configuration``, and close it when done."""
         return self._query(self._p.edit_configuration)
+
+    def apply_firmware_rules(self, configuration: Configuration) -> int:
+        """Makes this device's firmware's own checks on a configuration under edit
+        (``Configuration.apply_firmware_rules``), before ``write_configuration``; how many bytes
+        they changed."""
+        return self._query(lambda: configuration.apply_firmware_rules(self._p))
 
     # --- The Bluetooth module's update (bindings/HOST.md) ----------------------------------------
 
@@ -516,6 +597,26 @@ class Session:
             STEP_S,
             what,
         )
+
+    def _status_read(self, call: Callable[[], Output], kind: EventType, take: Callable, name: str, what: str) -> Any:
+        """A read the protocol sends only to a device that has said it has what is read: its
+        event, or SessionError with the DISCARDED that says why it was not sent."""
+
+        def settle(event: Optional[Event]) -> tuple:
+            if event is not None and event.type is kind:
+                return True, take(event)
+            if (
+                event is not None
+                and event.type is EventType.DISCARDED
+                and (event.message or "").startswith(f"{name}() not sent")
+            ):
+                return True, SessionError(event.message)
+            return False, None
+
+        result = self._do(call, settle, STEP_S, what)
+        if isinstance(result, SessionError):
+            raise result
+        return result
 
     def _sd_call(self, call: Callable[[], Output], seconds: float, what: str) -> SdResult:
         return self._do(call, self._when_event(EventType.SD_RESULT, lambda e: e.sd), seconds, what)

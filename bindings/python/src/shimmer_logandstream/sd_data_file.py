@@ -77,6 +77,22 @@ class SdDataFile:
         return self._lib.shimmer_logandstream_sd_data_file_dropped_records(self._file())
 
     @property
+    def button_log_mode(self) -> Optional[int]:
+        """The header's byte 225: configuration byte 232 (the event channel's settings) as the
+        firmware acted on it for this file, raw; 0xFF from firmware before the field. None until
+        the header is read."""
+        mode = self._lib.shimmer_logandstream_sd_data_file_button_log_mode(self._file())
+        return None if mode < 0 else mode
+
+    @property
+    def audio_mode(self) -> Optional[int]:
+        """A Shimmer3R header's byte 226: configuration byte 233 (the audio recorder's settings) as
+        the firmware acted on it for this file, raw (``audio_mode_records_speech`` says whether it
+        kept raw audio). None until the header is read, and for a Shimmer3."""
+        mode = self._lib.shimmer_logandstream_sd_data_file_audio_mode(self._file())
+        return None if mode < 0 else mode
+
+    @property
     def channels(self) -> tuple[Channel, ...]:
         """The columns of every sample, in the order of ``Event.values``: known from the
         INITIALISED event on. Empty before."""

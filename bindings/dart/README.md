@@ -6,16 +6,19 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 21 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 23 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
 (C ABI 19), a Verisense's session, firmware update, calibration blob and factory test report (C ABI
-20), and the link's checksum mode, the calibration dump applied again, memory by address, the dock's
+20), the link's checksum mode, the calibration dump applied again, memory by address, the dock's
 clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream v0.5.4
-configured by its setting commands (C ABI 21). It also has the link and session `bindings/HOST.md`
-defines: `Link`, `TraceSensor` (the recorded sensor) and `ShimmerSession`, whose commands return
-futures. Beside it:
+configured by its setting commands (C ABI 21), and the event channel and audio recording, the
+firmware's checks on a configuration, and the event, WAV and fingerprint files written beside a
+data file (C ABI 22, `FileRecords`), and a Verisense session's operations, the button mode in two
+parts and a Verisense host's utilities (C ABI 23, `VerisenseUtilities`). It also has the link and
+session `bindings/HOST.md` defines: `Link`, `TraceSensor` (the recorded sensor) and
+`ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |
 |---|---|
@@ -139,7 +142,7 @@ for trying a host with no hardware. The BLE link for Flutter is `ble/`.
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it.
 
-The binding is at C ABI 21 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 23 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -157,7 +160,51 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   (`readConfigurationMemory`, `writeConfigurationMemory`, `readExpansionBoardMemory`,
   `writeExpansionBoardMemory`, `memoryRead`), and `editOlderConfiguration` and `configure` for a
   Shimmer3 before LogAndStream v0.5.4; on `DockProtocol`, `readClockSetTime`,
-  `writeExpansionBoardId` and `enterBootloader` (C ABI 21).
+  `writeExpansionBoardId` and `enterBootloader` (C ABI 21);
+- the event channel and audio recording (C ABI 22). On `LogAndStreamProtocol`:
+  - `probeEventChannel` and `probeAudio`, which ask the device whether its firmware has each, and
+    `eventChannel` and `audio`, what it answered (null until asked);
+  - `setEventStream`, which opts the link in to the button's and the TTL input's records, or out;
+  - `readEventChannelStatus` and `readAudioStatus`.
+
+  Their events are `EventType.eventStreamResult`, `eventRecord`, `eventChannelStatus`,
+  `audioSupport` and `audioStatus`, each read by name with `Event.eventStream`, `eventRecord`,
+  `eventChannelStatus`, `audioSupport` and `audioStatus`. `DeviceStatus` has `audioRecording` and
+  `audioFault`, null where the firmware does not send them. `ShimmerSession` has the five calls
+  as futures, and the two answers;
+- configuration bytes 232 and 233 (C ABI 22). A device's `Configuration` offers their settings
+  (`button_mode`, `log_triggers`, `ttl_input`; `audio_mode`, `sound_level`) once the device has
+  said it has them, so probe first and then take the configuration. For bytes read some other way
+  the host says so with `setEventChannel` and `setAudio`. `applyFirmwareRules(protocol)` makes the
+  firmware's own checks on a configuration before it is written, and returns how many bytes it
+  changed. `Configuration.audioModeRecordsSpeech` says whether an audio mode keeps raw audio,
+  which records speech: ask the user before writing one;
+- the files written beside a data file (C ABI 22). `FileRecords.parseEventFile`,
+  `parseAudioWavHeader` and `parseAudioFingerprintFile` read each into records of named fields,
+  and throw `Refused` with the reason for a file that does not read. `SdCompanionKind.all` lists
+  the kinds and their extensions; `sdCompanionPath` and `sdDataPathForCompanion` on
+  `LogAndStreamProtocol` give the paths either way. `SdDataFile` and `SdSession` have
+  `buttonLogMode` and `audioMode`, the header's bytes 225 and 226;
+- a Verisense session's operations (C ABI 23), on `VerisenseSession`, from READY and one at a
+  time: `readCalibration` and `writeCalibration` (the calibration blob over the link),
+  `max86xxxLedTest`, `debugCommand` (a `VerisenseDebugCommand` and its arguments) and
+  `runFactoryTestReport` (given up after `quietMs` of quiet, `VerisenseSession.reportQuietMs` by
+  default). Each ends with one `EventType.verisenseOperationResult`
+  (`Event.verisenseOperationResult`), after its other events: `verisenseCalibration`,
+  `verisensePpgLedTestFailed` (a `VerisensePpgLedTestFailure`: a PPG bus fault, a board without a
+  MAX86xxx, no reply or not known; not "LEDs dead"), `verisenseDebugReply`,
+  `verisensePayloadCrcErrors`, `verisenseFactoryTestReportText` and `verisenseFactoryTestReport`,
+  each read by the `Event` getter of its name;
+- the button mode in two parts (C ABI 23). `Configuration.splitButtonMode` reads configuration
+  byte 232's `button_mode` as `ButtonModeParts`: whether every press is recorded, and what a press
+  does to logging (`ButtonLogging`). `joinButtonMode` makes the mode (`ButtonMode`) from the two,
+  null where the firmware has none; `canRecordPressesWith`, `withPressRecording` and
+  `buttonLoggingOptions` go with them;
+- a Verisense host's utilities (C ABI 23), `VerisenseUtilities`: the advertised name parsed and
+  built and its MAC ID, the pairing PIN and the default passkey, the names of the files a host
+  writes for what it syncs (the binary, calibration and parsed CSV files, the sensor's folders and
+  the folders under it, a duplicate's " (n)", the device's file tag), a charger status's text and a
+  firmware version's. A refusal throws `Refused` with the library's reason.
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.
@@ -166,5 +213,6 @@ of its own.
 
 `test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
 case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
-the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart` and `test/abi_20_and_21_test.dart` check what they
-do not, as the Swift and Python bindings' tests do. CI runs them on Windows, macOS and Linux.
+the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `test/abi_20_and_21_test.dart`,
+`test/abi_22_test.dart` and `test/abi_23_test.dart` check what they do not, as the Swift and Python bindings' tests do. CI runs them on Windows,
+macOS and Linux.

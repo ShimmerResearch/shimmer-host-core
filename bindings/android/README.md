@@ -71,24 +71,121 @@ commands); and `DockProtocol.readClockSetTime`, `getClockSetTime`, `writeExpansi
 `enterBootloader`, with `DockResult.Request` 8 to 10. The instrumented tests replay their traces with
 the rest.
 
+And C ABI 22's, shared with the Java binding, for the event channel (the user button's and the TTL
+input's edges, each with its own time) and a Shimmer3R's audio recording:
+
+- **The calls:** `LogAndStreamProtocol.probeEventChannel`, `setEventStream` and
+  `readEventChannelStatus`, and `probeAudio` and `readAudioStatus`. `getEventChannel` and `getAudio`
+  say what the device answered, null until it has been asked. `LogAndStreamSession` has the same
+  five calls and keeps the two answers.
+- **Their events:** `EVENT_STREAM_RESULT` (`Event.eventStream`, an `EventStreamResult`),
+  `EVENT_RECORD` (`eventRecord`, an `EventRecord`), `EVENT_CHANNEL_STATUS` (`eventChannelStatus`,
+  an `EventChannelStatus`), `AUDIO_SUPPORT` (`audioSupport`, null if the probe could not finish) and
+  `AUDIO_STATUS` (`audioStatus`, an `AudioStatus`). A STATUS has eleven values, and its
+  `DeviceStatus` has `audioRecording` and `audioFault`, null where the firmware does not say.
+- **Configuration bytes 232 and 233:** a connected device's `editConfiguration()` offers their
+  settings once the device has said it has them, so probe first and take the configuration again.
+  For bytes read some other way, `Configuration.setEventChannel` and `setAudio` say so.
+  `Configuration.applyFirmwareRules(protocol)` makes the firmware's own checks before a write, and
+  returns how many bytes it changed. Raw audio records speech: `Configuration.audioModeRecordsSpeech`
+  says which modes keep it, so that an app asks the user before writing one.
+- **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
+  (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
+  records with their fields by key, or `getRefusal()` for a file that does not read.
+  `SdCompanionKind.all()` lists the kinds and their extensions, and
+  `LogAndStreamProtocol.sdCompanionPath` and `sdDataPathForCompanion` give the paths either way.
+  `SdDataFile` and `SdSession` have `getButtonLogMode` and `getAudioMode`, the two bytes as the
+  firmware acted on them for a file.
+
+The instrumented tests replay their traces, the file records traces among them, with the rest.
+
+And C ABI 23's, shared with the Java binding:
+
+- **A Verisense session's operations:** from READY, one at a time, `VerisenseSession.readCalibration`,
+  `writeCalibration`, `max86xxxLedTest`, `debugCommand` (a `VerisenseSession.DebugCommand`, with its
+  arguments for the LED test and the power-consumption test) and `runFactoryTestReport` (the board's
+  hardware version and the suite, given up after `REPORT_QUIET_MS` of quiet unless the host has
+  another). Each ends with an `OPERATION_RESULT` (`operation`, an `Operation`, and `debugCommand`
+  for a debug command); before it come `CALIBRATION` (`calibrationBlocks` and the blob's `bytes`),
+  `PPG_LED_TEST_FAILED` (`ppgLedTestFailure` and `hasMax86xxx`: a `PPG_COMMS` failure is a PPG bus
+  fault, not dead LEDs), `DEBUG_REPLY`, `PAYLOAD_CRC_ERRORS` (`bankIndexes`, at most
+  `PAYLOAD_CRC_CHECK_MOST`), and `FACTORY_TEST_REPORT_TEXT` as the report comes, then
+  `FACTORY_TEST_REPORT` (`factoryTestOutcome` and the whole report).
+- **The button mode in two parts:** `Configuration.splitButtonMode` gives a value of byte 232 as
+  whether presses are recorded and what a press does to logging (a `ButtonLogging`);
+  `joinButtonMode` joins them into the mode to set (`BUTTON_MODE_LEGACY` to `BUTTON_MODE_RECORDED`),
+  null where the firmware has none; `canRecordPressesWith`, `withPressRecording` and
+  `buttonLoggingOptions` (the choices, with labels) are there for a settings screen.
+- **A Verisense host's utilities:** `VerisenseUtilities`, for finding a unit by its advertised name
+  (`parseAdvertisedName`, `buildAdvertisedName`, `macIdFromName`), pairing (`pairingPin`,
+  `defaultPasskeyForId`), naming what it syncs (`uploadBinaryFileName`, `calibrationFileName`,
+  `parsedCsvFileName`, `sensorFolderSegments` with `BINARY_FILES`, `CALIBRATION_PARAMETERS` and
+  `SENSOR_CALIBRATION`, `applyDuplicateSuffix`, `nextAvailableDuplicateFileName`, `deviceFileTag`),
+  `chargerStatusText` and `firmwareVersionText`. A refusal throws IllegalArgumentException with the
+  library's reason.
+
+The instrumented tests replay the operations' traces, the button mode trace and the utilities'
+vectors with the rest.
+
 ## LogAndStream Capture, the example app
 
-`capture/` is an app over this library: one Shimmer3 or Shimmer3R over Android's own Bluetooth. It
-scans, connects (MTU 517, notifications, the connection priority and PHY chosen on screen, which can
-change while connected), shows the device and the link (MTU, connection interval, PHY), streams with
-a live plot of a chosen channel and the samples missing by device timestamp, and runs the firmware's
-data-rate test. The library runs the protocol; the app's `GattLink` only moves bytes between
-`BluetoothGatt` and `LogAndStreamSession`. Not here yet, of what `bindings/CAPTURE.md` asks: several
-devices at once, recording to CSV, the battery and status reads, the sampling-rate write, the
-configuration editor, calibration, SD logging, the recorded sensor, the factory self-test, the
-device's clock and its drift, the red LED, the Bluetooth module's version and the MAC address, and
-the Bluetooth module's update: the Java binding has the update's handle (`If820Update`), but no BLE
-link in the AAR to run it over yet (`GattLink` is the app's). Nor the USB connection: the AAR has
-the dock protocol (`DockProtocol`, C ABI 17, its traces replayed by the instrumented tests), but
-reaching a Shimmer3R's USB-C port needs a USB serial driver, which the app does not have yet. The
-same holds for a multi-slot dock: the AAR has its own protocol (`SmartDockProtocol`, C ABI 18, its
-traces replayed by the instrumented tests through the Java's replay), and the app's base view is to
-come.
+`capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,
+for one device at a time: a Shimmer3 or Shimmer3R over Android's own Bluetooth (BLE), or the
+recorded sensor. The library runs the protocol. The app's `GattLink` only moves bytes between
+`BluetoothGatt` and the binding's `LogAndStreamSession`, and `Device` runs the session, waiting for
+each command's result and keeping the figures, with no Android views, so that the check runs it as
+the app does.
+
+- **Devices and links:** a scan lists the Shimmers in range by `HOST.md`'s rule; connect asks for
+  MTU 517, notifications, and the connection priority and PHY chosen on screen, which can change
+  while connected. **The recorded sensor** is listed first: a Shimmer3R answered from the
+  conformance traces `CAPTURE.md` names (`RecordedSensor`; the app carries the traces as assets),
+  for trying the app with nothing on the desk. Connect on the device already connected only says
+  so.
+- **What each device shows:** every figure of `CAPTURE.md`'s table (the link with its MTU, interval
+  and PHY, the state, the rate, Rx /s, samples, missing, reception, PRR, delay now and worst, the
+  last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
+  battery's volts, percent and charger, the status's flags, the red LED, whether the firmware has
+  the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
+  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
+  the clock with its difference from the phone's, the drift and the last factory test.
+- **Commands:** start and stop with the plot, read battery and status, the sampling rate, the
+  data-rate test (5, 10 or 30 s, with the steady rate), the factory self-test with each suite (its
+  report shown with PASS, FAIL and WARNING picked out, saved and shared), read and set the clock,
+  the clock drift (every 1, 10, 30 or 60 s, saved as CSV), the red LED, the Bluetooth module's
+  version, start and stop SD logging, and the SD configuration file. Commands run one at a time;
+  the factory test holds the device, and the others wait.
+- **Record to CSV**, as `CAPTURE.md`'s Files has it, into the app's own storage
+  (`Android/data/com.shimmerresearch.logandstream.capture/files/`, which a computer also reaches
+  over USB), each file shared from the app.
+- **The configuration editor, calibration, the event markers and audio, the names and the SD
+  card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
+  own checks on the edit first and shows how many bytes they changed, and asks before writing an
+  Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
+  at READY whether it has the event markers and records audio; where it has them the markers are
+  turned on and off, each record listed the newest first (the last 200, with the count the link
+  lost, and Clear), and the two statuses read. The SD card's downloads go under `SD card/` in the
+  app's storage.
+- **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
+  service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
+  image is picked with the system's file picker; nothing is bundled.
+
+The app's `LogAndStreamSession` calls `query`, which asks the protocol on its own thread what the
+session keeps no copy of: the name record, a name's preview, an SD file's backup path, why the
+module may not be updated, a configuration to edit, the firmware's checks made on one.
+
+**Not here yet,** of what `CAPTURE.md` asks:
+
+- **Several devices at once:** the app connects one, as a phone's screen has room for one device's
+  figures; another is connected once the first is disconnected.
+- **Bluetooth Classic and USB, and a multi-slot base:** the AAR has the dock protocol
+  (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
+  by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial
+  driver, which the app does not have yet; Classic needs an RFCOMM link of its own.
+- **The plot's window (5, 10 or 30 s), raw values and Clear,** and the **Reception** chart: the
+  plot shows the last 1024 calibrated samples of the panel chosen.
+- **The event log's filter and saving, and Copy summary:** the log shows the last 200 lines.
+- **A Verisense**, which no app connects to yet.
 
 ```
 ./gradlew :capture:assembleDebug
@@ -97,7 +194,23 @@ adb install -r capture/build/outputs/apk/debug/capture-debug.apk
 
 CI builds the same APK on every push (the `logandstream-capture-apk` artifact). The app asks for
 the Bluetooth permissions itself before it first scans: location up to Android 11 (with location
-turned on), Nearby devices from Android 12.
+turned on), Nearby devices from Android 12. The recorded sensor needs none.
+
+### Checked with no hardware
+
+`CaptureCheck` drives every command against the recorded sensor, as `CAPTURE.md`'s "Checked with no
+hardware" lists them, through the app's own `Device`, and fails on any error. It runs two ways:
+
+```
+# On a phone or an emulator, with no Bluetooth:
+./gradlew :capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shimmerresearch.logandstream.capture.CaptureCheckTest
+# On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/).
+# -x :cargoNdk leaves the Android libraries unbuilt, which every task here would otherwise build first and this needs none of:
+./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release -x :cargoNdk
+```
+
+Without `-PnativeDir`, the JVM's check and `DeviceJvmTest` are skipped, and the app's other unit
+tests (its files, figures, words, the recorded sensor's answers) run alone.
 
 ## On a real Shimmer
 

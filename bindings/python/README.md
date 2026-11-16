@@ -170,6 +170,89 @@ configuration memory, is configured by its settings' own commands: `edit_older_c
 gives its settings to edit, and `configure(c.bytes)` writes each one that changed;
 `set_sampling_rate`, `write_configuration` and `write_exg_registers` write through it there too.
 
+**The event channel, audio recording, and the files written beside a data file** (C ABI 22). From
+READY (the event channel's probe and opt-in while streaming too): `probe_event_channel()` asks whether the firmware has the event channel (an
+EVENT_STREAM_RESULT, `event_stream`: `complete`, `enabled`, `message`), and `event_channel` then
+answers True or False, None until the device has been asked; `set_event_stream(True or False)` opts
+the link in to its records or out, each record then an EVENT_RECORD in any state (`event_record`:
+`kind`, `flags`, `seq`, `ticks`, `channel`, `state`, `dropped`, and `describe`, what it says); and
+`read_event_channel_status()` gives an EVENT_CHANNEL_STATUS (`event_channel_status`: the inputs
+enabled, its five flags, the inputs' state, the next sequence number, and the edges dropped and
+records lost). `probe_audio()` asks whether the firmware records audio (an AUDIO_SUPPORT,
+`audio_support.supported`: True, False, or None for a probe that could not finish), `audio` then
+answers, and `read_audio_status()` gives an AUDIO_STATUS (`audio_status`: the mode, the state, the
+fault, the seconds recorded and the recorder's counts). Each status is sent only once its probe
+has said yes; otherwise a DISCARDED says why. A STATUS's `DeviceStatus` has `audio_recording` and
+`audio_fault` (None where the device does not send them).
+
+```python
+out = p.probe_audio()                          # ends with an AUDIO_SUPPORT
+out = p.probe_event_channel()                  # ends with an EVENT_STREAM_RESULT
+with p.edit_configuration() as c:              # taken afresh after both: they decide its settings
+    c.set("ttl_input", 1)                      # byte 232: button_mode, log_triggers, ttl_input
+    c.set("audio_mode", 1)                     # byte 233: audio_mode, sound_level
+    if audio_mode_records_speech(c.get("audio_mode")):
+        ...                                    # raw audio records speech: ask first
+    changed = c.apply_firmware_rules(p)        # the firmware's own checks, before the write
+    out = p.write_configuration(c.bytes)
+```
+
+A configuration offers byte 232's and byte 233's settings only where the device had said it has
+them when it was taken; bytes read some other way offer them after
+`Configuration.set_event_channel(True)` and `set_audio(True)`. `FileRecords.parse_event_file(data)`,
+`parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
+files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
+and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
+the kinds (`events`; `audio`, with `.WAV` and `.AFP`), and `sd_companion_path(data_path, kind,
+extension)` and `sd_data_path_for_companion(path)` give the paths either way. `SdDataFile` and
+`SdSession` have `button_log_mode` and `audio_mode`, the SD header's bytes 225 and 226 (None before
+the header, and `audio_mode` for a Shimmer3). `Session` has the five calls, each returning its
+result (a status that is not sent raises `SessionError`), `event_channel`, `audio` and
+`apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
+them (below).
+
+**A Verisense session's operations, the button mode in two parts, and a host's Verisense
+utilities** (C ABI 23). From READY a `VerisenseSession` runs one operation at a time, each ending
+with an OPERATION_RESULT (`operation`, a `VerisenseOperation`, and for a debug command its
+`debug_command`; `complete`, `message`), the state left as it was: `read_calibration()` (a
+CALIBRATION first: the blob as `payload`, its `blocks`, None where it does not read as one, to read
+with `VerisenseCalibration.parse`); `write_calibration(blob)` (in chunks of 128 bytes, refused
+unsent before firmware v2.00.006 and for a blob that is not a version 2 one of at most 1280 bytes);
+`max86xxx_led_test(True or False)` (a PPG_LED_TEST_FAILED first where it did not pass: a
+`VerisensePpgLedTestFailure`, which the board decides, and `has_max86xxx`; PPG_COMMS is a PPG
+that did not answer, not dead LEDs); `debug_command(VerisenseDebugCommand.LED_TEST, arg0, arg1)`
+(a DEBUG_REPLY first for the two the device answers, and for the payload CRC check a
+PAYLOAD_CRC_ERRORS of `bank_indexes`, at most `VerisenseSession.PAYLOAD_CRC_CHECK_MOST`); and
+`run_factory_test_report(hardware_major, hardware_minor, hardware_internal, suite, quiet_ms)` (the
+text as FACTORY_TEST_REPORT_TEXT events as it comes, then a FACTORY_TEST_REPORT with its
+`FactoryTestOutcome` and the whole `text`, given up after `quiet_ms` of quiet,
+`VerisenseSession.REPORT_QUIET_MS` by default). A number out of its range raises `ValueError`.
+
+```python
+out = s.debug_command(VerisenseDebugCommand.CHECK_PAYLOAD_CRC_ERRORS)
+# ... the reply received: a DEBUG_REPLY, a PAYLOAD_CRC_ERRORS (e.bank_indexes), the OPERATION_RESULT
+out = s.run_factory_test_report(68, 9, 258, 0)   # the board's own hardware version, every test
+# ... FACTORY_TEST_REPORT: FactoryTestReport.parse_verisense(e.text)
+```
+
+Configuration byte 232's button mode holds two settings a host can show apart:
+`split_button_mode(value)` gives its `ButtonModeParts` (`records_presses`, and `logging`, a
+`ButtonLogging`: AS_BEFORE, NONE, SINGLE_PRESS, DOUBLE_PRESS), read as the firmware reads the byte;
+`join_button_mode(records_presses, logging)` gives the `ButtonMode` to set, None where the firmware
+has none for the two together (`can_record_presses_with(logging)`); `with_press_recording(value,
+user_button_enable)` turns recording on in a value; and `button_logging_options()` lists the
+choices with their labels. A value that is not a byte raises `ValueError`.
+
+The module `verisense_utilities` does what a host does around a Verisense as every host does it:
+`parse_advertised_name(name)` (a `VerisenseAdvertisedName` of `prefix`, `passkey_id` and
+`unique_id`, None where it is not one), `build_advertised_name`, `mac_id_from_name`,
+`pairing_pin(unique_id)`, `default_passkey_for_id`, `device_file_tag`, the file names
+`upload_binary_file_name`, `calibration_file_name` and `parsed_csv_file_name` (by a time in ms since
+1970, written as UTC), `sensor_folder_segments` and the folders under a sensor's (`BINARY_FILES`,
+`CALIBRATION_PARAMETERS`, `SENSOR_CALIBRATION`), `apply_duplicate_suffix` and
+`next_available_duplicate_file_name(name, existing)`, `charger_status_text` and
+`firmware_version_text`. Where the library refuses, they raise `ValueError` with its reason.
+
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
 shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:
@@ -188,8 +271,9 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBlueto
 ```
 
 Each step returns once done (a `ConfigurationResult`, `LoggingResult`, `CommandResult`,
-`DataRateResult`, `FactoryTestResult`, `Battery`, `DeviceStatus`, the device's clock, or the
-Bluetooth module's version), or raises `SessionError`: the link dropped, the protocol
+`DataRateResult`, `FactoryTestResult`, `Battery`, `DeviceStatus`, the device's clock, the
+Bluetooth module's version, or an event channel or audio call's result), or raises `SessionError`:
+the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
@@ -278,10 +362,34 @@ The **Device** tab acts on the chosen device and shows what it last reported:
   every other command waits, and the app says so. Then the result, and the report with PASS, FAIL
   and WARNING picked out, to copy or save.
 
+The **Events and audio** tab is the event markers and audio view (`examples/capture/events.py`). The
+app asks each device once, as it connects over Bluetooth, whether its firmware records audio
+(`probe_audio`) and has the event markers (`probe_event_channel`), and takes its configuration after
+the two, since they decide which settings it has; the tab and the Device tab say what each answered:
+yes, no, or not asked yet. Where the firmware has them, from READY:
+
+- **Event markers on, off** (`set_event_stream`); they are off after connecting. The result is shown
+  in the library's words.
+- **Each record** is listed as it arrives, the newest first, at most the last 200: its sequence
+  number, its time on the device's clock (its ticks at 32768 a second, as seconds), and what it is.
+  A gap in the sequence numbers (16 bits: after 65535 comes 0) is records the link lost, and their
+  count is shown. **Clear** empties the list and the count.
+- **Read event status** and **Read audio status,** each shown in the library's words, each offered
+  where its probe said yes.
+
+Its settings (Button Mode, What Else Starts Logging, Record TTL Input, Audio Recording, Sound Level)
+are in the Configure tab, listed by the library like every other, where the device has them. The
+Device tab also shows the status's two audio flags, Recording audio and Audio fault, where the
+firmware records audio. None of it over USB: the dock protocol has no event markers and no audio
+recording.
+
 The **Configure** tab edits the chosen device's configuration through the library's
 `Configuration`: every sensor and setting it lists, what a change also changed or why it was
-refused, the problems, and the bytes the edit changes; then Write (the ExG registers first, if they
-changed) or Revert. It is taken afresh after every configuration write.
+refused, the problems, and the bytes the edit changes; then Write or Revert. Write makes the
+firmware's own checks on the edit first (`apply_firmware_rules`), and shows how many bytes they
+changed; where the edit's Audio Recording would keep raw audio, which records speech, and the
+device's own does not already, it asks first and writes nothing on a no; then the ExG registers if
+they changed, then the configuration. It is taken afresh after every configuration write.
 
 The **Calibration** tab shows the chosen device's calibrations as the library reads them
 (`calibrations`): a sensor, under the spec's names, at a range, the range the configuration has in
@@ -334,34 +442,45 @@ It writes these files in the working folder:
 1. connect, read the battery and the status;
 2. stream and record, check the recording (its name, its rows of names and units, every row's cells,
    CRLF), stop;
-3. write the sampling rate;
-4. list the configuration, turn a sensor on, change the gyro's range, and write it;
-5. read the calibrations, and write the gyro's at its range in use, its offset changed;
-6. start logging, stop it, update the SD configuration file;
-7. read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its
+3. run the event markers and audio view as the recorded sensor holds it, before any other
+   configuration write: what the two probes said; Button Mode set to record every press, Record TTL
+   Input on and Audio Recording the fingerprint, the firmware's checks made (they change nothing)
+   and the edit written; the markers on, and the inputs' state, a press and a release listed, none
+   lost; both statuses read; the markers off;
+4. write the sampling rate;
+5. list the configuration, turn a sensor on, change the gyro's range, and write it, the firmware's
+   checks first;
+6. read the calibrations, and write the gyro's at its range in use, its offset changed;
+7. start logging, stop it, update the SD configuration file;
+8. read the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its
    files under `<stamp>/e747aa7d2f31/` in `SD card/` (each as the card holds it, and verified; and a
    file cut short, and one not logged, refused by the verification), then delete them and their
    folders, in that order;
-8. run the data-rate test;
-9. run the factory test's chips suite and save its report;
-10. read the Bluetooth module's version and the MAC address;
-11. read the clock, set it, toggle the red LED twice;
-12. measure the clock drift over 3 readings and save it;
-13. disconnect, connect again.
+9. run the data-rate test;
+10. run the factory test's chips suite and save its report;
+11. read the Bluetooth module's version and the MAC address;
+12. read the clock, set it, toggle the red LED twice;
+13. measure the clock drift over 3 readings and save it;
+14. disconnect, connect again.
 
 On a real unit it leaves out what changes the unit: the sampling-rate write, the configuration's
 write (it only lists the configuration), the calibration's write (it only reads them), SD logging
-and the configuration file, the SD card past its free space and root (on a device without SD
+and the configuration file, the event markers and audio view past its probes' answers and its two
+status reads (each only where its probe said yes), the SD card past its free space and root (on a device without SD
 transfer, the library's refusal passes), the factory test (which writes a file to its SD card),
 setting the clock, and the red LED. It exits 1 if anything failed. A BLE device is named by the
 start of either of its names, its advertised one or its device name (`bindings/HOST.md`; a
 Shimmer3 advertises `S3BLE-XXXX`, its device name `Shimmer3-XXXX`).
 
 The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
-`conformance/traces`. It answers what was recorded and nothing more:
+`conformance/traces`, `events_and_audio_view` first, which makes it a Shimmer3R on LogAndStream
+v1.01.026. It answers what was recorded and nothing more:
 
 - a configuration write reads back the configuration recorded, and a calibration write the
-  calibrations recorded;
+  calibrations recorded; after its first configuration write, every configuration read back has the
+  event markers and audio view's settings in;
+- both probes answer yes; with the markers on it sends the inputs' state, then a press and a
+  release, at the pace recorded;
 - its clock reads the recorded time every time, so its drift is -1,000,000 ppm;
 - its red LED stays off;
 - its status never says it logs;
@@ -382,7 +501,9 @@ sensor only so far.
 CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
 --self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
 window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
-the plot, record (and the recording checked), stop, the sampling rate, the configuration (a sensor
+the plot, record (and the recording checked), stop, the event markers and audio view (what the
+probes said, its three settings set and written, raw audio asked about and not written on a no, the
+markers on, the three records listed, both statuses, the markers off, Clear), the sampling rate, the configuration (a sensor
 on, the gyro's range, Write), the calibration (the gyro's at its range in use, an offset changed,
 Write, the defaults put in, Revert), start and stop logging, the SD configuration file, the SD card
 (read, down to the recorded session, both files ticked and downloaded, each shown verified, then

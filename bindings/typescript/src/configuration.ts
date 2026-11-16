@@ -1,6 +1,7 @@
 /** A device's configuration under edit, by the shimmer-logandstream library through its C ABI. */
 
 import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
+import type { LogAndStreamProtocol } from "./protocol.ts";
 import type { Setting, SettingOption } from "./types.ts";
 
 /**
@@ -20,6 +21,14 @@ import type { Setting, SettingOption } from "./types.ts";
  * (no such setting or sensor, a read-only setting, a value it does not take) throws a RangeError
  * with the core's reason, and changes nothing. The settings and their options can change with an
  * edit (a rate's options follow its low-power mode): read them again after one.
+ *
+ * The event channel's settings (configuration byte 232: "button_mode", "log_triggers",
+ * "ttl_input") and audio recording's (byte 233, a Shimmer3R's: "audio_mode", "sound_level") are
+ * offered only where the firmware has the byte (C ABI 22): a connected device's where it had said
+ * so when the configuration was taken (probe first), and bytes read some other way once the host
+ * says so (`setEventChannel`, `setAudio`). Raw audio records speech: ask the user before writing an
+ * "audio_mode" that keeps it (`LogAndStream.audioModeRecordsSpeech`). `applyFirmwareRules` makes
+ * the checks the connected device's firmware will make on the bytes, before they are written.
  *
  *     const c = p.editConfiguration()!;
  *     c.set("gsr_range", 1);
@@ -139,6 +148,31 @@ export class Configuration {
     const problems: string[] = [];
     for (let i = 0, n = this.core.configProblemCount(c); i < n; i++) problems.push(this.core.configProblem(c, i) ?? "");
     return problems;
+  }
+
+  /** Says whether the firmware the bytes are for has the event channel, which brings configuration
+   * byte 232's settings in or takes them out (C ABI 22): for bytes read some other way than from a
+   * connected device, whose own answer its configuration has. Read `settings` again after. */
+  setEventChannel(on: boolean): void {
+    this.check(this.core.configSetEventChannel(this.handle(), on));
+  }
+
+  /** The same for audio recording and configuration byte 233's settings (C ABI 22); it changes
+   * nothing on a Shimmer3, which has no microphone. */
+  setAudio(on: boolean): void {
+    this.check(this.core.configSetAudio(this.handle(), on));
+  }
+
+  /** Makes on the bytes the checks the connected device's firmware will make when it takes them,
+   * so that what is written is what reads back (C ABI 22): the TCXO setting cleared, always; where
+   * the device has said it has the event channel (`LogAndStreamProtocol.eventChannel`), byte 232
+   * corrected, single touch cleared and Start Logging On Button Press held at the button mode's
+   * nearest equivalent; where it has said it records audio (`LogAndStreamProtocol.audio`), byte 233
+   * corrected. How many bytes it changed, 0 for none. Call it before `writeConfiguration`. */
+  applyFirmwareRules(protocol: LogAndStreamProtocol): number {
+    const changed = protocol.applyFirmwareRules(this.handle());
+    this.check(changed);
+    return changed;
   }
 
   /** Frees the core's configuration. Further calls throw; closing again does nothing. */

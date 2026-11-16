@@ -1,15 +1,17 @@
 //! Conformance traces (see conformance/README.md): every call into the protocol, an SD data file's
 //! or an SD session's reader, a module update, the dock, a Verisense session or a Verisense's
-//! firmware update, and everything it produced, and the factory test reports read; recorded by the
-//! Rust tests and replayed by every binding.
+//! firmware update, and everything it produced, and the factory test reports and the files beside
+//! a data file read; recorded by the Rust tests and replayed by every binding.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
+use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
 use shimmer_logandstream::calibration::{CalibrationView, Matrix};
 use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
+use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
 use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
@@ -25,11 +27,14 @@ use shimmer_logandstream::verisense::dfu::{
     Retry as DfuRetry, SecureDfu, Stage, Step as DfuStep, Transport,
 };
 use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
-use shimmer_logandstream::verisense::fields::{self, Value};
+use shimmer_logandstream::verisense::fields::{self, Record, Value};
 use shimmer_logandstream::verisense::session::{
-    AttemptEnd, Cause, ConnectRetry, Event as VEvent, Output as VOutput, Request as VRequest,
-    Retry as VRetry, State as VState, VerisenseSession,
+    AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
+    Operation as VOperation,
+    OperationEvent as VOperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry,
+    State as VState, VerisenseSession,
 };
+use shimmer_logandstream::verisense::HardwareVersion;
 
 pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
 pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
@@ -37,6 +42,8 @@ pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
 pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
 pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace\t1";
 pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
+pub const FILE_RECORDS_TRACE_HEADER: &str = "shimmer-logandstream-file-records-trace\t1";
+pub const BUTTON_MODE_TRACE_HEADER: &str = "shimmer-logandstream-button-mode-trace\t1";
 pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-verisense-session-trace\t1";
 pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-logandstream-verisense-dfu-trace\t1";
 pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-logandstream-smart-dock-trace\t1";
@@ -239,6 +246,36 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 "event\tsddata\t{}\t{}",
                 bits(&[*offset as f64]),
                 hex(bytes)
+            )),
+            // The event channel's and audio recording's (C ABI 22).
+            Event::EventStreamResult {
+                enabled,
+                complete,
+                message,
+            } => lines.push(format!(
+                "event\teventstream\t{}\t{}",
+                bits(&[u8::from(*complete) as f64, u8::from(*enabled) as f64]),
+                message
+            )),
+            Event::EventRecord(r) => lines.push(format!(
+                "event\teventrecord\t{}\t{}",
+                bits(&r.values()),
+                r.describe()
+            )),
+            Event::EventChannelStatus(st) => lines.push(format!(
+                "event\teventstatus\t{}\t{}",
+                bits(&st.values()),
+                st.summary()
+            )),
+            Event::AudioSupport { supported, message } => lines.push(format!(
+                "event\taudiosupport\t{}\t{}",
+                bits(&[supported.map_or(-1.0, |s| u8::from(s) as f64)]),
+                message
+            )),
+            Event::AudioStatus(st) => lines.push(format!(
+                "event\taudiostatus\t{}\t{}",
+                bits(&st.values()),
+                st.summary()
             )),
         }
     }
@@ -658,6 +695,91 @@ impl Traced {
         answer
     }
 
+    pub fn probe_event_channel(&mut self, t: u64) -> Output {
+        let out = self.p.probe_event_channel(time(t));
+        self.record(Self::call_line("probeevents", time(t)), out)
+    }
+
+    pub fn set_event_stream(&mut self, enabled: bool, t: u64) -> Output {
+        let out = self.p.set_event_stream(enabled, time(t));
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("eventstream", time(t)),
+            u8::from(enabled)
+        );
+        self.record(call, out)
+    }
+
+    pub fn read_event_channel_status(&mut self, t: u64) -> Output {
+        let out = self.p.read_event_channel_status(time(t));
+        self.record(Self::call_line("readeventstatus", time(t)), out)
+    }
+
+    /// Whether the device has said its firmware has the event channel (C ABI 22), asked as a host
+    /// asks it: `eventchannel  <1, 0, or -1 for not known yet>`, a query.
+    pub fn event_channel_query(&mut self, t: u64) -> Option<bool> {
+        let answer = self.p.event_channel();
+        self.lines.push(Self::call_line("eventchannel", time(t)));
+        self.lines
+            .push(format!("eventchannel\t{}", answer.map_or(-1, i32::from)));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
+    /// Whether the device has said its firmware records audio (C ABI 22), asked as a host asks
+    /// it: `audio  <1, 0, or -1 for not known yet>`, a query.
+    pub fn audio_query(&mut self, t: u64) -> Option<bool> {
+        let answer = self.p.audio();
+        self.lines.push(Self::call_line("audio", time(t)));
+        self.lines
+            .push(format!("audio\t{}", answer.map_or(-1, i32::from)));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
+    /// The firmware's own checks made on configuration bytes for the connected device (C ABI 22),
+    /// as a host makes them: a configuration of these bytes for the device's hardware, firmware
+    /// and expansion board (`config_new` of what `device` gives), then
+    /// `config_apply_firmware_rules`. A query: `firmwarerules  <bytes changed>  <the bytes
+    /// after>`, or `firmwarerules  none` where the bytes make no configuration.
+    pub fn firmware_rules(&mut self, bytes: &[u8], t: u64) -> Option<(usize, Vec<u8>)> {
+        let m = self.p.model();
+        let answer = shimmer_logandstream::configure::Configuration::for_device(
+            m.hardware_version,
+            m.firmware_version,
+            m.expansion_board,
+            bytes,
+        )
+        .map(|mut c| {
+            let changed = c.apply_firmware_rules(self.p.model()).len();
+            (changed, c.into_bytes())
+        });
+        self.lines.push(format!(
+            "{}\t{}",
+            Self::call_line("firmwarerules", time(t)),
+            hex(bytes)
+        ));
+        self.lines.push(match &answer {
+            Some((changed, after)) => format!("firmwarerules\t{}\t{}", changed, hex(after)),
+            None => "firmwarerules\tnone".to_string(),
+        });
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
+    pub fn probe_audio(&mut self, t: u64) -> Output {
+        let out = self.p.probe_audio(time(t));
+        self.record(Self::call_line("probeaudio", time(t)), out)
+    }
+
+    pub fn read_audio_status(&mut self, t: u64) -> Output {
+        let out = self.p.read_audio_status(time(t));
+        self.record(Self::call_line("readaudiostatus", time(t)), out)
+    }
+
     pub fn read_bluetooth_module_version(&mut self, t: u64) -> Output {
         let out = self.p.read_bluetooth_module_version(time(t));
         self.record(Self::call_line("readbtversion", time(t)), out)
@@ -994,6 +1116,184 @@ impl Drop for TracedFactoryReports {
     fn drop(&mut self) {
         if !std::thread::panicking() {
             check_trace_with_header(FACTORY_REPORT_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// The files written beside a data file read, recording each file's bytes and what it read;
+/// checks the trace when dropped (unless the test already failed).
+pub struct TracedFileRecords {
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedFileRecords {
+    pub fn new(name: &str) -> Self {
+        TracedFileRecords {
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// What a parse gave, as `file_records_refusal` and the `file_records_field_` calls give it:
+    /// why not, or each record's fields.
+    fn record(&mut self, call: String, read: Result<Vec<Record>, String>) {
+        self.lines.push(call);
+        match read {
+            Err(why) => self.lines.push(format!("refused\t{}", why)),
+            Ok(records) => {
+                for (i, fields) in records.iter().enumerate() {
+                    self.lines.push(format!("record\t{}", i));
+                    for (key, value) in fields {
+                        self.lines.push(match value {
+                            Value::Number(n) => format!("number\t{}\t{}", key, bits(&[*n])),
+                            Value::Text(t) => format!("text\t{}\t{}", key, hex(t.as_bytes())),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// `EventFile::parse`, recorded as `event_file_parse` gives it.
+    pub fn event_file(&mut self, bytes: &[u8]) -> Result<EventFile, String> {
+        let file = EventFile::parse(bytes);
+        let fields = file.as_ref().map(|f| f.fields()).map_err(String::clone);
+        self.record(format!("call\teventfile\t{}", hex(bytes)), fields);
+        file
+    }
+
+    /// An audio WAV's header, recorded as `audio_wav_header_parse` gives it: of these bytes and,
+    /// where `file_length` is not 0, the whole file's length.
+    pub fn audio_wav_header(
+        &mut self,
+        bytes: &[u8],
+        file_length: u64,
+    ) -> Result<AudioWavHeader, String> {
+        let header = if file_length == 0 {
+            AudioWavHeader::parse(bytes)
+        } else {
+            AudioWavHeader::parse_of_length(bytes, file_length)
+        };
+        let fields = header
+            .as_ref()
+            .map(|h| vec![h.fields()])
+            .map_err(String::clone);
+        self.record(
+            format!("call\taudiowav\t{}\t{}", file_length, hex(bytes)),
+            fields,
+        );
+        header
+    }
+
+    /// `AudioFingerprintFile::parse`, recorded as `audio_fingerprint_file_parse` gives it.
+    pub fn audio_fingerprint_file(&mut self, bytes: &[u8]) -> Result<AudioFingerprintFile, String> {
+        let file = AudioFingerprintFile::parse(bytes);
+        let fields = file.as_ref().map(|f| f.fields()).map_err(String::clone);
+        self.record(format!("call\taudiofingerprint\t{}", hex(bytes)), fields);
+        file
+    }
+}
+
+impl Drop for TracedFileRecords {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(FILE_RECORDS_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+/// What a press does to logging, as a button mode trace gives it: its `SHIMMER_BUTTON_LOGGING_*`,
+/// in the order `BUTTON_LOGGING_OPTIONS` offers them.
+pub fn button_logging_code(logging: ButtonLogging) -> u8 {
+    match logging {
+        ButtonLogging::AsBefore => 0,
+        ButtonLogging::None => 1,
+        ButtonLogging::SinglePress => 2,
+        ButtonLogging::DoublePress => 3,
+    }
+}
+
+/// The button mode in two parts (`event_channel::split_button_mode` and its kin), recording each
+/// call and what it gave; checks the trace when dropped (unless the test already failed).
+pub struct TracedButtonMode {
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedButtonMode {
+    pub fn new(name: &str) -> Self {
+        TracedButtonMode {
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// `split_button_mode`, as `button_mode_records_presses` and `button_mode_logging` give it.
+    pub fn split(&mut self, raw: u8) -> ButtonModeParts {
+        let parts = event_channel::split_button_mode(raw);
+        self.lines.push(format!("call\tsplit\t{}", raw));
+        self.lines.push(format!(
+            "split\t{}\t{}",
+            u8::from(parts.records_presses),
+            button_logging_code(parts.logging)
+        ));
+        parts
+    }
+
+    /// `join_button_mode`: the mode, or `none` where the firmware has none for the two.
+    pub fn join(&mut self, parts: ButtonModeParts) -> Option<u8> {
+        let mode = event_channel::join_button_mode(parts);
+        self.lines.push(format!(
+            "call\tjoin\t{}\t{}",
+            u8::from(parts.records_presses),
+            button_logging_code(parts.logging)
+        ));
+        self.lines.push(match mode {
+            Some(mode) => format!("join\t{}", mode),
+            None => "join\tnone".to_string(),
+        });
+        mode
+    }
+
+    /// `can_record_presses_with`.
+    pub fn can_record(&mut self, logging: ButtonLogging) -> bool {
+        let can = event_channel::can_record_presses_with(logging);
+        self.lines
+            .push(format!("call\tcanrecord\t{}", button_logging_code(logging)));
+        self.lines.push(format!("canrecord\t{}", u8::from(can)));
+        can
+    }
+
+    /// `with_press_recording`, with byte 217 bit 5.
+    pub fn with_recording(&mut self, raw: u8, user_button_enable: bool) -> u8 {
+        let byte = event_channel::with_press_recording(raw, user_button_enable);
+        self.lines.push(format!(
+            "call\twithrecording\t{}\t{}",
+            raw,
+            u8::from(user_button_enable)
+        ));
+        self.lines.push(format!("withrecording\t{}", byte));
+        byte
+    }
+
+    /// `BUTTON_LOGGING_OPTIONS`, each choice's code and label.
+    pub fn options(&mut self) {
+        self.lines.push("call\toptions".to_string());
+        for (logging, label) in event_channel::BUTTON_LOGGING_OPTIONS {
+            self.lines.push(format!(
+                "option\t{}\t{}",
+                button_logging_code(*logging),
+                label
+            ));
+        }
+    }
+}
+
+impl Drop for TracedButtonMode {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            check_trace_with_header(BUTTON_MODE_TRACE_HEADER, &self.name, &self.lines);
         }
     }
 }
@@ -1788,6 +2088,67 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
             )),
         }
     }
+    for e in &out.operations {
+        match e {
+            VOperationEvent::Calibration { bytes, blob } => {
+                let blocks = blob
+                    .as_ref()
+                    .map_or("none".to_string(), |b| b.blocks.len().to_string());
+                lines.push(format!("event\tcalibration\t{}\t{}", blocks, hex(bytes)));
+            }
+            VOperationEvent::PpgLedTestFailed {
+                failure,
+                hardware_ppg_support,
+            } => {
+                let support = match hardware_ppg_support {
+                    Some(true) => "1",
+                    Some(false) => "0",
+                    None => "unknown",
+                };
+                lines.push(format!(
+                    "event\tppgledtestfailed\t{}\t{}",
+                    failure.name(),
+                    support
+                ));
+            }
+            VOperationEvent::DebugReply { command, payload } => {
+                lines.push(format!("event\tdebugreply\t{}\t{}", command.name(), hex(payload)));
+            }
+            // The report's text as its UTF-8 bytes, in hex: it holds tabs and line ends.
+            VOperationEvent::FactoryTestReportText(text) => {
+                lines.push(format!("event	factorytestreporttext	{}", hex(text.as_bytes())));
+            }
+            VOperationEvent::FactoryTestReport { outcome, text } => lines.push(format!(
+                "event	factorytestreport	{}	{}",
+                *outcome as u8,
+                hex(text.as_bytes())
+            )),
+            VOperationEvent::PayloadCrcErrors { bank_indexes } => {
+                let list: Vec<String> = bank_indexes.iter().map(u16::to_string).collect();
+                lines.push(format!("event\tpayloadcrcerrors\t{}\t{}", list.len(), list.join(",")));
+            }
+            VOperationEvent::Result {
+                operation,
+                complete,
+                message,
+            } => {
+                let operation = match operation {
+                    VOperation::ReadCalibration => "read_calibration",
+                    VOperation::WriteCalibration => "write_calibration",
+                    VOperation::StartPpgLedTest => "start_ppg_led_test",
+                    VOperation::StopPpgLedTest => "stop_ppg_led_test",
+                    VOperation::Debug(command) => command.name(),
+                    VOperation::FactoryTestReport => "factory_test_report",
+                };
+                lines.push(format!(
+                    "event\toperation\t{}\t{}\t{}",
+                    operation,
+                    u8::from(*complete),
+                    message
+                ));
+            }
+        }
+    }
     let deadline = s
         .next_deadline()
         .map_or("none".to_string(), |d| d.to_string());
@@ -1862,6 +2223,48 @@ impl TracedVerisenseSession {
         self.record(format!("call\tsync\t{}", now), out)
     }
 
+    pub fn read_calibration(&mut self, now: u64) -> VOutput {
+        let out = self.session.read_calibration(now);
+        self.record(format!("call\treadcalibration\t{}", now), out)
+    }
+
+    pub fn write_calibration(&mut self, blob: &[u8], now: u64) -> VOutput {
+        let out = self.session.write_calibration(blob, now);
+        self.record(format!("call\twritecalibration\t{}\t{}", now, hex(blob)), out)
+    }
+
+    /// `debug_command`: its request's bytes stand for the command.
+    pub fn debug_command(&mut self, command: VDebugCommand, now: u64) -> VOutput {
+        let out = self.session.debug_command(command, now);
+        let request = hex(&command.request());
+        self.record(format!("call\tdebugcommand\t{}\t{}", now, request), out)
+    }
+
+    pub fn max86xxx_led_test(&mut self, start: bool, now: u64) -> VOutput {
+        let out = self.session.max86xxx_led_test(start, now);
+        self.record(format!("call\tppgledtest\t{}\t{}", now, u8::from(start)), out)
+    }
+
+    /// `run_factory_test_report`: `call factorytestreport` with the board's hardware version
+    /// (major, minor, internal), the suite and the quiet period.
+    pub fn run_factory_test_report(
+        &mut self,
+        hardware: HardwareVersion,
+        hardware_internal: u16,
+        suite: u8,
+        quiet_ms: u64,
+        now: u64,
+    ) -> VOutput {
+        let out = self
+            .session
+            .run_factory_test_report(hardware, hardware_internal, suite, quiet_ms, now);
+        let call = format!(
+            "call\tfactorytestreport\t{}\t{}\t{}\t{}\t{}\t{}",
+            now, hardware.major, hardware.minor, hardware_internal, suite, quiet_ms
+        );
+        self.record(call, out)
+    }
+
     /// A session of its own for the next attempt, the last one's dropped: `call new`.
     pub fn new_session(&mut self) {
         self.session = VerisenseSession::new();
@@ -1911,7 +2314,8 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            check_trace_with_header(VERISENSE_SESSION_TRACE_HEADER, &self.name, &self.lines);
+            let path = trace_path(&self.name);
+            check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }
 }

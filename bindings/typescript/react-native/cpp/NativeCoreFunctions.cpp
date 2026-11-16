@@ -2773,6 +2773,433 @@ jsi::Value verisenseFactoryTestReportParse(jsi::Runtime& rt, Handles& h, const j
   return h.own(Kind::FactoryTestReport, shimmer_logandstream_verisense_factory_test_report_parse(text_.c_str()));
 }
 
+// int32_t shimmer_logandstream_probe_event_channel(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value probeEventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "probeEventChannel", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_probe_event_channel(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_set_event_stream(ShimmerLogAndStream *protocol, uint32_t enabled, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value setEventStream(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setEventStream", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_event_stream(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_read_event_channel_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readEventChannelStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readEventChannelStatus", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_event_channel_status(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_probe_audio(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value probeAudio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "probeAudio", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_probe_audio(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_read_audio_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readAudioStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readAudioStatus", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_audio_status(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_event_channel(ShimmerLogAndStream *protocol)
+jsi::Value eventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "eventChannel", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_event_channel(protocol_));
+}
+
+// int32_t shimmer_logandstream_audio(ShimmerLogAndStream *protocol)
+jsi::Value audio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "audio", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_audio(protocol_));
+}
+
+// int32_t shimmer_logandstream_config_set_event_channel(ShimmerConfiguration *config, uint32_t on)
+jsi::Value configSetEventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSetEventChannel", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_set_event_channel(config_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_set_audio(ShimmerConfiguration *config, uint32_t on)
+jsi::Value configSetAudio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSetAudio", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_set_audio(config_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_apply_firmware_rules(ShimmerLogAndStream *protocol, ShimmerConfiguration *config)
+jsi::Value configApplyFirmwareRules(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configApplyFirmwareRules", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 1, Kind::Configuration));
+  return number(shimmer_logandstream_config_apply_firmware_rules(protocol_, config_));
+}
+
+// int32_t shimmer_logandstream_audio_mode_records_speech(uint32_t value)
+jsi::Value audioModeRecordsSpeech(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "audioModeRecordsSpeech", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_audio_mode_records_speech(args.u32(0)));
+}
+
+// ShimmerFileRecords *shimmer_logandstream_event_file_parse(const uint8_t *data, uint32_t len)
+jsi::Value eventFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "eventFileParse", a, n, 1);
+  Bytes data_(args, 0);
+  return h.own(Kind::FileRecords, shimmer_logandstream_event_file_parse(data_.data(), data_.size()));
+}
+
+// ShimmerFileRecords *shimmer_logandstream_audio_wav_header_parse(const uint8_t *data, uint32_t len, uint64_t file_length)
+jsi::Value audioWavHeaderParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "audioWavHeaderParse", a, n, 2);
+  Bytes data_(args, 0);
+  return h.own(Kind::FileRecords, shimmer_logandstream_audio_wav_header_parse(data_.data(), data_.size(), args.u64(1)));
+}
+
+// ShimmerFileRecords *shimmer_logandstream_audio_fingerprint_file_parse(const uint8_t *data, uint32_t len)
+jsi::Value audioFingerprintFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "audioFingerprintFileParse", a, n, 1);
+  Bytes data_(args, 0);
+  return h.own(Kind::FileRecords, shimmer_logandstream_audio_fingerprint_file_parse(data_.data(), data_.size()));
+}
+
+// void shimmer_logandstream_file_records_free(ShimmerFileRecords *records)
+jsi::Value fileRecordsFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsFree", a, n, 1);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  shimmer_logandstream_file_records_free(records_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// const char *shimmer_logandstream_file_records_refusal(ShimmerFileRecords *records)
+jsi::Value fileRecordsRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsRefusal", a, n, 1);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return text(rt, shimmer_logandstream_file_records_refusal(records_));
+}
+
+// uint32_t shimmer_logandstream_file_records_record_count(ShimmerFileRecords *records)
+jsi::Value fileRecordsRecordCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsRecordCount", a, n, 1);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return number(shimmer_logandstream_file_records_record_count(records_));
+}
+
+// uint32_t shimmer_logandstream_file_records_field_count(ShimmerFileRecords *records, uint32_t record)
+jsi::Value fileRecordsFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsFieldCount", a, n, 2);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return number(shimmer_logandstream_file_records_field_count(records_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_file_records_field_key(ShimmerFileRecords *records, uint32_t record, uint32_t i)
+jsi::Value fileRecordsFieldKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsFieldKey", a, n, 3);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return text(rt, shimmer_logandstream_file_records_field_key(records_, args.u32(1), args.u32(2)));
+}
+
+// double shimmer_logandstream_file_records_field_number(ShimmerFileRecords *records, uint32_t record, uint32_t i)
+jsi::Value fileRecordsFieldNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsFieldNumber", a, n, 3);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return number(shimmer_logandstream_file_records_field_number(records_, args.u32(1), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_file_records_field_text(ShimmerFileRecords *records, uint32_t record, uint32_t i)
+jsi::Value fileRecordsFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "fileRecordsFieldText", a, n, 3);
+  auto* records_ = static_cast<ShimmerFileRecords*>(h.get(args, 0, Kind::FileRecords));
+  return text(rt, shimmer_logandstream_file_records_field_text(records_, args.u32(1), args.u32(2)));
+}
+
+// uint32_t shimmer_logandstream_sd_companion_kind_count(void)
+jsi::Value sdCompanionKindCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdCompanionKindCount", a, n, 0);
+  (void)h;
+  return number(shimmer_logandstream_sd_companion_kind_count());
+}
+
+// const char *shimmer_logandstream_sd_companion_kind_name(uint32_t kind)
+jsi::Value sdCompanionKindName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdCompanionKindName", a, n, 1);
+  (void)h;
+  return text(rt, shimmer_logandstream_sd_companion_kind_name(args.u32(0)));
+}
+
+// uint32_t shimmer_logandstream_sd_companion_extension_count(uint32_t kind)
+jsi::Value sdCompanionExtensionCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdCompanionExtensionCount", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_sd_companion_extension_count(args.u32(0)));
+}
+
+// const char *shimmer_logandstream_sd_companion_extension(uint32_t kind, uint32_t i)
+jsi::Value sdCompanionExtension(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdCompanionExtension", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_logandstream_sd_companion_extension(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sd_companion_path(ShimmerLogAndStream *protocol, const char *data_path, uint32_t kind, int32_t extension)
+jsi::Value sdCompanionPath(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdCompanionPath", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  std::string data_path_ = args.text(1);
+  return text(rt, shimmer_logandstream_sd_companion_path(protocol_, data_path_.c_str(), args.u32(2), args.i32(3)));
+}
+
+// const char *shimmer_logandstream_sd_data_path_for_companion(ShimmerLogAndStream *protocol, const char *path)
+jsi::Value sdDataPathForCompanion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataPathForCompanion", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  std::string path_ = args.text(1);
+  return text(rt, shimmer_logandstream_sd_data_path_for_companion(protocol_, path_.c_str()));
+}
+
+// int32_t shimmer_logandstream_sd_data_file_button_log_mode(ShimmerSdDataFile *file)
+jsi::Value sdDataFileButtonLogMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataFileButtonLogMode", a, n, 1);
+  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_logandstream_sd_data_file_button_log_mode(file_));
+}
+
+// int32_t shimmer_logandstream_sd_data_file_audio_mode(ShimmerSdDataFile *file)
+jsi::Value sdDataFileAudioMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataFileAudioMode", a, n, 1);
+  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_logandstream_sd_data_file_audio_mode(file_));
+}
+
+// int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session)
+jsi::Value sdSessionButtonLogMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionButtonLogMode", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_button_log_mode(session_));
+}
+
+// int32_t shimmer_logandstream_sd_session_audio_mode(ShimmerSdSession *session)
+jsi::Value sdSessionAudioMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdSessionAudioMode", a, n, 1);
+  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_logandstream_sd_session_audio_mode(session_));
+}
+
+// int32_t shimmer_logandstream_verisense_session_read_calibration(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionReadCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionReadCalibration", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_read_calibration(session_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_write_calibration(ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value verisenseSessionWriteCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionWriteCalibration", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_verisense_session_write_calibration(session_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_max86xxx_led_test(ShimmerVerisenseSession *session, uint32_t start, uint64_t monotonic_ms)
+jsi::Value verisenseSessionMax86xxxLedTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionMax86xxxLedTest", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_max86xxx_led_test(session_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_debug_command(ShimmerVerisenseSession *session, uint32_t command, uint32_t arg0, uint32_t arg1, uint64_t monotonic_ms)
+jsi::Value verisenseSessionDebugCommand(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionDebugCommand", a, n, 5);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_debug_command(session_, args.u32(1), args.u32(2), args.u32(3), args.u64(4)));
+}
+
+// int32_t shimmer_logandstream_verisense_session_run_factory_test_report( ShimmerVerisenseSession *session, uint32_t hardware_major, uint32_t hardware_minor, uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms)
+jsi::Value verisenseSessionRunFactoryTestReport(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionRunFactoryTestReport", a, n, 7);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_logandstream_verisense_session_run_factory_test_report(session_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_logandstream_button_mode_records_presses(uint32_t raw)
+jsi::Value buttonModeRecordsPresses(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "buttonModeRecordsPresses", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_button_mode_records_presses(args.u32(0)));
+}
+
+// int32_t shimmer_logandstream_button_mode_logging(uint32_t raw)
+jsi::Value buttonModeLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "buttonModeLogging", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_button_mode_logging(args.u32(0)));
+}
+
+// int32_t shimmer_logandstream_join_button_mode(uint32_t records_presses, int32_t logging)
+jsi::Value joinButtonMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "joinButtonMode", a, n, 2);
+  (void)h;
+  return number(shimmer_logandstream_join_button_mode(args.u32(0), args.i32(1)));
+}
+
+// int32_t shimmer_logandstream_can_record_presses_with(int32_t logging)
+jsi::Value canRecordPressesWith(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "canRecordPressesWith", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_can_record_presses_with(args.i32(0)));
+}
+
+// int32_t shimmer_logandstream_with_press_recording(uint32_t raw, uint32_t user_button_enable)
+jsi::Value withPressRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "withPressRecording", a, n, 2);
+  (void)h;
+  return number(shimmer_logandstream_with_press_recording(args.u32(0), args.u32(1)));
+}
+
+// uint32_t shimmer_logandstream_button_logging_option_count(void)
+jsi::Value buttonLoggingOptionCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "buttonLoggingOptionCount", a, n, 0);
+  (void)h;
+  return number(shimmer_logandstream_button_logging_option_count());
+}
+
+// int32_t shimmer_logandstream_button_logging_option_value(uint32_t i)
+jsi::Value buttonLoggingOptionValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "buttonLoggingOptionValue", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_button_logging_option_value(args.u32(0)));
+}
+
+// const char *shimmer_logandstream_button_logging_option_label(uint32_t i)
+jsi::Value buttonLoggingOptionLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "buttonLoggingOptionLabel", a, n, 1);
+  (void)h;
+  return text(rt, shimmer_logandstream_button_logging_option_label(args.u32(0)));
+}
+
+// const char *shimmer_logandstream_verisense_pairing_pin(ShimmerVerisenseMessages *messages, const char *unique_id)
+jsi::Value verisensePairingPin(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisensePairingPin", a, n, 2);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string unique_id_ = args.text(1);
+  return text(rt, shimmer_logandstream_verisense_pairing_pin(messages_, unique_id_.c_str()));
+}
+
+// const char *shimmer_logandstream_verisense_default_passkey(const char *passkey_id)
+jsi::Value verisenseDefaultPasskey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDefaultPasskey", a, n, 1);
+  std::string passkey_id_ = args.text(0);
+  (void)h;
+  return text(rt, shimmer_logandstream_verisense_default_passkey(passkey_id_.c_str()));
+}
+
+// const char *shimmer_logandstream_verisense_advertised_name_part(ShimmerVerisenseMessages *messages, const char *name, uint32_t part)
+jsi::Value verisenseAdvertisedNamePart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseAdvertisedNamePart", a, n, 3);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string name_ = args.text(1);
+  return text(rt, shimmer_logandstream_verisense_advertised_name_part(messages_, name_.c_str(), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_verisense_build_advertised_name(ShimmerVerisenseMessages *messages, const char *prefix, const char *passkey_id, const char *unique_id)
+jsi::Value verisenseBuildAdvertisedName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseBuildAdvertisedName", a, n, 4);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string prefix_ = args.text(1);
+  std::string passkey_id_ = args.text(2);
+  std::string unique_id_ = args.text(3);
+  return text(rt, shimmer_logandstream_verisense_build_advertised_name(messages_, prefix_.c_str(), passkey_id_.c_str(), unique_id_.c_str()));
+}
+
+// const char *shimmer_logandstream_verisense_mac_id_from_name(ShimmerVerisenseMessages *messages, const char *name)
+jsi::Value verisenseMacIdFromName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseMacIdFromName", a, n, 2);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string name_ = args.text(1);
+  return text(rt, shimmer_logandstream_verisense_mac_id_from_name(messages_, name_.c_str()));
+}
+
+// const char *shimmer_logandstream_verisense_device_file_tag(ShimmerVerisenseMessages *messages, const char *id_or_name)
+jsi::Value verisenseDeviceFileTag(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDeviceFileTag", a, n, 2);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string id_or_name_ = args.text(1);
+  return text(rt, shimmer_logandstream_verisense_device_file_tag(messages_, id_or_name_.c_str()));
+}
+
+// const char *shimmer_logandstream_verisense_binary_file_name(ShimmerVerisenseMessages *messages, int64_t upload_time_ms, uint32_t first_payload_index)
+jsi::Value verisenseBinaryFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseBinaryFileName", a, n, 3);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  return text(rt, shimmer_logandstream_verisense_binary_file_name(messages_, args.i64(1), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_verisense_calibration_file_name(ShimmerVerisenseMessages *messages, int64_t read_time_ms, uint32_t calibration_crc)
+jsi::Value verisenseCalibrationFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseCalibrationFileName", a, n, 3);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  return text(rt, shimmer_logandstream_verisense_calibration_file_name(messages_, args.i64(1), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_verisense_parsed_csv_file_name(ShimmerVerisenseMessages *messages, int64_t start_time_ms, const char *data_source, uint32_t first_payload_index)
+jsi::Value verisenseParsedCsvFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseParsedCsvFileName", a, n, 4);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string data_source_ = args.text(2);
+  return text(rt, shimmer_logandstream_verisense_parsed_csv_file_name(messages_, args.i64(1), data_source_.c_str(), args.u32(3)));
+}
+
+// const char *shimmer_logandstream_verisense_sensor_folder(ShimmerVerisenseMessages *messages, const char *trial_id, const char *participant_id, const char *sensor_unique_id, uint32_t i)
+jsi::Value verisenseSensorFolder(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSensorFolder", a, n, 5);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string trial_id_ = args.text(1);
+  std::string participant_id_ = args.text(2);
+  std::string sensor_unique_id_ = args.text(3);
+  return text(rt, shimmer_logandstream_verisense_sensor_folder(messages_, trial_id_.c_str(), participant_id_.c_str(), sensor_unique_id_.c_str(), args.u32(4)));
+}
+
+// const char *shimmer_logandstream_verisense_duplicate_file_name(ShimmerVerisenseMessages *messages, const char *file_name, uint32_t duplicate_index)
+jsi::Value verisenseDuplicateFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseDuplicateFileName", a, n, 3);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string file_name_ = args.text(1);
+  return text(rt, shimmer_logandstream_verisense_duplicate_file_name(messages_, file_name_.c_str(), args.u32(2)));
+}
+
+// const char *shimmer_logandstream_verisense_next_available_file_name( ShimmerVerisenseMessages *messages, const char *file_name, const uint8_t *existing, uint32_t len)
+jsi::Value verisenseNextAvailableFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseNextAvailableFileName", a, n, 3);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string file_name_ = args.text(1);
+  Bytes existing_(args, 2);
+  return text(rt, shimmer_logandstream_verisense_next_available_file_name(messages_, file_name_.c_str(), existing_.data(), existing_.size()));
+}
+
+// const char *shimmer_logandstream_verisense_charger_status_text(uint32_t hardware_major, uint32_t hardware_minor, uint32_t hardware_internal, uint32_t status_value)
+jsi::Value verisenseChargerStatusText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseChargerStatusText", a, n, 4);
+  (void)h;
+  return text(rt, shimmer_logandstream_verisense_charger_status_text(args.u32(0), args.u32(1), args.u32(2), args.u32(3)));
+}
+
+// const char *shimmer_logandstream_verisense_firmware_version_text(ShimmerVerisenseMessages *messages, uint32_t major, uint32_t minor, uint32_t internal)
+jsi::Value verisenseFirmwareVersionText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseFirmwareVersionText", a, n, 4);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  return text(rt, shimmer_logandstream_verisense_firmware_version_text(messages_, args.u32(1), args.u32(2), args.u32(3)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -3146,9 +3573,67 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseStreamSetCalibration", 2, verisenseStreamSetCalibration},
     {"verisenseFilesSetCalibration", 2, verisenseFilesSetCalibration},
     {"verisenseFactoryTestReportParse", 1, verisenseFactoryTestReportParse},
+    {"probeEventChannel", 3, probeEventChannel},
+    {"setEventStream", 4, setEventStream},
+    {"readEventChannelStatus", 3, readEventChannelStatus},
+    {"probeAudio", 3, probeAudio},
+    {"readAudioStatus", 3, readAudioStatus},
+    {"eventChannel", 1, eventChannel},
+    {"audio", 1, audio},
+    {"configSetEventChannel", 2, configSetEventChannel},
+    {"configSetAudio", 2, configSetAudio},
+    {"configApplyFirmwareRules", 2, configApplyFirmwareRules},
+    {"audioModeRecordsSpeech", 1, audioModeRecordsSpeech},
+    {"eventFileParse", 1, eventFileParse},
+    {"audioWavHeaderParse", 2, audioWavHeaderParse},
+    {"audioFingerprintFileParse", 1, audioFingerprintFileParse},
+    {"fileRecordsFree", 1, fileRecordsFree},
+    {"fileRecordsRefusal", 1, fileRecordsRefusal},
+    {"fileRecordsRecordCount", 1, fileRecordsRecordCount},
+    {"fileRecordsFieldCount", 2, fileRecordsFieldCount},
+    {"fileRecordsFieldKey", 3, fileRecordsFieldKey},
+    {"fileRecordsFieldNumber", 3, fileRecordsFieldNumber},
+    {"fileRecordsFieldText", 3, fileRecordsFieldText},
+    {"sdCompanionKindCount", 0, sdCompanionKindCount},
+    {"sdCompanionKindName", 1, sdCompanionKindName},
+    {"sdCompanionExtensionCount", 1, sdCompanionExtensionCount},
+    {"sdCompanionExtension", 2, sdCompanionExtension},
+    {"sdCompanionPath", 4, sdCompanionPath},
+    {"sdDataPathForCompanion", 2, sdDataPathForCompanion},
+    {"sdDataFileButtonLogMode", 1, sdDataFileButtonLogMode},
+    {"sdDataFileAudioMode", 1, sdDataFileAudioMode},
+    {"sdSessionButtonLogMode", 1, sdSessionButtonLogMode},
+    {"sdSessionAudioMode", 1, sdSessionAudioMode},
+    {"verisenseSessionReadCalibration", 2, verisenseSessionReadCalibration},
+    {"verisenseSessionWriteCalibration", 3, verisenseSessionWriteCalibration},
+    {"verisenseSessionMax86xxxLedTest", 3, verisenseSessionMax86xxxLedTest},
+    {"verisenseSessionDebugCommand", 5, verisenseSessionDebugCommand},
+    {"verisenseSessionRunFactoryTestReport", 7, verisenseSessionRunFactoryTestReport},
+    {"buttonModeRecordsPresses", 1, buttonModeRecordsPresses},
+    {"buttonModeLogging", 1, buttonModeLogging},
+    {"joinButtonMode", 2, joinButtonMode},
+    {"canRecordPressesWith", 1, canRecordPressesWith},
+    {"withPressRecording", 2, withPressRecording},
+    {"buttonLoggingOptionCount", 0, buttonLoggingOptionCount},
+    {"buttonLoggingOptionValue", 1, buttonLoggingOptionValue},
+    {"buttonLoggingOptionLabel", 1, buttonLoggingOptionLabel},
+    {"verisensePairingPin", 2, verisensePairingPin},
+    {"verisenseDefaultPasskey", 1, verisenseDefaultPasskey},
+    {"verisenseAdvertisedNamePart", 3, verisenseAdvertisedNamePart},
+    {"verisenseBuildAdvertisedName", 4, verisenseBuildAdvertisedName},
+    {"verisenseMacIdFromName", 2, verisenseMacIdFromName},
+    {"verisenseDeviceFileTag", 2, verisenseDeviceFileTag},
+    {"verisenseBinaryFileName", 3, verisenseBinaryFileName},
+    {"verisenseCalibrationFileName", 3, verisenseCalibrationFileName},
+    {"verisenseParsedCsvFileName", 4, verisenseParsedCsvFileName},
+    {"verisenseSensorFolder", 5, verisenseSensorFolder},
+    {"verisenseDuplicateFileName", 3, verisenseDuplicateFileName},
+    {"verisenseNextAvailableFileName", 3, verisenseNextAvailableFileName},
+    {"verisenseChargerStatusText", 4, verisenseChargerStatusText},
+    {"verisenseFirmwareVersionText", 4, verisenseFirmwareVersionText},
 };
 
-const size_t kCoreFunctionCount = 370;
+const size_t kCoreFunctionCount = 428;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -3204,6 +3689,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::VerisenseCalibration:
       shimmer_logandstream_verisense_calibration_free(static_cast<ShimmerVerisenseCalibration*>(ptr));
+      return;
+    case Kind::FileRecords:
+      shimmer_logandstream_file_records_free(static_cast<ShimmerFileRecords*>(ptr));
       return;
   }
 }

@@ -3,24 +3,288 @@
  * close, a host reading the configuration and the device, the Bluetooth module's version from its
  * banner, an SD data file reader's sampling rate, a docked device's configuration to edit, an SD
  * session's files chosen and its rate, the factory test's report read, streaming and logging
- * together out of place; and a Verisense's session, connection retries, firmware update, attempts,
- * calibration blob and factory test report where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
+ * together out of place; the event channel's and audio recording's calls out of place, their
+ * settings in a configuration and the firmware's checks on one, the modes that record speech, the
+ * files written beside a data file paired and read, and an SD header's two bytes; the button mode's
+ * calls given what they cannot take; and a Verisense's session (its operations given numbers out
+ * of range), connection retries, firmware update, attempts, calibration blob, factory test report
+ * and a host's utilities where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
 import {
+  ButtonLogging,
+  ButtonMode,
   EventType,
   Format,
   State,
+  VERISENSE_PAYLOAD_CRC_CHECK_MOST,
+  VERISENSE_REPORT_QUIET_MIN_MS,
+  VERISENSE_REPORT_QUIET_MS,
   VerisenseCalibrationSensor,
   VerisenseCause,
+  VerisenseDebugCommand,
+  VerisenseOperation,
+  VerisensePpgLedTestFailure,
   VerisenseRequest,
+  VerisenseUtilities,
+  verisenseDebugCommandName,
+  verisenseOperationName,
+  verisensePpgLedTestFailureName,
   type LogAndStream,
 } from "../../src/index.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
 
+type Protocol = ReturnType<LogAndStream["protocol"]>;
+
+/** A protocol that has made a protocol trace's calls into a link, its probes of the event channel
+ * and of audio recording among them; the trace's queries are left out. */
+function afterProbes(lib: LogAndStream, trace: string): Protocol {
+  const p = lib.protocol();
+  for (const line of trace.split("\n")) {
+    const [kind, op, m, w, arg = ""] = line.split("\t");
+    if (kind !== "call") continue;
+    const [mono, wall] = [Number(m), Number(w)];
+    if (op === "connect") p.connect(mono, wall);
+    else if (op === "receive") p.receive(unhex(arg), mono, wall);
+    else if (op === "tick") p.tick(mono, wall);
+    else if (op === "probeevents") p.probeEventChannel(mono, wall);
+    else if (op === "probeaudio") p.probeAudio(mono, wall);
+  }
+  return p;
+}
+
+/** Configuration byte 232's settings, then byte 233's. */
+const EVENT_AND_AUDIO_SETTINGS = ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"];
+
 export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): SharedTest[] {
   return [
+    [
+      "the event channel's and audio recording's calls go from READY only, and neither is known before the device is asked",
+      () => {
+        const calls: [string, (p: Protocol) => ReturnType<Protocol["toggleLed"]>][] = [
+          ["probe_event_channel", (p) => p.probeEventChannel(1010, 2010)],
+          ["set_event_stream", (p) => p.setEventStream(true, 1010, 2010)],
+          ["read_event_channel_status", (p) => p.readEventChannelStatus(1010, 2010)],
+          ["probe_audio", (p) => p.probeAudio(1010, 2010)],
+          ["read_audio_status", (p) => p.readAudioStatus(1010, 2010)],
+        ];
+        for (const [name, call] of calls) {
+          const p = lib.protocol();
+          assert.deepEqual([p.eventChannel, p.audio], [null, null]);
+          p.connect(1000, 2000);
+          const out = call(p);
+          assert.ok(out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`), name);
+          assert.equal(p.state, State.FAILED);
+          assert.deepEqual([p.eventChannel, p.audio], [null, null]);
+          p.close();
+          assert.throws(() => p.eventChannel, /closed/);
+          assert.throws(() => p.audio, /closed/);
+        }
+      },
+    ],
+    [
+      "a configuration has bytes 232 and 233's settings where the device has said it has them, and bytes read some other way once the host says so",
+      () => {
+        const has = (keys: readonly string[]): boolean[] => EVENT_AND_AUDIO_SETTINGS.map((k) => keys.includes(k));
+        const cases: [string, [boolean | null, boolean | null], boolean[]][] = [
+          // The event channel found, audio never asked about; then audio found, the event channel never asked about.
+          ["event_channel_probe_answered.trace", [true, null], [true, true, true, false, false]],
+          ["audio_probe_answered.trace", [null, true], [false, false, false, true, true]],
+        ];
+        for (const [name, answers, settings] of cases) {
+          const p = afterProbes(lib, traces[name]!);
+          assert.deepEqual([p.eventChannel, p.audio], answers, name);
+          const c = p.editConfiguration()!;
+          assert.deepEqual(has(c.settings.map((s) => s.key)), settings, name);
+          // The same bytes read some other way: neither byte's settings until the host says so, and
+          // then the rest as they were.
+          const other = lib.configuration(c.bytes, p.deviceIdentity!);
+          const plain = other.settings.map((s) => s.key);
+          assert.deepEqual(has(plain), [false, false, false, false, false], name);
+          other.setEventChannel(true);
+          assert.deepEqual(has(other.settings.map((s) => s.key)), [true, true, true, false, false], name);
+          other.setAudio(true);
+          const all = other.settings.map((s) => s.key);
+          assert.deepEqual(has(all), [true, true, true, true, true], name);
+          assert.equal(all.length, plain.length + 5, "and nothing else changed");
+          other.setEventChannel(false);
+          other.setAudio(false);
+          assert.deepEqual(other.settings.map((s) => s.key), plain, name);
+          other.close();
+          assert.throws(() => other.setAudio(true), /closed/);
+          c.close();
+          p.close();
+        }
+      },
+    ],
+    [
+      "the firmware's checks are made on a configuration for the connected device, and before a device is read only the TCXO goes",
+      () => {
+        const p = afterProbes(lib, traces["event_channel_probe_answered.trace"]!);
+        const c = p.editConfiguration()!;
+        // The device's own configuration needs no correcting twice.
+        c.applyFirmwareRules(p);
+        assert.equal(c.applyFirmwareRules(p), 0);
+        // Every press recorded and an undock start: a press cannot start logging, so the firmware
+        // holds Start Logging On Button Press off, and the check does it first.
+        c.set("button_mode", 5);
+        c.set("log_triggers", 1);
+        c.set("button_start", 1);
+        assert.equal(c.applyFirmwareRules(p), 1);
+        assert.deepEqual([c.get("button_start"), c.get("button_mode")], [0, 5]);
+        assert.equal(c.applyFirmwareRules(p), 0);
+        // A protocol that has read no device: only the TCXO rule, whatever the bytes hold.
+        const bytes = c.bytes;
+        bytes[218]! |= 0x10;
+        bytes[232] = 0xff;
+        bytes[233] = 0xff;
+        const other = lib.configuration(bytes, p.deviceIdentity!);
+        const fresh = lib.protocol();
+        assert.equal(other.applyFirmwareRules(fresh), 1);
+        const after = other.bytes;
+        assert.deepEqual([after[218]! & 0x10, after[232], after[233]], [0, 0xff, 0xff]);
+        fresh.close();
+        assert.throws(() => other.applyFirmwareRules(fresh), /closed/);
+        other.close();
+        c.close();
+        assert.throws(() => c.applyFirmwareRules(p), /closed/);
+        p.close();
+      },
+    ],
+    [
+      "the audio modes that keep raw audio record speech, whatever else the byte holds",
+      () => {
+        for (let value = 0; value <= 255; value++) {
+          assert.equal(lib.audioModeRecordsSpeech(value), (value & 3) >= 2, `0x${value.toString(16)}`);
+        }
+        assert.throws(() => lib.audioModeRecordsSpeech(256), (e: unknown) => e instanceof RangeError);
+      },
+    ],
+    [
+      "a host pairs the files written beside a data file, by kind and extension, and back",
+      () => {
+        assert.deepEqual(lib.sdCompanionKinds, [
+          { name: "events", extensions: [] },
+          { name: "audio", extensions: [".WAV", ".AFP"] },
+        ]);
+        // No link is needed: a protocol only holds the answer.
+        const p = lib.protocol();
+        const file = "data/T_1/S-000/001";
+        assert.equal(p.sdCompanionPath(file, 0), "events/T_1/S-000/001");
+        assert.equal(p.sdCompanionPath(file, 0, null), "events/T_1/S-000/001");
+        assert.equal(p.sdCompanionPath(file, 1, 0), "audio/T_1/S-000/001.WAV");
+        assert.equal(p.sdCompanionPath(file, 1, 1), "audio/T_1/S-000/001.AFP");
+        assert.equal(p.sdCompanionPath("data/T_1/S-000", 1), "audio/T_1/S-000");
+        assert.equal(p.sdCompanionPath("data", 0), "events");
+        // An extension the kind has not, a kind there is not, a path outside data/.
+        const none = [
+          p.sdCompanionPath(file, 0, 0),
+          p.sdCompanionPath(file, 1, 2),
+          p.sdCompanionPath(file, 1, -2),
+          p.sdCompanionPath(file, 2),
+          p.sdCompanionPath("events/T_1/S-000/001", 0),
+          p.sdCompanionPath("other/T_1", 0),
+          p.sdCompanionPath("", 0),
+        ];
+        assert.deepEqual(none, [null, null, null, null, null, null, null]);
+        assert.equal(p.sdDataPathForCompanion("events/T_1/S-000/001"), file);
+        assert.equal(p.sdDataPathForCompanion("audio/T_1/S-000/001.WAV"), file);
+        assert.equal(p.sdDataPathForCompanion("AUDIO/T_1/S-000/001.afp"), file);
+        assert.equal(p.sdDataPathForCompanion("audio/T_1/S-000"), "data/T_1/S-000");
+        assert.deepEqual(
+          [p.sdDataPathForCompanion(file), p.sdDataPathForCompanion("audiox/T_1"), p.sdDataPathForCompanion("")],
+          [null, null, null],
+        );
+        p.close();
+        assert.throws(() => p.sdCompanionPath(file, 0), /closed/);
+        assert.throws(() => p.sdDataPathForCompanion(file), /closed/);
+      },
+    ],
+    [
+      "an SD header's button log mode and audio mode are its bytes 225 and 226, the second only a Shimmer3R's",
+      () => {
+        // A Shimmer3R's file, from firmware before either field (0xFF), and a Shimmer3's.
+        const files: [string, number, number | null][] = [
+          ["sd_shimmer3r_imu_gsr_bmp390.trace", 0xff, 0xff],
+          ["sd_a_record_reordered_after_a_wrap.trace", 0, null],
+        ];
+        for (const [name, buttonLogMode, audioMode] of files) {
+          const f = lib.sdDataFile();
+          assert.deepEqual([f.buttonLogMode, f.audioMode], [null, null], name);
+          let header: Uint8Array | null = null;
+          for (const line of traces[name]!.split("\n")) {
+            const [kind, op, arg = ""] = line.split("\t");
+            if (kind !== "call" || op !== "receive") continue;
+            header ??= unhex(arg);
+            f.receive(unhex(arg));
+          }
+          assert.deepEqual([f.buttonLogMode, f.audioMode], [buttonLogMode, audioMode], name);
+          assert.equal(header![225], buttonLogMode, name);
+          f.close();
+          assert.throws(() => f.buttonLogMode, /closed/);
+          assert.throws(() => f.audioMode, /closed/);
+        }
+        // A session's are its last accepted file's: here a Shimmer3's.
+        const s = lib.sdSession();
+        assert.deepEqual([s.buttonLogMode, s.audioMode], [null, null]);
+        for (const line of traces["sd_session_a_file_refused.trace"]!.split("\n")) {
+          const [kind, op, arg = ""] = line.split("\t");
+          if (kind !== "call") continue;
+          if (op === "startfile") s.startFile(arg);
+          else if (op === "receive") s.receive(unhex(arg));
+          else if (op === "finishfile") s.finishFile();
+          else if (op === "finish") s.finish();
+        }
+        assert.deepEqual([s.buttonLogMode, s.audioMode], [0, null]);
+        s.close();
+        assert.throws(() => s.buttonLogMode, /closed/);
+        assert.throws(() => s.audioMode, /closed/);
+      },
+    ],
+    [
+      "the files beside a data file are read into records by key, and one that does not read says why",
+      () => {
+        assert.deepEqual(lib.parseEventFile(new Uint8Array(0)), { refusal: "too short to be an event file", records: [] });
+        assert.deepEqual(lib.parseAudioWavHeader(new Uint8Array(0)), {
+          refusal: "an audio WAV's header is 512 bytes; got 0",
+          records: [],
+        });
+        assert.deepEqual(lib.parseAudioFingerprintFile(new Uint8Array(4)), {
+          refusal: "too short to be a fingerprint file",
+          records: [],
+        });
+        // A header and one record, the file's last: record 0 and record 1.
+        const file = new Uint8Array(64 + 16);
+        file.set([0x53, 0x45, 0x56, 0x54, 0x01, 0x40, 0x10, 0x0a]);
+        file[64] = 3;
+        file[65] = 0x80;
+        file[76] = 0xff;
+        const r = lib.parseEventFile(file);
+        assert.equal(r.refusal, null);
+        assert.equal(r.records.length, 2);
+        const [header, record] = r.records;
+        assert.deepEqual(
+          [header!["version"], header!["header_length"], header!["record_length"], header!["hardware_version"], header!["complete"]],
+          [1, 64, 16, 10, 1],
+        );
+        assert.deepEqual(record, {
+          kind: 3,
+          flags: 0x80,
+          seq: 0,
+          ticks: 0,
+          channel: 255,
+          state: 0,
+          dropped: 0,
+          describe: "End of file",
+        });
+        assert.equal(Object.keys(record!)[7], "describe", "the fields in the file's order");
+        // A WAV's whole length is a whole number of bytes.
+        for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+          assert.throws(() => lib.parseAudioWavHeader(file, bad), (e: unknown) => e instanceof RangeError);
+        }
+      },
+    ],
     [
       "a Verisense session out of place fails, saying so, and its retries say what to do",
       () => {
@@ -131,6 +395,102 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       },
     ],
     [
+      "a Verisense session's operations refuse a number out of its range, leaving the session as it was; out of place, they fail it",
+      () => {
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        const s = lib.verisenseSession();
+        const debug: [number, number, number][] = [
+          [VerisenseDebugCommand.LED_TEST, 256, 0],
+          [VerisenseDebugCommand.IC_POWER_CONSUMPTION_TEST, 65536, 0],
+          [VerisenseDebugCommand.IC_POWER_CONSUMPTION_TEST, 0, 65536],
+          // The PPG LED test is a call of its own; the transfer loop, a request alone.
+          [0x0e, 1, 0],
+          [0x0b, 0, 0],
+          [0x100 | VerisenseDebugCommand.SYSTEM_RESET, 0, 0],
+        ];
+        for (const [command, arg0, arg1] of debug) {
+          assert.throws(() => s.debugCommand(command as VerisenseDebugCommand, arg0, arg1, 0), range, `0x${command.toString(16)}`);
+        }
+        for (const [major, minor, internal, suite] of [
+          [256, 9, 0, 0],
+          [68, 256, 0, 0],
+          [68, 9, 65536, 0],
+          [68, 9, 0, 256],
+        ] as const) {
+          assert.throws(() => s.runFactoryTestReport(major, minor, internal, suite, VERISENSE_REPORT_QUIET_MS, 0), range);
+        }
+        // Nothing happened: the session is as it was made.
+        assert.deepEqual([s.state, s.nextDeadline], [State.DISCONNECTED, null]);
+        // Before the bootstrap, an operation is out of place: the session fails.
+        assert.deepEqual(s.readCalibration(0).events, [
+          { type: "error", cause: VerisenseCause.REFUSED, message: "read_calibration() called in state Disconnected" },
+          { type: "state", state: State.FAILED },
+        ]);
+        s.close();
+        assert.throws(() => s.max86xxxLedTest(true, 0), /closed/);
+        // The names the library gives each, as the traces write them.
+        assert.equal(verisenseDebugCommandName(VerisenseDebugCommand.LED_TEST), "led_test");
+        assert.equal(verisenseDebugCommandName(VerisenseDebugCommand.ERASE_SHORT_TERM_FLASH_1), "erase_short_term_flash_1");
+        assert.equal(verisenseOperationName(VerisenseOperation.FACTORY_TEST_REPORT), "factory_test_report");
+        assert.equal(verisensePpgLedTestFailureName(VerisensePpgLedTestFailure.PPG_COMMS), "ppg-comms");
+        assert.deepEqual(
+          [VERISENSE_PAYLOAD_CRC_CHECK_MOST, VERISENSE_REPORT_QUIET_MS, VERISENSE_REPORT_QUIET_MIN_MS],
+          [4, 120000, 1000],
+        );
+      },
+    ],
+    [
+      "the button mode's calls refuse a value that is not a byte and a logging that is not one, and offer the four choices",
+      () => {
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        assert.throws(() => lib.splitButtonMode(256), range);
+        assert.throws(() => lib.withPressRecording(256, false), range);
+        for (const logging of [-1, 4]) {
+          assert.throws(() => lib.joinButtonMode(false, logging as ButtonLogging), range);
+          assert.throws(() => lib.canRecordPressesWith(logging as ButtonLogging), range);
+        }
+        assert.deepEqual(
+          lib.buttonLoggingOptions().map((o) => o.value),
+          [ButtonLogging.AS_BEFORE, ButtonLogging.NONE, ButtonLogging.SINGLE_PRESS, ButtonLogging.DOUBLE_PRESS],
+        );
+        // Presses recorded with a double press, and not with a single press, which has no mode.
+        assert.equal(lib.joinButtonMode(true, ButtonLogging.DOUBLE_PRESS), ButtonMode.DOUBLE_RECORDED);
+        assert.equal(lib.joinButtonMode(true, ButtonLogging.SINGLE_PRESS), null);
+        assert.deepEqual(lib.splitButtonMode(ButtonMode.RECORDED), { recordsPresses: true, logging: ButtonLogging.NONE });
+      },
+    ],
+    [
+      "a host's Verisense utilities throw the library's words where it refused, and a number out of its range is refused here",
+      () => {
+        const u = lib.verisenseUtilities;
+        for (const call of [
+          () => u.uploadBinaryFileName(0, 65536),
+          () => u.calibrationFileName(0, 65536),
+          () => u.firmwareVersionText(256, 0, 0),
+          () => u.firmwareVersionText(0, 0, 65536),
+          () => u.chargerStatusText(68, 9, 0, 256),
+          () => u.chargerStatusText(68, 9, 65536, 2),
+        ]) {
+          assert.throws(call, /RangeError: .* out of range/);
+        }
+        assert.throws(() => u.pairingPin(""), /^RangeError: the ID "" is not a Verisense ID: at least 8 hex digits$/);
+        // Each call stands alone: the refusal before is not this one's.
+        assert.equal(u.pairingPin("2107150342A9"), "175169");
+        assert.equal(u.nextAvailableDuplicateFileName("a.csv", ["a.csv"]), "a (2).csv");
+        assert.equal(u.nextAvailableDuplicateFileName("a.csv", []), "a.csv");
+        assert.throws(() => u.nextAvailableDuplicateFileName("a.csv", ["a\0b"]), (e: unknown) => e instanceof RangeError);
+        assert.deepEqual(u.parseAdvertisedName("Verisense-01-2107150342A9"), {
+          prefix: "Verisense",
+          passkeyId: "01",
+          uniqueId: "2107150342A9",
+        });
+        assert.deepEqual(
+          [VerisenseUtilities.BINARY_FILES, VerisenseUtilities.CALIBRATION_PARAMETERS, VerisenseUtilities.SENSOR_CALIBRATION],
+          ["BinaryFiles", "CalibrationParameters", "SensorCalibration"],
+        );
+      },
+    ],
+    [
       "an SD session's files are chosen by number, and a list the library refuses throws its reason",
       () => {
         assert.deepEqual(lib.chooseSessionFiles(["1000", "999", "Calib.ini"]), ["999", "1000"]);
@@ -208,7 +568,6 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "the last small commands go from READY only, and nothing is read or set before the handshake",
       () => {
-        type Protocol = ReturnType<LogAndStream["protocol"]>;
         const calls: [string, (p: Protocol) => ReturnType<Protocol["toggleLed"]>][] = [
           ["set_crc_mode", (p) => p.setCrcMode(0, 1010, 2010)],
           ["update_calibration_dump", (p) => p.updateCalibrationDump(1010, 2010)],

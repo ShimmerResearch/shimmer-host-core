@@ -125,6 +125,26 @@ namespace ShimmerCapture
         /// <summary>Configuration writes ended, for a window to take the configuration afresh after each.</summary>
         public int ConfigurationWrites { get; set; }
         public bool? ConfigurationComplete { get; set; }
+        /// <summary>How many bytes the firmware's own checks changed of the last edit written; null before one.</summary>
+        public int? FirmwareChecksChanged { get; set; }
+        /// <summary>Whether the firmware has the event markers, as its probe at READY found; null until asked.</summary>
+        public bool? EventChannel { get; set; }
+        /// <summary>Whether the firmware records audio, as its probe at READY found; null until asked.</summary>
+        public bool? Audio { get; set; }
+        /// <summary>The probes' answers so far, for a window to take the configuration afresh after each: they decide its settings.</summary>
+        public int Probes { get; set; }
+        /// <summary>Whether the event markers are on, on this connection; null before they were turned on or off.</summary>
+        public bool? EventStream { get; set; }
+        /// <summary>How the last event markers on or off (or the probe) ended, in the library's words.</summary>
+        public string? EventStreamResult { get; set; }
+        /// <summary>The event markers listed now.</summary>
+        public int Markers { get; set; }
+        /// <summary>The records the link lost: the gaps in the markers' sequence numbers.</summary>
+        public int MarkersLost { get; set; }
+        /// <summary>The event channel's status as last read, in the library's words.</summary>
+        public string? EventStatus { get; set; }
+        /// <summary>The audio recorder's status as last read, in the library's words.</summary>
+        public string? AudioStatus { get; set; }
         /// <summary>The last recording's file.</summary>
         public string? Recording { get; set; }
         /// <summary>Whether a recording is being written now.</summary>
@@ -175,6 +195,12 @@ namespace ShimmerCapture
                 _ => $"{suite}: the link was lost",
             };
         }
+
+        /// <summary>What a probe found: yes, no, or not asked yet.</summary>
+        public static string Asked(bool? answer) => answer == null ? "not asked yet" : answer.Value ? "yes" : "no";
+
+        /// <summary>A flag the firmware may not send: yes, no, or - where it does not.</summary>
+        public static string Flag(bool? flag) => flag == null ? "-" : flag.Value ? "yes" : "no";
 
         /// <summary>A state as the library names it: FactoryTesting is FACTORY_TESTING.</summary>
         public static string StateName(State state) =>

@@ -7,6 +7,7 @@ import 'core.dart' as core;
 import 'core.dart' show bytesIn, bytesOf, string, stringIn;
 import 'errors.dart';
 import 'native.dart';
+import 'protocol.dart' show LogAndStreamProtocol, protocolHandle;
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(
@@ -60,6 +61,13 @@ final class Setting {
 /// as they stand break. A change that is refused throws [Refused] with the core's reason, and
 /// changes nothing. The settings and their options can change with an edit: list them again after
 /// one.
+///
+/// Configuration byte 232 holds the event channel's settings (`button_mode`, `log_triggers`,
+/// `ttl_input`) and byte 233 a Shimmer3R's `audio_mode` and `sound_level` (C ABI 22). They are
+/// offered only where the firmware has the byte: a connected device's where the device had said so
+/// when the configuration was taken (probe first), and bytes read some other way once the host
+/// says so with [setEventChannel] and [setAudio]. [applyFirmwareRules] makes the firmware's own
+/// checks before a write.
 ///
 /// ```dart
 /// final c = protocol.editConfiguration()!;
@@ -200,6 +208,110 @@ final class Configuration implements Finalizable {
     shimmer_logandstream_config_problem_count(_handle),
     (i) => string(shimmer_logandstream_config_problem(_handle, i)) ?? '',
   );
+
+  /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
+  /// configuration byte 232's settings in or takes them out: list [settings] again after. For
+  /// bytes read some other way; ignored for bytes too short to hold the byte.
+  void setEventChannel(bool on) => _check(shimmer_logandstream_config_set_event_channel(_handle, on ? 1 : 0));
+
+  /// The same for audio recording and configuration byte 233's settings (C ABI 22). Ignored on a
+  /// Shimmer3.
+  void setAudio(bool on) => _check(shimmer_logandstream_config_set_audio(_handle, on ? 1 : 0));
+
+  /// Makes on the configuration the checks the connected device's firmware will make when it takes
+  /// it (C ABI 22), so that what is written is what reads back: the TCXO setting cleared, always;
+  /// where the device has said it has the event channel, byte 232 corrected, single touch cleared
+  /// and Start Logging On Button Press held at the button mode's nearest equivalent; where it has
+  /// said it records audio, byte 233 corrected. Returns how many bytes it changed. Call it before
+  /// `LogAndStreamProtocol.writeConfiguration`, with the protocol the device is connected through.
+  int applyFirmwareRules(LogAndStreamProtocol protocol) {
+    final changed = shimmer_logandstream_config_apply_firmware_rules(protocolHandle(protocol), _handle);
+    _check(changed);
+    return changed;
+  }
+
+  /// Whether a value of configuration byte 233, or of its `audio_mode` setting, keeps raw audio
+  /// (modes 2 and 3; C ABI 22). Raw audio records speech: ask the user before writing such a mode,
+  /// and everyone near the device needs to know. Throws [InvalidArgument] for a value that is not a
+  /// byte.
+  static bool audioModeRecordsSpeech(int value) {
+    core.checkAbi();
+    if (value < 0 || value > 255) throw InvalidArgument('an audio mode is a byte, not $value');
+    final answer = shimmer_logandstream_audio_mode_records_speech(value);
+    core.check(answer);
+    return answer == 1;
+  }
+
+  // The button mode in two parts (C ABI 23): configuration byte 232's `button_mode` (bits 0-2) holds
+  // whether every press and release is recorded and what a press does to logging, which a host can
+  // offer apart and join into the mode it sets.
+
+  /// A value of configuration byte 232, or of its `button_mode` setting, as its two settings, read as
+  /// the firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
+  /// before). Throws [InvalidArgument] for a value that is not a byte.
+  static ButtonModeParts splitButtonMode(int raw) {
+    core.checkAbi();
+    _byte(raw);
+    final records = shimmer_logandstream_button_mode_records_presses(raw);
+    core.check(records);
+    return ButtonModeParts(records == 1, _logging(shimmer_logandstream_button_mode_logging(raw)));
+  }
+
+  /// The button mode ([ButtonMode]) for the two settings, to set as `button_mode`; null where the
+  /// firmware has no mode for them together: presses are recorded only with no press or a double
+  /// press ([canRecordPressesWith]).
+  static int? joinButtonMode(bool recordsPresses, ButtonLogging logging) {
+    core.checkAbi();
+    final mode = shimmer_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.code);
+    if (mode == SHIMMER_ERROR_REFUSED) return null;
+    core.check(mode);
+    return mode;
+  }
+
+  /// Whether presses can be recorded while a press does [logging]: with no press or a double press
+  /// only.
+  static bool canRecordPressesWith(ButtonLogging logging) {
+    core.checkAbi();
+    final answer = shimmer_logandstream_can_record_presses_with(logging.code);
+    core.check(answer);
+    return answer == 1;
+  }
+
+  /// A value of configuration byte 232, corrected, with press recording turned on: a single press
+  /// becomes a double press, and as before becomes what Start Logging On Button Press
+  /// ([userButtonEnable], byte 217 bit 5) made of it: on, a recorded double press; off, recording
+  /// alone. The log triggers of a byte that was not as before, and the TTL input, stand. Throws
+  /// [InvalidArgument] for a value that is not a byte.
+  static int withPressRecording(int raw, bool userButtonEnable) {
+    core.checkAbi();
+    _byte(raw);
+    final byte = shimmer_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
+    core.check(byte);
+    return byte;
+  }
+
+  /// The choices of what a press does to logging, with their labels, as before first, as a setting
+  /// offers them.
+  static List<ButtonLoggingOption> buttonLoggingOptions() {
+    core.checkAbi();
+    return List.generate(
+      shimmer_logandstream_button_logging_option_count(),
+      (i) => ButtonLoggingOption(
+        _logging(shimmer_logandstream_button_logging_option_value(i)),
+        string(shimmer_logandstream_button_logging_option_label(i)) ?? '',
+      ),
+    );
+  }
+
+  static void _byte(int raw) {
+    if (raw < 0 || raw > 255) throw InvalidArgument('a button mode is a byte, not $raw');
+  }
+
+  /// A SHIMMER_BUTTON_LOGGING_* the core returned.
+  static ButtonLogging _logging(int code) {
+    core.check(code);
+    return ButtonLogging.fromCode(code) ?? (throw LogAndStreamException.refusedCall(code));
+  }
 
   /// A change's outcome: a refusal throws with the core's reason, read at once.
   void _check(int code) {

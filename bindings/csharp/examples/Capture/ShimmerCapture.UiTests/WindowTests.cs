@@ -10,7 +10,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ShimmerCapture;
 using Xunit;
 
@@ -100,6 +102,7 @@ namespace ShimmerCapture.UiTests
                 ("10-sd-card", new SdCardWindow(model, device)),
                 ("11-module", new ModuleWindow(device)),
                 ("12-report", new ReportWindow(device)),
+                ("13-event-markers-and-audio", new MarkersWindow(device)),
             };
             foreach (var (name, view) in views)
             {
@@ -111,11 +114,113 @@ namespace ShimmerCapture.UiTests
                     Assert.Null(await card.OpenAsync());
                     await Run(0.6);
                 }
+                if (view is MarkersWindow)
+                {
+                    // The markers on: the inputs' state, then a press and its release, listed the newest first.
+                    Assert.True(await device.SetEventStreamAsync(true));
+                    Assert.True(await Until(5, () => device.Figures().Markers >= 3), "the three markers");
+                    Assert.True(await device.ReadEventStatusAsync());
+                    Assert.True(await device.ReadAudioStatusAsync());
+                    await Run(0.6);
+                    var list = view.GetVisualDescendants().OfType<ListBox>().Single();
+                    Assert.Equal(3, list.ItemCount);
+                    Assert.EndsWith("Button released", (string)list.Items[0]!);
+                    var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+                    Assert.Contains("The firmware has the event markers: yes. It records audio: yes.", texts);
+                    Assert.Contains("3 listed, the newest first; 0 lost on the link", texts);
+                    Assert.Contains(texts, t => t.StartsWith("inputs 0x03, streaming", StringComparison.Ordinal));
+                    Assert.Contains(texts, t => t.StartsWith("mode ", StringComparison.Ordinal));
+                    Assert.True(await device.SetEventStreamAsync(false));
+                    await Run(0.4);
+                }
                 Save(view, name);
                 view.Close();
             }
             var f = device.Figures();
             Assert.True(f.Errors == 0, f.LastError);
+            await device.DisconnectAsync();
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public async Task WriteAsksBeforeAnAudioRecordingThatKeepsRawAudio()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid());
+            var model = new CaptureModel(folder);
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready && device.Figures().Audio == true), "the handshake and the probes");
+            var view = new ConfigureWindow(device);
+            view.Show(window);
+            await Run(0.6);
+
+            // Audio Recording, listed by the library since the device records audio, set to raw audio.
+            const string raw = "Raw audio only (records speech)";
+            var mode = view.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => c.ItemsSource is System.Collections.Generic.IEnumerable<string> labels && labels.Contains(raw));
+            mode.SelectedIndex = ((System.Collections.Generic.IEnumerable<string>)mode.ItemsSource!).ToList().IndexOf(raw);
+            await Run(0.6);
+
+            async Task<Window> Write()
+            {
+                var write = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Write");
+                write.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await Until(5, () => view.OwnedWindows.Count == 1), "the question");
+                return view.OwnedWindows[0];
+            }
+            async Task Answer(Window question, string answer)
+            {
+                Save(question, "14-raw-audio-question");
+                Assert.Contains(question.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Configure.SpeechQuestion);
+                question.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == answer).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await Until(5, () => view.OwnedWindows.Count == 0), "the question closed");
+                await Run(0.6);
+            }
+
+            // No: nothing is written, and the edit stays.
+            await Answer(await Write(), "Cancel");
+            var f = device.Figures();
+            Assert.Equal(0, f.ConfigurationWrites);
+            Assert.StartsWith("not written", f.ConfigurationResult);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").Contains("Last write: not written"));
+            Assert.Contains(view.GetVisualDescendants().OfType<ComboBox>(), c => c.SelectedItem as string == raw);
+
+            // Yes: written.
+            await Answer(await Write(), "Write");
+            Assert.True(await Until(10, () => device.Figures().ConfigurationWrites == 1), "the write");
+            Assert.True(device.Figures().Errors == 0, device.Figures().LastError);
+            view.Close();
+            await device.DisconnectAsync();
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public async Task TheConfigurationEditorIsBuiltAgainAfterEachChange()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid());
+            var model = new CaptureModel(folder);
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready), "the handshake");
+            var view = new ConfigureWindow(device);
+            view.Show(window);
+            await Run(0.6);
+
+            // Each change builds the editor again, its notes line kept: twice, so that the line is
+            // moved out of a section it was put in by a rebuild as well as by the first build.
+            for (var change = 0; change < 2; change++)
+            {
+                var box = view.GetVisualDescendants().OfType<CheckBox>().First();
+                var was = box.IsChecked == true;
+                box.IsChecked = !was;
+                await Run(0.6);
+                var again = view.GetVisualDescendants().OfType<CheckBox>().First();
+                Assert.NotSame(box, again);
+                Assert.Equal(!was, again.IsChecked == true);
+            }
+            view.Close();
             await device.DisconnectAsync();
             window.Close();
         }

@@ -2,6 +2,7 @@ package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -334,6 +335,117 @@ public class LogAndStreamSessionTest {
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
 	}
 
+	/** A session over the recorded device of another conformance trace, connected and READY. */
+	private Recorder startOn(String trace) throws Exception {
+		File file = new File(TRACE.getParentFile(), trace + ".trace");
+		mDevice = new RecordedDevice(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamSession(mDevice, recorder);
+		mDevice.host = mHost;
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+		return recorder;
+	}
+
+	/**
+	 * The recorded Shimmer3R answering the event channel's probe and status read as it did (its
+	 * conformance trace event_channel_status_read): each as its event, the answer kept for any thread,
+	 * and the configuration taken again after the probe with byte 232's settings.
+	 */
+	@Test
+	public void theHostProbesTheEventChannelAndReadsItsStatus() throws Exception {
+		Recorder recorder = startOn("event_channel_status_read");
+		assertNull(mHost.getEventChannel());
+		try (Configuration c = mHost.query(LogAndStreamProtocol::editConfiguration)) {
+			assertTrue("not before the probe", !settingKeys(c).contains("button_mode"));
+		}
+
+		mHost.probeEventChannel();
+		waitUntil(() -> recorder.ofType(Event.Type.EVENT_STREAM_RESULT).size() == 1);
+		EventStreamResult probe = recorder.ofType(Event.Type.EVENT_STREAM_RESULT).get(0).eventStream;
+		assertTrue(probe.message, probe.complete);
+		assertTrue(!probe.enabled);
+		assertEquals(Boolean.TRUE, mHost.getEventChannel());
+		try (Configuration c = mHost.query(LogAndStreamProtocol::editConfiguration)) {
+			assertTrue(settingKeys(c).containsAll(Arrays.asList("button_mode", "log_triggers", "ttl_input")));
+			// The firmware's checks, made on the protocol's thread: once made, nothing more to correct.
+			mHost.query(p -> c.applyFirmwareRules(p));
+			assertEquals(0, mHost.query(p -> c.applyFirmwareRules(p)).intValue());
+		}
+
+		mHost.readEventChannelStatus();
+		waitUntil(() -> recorder.ofType(Event.Type.EVENT_CHANNEL_STATUS).size() == 1);
+		EventChannelStatus status = recorder.ofType(Event.Type.EVENT_CHANNEL_STATUS).get(0).eventChannelStatus;
+		assertEquals(4, status.nextSeq);
+		assertEquals(2, status.linkLost);
+		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	/**
+	 * The recorded Shimmer3R taking the opt-in and the opt-out as it did (its conformance trace
+	 * event_channel_opted_in_and_out): each result, and the inputs' state as the first record.
+	 */
+	@Test
+	public void theHostOptsInToTheEventStreamAndGetsItsRecords() throws Exception {
+		Recorder recorder = startOn("event_channel_opted_in_and_out");
+
+		mHost.setEventStream(true);
+		waitUntil(() -> recorder.ofType(Event.Type.EVENT_RECORD).size() == 1);
+		EventStreamResult in = recorder.ofType(Event.Type.EVENT_STREAM_RESULT).get(0).eventStream;
+		assertTrue(in.message, in.complete && in.enabled);
+		EventRecord first = recorder.ofType(Event.Type.EVENT_RECORD).get(0).eventRecord;
+		assertEquals(EventRecord.INITIAL_STATE, first.kind);
+		assertEquals("Initial state", first.message);
+		assertEquals(Boolean.TRUE, mHost.getEventChannel());
+
+		mHost.setEventStream(false);
+		waitUntil(() -> recorder.ofType(Event.Type.EVENT_STREAM_RESULT).size() == 2);
+		EventStreamResult out = recorder.ofType(Event.Type.EVENT_STREAM_RESULT).get(1).eventStream;
+		assertTrue(out.message, out.complete && !out.enabled);
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	/**
+	 * The recorded Shimmer3R answering the audio probe and the recorder's status read as it did (its
+	 * conformance trace audio_status_read), and the configuration taken again after the probe with
+	 * byte 233's settings.
+	 */
+	@Test
+	public void theHostProbesAudioAndReadsTheRecordersStatus() throws Exception {
+		Recorder recorder = startOn("audio_status_read");
+		assertNull(mHost.getAudio());
+
+		mHost.probeAudio();
+		waitUntil(() -> recorder.ofType(Event.Type.AUDIO_SUPPORT).size() == 1);
+		assertEquals(Boolean.TRUE, recorder.ofType(Event.Type.AUDIO_SUPPORT).get(0).audioSupport);
+		assertEquals(Boolean.TRUE, mHost.getAudio());
+		assertNull("the event channel was not asked about", mHost.getEventChannel());
+		try (Configuration c = mHost.query(LogAndStreamProtocol::editConfiguration)) {
+			assertTrue(settingKeys(c).containsAll(Arrays.asList("audio_mode", "sound_level")));
+		}
+
+		mHost.readAudioStatus();
+		waitUntil(() -> recorder.ofType(Event.Type.AUDIO_STATUS).size() == 1);
+		AudioStatus status = recorder.ofType(Event.Type.AUDIO_STATUS).get(0).audioStatus;
+		assertEquals(AudioStatus.MODE_FINGERPRINT_RAW, status.mode);
+		assertEquals(AudioStatus.STATE_RECORDING, status.state);
+		assertEquals(240, status.seconds);
+		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	private static List<String> settingKeys(Configuration c) {
+		List<String> keys = new ArrayList<String>();
+		for (Configuration.Setting s : c.getSettings()) {
+			keys.add(s.key);
+		}
+		return keys;
+	}
+
 	@Test
 	public void theHostRunsTheFactoryTestAndGetsItsReport() throws Exception {
 		mDevice = new RecordedDevice(Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8));
@@ -360,6 +472,29 @@ public class LogAndStreamSessionTest {
 		assertTrue(states.toString(), states.contains(LogAndStreamProtocol.State.FACTORY_TESTING));
 		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
 		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	@Test
+	public void theProtocolCanBeAskedWhatTheSessionKeepsNoCopyOf() throws Exception {
+		Recorder recorder = new Recorder();
+		LogAndStreamSession host = start(recorder);
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+
+		assertEquals("Acme-2F31-BT", host.query(p -> p.namePreview(Names.BT_CLASSIC, "Acme")));
+		assertEquals("stamp/e747aa7d2f31/data/a/000", host.query(p -> p.sdBackupPath("data/a/000", "stamp")));
+		assertEquals("LogAndStreamSession-protocol", host.query(p -> Thread.currentThread().getName()));
+		// Asked from the protocol thread itself, it answers at once rather than waiting on itself.
+		assertEquals("Acme", host.query(p -> host.query(q -> "Acme")));
+		try (Configuration c = host.query(LogAndStreamProtocol::editConfiguration)) {
+			assertArrayEquals(host.getConfiguration(), c.getBytes());
+		}
+		host.close();
+		try {
+			host.query(LogAndStreamProtocol::getNames);
+			org.junit.Assert.fail("a closed session answers nothing");
+		} catch (IllegalStateException expected) {
+			assertEquals("the session is closed", expected.getMessage());
+		}
 	}
 
 	@Test
