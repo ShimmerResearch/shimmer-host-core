@@ -1,6 +1,7 @@
 // The plot (the chosen device's channels in panels, over a window of 5, 10 or 30 s, calibrated or
-// raw) and the Reception chart (a point a second per device: the samples received, the reception and
-// the worst delay, for up to ten minutes), drawn with CustomPaint.
+// raw, with its event markers on every panel) and the Reception chart (a point a second per device:
+// the samples received, the reception and the worst delay, for up to ten minutes), drawn with
+// CustomPaint.
 
 import 'dart:math' as math;
 
@@ -10,6 +11,13 @@ import 'package:shimmer_logandstream/shimmer_logandstream.dart' as sls;
 import '../kit/capture_model.dart';
 import '../kit/figures.dart';
 import '../kit/plot.dart';
+
+/// An event marker's colour, for its input: the button, the TTL input, or none.
+const Map<MarkerInput, Color> _markerColors = {
+  MarkerInput.button: Color(0xFFFF7F0E),
+  MarkerInput.ttl: Color(0xFF9467BD),
+  MarkerInput.other: Color(0xFF7F7F7F),
+};
 
 const _palette = [
   Color(0xFF1F77B4),
@@ -48,6 +56,14 @@ class _PlotViewState extends State<PlotView> {
       if (panel != null) panels.putIfAbsent(panel, () => []).add(i);
     }
     final ordered = PlotPanel.values.where(panels.containsKey).toList();
+    // The event markers in the window, on the same x as the samples.
+    final markers = samples.isEmpty || d == null
+        ? const <PlotMarker>[]
+        : [
+            for (final m in d.plotMarkers.markers)
+              if (m.x - samples.last.time >= -window && m.x - samples.last.time <= 0)
+                PlotMarker(m.x - samples.last.time, m.label, m.input),
+          ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -75,7 +91,7 @@ class _PlotViewState extends State<PlotView> {
                 selected: {calibrated},
                 onSelectionChanged: (s) => setState(() => calibrated = s.first),
               ),
-              OutlinedButton(onPressed: d == null ? null : () => setState(d.ring.clear), child: const Text('Clear')),
+              OutlinedButton(onPressed: d == null ? null : () => setState(d.clearPlot), child: const Text('Clear')),
               if (d != null) Text(d.target.name, style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
@@ -95,6 +111,7 @@ class _PlotViewState extends State<PlotView> {
                             [for (final s in samples) Offset(s.time - samples.last.time, s.values[i])],
                         ],
                         xRange: (-window, 0),
+                        markers: markers,
                       ),
                   ],
                 ),
@@ -105,11 +122,18 @@ class _PlotViewState extends State<PlotView> {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.names, required this.series, required this.xRange});
+  const _Panel({
+    required this.title,
+    required this.names,
+    required this.series,
+    required this.xRange,
+    this.markers = const [],
+  });
   final String title;
   final List<String> names;
   final List<List<Offset>> series;
   final (double, double) xRange;
+  final List<PlotMarker> markers;
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +162,7 @@ class _Panel extends StatelessWidget {
                 grid: theme.colorScheme.outlineVariant,
                 text: theme.colorScheme.onSurfaceVariant,
                 font: theme.typography.black.bodySmall?.fontFamily,
+                markers: markers,
               ),
             ),
           ),
@@ -148,7 +173,7 @@ class _Panel extends StatelessWidget {
 }
 
 /// Lines over a shared x range, the y range fitted to the finite values, with a light grid and the
-/// y axis's limits written.
+/// y axis's limits written; and event markers, each a dashed vertical line with its label.
 class LinePainter extends CustomPainter {
   LinePainter({
     required this.series,
@@ -158,6 +183,7 @@ class LinePainter extends CustomPainter {
     required this.text,
     this.font,
     this.yRange,
+    this.markers = const [],
   });
   final List<List<Offset>> series;
   final List<Color> colors;
@@ -165,6 +191,9 @@ class LinePainter extends CustomPainter {
   final (double, double)? yRange;
   final Color grid;
   final Color text;
+
+  /// On the same x as the series, in time order.
+  final List<PlotMarker> markers;
 
   /// The theme's font, for the axis labels.
   final String? font;
@@ -244,6 +273,29 @@ class LinePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2,
       );
+    }
+    // The event markers: a dashed line each, coloured for its input, with the library's words beside
+    // it where they do not sit on the last label drawn.
+    final xs = [for (final m in markers) plot.left + (m.x - x0) / (x1 - x0) * plot.width];
+    final labelled = markerLabelled(xs);
+    for (var i = 0; i < markers.length; i++) {
+      final dash = Paint()
+        ..color = _markerColors[markers[i].input]!
+        ..strokeWidth = 1;
+      for (var y = plot.top; y < plot.bottom; y += 7) {
+        canvas.drawLine(Offset(xs[i], y), Offset(xs[i], math.min(y + 4, plot.bottom)), dash);
+      }
+      if (labelled[i]) {
+        TextPainter(
+            text: TextSpan(
+              text: markers[i].label,
+              style: TextStyle(color: text, fontSize: 10, fontFamily: font),
+            ),
+            textDirection: TextDirection.ltr,
+          )
+          ..layout()
+          ..paint(canvas, Offset(xs[i] + 3, plot.top + 2));
+      }
     }
     canvas.restore();
   }

@@ -15,6 +15,7 @@ import 'event_log.dart';
 import 'figures.dart';
 import 'markers.dart';
 import 'names_card.dart';
+import 'recording.dart';
 import 'sd_card.dart';
 
 /// Waits until [condition] holds, for up to [seconds]; whether it did.
@@ -51,11 +52,13 @@ bool csvIsWhole(File file, int rows) {
 /// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
 /// the event markers and audio view (before any other configuration write),
 /// write the sampling rate, edit the configuration and write it, read the calibrations and write
-/// one, start and stop logging and update the SD configuration file, the names, the SD card, the
-/// data-rate test, the factory test and its report, the Bluetooth module's version, the MAC, the
-/// clock read and set, the red LED twice, the clock drift and its file, the module's update (the
-/// recorded sensor only), disconnect, connect again. Without [changes], what changes a unit is left
-/// out. What failed, in words; empty if nothing did.
+/// one, start and stop logging and update the SD configuration file, the names, the SD card (a
+/// session downloaded with its companion files left on the card, then another with Consensys backup
+/// layout off, each data file with its event file, WAV and fingerprint file), the data-rate test,
+/// the factory test and its report, the Bluetooth module's version, the MAC, the clock read and set,
+/// the red LED twice, the clock drift and its file, the module's update (the recorded sensor only),
+/// disconnect, connect again. Without [changes], what changes a unit is left out. What failed, in
+/// words; empty if nothing did.
 Future<List<String>> runCheck(
   Target target,
   Directory folder, {
@@ -335,12 +338,52 @@ Future<List<String>> runCheck(
       'SD card: downloaded under <stamp>/<MAC>/, ${run?.verified.length ?? 0} verified${downloaded == null ? '' : ': $downloaded'}',
       downloaded == null && run?.verified.length == 2 && sizes.join(',') == '3000,2500',
     );
+    // The session's event files stay on the card with the layout on; it has no audio.
+    step(
+      'SD card: ${run?.companionsLeft ?? 0} companion file(s) left on the card',
+      run?.companionsLeft == 2 && (run?.unlisted.isEmpty ?? false),
+    );
     final deleted = await card.deleteVerified();
     final left = card.entries.map((e) => e.name).toList();
     step(
       'SD card: the verified deleted, and their folders${deleted == null ? '' : ': $deleted'}',
       deleted == null && card.at == 'data' && left.length == 18 && !left.contains('DefaultTrial_1790927000'),
     );
+
+    // With the layout off, another session: each data file followed by its event file, its WAV and
+    // its fingerprint file, each verified at its path on the card, then all eight deleted with the
+    // session's folders under data/, events/ and audio/ and the trial's.
+    card.consensys = false;
+    const trial00 = 'data/Trial_00/Shimmer_2F31-000';
+    String? opening;
+    for (final path in ['data/Trial_00', trial00]) {
+      opening ??= await card.openFolder(path);
+    }
+    final files = card.entries.map((e) => e.name).toList();
+    step(
+      'SD card: down to $trial00${opening == null ? '' : ': $opening'}, $files',
+      opening == null && files.join(',') == '000,001',
+    );
+    card.selected = {for (final n in files) SdCard.child(trial00, n)};
+    final withCompanions = await card.download(into);
+    final second = card.run;
+    final taken = second?.files.map((f) => f.path).toList() ?? const <String>[];
+    final held = [for (final path in taken) described(into, path)];
+    step(
+      'SD card: with the layout off, ${taken.length} file(s), ${second?.verified.length ?? 0} verified: $held'
+      '${withCompanions == null ? '' : ': $withCompanions'}',
+      withCompanions == null &&
+          taken.join(',') == companionDownload.join(',') &&
+          (second?.verified.join(',') ?? '') == companionDownload.join(',') &&
+          held.join('\n') == companionFiguresExpected.join('\n'),
+    );
+    final deletedAll = await card.deleteVerified();
+    final after = card.entries.map((e) => e.name).toList();
+    step(
+      'SD card: the eight deleted, and their folders${deletedAll == null ? '' : ': $deletedAll'}',
+      deletedAll == null && card.at == 'data' && after.length == 17 && !after.contains('Trial_00'),
+    );
+    card.consensys = true;
   }
 
   await d.dataRateTest(5);
@@ -430,3 +473,66 @@ Future<List<String>> runCheck(
 }
 
 void _ignore(String _) {}
+
+/// The recorded sensor's second session, downloaded with Consensys backup layout off: each data
+/// file, then its event file, its WAV and its fingerprint file (`sd_card_companions`).
+const List<String> companionDownload = [
+  'data/Trial_00/Shimmer_2F31-000/000',
+  'events/Trial_00/Shimmer_2F31-000/000',
+  'audio/Trial_00/Shimmer_2F31-000/000.WAV',
+  'audio/Trial_00/Shimmer_2F31-000/000.AFP',
+  'data/Trial_00/Shimmer_2F31-000/001',
+  'events/Trial_00/Shimmer_2F31-000/001',
+  'audio/Trial_00/Shimmer_2F31-000/001.WAV',
+  'audio/Trial_00/Shimmer_2F31-000/001.AFP',
+];
+
+/// What [described] finds of those eight files, in their order.
+const List<String> companionFiguresExpected = [
+  '3000 B, logged data',
+  '336 B, 17 records',
+  '712 B, 100 samples',
+  '556 B, 2 CHUNK, 3 LANDMARK',
+  '2500 B, logged data',
+  '336 B, 17 records',
+  '812 B, 150 samples',
+  '556 B, 2 CHUNK, 3 LANDMARK',
+];
+
+/// What a file downloaded into [folder] from [path] on the card holds, read back by the library:
+/// its size, then for a data file that `SdDataFile` reads it, for an event file its records after
+/// the header, for a WAV its samples, for a fingerprint file its CHUNK and LANDMARK records; or that
+/// it does not read.
+String described(Directory folder, String path) {
+  final file = File('${folder.path}/$path');
+  if (!file.existsSync()) return 'missing';
+  final List<int> data = file.readAsBytesSync();
+  final size = '${data.length} B';
+  if (path.startsWith('data/')) {
+    final reader = SdDataFile();
+    try {
+      reader.receive(data);
+      reader.finish();
+      return reader.records > 0 ? '$size, logged data' : '$size, not read';
+    } catch (_) {
+      return '$size, not read';
+    } finally {
+      reader.dispose();
+    }
+  }
+  final kind = CompanionFile.of(path);
+  final FileRecords records;
+  try {
+    records = kind.read(data);
+  } catch (_) {
+    return '$size, not read';
+  }
+  final List<String?> kinds = [for (final r in records.records.skip(1)) r.text('kind')];
+  final double? samples = records.header.number('samples');
+  return switch (kind) {
+    CompanionFile.events => '$size, ${records.records.length - 1} records',
+    CompanionFile.wav => '$size, ${samples == null ? '-' : csvNumber(samples)} samples',
+    CompanionFile.fingerprint =>
+      '$size, ${kinds.where((k) => k == 'CHUNK').length} CHUNK, ${kinds.where((k) => k == 'LANDMARK').length} LANDMARK',
+  };
+}
