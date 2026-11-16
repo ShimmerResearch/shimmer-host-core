@@ -1,0 +1,50 @@
+# The Capture apps' event markers on the plot and as CSV, event and audio files opened, and downloaded with their session: every test that runs on Windows, no hardware
+
+- **When:** 2026-11-16
+- **Commit:** `fe70233`, the branch with the spec (`bindings/CAPTURE.md`), the `sd_card_companions`
+  trace and each app's change, release build
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Pro 10.0.26200
+- **Toolchains:**
+  - Rust 1.99.0 (MSVC)
+  - Node 24.16.0
+  - Python 3.14.5 and 3.10.5
+  - Java 11 (Amazon Corretto 11.0.23) and, for Android, 17 (Corretto 17.0.21), Gradle 8.14.3
+  - .NET SDK 10.0.301, the tests targeting net8.0
+- **Units:** none. Everything here ran against the conformance traces and the recorded sensor.
+
+What changed: every Capture app draws the event markers on its plot, saves the marker list as CSV,
+opens an event file, a WAV or a fingerprint file from disk, and in its SD card view takes the files
+written beside a data file with their session (with Consensys backup layout off; with it on, they
+stay on the card, counted). The C ABI is unchanged (23). One trace is new, `sd_card_companions`,
+which every recorded sensor plays after `sd_card_browsed`; no existing trace changed.
+
+## The tests
+
+| Suite | Command | Result |
+|---|---|---|
+| Core and the C ABI | `cargo test --release --no-fail-fast` | 1,672 passed, 0 failed |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 330 of 330 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |
+| Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 431 passed; the HIL runners' 28 passed; Java Shimmer Capture's 58 passed (48 before), its check against the recorded sensor among them; the jar loads ABI 23 |
+| Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 97 passed (84 before), the check against the recorded sensor among them |
+| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 522 passed on 3.14.5, and 522 on 3.10.5 (503 before) |
+| Python, the app's check | `python examples/capture --check recorded` | PASS on 3.14.5 and on 3.10.5, both SD card passes among its steps |
+| C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 409, 27 and 4 passed (Capture's 18 and the UI's 3 before) |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 456 passed, 0 failed |
+| React Native, the package | `npm test` | 39 of 39, the example app's check run in Node on the WebAssembly core among them |
+
+Each app's tests hold it to the cases in CAPTURE.md's "Checked with no hardware": where a record is
+drawn, and its CSV time. Each app's new code was broken once on purpose and its tests failed, then
+restored: the placement's sign or its 24-bit wrap, two CSV columns swapped, and the order a session's
+files are downloaded in. The recorded sensor answers a download in any order, so that order is held
+by each app's own assertion on what it sent.
+
+## Not run here, and why
+
+| What | Why |
+|---|---|
+| Swift and its Capture | no Mac. Written on Windows and not compiled; 7 tests added |
+| Dart and Flutter Capture | no Dart toolchain on this machine. Written on Windows and not analyzed or run; 11 tests added |
+| The web page's check (`verify.mjs`, headless Chrome) | run on the web app's own commit before the branches were joined, 29 of 29; not run again on `fe70233`, whose one later change to it (a companion folder the view holds not listed again) the TypeScript tests cover |
+| The Python app's window (PySide6, pyqtgraph) | neither is installed in this sitting's environments: the markers drawn, Open and Save, and the self-test were not run; the logic under them was |
+| The React Native app on a device, and the Android instrumented tests | no phone or emulator in this sitting; the instrumented tests compile |
+| Anything over BLE, Bluetooth Classic or USB | no hardware in this sitting. A unit's button press has not yet come through any app's plot |
