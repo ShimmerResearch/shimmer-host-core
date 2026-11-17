@@ -527,6 +527,30 @@ final class ButtonLoggingOption {
   final String label;
 }
 
+/// A board a host offers when it programs a sensor's SR number, its identity (C ABI 24; `srBoards`):
+/// [LogAndStreamProtocol.writeExpansionBoard] and [DockProtocol.writeExpansionBoard] program one.
+final class SrBoard {
+  const SrBoard(this.id, this.name, this.label);
+
+  /// The SR number, e.g. 47.
+  final int id;
+
+  /// "ECG/EMG/Resp" (the Java driver's ShimmerVerDetails.mMapOfShimmerHardware).
+  final String name;
+
+  /// "ECG/EMG/Resp (SR47)", as Consensys lists the boards.
+  final String label;
+
+  @override
+  bool operator ==(Object other) => other is SrBoard && other.id == id && other.name == name && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(id, name, label);
+
+  @override
+  String toString() => label;
+}
+
 /// What the handshake read of the device: its hardware, firmware and expansion board.
 final class DeviceIdentity {
   const DeviceIdentity({

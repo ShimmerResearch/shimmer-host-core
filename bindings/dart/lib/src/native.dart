@@ -476,6 +476,16 @@ external int shimmer_logandstream_dock_write_configuration(
   int wall_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_dock_write_expansion_board(
+  ffi.Pointer<ShimmerDock> dock,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
@@ -1241,6 +1251,18 @@ external int shimmer_logandstream_smart_dock_state(ffi.Pointer<ShimmerSmartDock>
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_smart_dock_tick(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
+external int shimmer_logandstream_sr_board_count(int hardware);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_sr_board_id(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sr_board_label(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sr_board_name(int hardware, int i);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_start_data_rate_test(
@@ -2344,6 +2366,18 @@ external int shimmer_logandstream_write_exg_registers(
 );
 
 @ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_logandstream_write_expansion_board(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<ShimmerLogAndStream>,
     ffi.Uint32,
@@ -2422,7 +2456,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 23;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 24;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

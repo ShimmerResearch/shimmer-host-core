@@ -2629,6 +2629,26 @@ fn an_identity_write_that_does_not_read_back_is_not_complete() {
     );
 }
 
+/// Traced: the board programmed and read back; a write that does not read back
+/// (MALFORMED_REPLY); and an ID of 0 refused unsent (BAD_ARG).
+#[test]
+fn the_board_programmed_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_expansion_board_written", &mut dev);
+    let out = p.write_expansion_board([47, 8, 1], now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+    dev.card_id_kept = true;
+    let out = p.write_expansion_board([48, 8, 3], now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::MalformedReply);
+    let out = p.write_expansion_board([0, 0, 0], now);
+    assert!(out.writes.is_empty());
+    assert_eq!(one_result(&out.events).1, DockOutcome::BadArgument);
+    p.identity(now);
+    assert_eq!(p.model().expansion_board, [47, 8, 1]);
+}
+
 /// An ID of 0 or 255, the "no board" patterns, is refused at once with BAD_ARG's outcome, and
 /// nothing is sent.
 #[test]

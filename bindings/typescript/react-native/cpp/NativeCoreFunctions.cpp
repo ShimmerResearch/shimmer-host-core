@@ -240,6 +240,13 @@ jsi::Value writeExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Va
   return number(shimmer_logandstream_write_expansion_board_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
+// int32_t shimmer_logandstream_write_expansion_board(ShimmerLogAndStream *protocol, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeExpansionBoard", a, n, 6);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_write_expansion_board(protocol_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
 // int32_t shimmer_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value configure(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configure", a, n, 4);
@@ -1930,6 +1937,13 @@ jsi::Value dockEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   return number(shimmer_logandstream_dock_enter_bootloader(dock_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_logandstream_dock_write_expansion_board(ShimmerDock *dock, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockWriteExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockWriteExpansionBoard", a, n, 6);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_write_expansion_board(dock_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
 // int32_t shimmer_logandstream_dock_state(ShimmerDock *dock)
 jsi::Value dockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockState", a, n, 1);
@@ -3087,6 +3101,34 @@ jsi::Value buttonLoggingOptionLabel(jsi::Runtime& rt, Handles& h, const jsi::Val
   return text(rt, shimmer_logandstream_button_logging_option_label(args.u32(0)));
 }
 
+// uint32_t shimmer_logandstream_sr_board_count(uint32_t hardware)
+jsi::Value srBoardCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardCount", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_sr_board_count(args.u32(0)));
+}
+
+// int32_t shimmer_logandstream_sr_board_id(uint32_t hardware, uint32_t i)
+jsi::Value srBoardId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardId", a, n, 2);
+  (void)h;
+  return number(shimmer_logandstream_sr_board_id(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sr_board_name(uint32_t hardware, uint32_t i)
+jsi::Value srBoardName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardName", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_logandstream_sr_board_name(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sr_board_label(uint32_t hardware, uint32_t i)
+jsi::Value srBoardLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardLabel", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_logandstream_sr_board_label(args.u32(0), args.u32(1)));
+}
+
 // const char *shimmer_logandstream_verisense_pairing_pin(ShimmerVerisenseMessages *messages, const char *unique_id)
 jsi::Value verisensePairingPin(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisensePairingPin", a, n, 2);
@@ -3235,6 +3277,7 @@ const CoreFunction kCoreFunctions[] = {
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
     {"writeExpansionBoardMemory", 5, writeExpansionBoardMemory},
+    {"writeExpansionBoard", 6, writeExpansionBoard},
     {"configure", 4, configure},
     {"sdFreeSpace", 3, sdFreeSpace},
     {"sdListDirectory", 5, sdListDirectory},
@@ -3461,6 +3504,7 @@ const CoreFunction kCoreFunctions[] = {
     {"dockReadClockSetTime", 3, dockReadClockSetTime},
     {"dockWriteExpansionBoardId", 5, dockWriteExpansionBoardId},
     {"dockEnterBootloader", 4, dockEnterBootloader},
+    {"dockWriteExpansionBoard", 6, dockWriteExpansionBoard},
     {"dockState", 1, dockState},
     {"dockNextDeadline", 1, dockNextDeadline},
     {"dockMacAddress", 1, dockMacAddress},
@@ -3617,6 +3661,10 @@ const CoreFunction kCoreFunctions[] = {
     {"buttonLoggingOptionCount", 0, buttonLoggingOptionCount},
     {"buttonLoggingOptionValue", 1, buttonLoggingOptionValue},
     {"buttonLoggingOptionLabel", 1, buttonLoggingOptionLabel},
+    {"srBoardCount", 1, srBoardCount},
+    {"srBoardId", 2, srBoardId},
+    {"srBoardName", 2, srBoardName},
+    {"srBoardLabel", 2, srBoardLabel},
     {"verisensePairingPin", 2, verisensePairingPin},
     {"verisenseDefaultPasskey", 1, verisenseDefaultPasskey},
     {"verisenseAdvertisedNamePart", 3, verisenseAdvertisedNamePart},
@@ -3633,7 +3681,7 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseFirmwareVersionText", 4, verisenseFirmwareVersionText},
 };
 
-const size_t kCoreFunctionCount = 428;
+const size_t kCoreFunctionCount = 434;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

@@ -220,7 +220,12 @@ fn run(p: &mut Traced, device: &mut Device, out: Output, start: u64) -> Run {
 }
 
 fn ready() -> (Traced, u64, Device) {
-    let mut p = Traced::untraced();
+    ready_traced("")
+}
+
+/// `ready`, recording a conformance trace of that name (none if it is empty).
+fn ready_traced(name: &str) -> (Traced, u64, Device) {
+    let mut p = Traced::new(name);
     let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     let device = Device::after(&p);
     (p, t, device)
@@ -251,10 +256,10 @@ fn errors(events: &[Event]) -> Vec<&str> {
 }
 
 /// The whole page at offset 0, then the read-back of the board's three bytes; the board read back
-/// taken into the model, and one result, complete.
+/// taken into the model, and one result, complete. Traced.
 #[test]
 fn the_board_is_written_as_the_whole_page_and_read_back() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("expansion_board_written");
     device.page = page_of([232, 8, 1]);
     let out = p.write_expansion_board(SR47_8_1, t + 10);
     let r = run(&mut p, &mut device, out, t + 10);
@@ -285,10 +290,10 @@ fn the_board_is_written_as_the_whole_page_and_read_back() {
 }
 
 /// A write the firmware acknowledges but does not make: the read-back says so, and the model
-/// holds what the device holds.
+/// holds what the device holds. Traced.
 #[test]
 fn a_write_that_does_not_read_back_is_not_complete() {
-    let (mut p, t, mut device) = ready();
+    let (mut p, t, mut device) = ready_traced("expansion_board_not_read_back");
     device.page = page_of([232, 8, 1]);
     device.lands = false;
     let out = p.write_expansion_board(SR47_8_1, t + 10);
@@ -343,11 +348,12 @@ fn a_write_refused_while_logging_is_not_read_back() {
     assert_eq!(p.state(), State::Ready);
 }
 
-/// An ID of 0 or 255 is refused at once, and nothing is sent.
+/// An ID of 0 or 255 is refused at once, and nothing is sent. The first is traced.
 #[test]
 fn a_no_board_id_is_refused_and_nothing_is_sent() {
-    for board in [[0, 0, 0], [255, 255, 255]] {
-        let (mut p, t, _) = ready();
+    for (i, board) in [[0, 0, 0], [255, 255, 255]].into_iter().enumerate() {
+        let name = if i == 0 { "expansion_board_no_board_refused" } else { "" };
+        let (mut p, t, _) = ready_traced(name);
         let out = p.write_expansion_board(board, t + 10);
         assert!(out.writes.is_empty());
         assert_eq!(

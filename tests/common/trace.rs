@@ -875,7 +875,13 @@ impl Traced {
 
     pub fn write_expansion_board(&mut self, board: [u8; 3], t: u64) -> Output {
         let out = self.p.write_expansion_board(board, time(t));
-        let call = format!("{}\t{}", Self::call_line("writeboard", time(t)), hex(&board));
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writeboard", time(t)),
+            board[0],
+            board[1],
+            board[2]
+        );
         self.record(call, out)
     }
 
@@ -1566,6 +1572,18 @@ impl TracedDock {
             Self::call_line("writeboardid", t),
             offset,
             hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_expansion_board(&mut self, board: [u8; 3], t: u64) -> DockOutput {
+        let out = self.p.write_expansion_board(board, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writeboard", t),
+            board[0],
+            board[1],
+            board[2]
         );
         self.record(call, out)
     }

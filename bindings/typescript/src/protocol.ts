@@ -1,7 +1,7 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, check, type Core, type Handle } from "./core.ts";
+import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, boardValues, check, type Core, type Handle } from "./core.ts";
 import {
   EventType,
   Format,
@@ -295,6 +295,21 @@ export class LogAndStreamProtocol {
    * a chunk was refused. Nothing is read back. */
   writeExpansionBoardMemory(offset: number, data: Uint8Array, ...t: Times): Output {
     return this.call((p, m, w) => this.core.writeExpansionBoardMemory(p, offset, data, m, w), t);
+  }
+
+  /** Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's factory
+   * build does: the whole 16-byte identity page, `[boardId, revision, specialRevision, 0xFF x 13]`
+   * (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID (0x64),
+   * then read back and taken into the device. One COMMAND_RESULT (0x64), complete only if the
+   * board read back is the one written; an ID of 0 or 255 ends with one at once, not complete, and
+   * nothing is sent. The device keeps what it decided from its old board at boot until it
+   * restarts. Throws for a value that is not a byte; `LogAndStream.srBoards` lists the boards to
+   * offer. */
+  writeExpansionBoard(boardId: number, revision: number, specialRevision: number, ...t: Times): Output {
+    return this.call(
+      (p, m, w) => this.core.writeExpansionBoard(p, ...boardValues(boardId, revision, specialRevision), m, w),
+      t,
+    );
   }
 
   /** What the last complete read by address read; null before one. */

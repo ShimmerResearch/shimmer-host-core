@@ -211,6 +211,15 @@ result (a status that is not sent raises `SessionError`), `event_channel`, `audi
 `apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
 them (below).
 
+**The SR number** (C ABI 24): the board's identity, programmed as Consensys's factory build does.
+`LogAndStreamProtocol.write_expansion_board(board_id, revision, special_revision)` writes the whole
+16-byte page over Bluetooth and reads it back (one COMMAND_RESULT, command 0x64, complete only if
+the board reads back as written); `DockProtocol.write_expansion_board` does it over the dock (the
+WRITE_EXPANSION_BOARD_ID request's result, MALFORMED_REPLY where the page reads back otherwise). An
+ID of 0 or 255 is refused unsent, and a value that is not a byte raises ValueError.
+`sr_boards(hardware_version)` lists the boards to offer (`SrBoard`: `id`, `name` and `label`,
+"ECG/EMG/Resp (SR47)"): a Shimmer3R's five, or the Shimmer3's sensor boards.
+
 **A Verisense session's operations, the button mode in two parts, and a host's Verisense
 utilities** (C ABI 23). From READY a `VerisenseSession` runs one operation at a time, each ending
 with an OPERATION_RESULT (`operation`, a `VerisenseOperation`, and for a debug command its

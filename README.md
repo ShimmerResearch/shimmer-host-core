@@ -300,7 +300,7 @@ v1.00.003, log-and-stream-common's first release, and refused unsent on earlier 
 confirmed to have them. `tests/memory_by_address.rs` holds each command to its bytes. Not yet run on
 a device.
 
-**The SR number** (DEV-1493; `src/expansion_board.rs`, Rust only so far): the board's identity,
+**The SR number** (DEV-1493, C ABI 24; `src/expansion_board.rs`): the board's identity,
 the expansion board's identity page (EEPROM bytes 0-15), whose ID, revision and special revision
 the firmware keys its hardware on, programmed as Consensys's factory build programs it ("Program
 Exp. Board ID"). `expansion_board::id_page` builds the whole page, `[id, revision, special
@@ -316,8 +316,12 @@ acknowledges a write outside the page without making it. A NACK (while logging) 
 firmware before LogAndStream v0.3.0, which cannot read the board back, is refused unsent. The
 dock's `write_expansion_board` writes the same page with `write_expansion_board_id`. The device
 keeps what it decided from the old board at boot until it restarts. `tests/expansion_board.rs`
-and `tests/dock.rs` hold each to its bytes. Not in the C ABI or the bindings yet (DEV-1134), and
-not yet run on a device.
+and `tests/dock.rs` hold each to its bytes. Through C ABI 24, in every binding:
+`write_expansion_board` and `dock_write_expansion_board`, and `sr_board_count`, `sr_board_id`,
+`sr_board_name` and `sr_board_label` for the boards, which need no handle. The page builder stays
+the library's own, since both writes build the page themselves. Four traces carry it to every
+binding (`expansion_board_written`, `expansion_board_not_read_back`,
+`expansion_board_no_board_refused` and `dock_expansion_board_written`). Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
@@ -735,11 +739,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
+At C ABI 24 there are 334 traces (214 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 27 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 23:
+binding below replay, each at C ABI 24:
 
 | Binding | Where it runs in CI |
 |---|---|

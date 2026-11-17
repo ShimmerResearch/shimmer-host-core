@@ -150,6 +150,14 @@ why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configu
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
 
+C ABI 24's SR number, the board's identity, programmed as Consensys's factory build does:
+`LogAndStreamProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over Bluetooth (one
+`.commandResult`, command 0x64, complete only if the board reads back as written) and
+`DockProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over the dock (`.malformedReply`
+where the page reads back otherwise), an ID of 0 or 255 refused unsent; and
+`SrBoard.list(forHardwareVersion:)`, the boards to offer, "ECG/EMG/Resp (SR47)". Written on Windows
+and not compiled.
+
 C ABI 23's Verisense operations, button mode in two parts and host utilities. From READY a
 `VerisenseSession` runs one operation at a time: `readCalibration()`, `writeCalibration(_:)`,
 `max86xxxLedTest(_:)`, `debugCommand(_:arg0:arg1:)` (a `VerisenseDebugCommand`, with its library

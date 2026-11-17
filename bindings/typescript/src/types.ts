@@ -693,6 +693,17 @@ export interface ButtonLoggingOption {
   readonly label: string;
 }
 
+/** A board a host offers when it programs a sensor's SR number (C ABI 24):
+ * `LogAndStream.srBoards`. */
+export interface SrBoard {
+  /** The SR number, e.g. 47. */
+  readonly id: number;
+  /** "ECG/EMG/Resp" (the Java driver's ShimmerVerDetails.mMapOfShimmerHardware). */
+  readonly name: string;
+  /** "ECG/EMG/Resp (SR47)", as Consensys lists the boards. */
+  readonly label: string;
+}
+
 /** One event, by its `type`. */
 export type Event =
   | { readonly type: typeof EventType.STATE_CHANGED; readonly state: State }
