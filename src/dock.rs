@@ -33,6 +33,7 @@ use std::ops::Range;
 
 use crate::calibration::rtc_ms_from_ticks;
 use crate::crc::crc;
+use crate::expansion_board;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::model::{BatteryStatus, DeviceModel, SHIMMER_3, SHIMMER_3R};
 use crate::protocol::{java_utf8, rtc_bytes, State, Time};
@@ -275,6 +276,26 @@ pub fn request_frame(command: u8, component: u8, property: u8, payload: &[u8]) -
     let check = crc(&frame);
     frame.extend_from_slice(&check);
     frame
+}
+
+/// Why an identity write's read-back (the whole page) is not what was written at `offset`, or
+/// None if it is. A board that differs is named in SR numbers; other bytes, by their count.
+fn identity_not_read_back(offset: usize, written: &[u8], page: &[u8]) -> Option<String> {
+    let read = page.get(offset..offset + written.len())?;
+    if read == written {
+        return None;
+    }
+    if offset == 0 && written.len() >= 3 {
+        let board = |b: &[u8]| [b[0], b[1], b[2]];
+        if let Some(why) = expansion_board::read_back_mismatch(board(written), board(read)) {
+            return Some(why);
+        }
+    }
+    Some(format!(
+        "did not read back: {} byte(s) written at offset {} read back as others",
+        written.len(),
+        offset
+    ))
 }
 
 /// A memory request's payload: the length, then the offset, LSB first, then any bytes to write
@@ -685,7 +706,9 @@ impl DockProtocol {
     /// takes it, since the board decides the sensors; the result's text names it. The firmware
     /// takes a length up to 16 at an offset below 16 and writes past the page if the two run over
     /// it (ShimDock_processCmd), so a range outside the page, or of no bytes, fails the protocol
-    /// and is not sent.
+    /// and is not sent. The read-back is the proof the write landed: if its bytes at `offset` are
+    /// not the bytes written (an EEPROM write that failed), the result's outcome is
+    /// `MalformedReply`, and its text says what was written and what read back.
     pub fn write_expansion_board_id(&mut self, offset: u8, bytes: &[u8], now: Time) -> DockOutput {
         let mut out = DockOutput::default();
         let call = "write_expansion_board_id";
@@ -722,6 +745,34 @@ impl DockProtocol {
         ));
         queued.planned = true;
         self.queue(queued, now, out)
+    }
+
+    /// Programs the board's identity, its SR number, as Consensys's factory build does with
+    /// "Program Exp. Board ID" (DockManager.writeExpansionBoardId, then
+    /// CommsProtocolWiredShimmerViaDock.writeDaughterCardId): `board` is the ID, revision and
+    /// special revision, written as the whole 16-byte identity page at offset 0
+    /// (`expansion_board::id_page`, `[id, revision, special revision, 0xFF × 13]`) by
+    /// `write_expansion_board_id`, and read back as that reads it. An ID of 0 or 255, the "no
+    /// board" patterns, is refused at once: its result's outcome is `BadArgument`, as the firmware
+    /// answers an argument it does not take, and nothing is sent. The device keeps what it decided
+    /// from the old board at boot until it restarts.
+    pub fn write_expansion_board(&mut self, board: [u8; 3], now: Time) -> DockOutput {
+        let mut out = DockOutput::default();
+        if !self.accepts("write_expansion_board", &mut out) {
+            return out;
+        }
+        match expansion_board::id_page_of(board) {
+            Ok(page) => self.write_expansion_board_id(0, &page, now),
+            Err(why) => {
+                let request = DockRequest::WriteExpansionBoardId;
+                out.events.push(DockEvent::RequestResult {
+                    request,
+                    outcome: DockOutcome::BadArgument,
+                    text: format!("{}: not sent; {}", request.what(), why),
+                });
+                out
+            }
+        }
     }
 
     /// Has a Shimmer3R reboot into its bootloader `seconds` from now, for a firmware update over
@@ -1287,6 +1338,12 @@ impl DockProtocol {
             (COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID) => {
                 // ExpansionBoardDetails: the board's ID, revision and special revision.
                 self.model.apply_expansion_board(&payload[..3]);
+                if call.job == Job::Request(DockRequest::WriteExpansionBoardId) {
+                    if let Some(why) = identity_not_read_back(call.offset, &call.bytes, payload) {
+                        call.failure
+                            .get_or_insert((DockOutcome::MalformedReply, why));
+                    }
+                }
             }
             (COMPONENT_BAT, PROPERTY_BAT_VALUE) => {
                 at_least(3)?;

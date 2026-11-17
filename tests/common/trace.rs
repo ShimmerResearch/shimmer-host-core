@@ -873,6 +873,12 @@ impl Traced {
         self.record(call, out)
     }
 
+    pub fn write_expansion_board(&mut self, board: [u8; 3], t: u64) -> Output {
+        let out = self.p.write_expansion_board(board, time(t));
+        let call = format!("{}\t{}", Self::call_line("writeboard", time(t)), hex(&board));
+        self.record(call, out)
+    }
+
     pub fn set_crc_mode(&mut self, mode: u8, t: u64) -> Output {
         let out = self.p.set_crc_mode(mode, time(t));
         let call = format!("{}\t{}", Self::call_line("crcmode", time(t)), mode);
