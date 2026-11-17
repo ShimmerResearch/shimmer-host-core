@@ -17,6 +17,7 @@ with either sensor on was sized wrongly from the first packet. A Shimmer3R is un
 | Suite | Command | Result |
 |---|---|---|
 | Core (Rust) and the C ABI | `cargo test --release` | 102 suites, 1,672 passed, 0 failed. `java_driver_sensor_decode` among them: the 4 new cases (3 streamed, 1 SD data file) and the 38 before them, every column and value as the Java driver's |
+| The same, again at `8501458`, with main's #117 merged in | `cargo +1.99.0-x86_64-pc-windows-gnu test --release --no-fail-fast` | 102 suites, 1,673 passed, 0 failed. On Rust 1.99.0's GNU toolchain, not the MSVC one above |
 
 ## Not run here, and why
 
