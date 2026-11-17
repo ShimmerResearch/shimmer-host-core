@@ -8,13 +8,19 @@
 //! out as the specification's appendix gives them, each window's data frames and its one status
 //! frame with their own CRC-16, and a session counter that moves on with every read. It can be
 //! told to corrupt or drop a frame, stop a window part-way, be docked mid-window, or say nothing.
+//! On v1.01.026, with the event channel and audio recording, it also deletes under `events/` and
+//! `audio/`, where the firmware writes the files beside a data file (`common::companion_files`).
 
 mod common;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use common::companion_files::{
+    chunk_header, fp_header, record, sample, wav_header, worked_event_file, Info,
+};
 use common::*;
 use shimmer_logandstream::crc::crc;
+use shimmer_logandstream::names::SET_FEATURE_COMMAND;
 use shimmer_logandstream::protocol::{
     Event, Output, State, GET_STATUS_COMMAND,
 };
@@ -108,10 +114,20 @@ struct Card {
     /// Its replies cut into reads of this many bytes, across frames, as a serial port or 20-byte
     /// notifications deliver them; otherwise a frame to a read.
     cut: Option<usize>,
+    /// The roots it deletes under (`sdFtDeletableRoots`): `data`, and on firmware with the event
+    /// channel and audio recording, `events` and `audio` too.
+    roots: &'static [&'static str],
+    /// SET_FEATURE acknowledged, as firmware with the event channel does; otherwise as recorded.
+    event_channel: bool,
 }
 
 impl Card {
     fn after(session: &str) -> Self {
+        Self::answering(load_session(session))
+    }
+
+    /// The card, the device answering anything else from `entries`.
+    fn answering(entries: Vec<Entry>) -> Self {
         let mut nodes = BTreeMap::new();
         let mut dir = |path: &str| {
             nodes.insert(
@@ -131,7 +147,7 @@ impl Card {
             dir(&format!("data/Trial_{:02}", i));
         }
         let mut card = Card {
-            recorded: SessionResponder::new(load_session(session)),
+            recorded: SessionResponder::new(entries),
             nodes,
             free_kib: 15_558_144,
             total_kib: 15_558_656,
@@ -146,6 +162,8 @@ impl Card {
             leftover: None,
             silent: HashSet::new(),
             cut: None,
+            roots: &["data"],
+            event_channel: false,
         };
         card.file("sdlog.cfg", 300);
         card.file(&format!("{}/000", SESSION_DIR), 4096);
@@ -161,6 +179,22 @@ impl Card {
                 bytes: content(size),
             },
         );
+    }
+
+    /// A directory and every directory above it.
+    fn folder(&mut self, path: &str) {
+        let mut at = 0;
+        while at < path.len() {
+            at = path[at..].find('/').map_or(path.len(), |i| at + i);
+            self.nodes.insert(
+                path[..at].to_string(),
+                Node {
+                    directory: true,
+                    bytes: Vec::new(),
+                },
+            );
+            at += 1;
+        }
     }
 
     fn put(&mut self, path: &str, bytes: Vec<u8>) {
@@ -276,7 +310,11 @@ impl Card {
             SD_DELETE_COMMAND => {
                 let path = Self::path_of(w, 1);
                 let directory = self.nodes.get(&path).is_some_and(|n| n.directory);
-                let status = refused.unwrap_or(if !path.starts_with("data/") {
+                let under = |root: &&str| {
+                    path.strip_prefix(root)
+                        .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/'))
+                };
+                let status = refused.unwrap_or(if !self.roots.iter().any(under) {
                     STATUS_BAD_ARGS
                 } else if directory && !self.children(&path).is_empty() {
                     7 // FR_DENIED: f_unlink refuses a directory that is not empty
@@ -288,6 +326,7 @@ impl Card {
                 Self::reply(0xCB, vec![status])
             }
             SD_FILE_READ_COMMAND => self.read(w),
+            SET_FEATURE_COMMAND if self.event_channel => vec![ack()],
             SD_TRANSFER_ABORT_COMMAND => {
                 let mut out = vec![ack()];
                 if let Some((session, _, offset)) = self.open.take() {
@@ -1248,5 +1287,226 @@ fn the_capture_apps_browse_download_and_delete() {
         assert!(result(&events).complete, "{}", path);
     }
     assert!(!card.nodes.contains_key(trial));
+    assert_eq!(p.state(), State::Ready);
+}
+
+// --- The files written beside a data file, in the Capture apps' SD card view -----------------------
+
+/// The trial and the session the Capture apps download with their companions: a trial folder
+/// that sd_card_browsed's listing of `data` gives and that trace never opens.
+const COMPANION_TRIAL: &str = "data/Trial_00";
+const COMPANION_SESSION: &str = "data/Trial_00/Shimmer_2F31-000";
+
+/// A data file's companions on the card, in the library's order of kinds and extensions: the
+/// event file, then the WAV and the fingerprint file (`sd_transfer::companion_path`).
+fn companions_of(data_path: &str) -> Vec<String> {
+    use shimmer_logandstream::sd_transfer::{companion_path, COMPANION_KINDS};
+    COMPANION_KINDS
+        .iter()
+        .flat_map(|kind| {
+            let extensions: Vec<&str> = if kind.extensions.is_empty() {
+                vec![""]
+            } else {
+                kind.extensions.to_vec()
+            };
+            extensions
+                .into_iter()
+                .map(move |e| companion_path(data_path, kind, e).expect("a data path"))
+        })
+        .collect()
+}
+
+/// The folder a path is in.
+fn folder_of(path: &str) -> String {
+    path.rsplit_once('/').map_or("", |(d, _)| d).to_string()
+}
+
+/// A closed WAV of `samples` samples beside data file `number`, and its fingerprint file: two
+/// chunks, three landmarks, as `Audio/shimmer_audio_file.c` packs them.
+fn audio_files(number: u16, samples: u32) -> (Vec<u8>, Vec<u8>) {
+    let info = Info {
+        file_index: number,
+        samples,
+        // 16000 samples a second, 32768 ticks.
+        last_sample_ticks: sample().first_sample_ticks + u64::from(samples) * 2048 / 1000,
+        silence_samples: 0,
+        ..sample()
+    };
+    let mut wav = wav_header(&info);
+    wav.extend(content(2 * samples as usize));
+    let mut afp = fp_header(&info, 2, 100_000 + 2 * 131_072, 3, 1);
+    afp.extend(chunk_header(0, 100_000, 2));
+    afp.extend(record(1, 10, 12, 3));
+    afp.extend(record(2, 20, 25, 4));
+    afp.extend(chunk_header(2, 100_000 + 2 * 131_072, 1));
+    afp.extend(record(300, 30, 31, 5));
+    (wav, afp)
+}
+
+/// What the Capture apps add to sd_card_browsed's in their SD card view (bindings/CAPTURE.md) for
+/// the files written beside a data file, which their recorded sensor answers from this trace,
+/// after that one in its list. The device is the recorded Shimmer3R on LogAndStream v1.01.026, as
+/// events_and_audio_view makes it, and has said yes to both probes; its card is sd_card_browsed's
+/// with the `events/` and `audio/` trees the firmware writes beside it, and its session counter
+/// carries on from that trace's two reads.
+///
+/// - With Consensys backup layout on (sd_card_browsed's download of
+///   `data/DefaultTrial_1790927000/Shimmer_2F31-000`): before its two files are downloaded, the
+///   session's folder under `events/` is listed, two event files, and under `audio/`, which the
+///   card does not have (FR_NO_PATH): no audio, and not a failure. Nothing more is asked: the two
+///   event files stay on the card, and that trace's deletes leave `events/` alone.
+/// - With it off: `data/Trial_00` and its session listed; the session's folder under `events/`
+///   and `audio/` listed; each data file downloaded, then its event file, WAV and fingerprint
+///   file, each read whole by the library's parser for its kind; then the eight deleted in that
+///   order, then the session's folder under `data/`, `events/` and `audio/`, and the trial's
+///   under `data/`: each folder that what was listed shows empty, deepest first.
+#[test]
+fn the_capture_apps_download_a_session_with_the_files_written_beside_it() {
+    use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
+    use shimmer_logandstream::event_channel::{EventFile, FEATURE_EVENT_STREAM};
+    use shimmer_logandstream::sd_data_file::SdDataFile;
+
+    let entries = shimmer3r_on((1, 1, 26));
+    let mut p = Traced::new("sd_card_companions");
+    let mut t = handshake_with(&mut p, entries.clone(), START_MS);
+    let mut card = Card::answering(entries);
+    card.roots = &["data", "events", "audio"];
+    card.event_channel = true;
+    card.session = 0x42;
+
+    // sd_card_browsed's session, with an event file beside each data file and no audio.
+    let logged = [
+        repo_bytes("tests/data/sd/shimmer3r_bmp390_gsr.bin")[..3000].to_vec(),
+        repo_bytes("tests/data/sd/shimmer3r_exg_24bit.bin")[..2500].to_vec(),
+    ];
+    for (name, bytes) in ["000", "001"].iter().zip(&logged) {
+        let path = format!("{}/{}", SESSION_DIR, name);
+        card.put(&path, bytes.clone());
+        let event_file = &companions_of(&path)[0];
+        card.folder(&folder_of(event_file));
+        card.put(event_file, worked_event_file());
+    }
+    // The session downloaded with its companions: all three beside each data file.
+    card.folder(COMPANION_SESSION);
+    let mut held = Vec::new();
+    for (number, bytes) in logged.iter().enumerate() {
+        let path = format!("{}/{:03}", COMPANION_SESSION, number);
+        let (wav, afp) = audio_files(number as u16, 100 + 50 * number as u32);
+        let companions = companions_of(&path);
+        held.push((path, bytes.clone()));
+        for (companion, bytes) in companions.into_iter().zip([worked_event_file(), wav, afp]) {
+            card.folder(&folder_of(&companion));
+            held.push((companion, bytes));
+        }
+    }
+    for (path, bytes) in &held {
+        card.put(path, bytes.clone());
+    }
+
+    let call = |p: &mut Traced, card: &mut Card, t: &mut u64, f: &dyn Fn(&mut Traced, u64) -> Output| {
+        let out = f(p, *t + 10);
+        let r = run(p, card, out, *t + 10, is_result);
+        *t = r.end;
+        r.events
+    };
+    let names = |events: &[Event]| -> Vec<String> {
+        result(events).entries.iter().map(|e| e.name.clone()).collect()
+    };
+
+    // The two probes, as the event markers and audio view asks them: both yes.
+    let out = p.probe_audio(t + 10);
+    assert!(out.writes.is_empty(), "{:?}", out.writes);
+    let out = p.probe_event_channel(t + 20);
+    assert_eq!(out.writes, [vec![SET_FEATURE_COMMAND, FEATURE_EVENT_STREAM, 0]]);
+    let probed = |e: &Event| matches!(e, Event::EventStreamResult { complete: true, .. });
+    t = run(&mut p, &mut card, out, t + 20, probed).end;
+    assert_eq!(p.audio_query(t + 10), Some(true));
+    assert_eq!(p.event_channel_query(t + 10), Some(true));
+    t += 10;
+
+    // Backup layout on: sd_card_browsed's session's companions listed, to say how many stay.
+    let beside = companions_of(&format!("{}/000", SESSION_DIR));
+    let (events_folder, audio_folder) = (folder_of(&beside[0]), folder_of(&beside[1]));
+    assert_eq!(events_folder, "events/DefaultTrial_1790927000/Shimmer_2F31-000");
+    let listed = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(&events_folder, 0, t));
+    assert_eq!(names(&listed), ["000", "001"]);
+    let listed = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(&audio_folder, 0, t));
+    let none = result(&listed);
+    assert!(!none.complete);
+    assert_eq!(none.status, Some(5), "FR_NO_PATH: {}", none.message);
+
+    // Backup layout off: down to the session, then its companions' folders listed.
+    let trial = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(COMPANION_TRIAL, 0, t));
+    assert_eq!(names(&trial), ["Shimmer_2F31-000"]);
+    let session = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(COMPANION_SESSION, 0, t));
+    assert_eq!(names(&session), ["000", "001"]);
+    let beside = companions_of(&format!("{}/000", COMPANION_SESSION));
+    let folders = [folder_of(&beside[0]), folder_of(&beside[1])];
+    assert_eq!(
+        folders,
+        ["events/Trial_00/Shimmer_2F31-000", "audio/Trial_00/Shimmer_2F31-000"]
+    );
+    let listed = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(&folders[0], 0, t));
+    assert_eq!(names(&listed), ["000", "001"]);
+    let listed = call(&mut p, &mut card, &mut t, &|p, t| p.sd_list_directory(&folders[1], 0, t));
+    assert_eq!(
+        names(&listed),
+        ["000.AFP", "000.WAV", "001.AFP", "001.WAV"],
+        "the card's order, not the order they are downloaded in"
+    );
+
+    // Each data file, then its event file, WAV and fingerprint file, each read whole.
+    let order: Vec<&str> = held.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "data/Trial_00/Shimmer_2F31-000/000",
+            "events/Trial_00/Shimmer_2F31-000/000",
+            "audio/Trial_00/Shimmer_2F31-000/000.WAV",
+            "audio/Trial_00/Shimmer_2F31-000/000.AFP",
+            "data/Trial_00/Shimmer_2F31-000/001",
+            "events/Trial_00/Shimmer_2F31-000/001",
+            "audio/Trial_00/Shimmer_2F31-000/001.WAV",
+            "audio/Trial_00/Shimmer_2F31-000/001.AFP",
+        ]
+    );
+    for (path, bytes) in &held {
+        let events = call(&mut p, &mut card, &mut t, &|p, t| p.sd_download(path, 0, t));
+        assert!(result(&events).complete, "{}", path);
+        let got = downloaded(&events, 0);
+        assert_eq!(&got, bytes, "{}", path);
+        if path.starts_with("data/") {
+            let mut f = SdDataFile::new();
+            let mut read = f.receive(&got);
+            read.extend(f.finish());
+            assert!(!read.iter().any(|e| matches!(e, Event::Error(_))), "{} reads: {:?}", path, read);
+            assert!(f.records() > 0);
+        } else if path.starts_with("events/") {
+            let file = EventFile::parse(&got).unwrap();
+            assert!(file.complete, "{}", path);
+            assert_eq!(file.records.len(), 17, "{}", path);
+        } else if path.ends_with(".WAV") {
+            let wav = AudioWavHeader::parse(&got).unwrap();
+            assert_eq!(wav.samples, Some((got.len() as u32 - 512) / 2), "{}", path);
+        } else {
+            let afp = AudioFingerprintFile::parse(&got).unwrap();
+            assert_eq!(afp.chunks.len(), 2, "{}", path);
+            assert_eq!(afp.trailing_bytes, 0, "{}", path);
+        }
+    }
+
+    // Delete verified: the eight in the order they were downloaded, then each folder that what
+    // was listed shows empty, deepest first, `data/` then `events/` then `audio/`. The trial's
+    // folders under `events/` and `audio/` were not listed, so they stay.
+    let mut deletes = order.clone();
+    deletes.extend([COMPANION_SESSION, &folders[0], &folders[1], COMPANION_TRIAL]);
+    for path in deletes {
+        let events = call(&mut p, &mut card, &mut t, &|p, t| p.sd_delete(path, t));
+        assert!(result(&events).complete, "{}", path);
+    }
+    assert!(!card.nodes.contains_key(COMPANION_TRIAL));
+    assert!(card.nodes.contains_key("events/Trial_00") && card.nodes.contains_key("audio/Trial_00"));
+    let left = format!("{}/000", events_folder);
+    assert!(card.nodes.contains_key(&left), "{} left on the card", left);
     assert_eq!(p.state(), State::Ready);
 }

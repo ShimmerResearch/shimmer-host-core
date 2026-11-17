@@ -23,6 +23,7 @@
 
 mod common;
 
+use common::companion_files::WORKED_EVENT_FILE;
 use common::*;
 use shimmer_logandstream::audio::{AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
 use shimmer_logandstream::configure::Configuration;
@@ -586,38 +587,13 @@ fn a_configuration_clears_the_tcxo_as_the_firmware_does() {
 
 // --- Records and the event file ------------------------------------------------------------------
 
-/// docs/SHIMMER3_EVENT_CHANNEL.md §5: a Shimmer3R on v1.01.025, both inputs on, 2.5 minutes of
-/// logging started and stopped by a double press, a marker press, two TTL pulses.
-const WORKED_FILE: &str = "
-    53 45 56 54 01 40 10 0A 00 20 12 37 72 35 00 00
-    00 00 00 00 00 00 00 00 90 5C E4 6A 03 00 01 00
-    01 19 00 00 01 03 00 00 00 00 00 00 00 00 00 00
-    00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-    01 00 00 00 A4 D0 11 37 72 35 00 00 00 01 00 00
-    01 00 01 00 71 DD 11 37 72 35 00 00 00 00 00 00
-    01 00 02 00 EC F1 11 37 72 35 00 00 00 01 00 00
-    01 00 03 00 48 01 12 37 72 35 00 00 00 00 00 00
-    02 00 04 00 00 20 12 37 72 35 00 00 FF 00 00 00
-    01 00 05 00 33 53 18 37 72 35 00 00 00 01 00 00
-    01 00 06 00 3D 6A 18 37 72 35 00 00 00 00 00 00
-    01 01 07 00 04 20 21 37 72 35 00 00 01 02 00 00
-    01 01 08 00 4C 21 21 37 72 35 00 00 01 00 00 00
-    01 01 09 00 10 A0 28 37 72 35 00 00 01 02 00 00
-    01 01 0A 00 58 A1 28 37 72 35 00 00 01 00 00 00
-    03 00 0B 00 00 20 4E 37 72 35 00 00 FF 00 00 00
-    01 00 0C 00 00 20 5D 37 72 35 00 00 00 01 00 00
-    01 00 0D 00 14 2E 5D 37 72 35 00 00 00 00 00 00
-    01 00 0E 00 66 46 5D 37 72 35 00 00 00 01 00 00
-    01 00 0F 00 7B 54 5D 37 72 35 00 00 00 00 00 00
-    03 80 10 00 AE 87 5D 37 72 35 00 00 FF 00 00 00";
-
-/// docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §7.15: that file's marker press as a link's second
-/// record, CRC 0x2009.
+/// docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §7.15: the worked event file's
+/// (`WORKED_EVENT_FILE`) marker press as a link's second record, CRC 0x2009.
 const WORKED_FRAME: &str = "8A BB 10 01 00 01 00 33 53 18 37 72 35 00 00 00 01 00 00 09 20";
 
 #[test]
 fn the_worked_event_files_header_is_read() {
-    let file = EventFile::parse(&unhex(WORKED_FILE)).unwrap();
+    let file = EventFile::parse(&unhex(WORKED_EVENT_FILE)).unwrap();
     assert_eq!(
         file.header,
         EventFileHeader {
@@ -641,7 +617,7 @@ fn the_worked_event_files_header_is_read() {
 
 #[test]
 fn the_worked_event_files_17_records_are_read_whole() {
-    let file = EventFile::parse(&unhex(WORKED_FILE)).unwrap();
+    let file = EventFile::parse(&unhex(WORKED_EVENT_FILE)).unwrap();
     assert_eq!(file.records.len(), 17);
     assert_eq!(file.trailing_bytes, 0);
     assert!(file.complete);
@@ -656,7 +632,7 @@ fn the_worked_event_files_17_records_are_read_whole() {
 
 #[test]
 fn the_worked_event_files_records_say_what_they_are() {
-    let file = EventFile::parse(&unhex(WORKED_FILE)).unwrap();
+    let file = EventFile::parse(&unhex(WORKED_EVENT_FILE)).unwrap();
     let r = &file.records;
     assert_eq!((r[0].kind, r[0].channel, r[0].dropped), (RECORD_EDGE, CHANNEL_BUTTON, 0));
     assert!(r[0].button_down() && !r[0].ttl_high());
@@ -672,7 +648,7 @@ fn the_worked_event_files_records_say_what_they_are() {
 
 #[test]
 fn a_file_cut_short_is_read_as_far_as_it_goes_and_says_so() {
-    let bytes = unhex(WORKED_FILE);
+    let bytes = unhex(WORKED_EVENT_FILE);
     let cut = EventFile::parse(&bytes[..64 + 16 * 5 + 7]).unwrap();
     assert_eq!(cut.records.len(), 5);
     assert_eq!(cut.trailing_bytes, 7);
@@ -681,7 +657,7 @@ fn a_file_cut_short_is_read_as_far_as_it_goes_and_says_so() {
 
 #[test]
 fn header_and_record_bytes_beyond_those_known_are_skipped() {
-    let bytes = unhex(WORKED_FILE);
+    let bytes = unhex(WORKED_EVENT_FILE);
     let mut longer = vec![0u8; 80 + 20];
     longer[..64].copy_from_slice(&bytes[..64]);
     longer[5] = 80;
@@ -695,10 +671,10 @@ fn header_and_record_bytes_beyond_those_known_are_skipped() {
 #[test]
 fn what_is_not_an_event_file_is_refused() {
     assert!(EventFile::parse(&[0, 1, 2, 3, 4, 5, 6, 7]).is_err());
-    let mut v2 = unhex(WORKED_FILE);
+    let mut v2 = unhex(WORKED_EVENT_FILE);
     v2[4] = 2;
     assert!(EventFile::parse(&v2).unwrap_err().contains("version 2"));
-    let mut short_header = unhex(WORKED_FILE);
+    let mut short_header = unhex(WORKED_EVENT_FILE);
     short_header[5] = 32;
     assert!(EventFile::parse(&short_header).is_err());
 }
@@ -708,7 +684,7 @@ fn what_is_not_an_event_file_is_refused() {
 #[test]
 fn event_files_are_read_into_records_of_named_fields() {
     let mut files = TracedFileRecords::new("file_records_event_files");
-    let bytes = unhex(WORKED_FILE);
+    let bytes = unhex(WORKED_EVENT_FILE);
 
     let whole = files.event_file(&bytes).unwrap();
     let records = whole.fields();

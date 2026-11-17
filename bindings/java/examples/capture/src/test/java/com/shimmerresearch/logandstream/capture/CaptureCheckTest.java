@@ -34,7 +34,15 @@ public class CaptureCheckTest {
 		}, folder.getRoot(), 1, true, true, said::add);
 		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
 		// Every step CAPTURE.md lists over Bluetooth, the module's update aside (BLE only).
-		assertEquals(String.join("\n", said), 43, steps());
+		assertEquals(String.join("\n", said), 46, steps());
+		// The SD card's two downloads: the files written beside the first session's left and counted,
+		// then, the layout off, the second's taken with them.
+		assertEquals(String.join("\n", said), 1,
+				saidStarting("ok   SD card: downloaded under <stamp>/<MAC>/, 2 verified, 2 file(s) written beside them left on the card"));
+		assertEquals(String.join("\n", said), 1,
+				saidStarting("ok   SD card: downloaded with the files written beside them, 8 at their paths on the card, 8 verified"));
+		assertEquals(String.join("\n", said), 1,
+				saidStarting("ok   SD card: the eight deleted, and their folders under data/, events/ and audio/"));
 		// The event markers and audio view's six, as the recorded sensor holds it.
 		assertTrue(String.join("\n", said),
 				said.contains("ok   event markers and audio: the firmware has the event markers yes, audio recording yes"));

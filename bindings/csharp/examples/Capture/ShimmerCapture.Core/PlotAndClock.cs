@@ -1,12 +1,13 @@
 // The plot's panels, by the start of the library's channel names (the Java driver's), as
-// bindings/CAPTURE.md lists them; the samples a plot draws from; the device's clock against this
-// host's; and the event log.
+// bindings/CAPTURE.md lists them, and where an event marker goes on them; the samples a plot draws
+// from; the device's clock against this host's; and the event log.
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using ShimmerResearch.LogAndStream;
 
 namespace ShimmerCapture
 {
@@ -49,7 +50,50 @@ namespace ShimmerCapture
             if (name == "Sound_Level") return PlotPanel.SoundLevel;
             return PlotPanel.Other;
         }
+
+        /// <summary>The event markers the plot keeps: the oldest go first.</summary>
+        public const int MarkerLimit = 500;
+
+        /// <summary>How close, in pixels, a marker's label may come to the last one drawn before it is left out.</summary>
+        public const double MarkerLabelSpacing = 40;
+
+        /// <summary>Whether a record of this kind is drawn: an edge (1) or a loss of edges (4), not the inputs' state or a heartbeat.</summary>
+        public static bool Drawn(int kind) => kind == EventRecord.KindEdge || kind == EventRecord.KindEdgesLost;
+
+        /// <summary>
+        /// Where an event record goes on the plot's time axis (bindings/CAPTURE.md): by its distance from
+        /// the latest sample, the low 24 bits of its ticks less that sample's raw Timestamp taken as a
+        /// signed 24-bit difference, at 32768 ticks a second, added to where that sample is. The records
+        /// and the packets' timestamps are the one clock, so this holds on any axis, and for a record that
+        /// arrives after packets sampled later than its edge.
+        /// </summary>
+        public static double MarkerSeconds(long ticks, long latestTimestamp, double latestSeconds)
+        {
+            var delta = ((ticks & 0xFFFFFF) - (latestTimestamp & 0xFFFFFF)) & 0xFFFFFF;
+            if (delta >= 0x800000) delta -= 0x1000000;
+            return latestSeconds + delta / (double)EventRecord.TicksPerSecond;
+        }
+
+        /// <summary>
+        /// Which markers' labels are drawn, at these pixels in time order: each but one that would sit
+        /// closer than <see cref="MarkerLabelSpacing"/> to the last label drawn. Every line is drawn.
+        /// </summary>
+        public static bool[] Labelled(IReadOnlyList<double> pixels)
+        {
+            var labelled = new bool[pixels.Count];
+            var last = double.NegativeInfinity;
+            for (var i = 0; i < pixels.Count; i++)
+            {
+                if (pixels[i] - last < MarkerLabelSpacing) continue;
+                labelled[i] = true;
+                last = pixels[i];
+            }
+            return labelled;
+        }
     }
+
+    /// <summary>An event record on the plot: where it is on the plot's time axis (the samples' seconds), the library's words for it, and its input (<see cref="EventRecord.ChannelButton"/>, <see cref="EventRecord.ChannelTtl"/> or none).</summary>
+    public sealed record PlotMarker(double Time, string Label, int Channel);
 
     /// <summary>One line of a panel: its channel, units and points (x seconds from the window's start).</summary>
     public sealed record PlotLine(string Name, string Units, IReadOnlyList<(double X, double Y)> Points);

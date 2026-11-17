@@ -1,5 +1,5 @@
-// The plot (the chosen device's channels, in panels by name) and the Reception chart (a point a
-// second for each device), drawn with Canvas.
+// The plot (the chosen device's channels, in panels by name, and its event markers on every panel)
+// and the Reception chart (a point a second for each device), drawn with Canvas.
 
 import CaptureKit
 import SwiftUI
@@ -71,10 +71,32 @@ struct PanelChart: View {
                     }
                     context.stroke(path, with: .color(palette[i % palette.count]), lineWidth: 1)
                 }
+                // The event markers: a dashed line each, coloured for its input, with the library's
+                // words beside it where they do not sit on the last label drawn.
+                let xs = data.markers.map { size.width * $0.x / seconds }
+                let labelled = markerLabelled(xs)
+                for (k, m) in data.markers.enumerated() {
+                    var line = Path()
+                    line.move(to: CGPoint(x: xs[k], y: 0))
+                    line.addLine(to: CGPoint(x: xs[k], y: size.height))
+                    context.stroke(line, with: .color(markerColor(m.input)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    if labelled[k] {
+                        context.draw(Text(m.label).font(.system(size: 10)), at: CGPoint(x: xs[k] + 3, y: 2), anchor: .topLeading)
+                    }
+                }
             }
             .frame(height: 110)
             .background(Color.gray.opacity(0.06))
         }
+    }
+}
+
+/// An event marker's colour, for its input: the button, the TTL input, or another (none).
+func markerColor(_ input: MarkerInput) -> Color {
+    switch input {
+    case .button: return .orange
+    case .ttl: return .purple
+    case .other: return .gray
     }
 }
 

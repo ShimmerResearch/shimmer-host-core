@@ -1,6 +1,6 @@
 // The window against the recorded sensor: connect, stream, record, and each view opened (the event
-// markers turned on, listed and turned off in theirs), with no layout errors (a widget that
-// overflows fails the test). With SHIMMER_CAPTURE_SHOTS set to a
+// markers turned on, listed, saved as CSV and turned off in theirs), with no layout errors (a widget
+// that overflows fails the test). With SHIMMER_CAPTURE_SHOTS set to a
 // folder, a screenshot of each step is saved there, in real fonts, for looking at.
 
 import 'dart:io';
@@ -129,6 +129,15 @@ void main() {
         await wait(tester, 300);
         expect(find.textContaining('Event channel: inputs 0x'), findsOneWidget);
         expect(find.textContaining('Audio recorder: mode '), findsOneWidget);
+        // Saved as CSV where the recordings go; a file is opened from the platform's own picker.
+        expect(find.widgetWithText(OutlinedButton, 'Open a file...'), findsOneWidget);
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Save as CSV'));
+        await tester.pump();
+        expect(find.textContaining('Saved to '), findsOneWidget);
+        expect(
+          folder.listSync().where((e) => e.uri.pathSegments.last.startsWith('events_live_')).length,
+          1,
+        );
       }
       await shot(tester, name);
       if (name == '11-markers') {

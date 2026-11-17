@@ -28,18 +28,36 @@ from shimmer_logandstream import ble as shimmer_ble
 from configure import changed_bytes, sensor_name, write_edit
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,
                     clock_difference, factory_test_summary, make_session)
-from events import asked
+from events import EVENT_FILE, FINGERPRINT_FILE, WAV, asked, read_path
 from links import BLE, CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target, scan_ble, scanned_names
-from sdcard import SD_FOLDER, SdCard, byte_count, child, unverified
+from sdcard import SD_FOLDER, SdCard, byte_count, child, companion_file, unverified
 
 DRIFT_S = 1  # the clock drift's interval in the check: 3 samples take 2 s
 # The recorded sensor's card (sd_card_browsed): a session of two logged files, each with its size and
-# SHA-256, under the unit's MAC as Consensys' backup layout names it.
+# SHA-256, under the unit's MAC as Consensys' backup layout names it. Its two event files stay on the
+# card under that layout, and it has no audio (sd_card_companions).
 SD_TRIAL = "data/DefaultTrial_1790927000"
 SD_SESSION = f"{SD_TRIAL}/Shimmer_2F31-000"
 SD_FILES = {"000": (3000, "a5b7f905311295228ae436f39bc72694efb0c6355cb4ffe4337391578530dda1"),
             "001": (2500, "dc585c9754c25cfa416b7b94f005f4042d4302336c2d5e788b9a721bff1caf43")}
 SD_MAC = "e747aa7d2f31"
+SD_LEFT = 2
+# The second session (sd_card_companions), downloaded without that layout: each data file followed by
+# the files written beside it, in this order, each with its size and what the library reads in it;
+# then the folders deleted after the eight files.
+SD_TRIAL_OFF = "data/Trial_00"
+SD_SESSION_OFF = f"{SD_TRIAL_OFF}/Shimmer_2F31-000"
+SD_COMPANIONS = (
+    (f"{SD_SESSION_OFF}/000", 3000, ""),
+    ("events/Trial_00/Shimmer_2F31-000/000", 336, "17 records"),
+    ("audio/Trial_00/Shimmer_2F31-000/000.WAV", 712, "100 samples"),
+    ("audio/Trial_00/Shimmer_2F31-000/000.AFP", 556, "2 CHUNK and 3 LANDMARK records"),
+    (f"{SD_SESSION_OFF}/001", 2500, ""),
+    ("events/Trial_00/Shimmer_2F31-000/001", 336, "17 records"),
+    ("audio/Trial_00/Shimmer_2F31-000/001.WAV", 812, "150 samples"),
+    ("audio/Trial_00/Shimmer_2F31-000/001.AFP", 556, "2 CHUNK and 3 LANDMARK records"),
+)
+SD_FOLDERS_OFF = (SD_SESSION_OFF, "events/Trial_00/Shimmer_2F31-000", "audio/Trial_00/Shimmer_2F31-000", SD_TRIAL_OFF)
 # The recorded sensor's event markers and audio view (events_and_audio_view): the settings it holds
 # written, by the library's keys, in its order: Button Mode recording every press and leaving logging
 # alone, Record TTL Input on, Audio Recording the fingerprint. Then the records it sends.
@@ -80,8 +98,10 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
     off), write the sampling rate, edit the configuration (a sensor turned
     on, the gyro's range changed) and write it, read the calibrations and write one (the gyro's, its
     offset changed), start logging and stop it, update the SD configuration file, read the SD card,
-    go down to a session, download both its files (verified) and delete them and their folders, run
-    the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
+    go down to a session, download both its files (verified, the files written beside them left on
+    the card) and delete them and their folders, turn Consensys backup layout off, go down to
+    another session, download both its files with their event files, WAVs and fingerprint files
+    (eight, verified) and delete them and their folders, run the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
     module's version and the MAC address, read the clock, set it, toggle the red LED twice, measure
     the clock drift over 3 samples and save it, disconnect, connect again (bindings/CAPTURE.md,
     "Checked with no hardware"). Without ``changes``, what changes a unit is left out: the sampling
@@ -414,9 +434,13 @@ def settings_held(s: DeviceSession, settings) -> bool:
 
 async def sd_card(s: DeviceSession, folder: Path, changes: bool, step: Callable[[str, bool], None]) -> None:
     """Reads the SD card, its free space and its root; with ``changes`` (the recorded sensor's card),
-    goes down to its session, downloads both its files into SD card/, verified, and deletes them and
-    their folders (bindings/CAPTURE.md, "The SD card"). Without, a device with no SD transfer passes
-    with the library's refusal, which sends nothing."""
+    goes down to its session, downloads both its files into SD card/ under Consensys' backup layout,
+    verified, the session's two event files left on the card, and deletes them and their folders;
+    then, the layout off, goes down to a second session and downloads both its files, each followed
+    by its event file, WAV and fingerprint file, at their paths on the card, all eight verified, and
+    deletes them, the session's folders under data/, events/ and audio/, and its trial's under data/
+    (bindings/CAPTURE.md, "The SD card"). Without, a device with no SD transfer passes with the
+    library's refusal, which sends nothing."""
     card = SdCard(s)
     problem = await card.open()
     said = problem
@@ -436,8 +460,10 @@ async def sd_card(s: DeviceSession, folder: Path, changes: bool, step: Callable[
     into = folder / SD_FOLDER
     problem = await card.download(into, [child(SD_SESSION, name) for name in names])
     wrong = problem or sd_download_problem(card, into)
-    step(f"the SD card: both files downloaded under <stamp>/{SD_MAC}/, verified" + (f": {wrong}" if wrong else ""),
-         wrong is None)
+    left_on_card = card.run.companions_left if card.run is not None else None
+    step(f"the SD card: both files downloaded under <stamp>/{SD_MAC}/, verified" + (f": {wrong}" if wrong else "")
+         + f"; it left {left_on_card} file(s) written beside them on the card",
+         wrong is None and left_on_card == SD_LEFT and not card.run.refused)
 
     problem = await card.delete_verified()
     left = [e.name for e in card.entries]
@@ -445,6 +471,23 @@ async def sd_card(s: DeviceSession, folder: Path, changes: bool, step: Callable[
          + f"; {len(left)} left in {card.at}",
          problem is None and card.deleted == (*(child(SD_SESSION, name) for name in SD_FILES), SD_SESSION, SD_TRIAL)
          and card.at == "data" and len(left) == 18 and SD_TRIAL.split("/")[1] not in left)
+
+    # Consensys backup layout off: each data file followed by the files written beside it.
+    for path in (SD_TRIAL_OFF, SD_SESSION_OFF):
+        problem = problem or await card.open_folder(path)
+    names = [e.name for e in card.entries]
+    step(f"the SD card, Consensys backup layout off: down to {SD_SESSION_OFF}: " + (problem or f"{names}"),
+         problem is None and card.at == SD_SESSION_OFF and names == ["000", "001"])
+    problem = await card.download(into, [child(SD_SESSION_OFF, name) for name in names], consensys=False)
+    wrong = problem or sd_companions_problem(card, into)
+    step("the SD card: both files downloaded at their paths on the card, each followed by its event file, WAV "
+         "and fingerprint file, eight verified" + (f": {wrong}" if wrong else ""), wrong is None)
+    problem = await card.delete_verified()
+    left = [e.name for e in card.entries]
+    step(f"the SD card: deleted {', '.join(card.deleted) or 'nothing'}" + (f": {problem}" if problem else "")
+         + f"; {len(left)} left in {card.at}",
+         problem is None and card.deleted == (*(path for path, _, _ in SD_COMPANIONS), *SD_FOLDERS_OFF)
+         and card.at == "data" and len(left) == 17 and SD_TRIAL_OFF.split("/")[1] not in left)
     await eventually(5, lambda: s.idle)
 
 
@@ -476,6 +519,43 @@ def sd_download_problem(card: SdCard, into: Path) -> Optional[str]:
             if unverified(path, len(whole)) is None:
                 return f"a file {probe} verified"
     return None
+
+
+def sd_companions_problem(card: SdCard, into: Path) -> Optional[str]:
+    """What is wrong with the recorded second session's download without Consensys' backup layout;
+    None if nothing. The eight files in their order, each at its path on the card with the size the
+    card holds, and verified; and in each, what the library reads: a data file read by SdDataFile
+    (its verification), an event file its header and 17 records, the WAVs 100 and 150 samples, each
+    fingerprint file 2 CHUNK and 3 LANDMARK records."""
+    r = card.run
+    if r is None:
+        return "no download"
+    files = [(f.path, f.size) for f in r.files]
+    if r.consensys or files != [(path, size) for path, size, _ in SD_COMPANIONS]:
+        return f"the files {files}"
+    if r.verified != tuple(path for path, _, _ in SD_COMPANIONS):
+        return f"verified {list(r.verified)}, not verified {r.unverified}"
+    for path, size, holds in SD_COMPANIONS:
+        try:
+            held = (into / path).stat().st_size
+            kind = companion_file(path)
+            read = what_it_holds(kind, read_path(kind, into / path)) if kind is not None else ""
+        except (OSError, ValueError) as e:
+            return f"{path}: {e}"
+        if held != size or read != holds:
+            return f"{path}: {held} bytes, {read or 'a data file'}"
+    return None
+
+
+def what_it_holds(kind: str, r) -> str:
+    """What the library read in a file written beside a data file: an event file's records, a WAV's
+    samples, a fingerprint file's CHUNK and LANDMARK records."""
+    if kind == EVENT_FILE:
+        return f"{len(r.records)} records"
+    if kind == WAV:
+        return f"{int(r.header.get('samples', -1))} samples"
+    chunks, landmarks = (sum(1 for x in r.records if x["kind"] == k) for k in ("CHUNK", "LANDMARK"))
+    return f"{chunks} CHUNK and {landmarks} LANDMARK records" if kind == FINGERPRINT_FILE else ""
 
 
 def csv_problem(path: Path, rows: int, s: DeviceSession) -> Optional[str]:

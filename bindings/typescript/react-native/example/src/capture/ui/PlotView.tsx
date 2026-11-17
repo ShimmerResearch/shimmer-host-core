@@ -1,7 +1,8 @@
 /**
  * The plot (bindings/CAPTURE.md): the chosen device's channels in panels by the start of their
- * names, over a window of 5, 10 or 30 s, calibrated or raw, and Clear; then the Reception chart, a
- * point a second for each device, for up to ten minutes.
+ * names, over a window of 5, 10 or 30 s, calibrated or raw, with its event markers across every
+ * panel, and Clear; then the Reception chart, a point a second for each device, for up to ten
+ * minutes.
  */
 
 import { useState } from 'react';
@@ -9,6 +10,7 @@ import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Line, Polyline, Text as SvgText } from 'react-native-svg';
 
 import { Format, type Channel } from '@shimmerresearch/logandstream';
+import { markerLabels, type MarkerInput, type PlotMarker } from '@shimmerresearch/logandstream/capture';
 
 import type { Device } from '../device';
 import { formatted, percent, pointRate, type ReceptionPoint } from '../figures';
@@ -27,6 +29,8 @@ const CSV_ONLY = new Set(['GSR_Skin_Resistance', 'GSR_Range']);
 const NOT_A_TRACE = /^(System_Timestamp\w*|Event_Marker|Batt_Percentage)$/;
 
 const UNITS: Record<string, string> = { 'Degrees Celsius': '°C', 'm/(s^2)': 'm/s²' };
+/** An event marker's colour, by its input: the button, the TTL input, neither. */
+const MARKER_COLOURS: Record<MarkerInput, string> = { button: TRACE_COLOURS[0]!, ttl: TRACE_COLOURS[1]!, none: TRACE_COLOURS[2]! };
 const unitText = (u: string): string => (u === 'no_units' ? '' : (UNITS[u] ?? u));
 
 interface Trace {
@@ -65,6 +69,9 @@ function Chart(props: {
   xMax: number;
   xLabel: (x: number) => string;
   t: Theme;
+  /** The event markers on the time axis, in order along it: each a dashed line in its input's
+   * colour, its words beside it where they do not sit on the label before. */
+  markers?: readonly PlotMarker[];
 }) {
   const { width, height, t } = props;
   const all = props.series.flatMap((s) => s.points.map((p) => p.y)).filter(Number.isFinite);
@@ -79,6 +86,9 @@ function Chart(props: {
   const sy = (y: number): number => plotH - ((y - lo) / (hi - lo)) * plotH;
   const yTicks = [lo + pad, (lo + hi) / 2, hi - pad];
   const xTicks = [props.xMin, (props.xMin + props.xMax) / 2, props.xMax];
+  const markers = (props.markers ?? []).filter((m) => m.x >= props.xMin && m.x <= props.xMax);
+  const markerPx = markers.map((m) => sx(m.x));
+  const labelled = markerLabels(markerPx);
   return (
     <Svg width={width} height={height}>
       {yTicks.map((y, i) => (
@@ -103,6 +113,16 @@ function Chart(props: {
           strokeWidth={1.5}
         />
       ))}
+      {markers.map((m, i) => (
+        <Line key={`m${i}`} x1={markerPx[i]} x2={markerPx[i]} y1={0} y2={plotH} stroke={MARKER_COLOURS[m.input]} strokeWidth={1} strokeDasharray="4,3" />
+      ))}
+      {markers.map((m, i) =>
+        labelled[i] ? (
+          <SvgText key={`l${i}`} x={markerPx[i]! + 3} y={10} fontSize={10} fill={t.text}>
+            {m.label}
+          </SvgText>
+        ) : null,
+      )}
     </Svg>
   );
 }
@@ -147,7 +167,7 @@ export function PlotView(props: { device: Device | null; devices: readonly Devic
             ]}
             onChange={(v) => setCalibrated(v === 'cal')}
           />
-          <Button title="Clear" kind="plain" onPress={() => d?.ring.clear()} disabled={!d} />
+          <Button title="Clear" kind="plain" onPress={() => d?.clearPlot()} disabled={!d} />
         </Buttons>
         {!d ? <Muted>Connect a device and start its stream to plot it.</Muted> : null}
         {d && d.overUsb ? <Muted>Not over USB: the dock protocol cannot stream.</Muted> : null}
@@ -168,6 +188,7 @@ export function PlotView(props: { device: Device | null; devices: readonly Devic
                     xMin={last - windowSec}
                     xMax={last}
                     xLabel={(x) => `${(x - last).toFixed(x === last ? 0 : 1)} s`}
+                    markers={d?.markers.plot.list}
                     series={traces.map((tr, i) => ({
                       colour: TRACE_COLOURS[i % TRACE_COLOURS.length]!,
                       points: samples.map((s) => ({ x: s.time, y: s.values[tr.index]! })),

@@ -14,14 +14,67 @@ namespace ShimmerCapture
     public static class CaptureCheck
     {
         /// <summary>
+        /// The recorded sensor's session downloaded without Consensys' backup layout, in order
+        /// (bindings/CAPTURE.md, sd_card_companions): each data file, then its event file, its WAV and its
+        /// fingerprint file.
+        /// </summary>
+        public static readonly IReadOnlyList<string> SessionWithCompanions = new[]
+        {
+            "data/Trial_00/Shimmer_2F31-000/000", "events/Trial_00/Shimmer_2F31-000/000",
+            "audio/Trial_00/Shimmer_2F31-000/000.WAV", "audio/Trial_00/Shimmer_2F31-000/000.AFP",
+            "data/Trial_00/Shimmer_2F31-000/001", "events/Trial_00/Shimmer_2F31-000/001",
+            "audio/Trial_00/Shimmer_2F31-000/001.WAV", "audio/Trial_00/Shimmer_2F31-000/001.AFP",
+        };
+
+        /// <summary>What <see cref="Read"/> finds in each of <see cref="SessionWithCompanions"/>, downloaded.</summary>
+        public static readonly IReadOnlyList<string> SessionWithCompanionsRead = new[]
+        {
+            "3000 bytes, a logged file", "336 bytes, the header and 17 records", "712 bytes, 100 samples", "556 bytes, 2 CHUNK and 3 LANDMARK records",
+            "2500 bytes, a logged file", "336 bytes, the header and 17 records", "812 bytes, 150 samples", "556 bytes, 2 CHUNK and 3 LANDMARK records",
+        };
+
+        /// <summary>
+        /// A file downloaded from the card, read by the library as its path says: a logged file under
+        /// data/ by <see cref="SdDataFile"/>; a file written beside one by its kind's parser, with its
+        /// records, its samples, or its CHUNK and LANDMARK records. Its size and what was read, or why not.
+        /// </summary>
+        public static string Read(string file)
+        {
+            if (!File.Exists(file)) return "not there";
+            var data = File.ReadAllBytes(file);
+            var size = $"{data.Length} bytes";
+            var parts = file.Replace(Path.DirectorySeparatorChar, '/').Split('/');
+            var root = Array.FindLastIndex(parts, p => p == "data" || p == "events" || p == "audio");
+            if (root < 0 || parts[root] == "data") return SdCard.Unverified(file, data.Length) is { } why ? $"{size}, {why}" : $"{size}, a logged file";
+            var kind = OpenedFile.KindOf(file);
+            try
+            {
+                var r = OpenedFile.Parse(kind, data);
+                return kind switch
+                {
+                    CompanionFile.Wav => $"{size}, {Files.CsvNumber(r.Header.Number("samples"))} samples",
+                    CompanionFile.Fingerprint =>
+                        $"{size}, {r.Records.Count(x => x["kind"] as string == "CHUNK")} CHUNK and {r.Records.Count(x => x["kind"] as string == "LANDMARK")} LANDMARK records",
+                    _ => $"{size}, the header and {r.Records.Count} records",
+                };
+            }
+            catch (ShimmerRefusedException e)
+            {
+                return $"{size}, {e.Message}";
+            }
+        }
+
+        /// <summary>
         /// Connect and handshake, read the battery and the status, start, record and check the CSV, stop,
         /// run the event markers and audio view as the recorded sensor holds it (the probes, the three
         /// settings written, the markers on, the records listed, both statuses read, the markers off),
         /// write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
         /// and write it, read the calibrations and write one, start and stop logging and update the SD
         /// configuration file, read the names, write, preview and restore them and arm the reboot on
-        /// disconnect, read the SD card, go down to a session, download its files and delete them, run the
-        /// data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
+        /// disconnect, read the SD card, go down to a session, download its files (the files written
+        /// beside them left on the card, and counted) and delete them, then with Consensys backup layout
+        /// off another session, its files each followed by the files written beside it, all verified and
+        /// deleted with their folders, run the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
         /// module's version, the MAC and the clock, set the clock, toggle the red LED twice, measure the
         /// clock drift and save it, update the Bluetooth module (the recorded sensor only), disconnect,
         /// connect again.
@@ -262,12 +315,39 @@ namespace ShimmerCapture
                     var p = Path.Combine(into, stamp, "e747aa7d2f31", session.Replace('/', Path.DirectorySeparatorChar), n);
                     return File.Exists(p) ? new FileInfo(p).Length : 0;
                 }).ToList();
-                Step($"SD card: downloaded under <stamp>/<MAC>/, {run?.Verified.Count ?? 0} verified" + (downloaded == null ? "" : $": {downloaded}"),
-                    downloaded == null && run?.Verified.Count == 2 && sizes.SequenceEqual(new long[] { 3000, 2500 }));
+                // With Consensys backup layout, the session's 2 event files stay on the card, and it has no audio.
+                Step($"SD card: downloaded under <stamp>/<MAC>/, {run?.Verified.Count ?? 0} verified, {run?.CompanionsLeft ?? 0} file(s) written beside them left on the card" +
+                        (downloaded == null ? "" : $": {downloaded}"),
+                    downloaded == null && run?.Verified.Count == 2 && sizes.SequenceEqual(new long[] { 3000, 2500 }) && run.CompanionsLeft == 2);
                 var deleted = await card.DeleteVerifiedAsync().ConfigureAwait(false);
                 var left = card.Entries.Select(e => e.Name).ToList();
                 Step("SD card: the verified deleted, and their folders" + (deleted == null ? "" : $": {deleted}"),
                     deleted == null && card.At == "data" && left.Count == 18 && !left.Contains("DefaultTrial_1790927000"));
+
+                // Without the layout: a session downloaded to its path on the card, each data file with
+                // its event file, WAV and fingerprint file, each verified; all deleted, and their folders
+                // under data/, events/ and audio/.
+                const string companions = "data/Trial_00/Shimmer_2F31-000";
+                card.Consensys = false;
+                problem = null;
+                foreach (var path in new[] { "data/Trial_00", companions })
+                    if (problem == null) problem = await card.OpenFolderAsync(path).ConfigureAwait(false);
+                entries = card.Entries.Select(e => e.Name).ToList();
+                Step($"SD card: Consensys backup layout off, down to {companions}{(problem == null ? "" : $": {problem}")}, [{string.Join(", ", entries)}]",
+                    problem == null && entries.SequenceEqual(new[] { "000", "001" }));
+                foreach (var name in entries) card.Selected.Add(SdCard.Child(companions, name));
+                downloaded = await card.DownloadAsync(into).ConfigureAwait(false);
+                run = card.Run;
+                var files = run?.Files.Select(x => x.Path).ToList() ?? new List<string>();
+                var contents = files.Select(p => Read(Path.Combine(into, p.Replace('/', Path.DirectorySeparatorChar)))).ToList();
+                Step($"SD card: downloaded with the files written beside them, {run?.Verified.Count ?? 0} verified: [{string.Join(", ", contents)}]" +
+                        (downloaded == null ? "" : $": {downloaded}"),
+                    downloaded == null && run?.Verified.Count == 8 && files.SequenceEqual(SessionWithCompanions) && contents.SequenceEqual(SessionWithCompanionsRead));
+                deleted = await card.DeleteVerifiedAsync().ConfigureAwait(false);
+                left = card.Entries.Select(e => e.Name).ToList();
+                Step("SD card: the eight deleted, and their folders under data/, events/ and audio/" + (deleted == null ? "" : $": {deleted}"),
+                    deleted == null && card.At == "data" && left.Count == 17 && !left.Contains("Trial_00"));
+                card.Consensys = true;
             }
 
             var tested = await device.DataRateTestAsync(5).ConfigureAwait(false);

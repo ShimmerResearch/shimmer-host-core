@@ -64,10 +64,15 @@ namespace ShimmerCapture
         private readonly object _gate = new object();
         private readonly DeviceFigures _f = new DeviceFigures();
         private readonly EventMarkers _markers = new EventMarkers();
+        /// <summary>The event markers on the plot, in time order: at most <see cref="Plot.MarkerLimit"/>.</summary>
+        private readonly List<PlotMarker> _plotMarkers = new List<PlotMarker>();
+        /// <summary>The latest sample of this stream: its raw Timestamp and where it is on the plot; null before the first.</summary>
+        private (long Ticks, double Time)? _latest;
+        private OpenedFile? _opened;
         private ShimmerSession? _session;
         private ReceptionStats _stats = new ReceptionStats();
         private IReadOnlyList<Channel> _channels = Array.Empty<Channel>();
-        private (int? Timestamp, int? Arrival, int? Prr, int? Battery) _index;
+        private (int? Timestamp, int? Arrival, int? Prr, int? Battery, int? Ticks) _index;
         private SampleRing _ring = new SampleRing(1);
         private Recording? _recording;
         private (long Bytes, long ElapsedMs)? _steadyFrom;
@@ -203,6 +208,8 @@ namespace ShimmerCapture
             {
                 _stats = new ReceptionStats(_f.RateHz, Now());
                 _ring.Clear();
+                _plotMarkers.Clear();
+                _latest = null;
             }
             return Run("start", s => s.StartStreamingAsync());
         }
@@ -371,6 +378,65 @@ namespace ShimmerCapture
 
         /// <summary>Empties the list of event markers, and the count of records the link lost.</summary>
         public void ClearMarkers() { lock (_gate) _markers.Clear(); }
+
+        /// <summary>The event file the list shows, by its name; null for the live records.</summary>
+        public string? MarkersFile() { lock (_gate) return _markers.File; }
+
+        /// <summary>
+        /// Saves every event marker in the list since it was last emptied as CSV in <paramref name="folder"/>,
+        /// named for the list's source and the time in UTC; its path.
+        /// </summary>
+        public string SaveMarkers(string folder, DateTimeOffset? at = null)
+        {
+            string csv, name;
+            int rows;
+            lock (_gate)
+            {
+                if (_markers.All.Count == 0) throw new InvalidOperationException("no event markers listed");
+                csv = _markers.Csv();
+                rows = _markers.All.Count;
+                name = Files.EventsCsvName(_markers.Source, at ?? DateTimeOffset.UtcNow);
+            }
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, name);
+            File.WriteAllText(path, csv);
+            Say(LogLevel.Info, $"saved {rows} event marker(s) to {name}");
+            return path;
+        }
+
+        /// <summary>
+        /// Opens a file from this host, read by the library by its kind (bindings/CAPTURE.md): an event
+        /// file's records replace the list of event markers; a WAV's or a fingerprint file's header is
+        /// shown. A file the library refuses leaves the list as it was.
+        /// </summary>
+        public OpenedFile OpenFile(string path)
+        {
+            var opened = OpenedFile.Read(path);
+            lock (_gate)
+            {
+                _opened = opened;
+                if (opened.Records != null && opened.Kind == CompanionFile.Events) _markers.Load(opened.Name, opened.Records);
+            }
+            Say(opened.Records == null ? LogLevel.Warning : LogLevel.Info,
+                opened.Records == null ? $"{opened.Name} not read: {opened.Refusal}" :
+                opened.Kind == CompanionFile.Events ? $"event file {opened.Name}: {opened.Records.Records.Count} records listed" : $"read {opened.Name}");
+            return opened;
+        }
+
+        /// <summary>The file last opened from this host; null before one.</summary>
+        public OpenedFile? Opened() { lock (_gate) return _opened; }
+
+        /// <summary>The event markers on the plot within its last <paramref name="seconds"/>, x seconds from the window's start, as <see cref="PlotData"/> has it.</summary>
+        public IReadOnlyList<PlotMarker> PlotMarkers(double seconds)
+        {
+            lock (_gate)
+            {
+                var samples = _ring.Recent(seconds, 1);
+                if (samples.Count == 0) return Array.Empty<PlotMarker>();
+                var t0 = samples[0].Time;
+                return _plotMarkers.Where(m => m.Time >= t0 && m.Time - t0 <= seconds).Select(m => m with { Time = m.Time - t0 }).ToList();
+            }
+        }
 
         /// <summary>Reads the device's clock every <paramref name="seconds"/> while it is READY and nothing else runs, and fits its drift; a new measurement each time.</summary>
         public void StartDrift(double seconds)
@@ -551,9 +617,14 @@ namespace ShimmerCapture
             }
         }
 
+        /// <summary>Empties the plot: its samples and its event markers.</summary>
         public void ClearPlot()
         {
-            lock (_gate) _ring.Clear();
+            lock (_gate)
+            {
+                _ring.Clear();
+                _plotMarkers.Clear();
+            }
         }
 
         /// <summary>Logs a line as this device's: for what the window does with it (the SD card's files, the names).</summary>
@@ -681,7 +752,8 @@ namespace ShimmerCapture
                         _f.RateHz = s.SamplingRate;
                         _channels = s.Channels;
                         int? Calibrated(string name) { try { return s.ChannelIndex(name); } catch (KeyNotFoundException) { return null; } }
-                        _index = (Calibrated("Timestamp"), Calibrated("System_Timestamp"), Calibrated("Packet_Reception_Rate_Trial"), Calibrated("Batt_Percentage"));
+                        _index = (Calibrated("Timestamp"), Calibrated("System_Timestamp"), Calibrated("Packet_Reception_Rate_Trial"), Calibrated("Batt_Percentage"),
+                            Files.RecordingColumns(_channels).Ticks);
                         _ring = new SampleRing((int)Math.Min(65536, (double.IsNaN(_f.RateHz) ? 128 : _f.RateHz) * 31));
                         _f.MacAddress = s.MacAddress;
                         logs.Add((LogLevel.Info, e.Message ?? ""));
@@ -697,7 +769,10 @@ namespace ShimmerCapture
                         // Plotted on the device's own clock, which is monotonic; arrival times step back
                         // within a chunk of the link.
                         var deviceMs = Value(_index.Timestamp);
-                        _ring.Append(double.IsNaN(deviceMs) ? Now() : deviceMs / 1000, v);
+                        var time = double.IsNaN(deviceMs) ? Now() : deviceMs / 1000;
+                        _ring.Append(time, v);
+                        var ticks = Value(_index.Ticks);
+                        if (!double.IsNaN(ticks)) _latest = ((long)ticks, time);
                         break;
                     }
                     case EventType.Error:
@@ -819,9 +894,22 @@ namespace ShimmerCapture
                         break;
                     }
                     case EventType.EventRecord:
+                    {
                         // Listed in the view, not logged: a TTL input can send many.
-                        _markers.Add(e.EventRecord!);
+                        var r = e.EventRecord!;
+                        _markers.Add(r);
+                        // On the plot, an edge or a loss of edges while streaming, placed by its distance
+                        // from the latest sample; none before the stream's first sample.
+                        if (_f.Streaming && _latest is { } latest && Plot.Drawn(r.Kind))
+                        {
+                            var at = Plot.MarkerSeconds(r.Ticks, latest.Ticks, latest.Time);
+                            var i = _plotMarkers.Count;
+                            while (i > 0 && _plotMarkers[i - 1].Time > at) i--;
+                            _plotMarkers.Insert(i, new PlotMarker(at, r.Description, r.Channel));
+                            if (_plotMarkers.Count > Plot.MarkerLimit) _plotMarkers.RemoveRange(0, _plotMarkers.Count - Plot.MarkerLimit);
+                        }
                         break;
+                    }
                     case EventType.EventChannelStatus:
                         _f.EventStatus = e.EventChannelStatus!.Summary;
                         logs.Add((LogLevel.Info, $"event status: {e.EventChannelStatus.Summary}"));

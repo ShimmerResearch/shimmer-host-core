@@ -91,6 +91,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	 * names and units (bindings/CAPTURE.md's panels).
 	 */
 	private volatile int[] mPlotColumns = new int[0];
+	/** The calibrated Timestamp's column: each sample's place on the plot's time axis; -1 if none. */
+	private volatile int mTimeColumn = -1;
 	private List<int[]> mPanelColumns = new ArrayList<int[]>();
 	private List<String[]> mPanelNames = new ArrayList<String[]>();
 	private List<String> mPanelUnits = new ArrayList<String>();
@@ -124,6 +126,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private SdCardView mSdCard;
 	private EventsView mEvents;
 	private static final int CHOOSE_IMAGE = 2;
+	/** The event markers and audio view's Open a file. */
+	static final int OPEN_EVENT_OR_AUDIO_FILE = 3;
 	private volatile byte[] mImage;
 	private volatile String mImageName;
 	private TextView mModuleText;
@@ -467,8 +471,14 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 			for (int k = 0; k < columns.length; k++) {
 				sample[k] = columns[k] < values.length ? values[columns[k]] : 0;
 			}
-			mPlot.add(sample);
+			int time = mTimeColumn;
+			mPlot.add(sample, time >= 0 && time < values.length ? values[time] : Double.NaN);
 		}
+	}
+
+	@Override
+	public void onMarker(double timeMs, String label, int channel) {
+		mPlot.mark(timeMs, label, channel);
 	}
 
 	/** What the app did, in the event log. Any thread. */
@@ -611,7 +621,14 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
-		if (requestCode != CHOOSE_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) {
+		if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+			return;
+		}
+		if (requestCode == OPEN_EVENT_OR_AUDIO_FILE) {
+			mEvents.opened(data.getData());
+			return;
+		}
+		if (requestCode != CHOOSE_IMAGE) {
 			return;
 		}
 		android.net.Uri uri = data.getData();
@@ -677,16 +694,21 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		for (int p = 0; p < Panels.ALL.length; p++) {
 			byPanel.add(new ArrayList<Integer>());
 		}
+		int time = -1;
 		for (int i = 0; i < channels.size(); i++) {
 			Channel c = channels.get(i);
 			if (c.format == Channel.Format.RAW) {
 				continue;
+			}
+			if (time < 0 && c.name.equals("Timestamp")) {
+				time = i;
 			}
 			String panel = Panels.of(c.name);
 			if (panel != null) {
 				byPanel.get(Arrays.asList(Panels.ALL).indexOf(panel)).add(i);
 			}
 		}
+		mTimeColumn = time;
 		List<String> menuItems = new ArrayList<String>();
 		mPanelColumns = new ArrayList<int[]>();
 		mPanelNames = new ArrayList<String[]>();

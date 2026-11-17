@@ -45,7 +45,7 @@ final class RecordedSensor implements CaptureLink {
 			"config_sampling_rate_written", "data_rate_test",
 			"factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
 			"bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
-			"calibration_written", "sd_card_browsed", "names_view"));
+			"calibration_written", "sd_card_browsed", "sd_card_companions", "names_view"));
 
 	/** The name the device list shows it by. */
 	static final String NAME = "Shimmer3R-2F31 (recorded)";

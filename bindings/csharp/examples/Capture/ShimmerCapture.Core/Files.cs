@@ -1,7 +1,8 @@
 // A recording, as shimmer-capture-web writes it (bindings/CAPTURE.md), the same in every app: a CSV
 // file per device and recording, named for the platform, the MAC and the local time; a row of names
 // (HostTime_ms, TIMESTAMP, then every channel the library decodes, each _CAL or _RAW, in its order),
-// a row of units, then a row per sample; RFC 4180 cells, CRLF. And the app's other files' names.
+// a row of units, then a row per sample; RFC 4180 cells, CRLF. The event markers' list as CSV, as
+// shimmer-capture-web writes it too. And the app's other files' names.
 
 using System;
 using System.Collections.Generic;
@@ -73,6 +74,49 @@ namespace ShimmerCapture
         {
             var safe = new string(device.Select(c => c < 128 && (char.IsLetterOrDigit(c) || c == '-' || c == '_') ? c : '_').ToArray());
             return $"{prefix}-{safe}-{started.UtcDateTime.ToString("yyyy-MM-dd'T'HH-mm-ss", CultureInfo.InvariantCulture)}.{extension}";
+        }
+
+        /// <summary>The event markers' CSV: its row of names.</summary>
+        public const string EventsCsvHeader = "source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped";
+
+        /// <summary>
+        /// <c>events_live_2026-11-16T09-30-00-125Z.csv</c>: the source (<c>live</c> or <c>file</c>) and
+        /// when it was saved, in UTC, as ISO 8601 with <c>:</c> and <c>.</c> made <c>-</c>.
+        /// </summary>
+        public static string EventsCsvName(string source, DateTimeOffset saved) =>
+            $"events_{source}_{saved.UtcDateTime.ToString("yyyy-MM-dd'T'HH-mm-ss-fff", CultureInfo.InvariantCulture)}Z.csv";
+
+        /// <summary>An event record's time in milliseconds since the Unix epoch: its ticks and an event file's rtc_offset_ticks (0 live), at 32768 a second.</summary>
+        public static double EventUnixMs(long ticks, long offsetTicks) => (ticks + offsetTicks) / 32.768;
+
+        /// <summary>A time in milliseconds since the Unix epoch in UTC, as ISO 8601 with whole milliseconds (<c>2026-11-16T09:30:00.125Z</c>), as JavaScript writes a date.</summary>
+        public static string EventTimeUtc(double unixMs) =>
+            DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Truncate(unixMs)).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// An event record's row of the event markers' CSV: the source, sequence number, type, the
+        /// library's words, the channel (empty for none), the button held and the TTL input high (1 or
+        /// 0), the flags in hex, the ticks, the time since the Unix epoch in milliseconds to three
+        /// decimals and in UTC, and the edges dropped.
+        /// </summary>
+        public static string EventsCsvRow(string source, EventRecord r, long offsetTicks)
+        {
+            var unixMs = EventUnixMs(r.Ticks, offsetTicks);
+            return string.Join(",", new[]
+            {
+                source,
+                r.Sequence.ToString(CultureInfo.InvariantCulture),
+                r.Kind.ToString(CultureInfo.InvariantCulture),
+                r.Description,
+                r.Channel == EventRecord.ChannelNone ? "" : r.Channel.ToString(CultureInfo.InvariantCulture),
+                r.ButtonHeld ? "1" : "0",
+                r.TtlHigh ? "1" : "0",
+                "0x" + r.Flags.ToString("x2", CultureInfo.InvariantCulture),
+                r.Ticks.ToString(CultureInfo.InvariantCulture),
+                unixMs.ToString("F3", CultureInfo.InvariantCulture),
+                EventTimeUtc(unixMs),
+                r.Dropped.ToString(CultureInfo.InvariantCulture),
+            }.Select(CsvCell));
         }
 
         /// <summary>The columns: the raw device timestamp leads as TIMESTAMP, then every other channel once per format.</summary>

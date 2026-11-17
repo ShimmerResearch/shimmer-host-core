@@ -110,12 +110,16 @@ public final class RecordedSensor: Link, @unchecked Sendable {
     /// The view's trace holds the configuration read twice, as the handshake read it and as it read
     /// back after the view's write, so every configuration read after the handshake's is answered
     /// with bytes 232 and 233 as the view writes them (0x25 and 0x01).
+    ///
+    /// After the SD card's, the same card with the files the firmware writes beside a data file
+    /// (`sd_card_companions`): the companion folders of its session listed, and a second session
+    /// downloaded with its event files, WAVs and fingerprint files, then deleted.
     public static let traces = [
         "events_and_audio_view",
         "if820_shimmer3r_v1_01_022", "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
         "factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
         "bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
-        "calibration_written", "sd_card_browsed", "names_view",
+        "calibration_written", "sd_card_browsed", "sd_card_companions", "names_view",
     ]
 
     /// The recorded sensor every Capture app offers (bindings/CAPTURE.md).

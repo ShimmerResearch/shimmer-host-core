@@ -496,8 +496,12 @@
             <span id="markersCount">no records</span>
             <span id="markersLost">0 lost on the link</span>
             <button id="btnMarkersClear" type="button">Clear</button>
+            <button id="btnMarkersCsv" type="button" disabled>Save as CSV</button>
+            <button id="btnMarkersOpen" type="button" disabled>Open a file…</button>
+            <input id="markersFileInput" type="file" hidden />
           </div>
           <div class="markers" id="markersList"><div class="muted">Turn the event markers on to list them.</div></div>
+          <div class="markers" id="markersFile" hidden></div>
           <div class="row" style="margin-top: 8px">
             <button id="btnEventStatus" type="button" data-requires="idle">Read event status</button>
             <span id="eventStatus" class="muted">not read</span>
@@ -516,9 +520,14 @@
             doing, the inputs' state first, until they are turned off or the link drops; they are
             off when it connects. Each is listed, the newest first, the last 200: its sequence
             number, its time on the sensor's clock in seconds, and what it is. A gap in the
-            sequence numbers is records the link lost; Clear empties the list and that count. The
-            markers and each status are offered only where the firmware has what they need. Over
-            Bluetooth only.
+            sequence numbers is records the link lost; Clear empties the list and that count. While
+            the sensor streams, each press, TTL edge and loss of edges is also drawn on the plot, at
+            its time on the sensor's clock. Save as CSV writes every record since the list was
+            cleared. Open a file… reads an event file, a WAV or a fingerprint file copied off the
+            card or downloaded with its session (by its extension: .WAV, .AFP, anything else an
+            event file) and shows its header; an event file's records take the list's place until a
+            live record arrives. The markers and each status are offered only where the firmware has
+            what they need. Over Bluetooth only, but for opening a file.
           </div>
         </div>
       </section>
@@ -648,7 +657,12 @@
             From Backup Directory" takes; without it, as the card lays them out. Abort stops the
             download; Resume carries on where it stopped, into the same folder. A file downloaded
             whole, its size the card's, and read by the library as a logged file is verified, and
-            only verified files can be deleted from the card; folders left empty go with them.
+            only verified files can be deleted from the card; folders left empty go with them. Where
+            the sensor has the event markers or records audio, the event files, WAVs and
+            fingerprint files written beside each data file (under <span class="mono">events/</span>
+            and <span class="mono">audio/</span>) go with it without the Consensys backup layout,
+            each verified and deleted with it; with the layout they stay on the card, and the page
+            says how many.
           </div>
         </div>
       </section>

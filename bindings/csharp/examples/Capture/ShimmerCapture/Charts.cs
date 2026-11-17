@@ -1,5 +1,5 @@
-// The plot (the chosen device's channels, in panels by name, over a window) and the Reception chart
-// (a point a second for each device), drawn directly.
+// The plot (the chosen device's channels, in panels by name, over a window, with its event markers)
+// and the Reception chart (a point a second for each device), drawn directly.
 
 using System;
 using System.Collections.Generic;
@@ -8,6 +8,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using ShimmerResearch.LogAndStream;
 
 namespace ShimmerCapture
 {
@@ -26,6 +27,9 @@ namespace ShimmerCapture
             new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), size, brush);
 
         public static readonly IBrush Grid = new SolidColorBrush(Color.FromArgb(0x30, 0x80, 0x80, 0x80));
+
+        /// <summary>An event marker's colour, by its input: the button, the TTL input, or none.</summary>
+        public static IBrush Marker(int channel) => Brush(channel == EventRecord.ChannelButton ? 0 : channel == EventRecord.ChannelTtl ? 1 : 2);
         public static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88));
     }
 
@@ -33,6 +37,8 @@ namespace ShimmerCapture
     internal sealed class PlotControl : Control
     {
         public IReadOnlyList<PanelData> Panels { get; set; } = Array.Empty<PanelData>();
+        /// <summary>The event markers over the window, x as the panels' lines have it.</summary>
+        public IReadOnlyList<PlotMarker> Markers { get; set; } = Array.Empty<PlotMarker>();
         public double WindowSeconds { get; set; } = 10;
         public string Empty { get; set; } = "Start a stream to plot it.";
 
@@ -88,6 +94,26 @@ namespace ShimmerCapture
                     }
                 }
                 g.DrawGeometry(null, new Pen(Palette.Brush(i), 1.2), geometry);
+            }
+            DrawMarkers(g, r);
+        }
+
+        /// <summary>
+        /// Each event marker as a dashed vertical line in its input's colour, with the library's words for
+        /// it at the top, but where that would sit on the label before it.
+        /// </summary>
+        private void DrawMarkers(DrawingContext g, Rect r)
+        {
+            var xs = Markers.Select(m => r.Left + Math.Min(1, m.Time / WindowSeconds) * r.Width).ToList();
+            var labelled = Plot.Labelled(xs);
+            using (g.PushClip(r))
+            {
+                for (var i = 0; i < Markers.Count; i++)
+                {
+                    var brush = Palette.Marker(Markers[i].Channel);
+                    g.DrawLine(new Pen(brush, 1, new DashStyle(new double[] { 4, 3 }, 0)), new Point(xs[i], r.Top), new Point(xs[i], r.Bottom));
+                    if (labelled[i]) g.DrawText(Palette.Text(Markers[i].Label, 10, Palette.Ink), new Point(xs[i] + 3, r.Top + 2));
+                }
             }
         }
 

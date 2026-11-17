@@ -338,6 +338,304 @@ namespace ShimmerCapture.Tests
             Assert.Equal(new[] { "yes", "no", "not asked yet" }, new bool?[] { true, false, null }.Select(Text.Asked));
             Assert.Equal(new[] { "yes", "no", "-" }, new bool?[] { true, false, null }.Select(Text.Flag));
         }
+
+        [Fact]
+        public void AMarkerIsPlacedByItsDistanceFromTheLatestSample()
+        {
+            // bindings/CAPTURE.md's table: a record's ticks, the latest sample's raw Timestamp, where it
+            // is drawn with that sample at 12.5 s.
+            var cases = new (long Ticks, long Timestamp, double Seconds)[]
+            {
+                (1000000, 967232, 13.5),
+                (83616, 100000, 12.0),
+                (16777472, 16776960, 12.515625), // the timestamp wrapped since
+                (16776960, 256, 12.484375), // before the wrap
+                (1250999896491, 6782174, 12.600006103515625), // 0x0123456789AB
+                (8388608, 0, -243.5), // half the 24 bits away
+            };
+            foreach (var (ticks, timestamp, seconds) in cases)
+                Assert.True(Plot.MarkerSeconds(ticks, timestamp, 12.5) == seconds, $"{ticks} against {timestamp}: {Plot.MarkerSeconds(ticks, timestamp, 12.5)}, not {seconds}");
+
+            // Edges and losses of edges are drawn; the inputs' state and heartbeats are only listed.
+            Assert.Equal(new[] { true, false, false, true }, new[] { 1, 2, 3, 4 }.Select(Plot.Drawn));
+            // A label closer than 40 pixels to the last one drawn is left out; its line is drawn.
+            Assert.Equal(new[] { true, false, true, false, true }, Plot.Labelled(new[] { 0.0, 39, 40, 79, 81 }));
+        }
+
+        [Fact]
+        public void AMarkersTimeIsItsTicksAndTheFilesOffset()
+        {
+            // bindings/CAPTURE.md's table: unix_ms and time_utc of a live record and of a file's.
+            var cases = new (long Ticks, long Offset, string UnixMs, string TimeUtc)[]
+            {
+                (58812707639296, 0, "1794821400125.000", "2026-11-16T09:30:00.125Z"),
+                (58812707639297, 0, "1794821400125.031", "2026-11-16T09:30:00.125Z"),
+                (58812707639296, -117964800, "1794817800125.000", "2026-11-16T08:30:00.125Z"),
+            };
+            foreach (var (ticks, offset, unixMs, timeUtc) in cases)
+            {
+                var cells = Files.EventsCsvRow("live", new EventRecord(1, 0, 0, ticks, 0, 1, 0, "Button pressed"), offset).Split(',');
+                Assert.Equal((unixMs, timeUtc), (cells[9], cells[10]));
+            }
+        }
+
+        [Fact]
+        public void TheMarkersAreSavedAsCsvAsShimmerCaptureWebSavesThem()
+        {
+            // Named for the source and the time in UTC, : and . made -.
+            var at = new DateTimeOffset(2026, 11, 16, 17, 30, 0, 125, TimeSpan.FromHours(8));
+            Assert.Equal("events_live_2026-11-16T09-30-00-125Z.csv", Files.EventsCsvName("live", at));
+            Assert.Equal("events_file_2026-11-16T09-30-00-125Z.csv", Files.EventsCsvName("file", at));
+
+            // Every record since the list was emptied, the oldest first, not only the 200 listed.
+            var markers = new EventMarkers();
+            markers.Opened();
+            markers.Add(new EventRecord(EventRecord.KindEdge, 0, 0, 58812707639296, EventRecord.ChannelButton, 1, 0, "Button pressed"));
+            markers.Add(new EventRecord(EventRecord.KindEdgesLost, 0x81, 1, 58812707639297, EventRecord.ChannelNone, 2, 3, "Edges lost, 3"));
+            for (var sequence = 2; sequence < 250; sequence++)
+                markers.Add(new EventRecord(EventRecord.KindHeartbeat, 0, sequence, 58812707639298, EventRecord.ChannelNone, 0, 0, "Heartbeat"));
+            var csv = markers.Csv();
+            Assert.EndsWith("\r\n", csv);
+            var lines = csv.Split("\r\n");
+            Assert.Equal(1 + 250 + 1, lines.Length);
+            Assert.Equal("source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped", lines[0]);
+            Assert.Equal("live,0,1,Button pressed,0,1,0,0x00,58812707639296,1794821400125.000,2026-11-16T09:30:00.125Z,0", lines[1]);
+            // No channel is an empty cell; the library's words are a cell as the recording's are.
+            Assert.Equal("live,1,4,\"Edges lost, 3\",,0,1,0x81,58812707639297,1794821400125.031,2026-11-16T09:30:00.125Z,3", lines[2]);
+            Assert.StartsWith("live,249,3,Heartbeat,,", lines[250]);
+            Assert.DoesNotContain(csv.Replace("\r\n", ""), c => c == '\n' || c == '\r');
+
+            // An event file's: the source file, its records' times with its rtc_offset_ticks.
+            markers.Load("000", FileRecords.ParseEventFile(TraceBytes("file_records_event_files")));
+            lines = markers.Csv().Split("\r\n");
+            Assert.Equal(1 + 17 + 1, lines.Length);
+            Assert.Equal("file,0,1,Button pressed,0,1,0,0x00,58764666458276,1793355299630.005,2026-10-30T10:14:59.630Z,0", lines[1]);
+            Assert.StartsWith("file,16,3,End of file,,0,0,0x80,", lines[17]);
+        }
+
+        [Fact]
+        public async Task TheMarkersAreSavedWhereARecordingIs()
+        {
+            using var sensor = Target.CreateRecorded();
+            var device = new Device(Target.Recorded);
+            await device.ConnectAsync(sensor);
+            Assert.Throws<InvalidOperationException>(() => device.SaveMarkers(Path.GetTempPath()));
+            Assert.True(await device.SetEventStreamAsync(true));
+            Assert.True(await device.WaitAsync(5, x => x.Markers >= 3));
+            var folder = Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid());
+            var at = new DateTimeOffset(2026, 11, 16, 9, 30, 0, 125, TimeSpan.Zero);
+            var path = device.SaveMarkers(folder, at);
+            Assert.Equal(Path.Combine(folder, "events_live_2026-11-16T09-30-00-125Z.csv"), path);
+            var lines = File.ReadAllText(path).Split("\r\n");
+            Assert.Equal(new[] { "Initial state", "Button pressed", "Button released" }, lines.Skip(1).Take(3).Select(l => l.Split(',')[3]));
+            Assert.All(lines.Skip(1).Take(3), l => Assert.StartsWith("live,", l));
+            Assert.True(await device.SetEventStreamAsync(false));
+            await device.DisconnectAsync();
+        }
+
+        /// <summary>The bytes of a call in a file-records trace (conformance/traces), its last field's hex decoded as the binding's conformance replay decodes it.</summary>
+        internal static byte[] TraceBytes(string trace, int call = 0)
+        {
+            var fields = File.ReadLines(Path.Combine(CheckTests.Repository, "conformance", "traces", trace + ".trace"))
+                .Where(l => l.StartsWith("call\t", StringComparison.Ordinal)).ElementAt(call).Split('\t');
+            return Convert.FromHexString(fields[fields.Length - 1]);
+        }
+
+        private static string Write(string folder, string name, byte[] bytes)
+        {
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, name);
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }
+
+        [Fact]
+        public void AFileIsOpenedByItsExtensionAndSummarised()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid());
+            var device = new Device(Target.Recorded);
+
+            // Which it is goes by the extension, in any case: .WAV, .AFP, anything else an event file.
+            Assert.Equal(new[] { CompanionFile.Wav, CompanionFile.Wav, CompanionFile.Fingerprint, CompanionFile.Fingerprint, CompanionFile.Events, CompanionFile.Events },
+                new[] { "000.WAV", "000.wav", "000.AFP", "x.Afp", "000", "000.bin" }.Select(OpenedFile.KindOf));
+
+            // An event file: its header's fields, and its records in place of the list.
+            var events = device.OpenFile(Write(folder, "000", TraceBytes("file_records_event_files")));
+            Assert.Null(events.Refusal);
+            var lines = events.Summary();
+            Assert.Equal("000", lines[0]);
+            Assert.Equal(new[] { "version: 1", "header_length: 64", "record_length: 16", "hardware_version: 10", "file_open_ticks: 58764666478592" }, lines.Skip(1).Take(5));
+            Assert.Equal("complete: 1", lines[lines.Count - 1]);
+            Assert.Equal(17, device.Markers().Count);
+            Assert.Equal("000", device.MarkersFile());
+            Assert.Equal((16, "End of file"), (device.Markers()[0].Sequence, device.Markers()[0].What));
+
+            // A WAV, by its header with the file's length: its fields, text as it is.
+            var wav = device.OpenFile(Write(folder, "000.wav", TraceBytes("file_records_audio_wav_headers")));
+            Assert.Equal(CompanionFile.Wav, wav.Kind);
+            lines = wav.Summary();
+            Assert.Equal("000.wav", lines[0]);
+            Assert.Contains("format_version: 1", lines);
+            Assert.Contains("mac: CF9B9E3615BC", lines);
+            Assert.Contains("gain: -8", lines);
+            Assert.DoesNotContain(lines, l => l.StartsWith("CHUNK", StringComparison.Ordinal));
+
+            // A fingerprint file: its header's fields, then its CHUNK and LANDMARK records counted.
+            var afp = device.OpenFile(Write(folder, "000.Afp", TraceBytes("file_records_audio_fingerprint_files")));
+            Assert.Equal(CompanionFile.Fingerprint, afp.Kind);
+            lines = afp.Summary();
+            Assert.Contains("layout_version: 1", lines);
+            Assert.Equal(new[] { "CHUNK records: 2", "LANDMARK records: 3" }, lines.Skip(lines.Count - 2));
+            Assert.Equal(device.Opened(), afp);
+
+            // Neither changes the list: it still shows the event file.
+            Assert.Equal((17, "000"), (device.Markers().Count, device.MarkersFile()));
+        }
+
+        [Fact]
+        public void AFileTheLibraryRefusesLeavesTheListAsItWas()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid());
+            var device = new Device(Target.Recorded);
+            device.OpenFile(Write(folder, "000", TraceBytes("file_records_event_files")));
+
+            // No event file: "0001020304050607", which the trace has refused.
+            var refused = device.OpenFile(Write(folder, "001", TraceBytes("file_records_event_files", 5)));
+            Assert.Null(refused.Records);
+            Assert.StartsWith("not an event file", refused.Refusal);
+            Assert.Equal(new[] { "001", refused.Refusal }, refused.Summary());
+            Assert.Equal((17, "000"), (device.Markers().Count, device.MarkersFile()));
+
+            // A WAV header too short, and a fingerprint file that is a WAV.
+            var wav = device.OpenFile(Write(folder, "001.WAV", new byte[100]));
+            Assert.StartsWith("an audio WAV's header is 512 bytes", wav.Refusal);
+            var afp = device.OpenFile(Write(folder, "001.AFP", TraceBytes("file_records_audio_wav_headers")));
+            Assert.StartsWith("not a fingerprint file", afp.Refusal);
+            Assert.Equal((17, "000"), (device.Markers().Count, device.MarkersFile()));
+        }
+
+        [Fact]
+        public void AnEventFilesRecordsReplaceTheListUntilALiveRecord()
+        {
+            var markers = new EventMarkers();
+            markers.Opened();
+            markers.Add(new EventRecord(EventRecord.KindInputsState, 0, 0, 1000, EventRecord.ChannelNone, 0, 0, "Initial state"));
+            markers.Add(new EventRecord(EventRecord.KindEdge, 0, 2, 2000, EventRecord.ChannelButton, 1, 0, "Button pressed"));
+            Assert.Equal((2, 1, "live"), (markers.Count, markers.Lost, markers.Source));
+
+            // The file's records replace the list, which says it shows that file; the lost count goes.
+            markers.Load("003", FileRecords.ParseEventFile(TraceBytes("file_records_event_files")));
+            Assert.Equal((17, 0, "file", "003"), (markers.Count, markers.Lost, markers.Source, markers.File));
+            Assert.Equal(Enumerable.Range(0, 17).Reverse(), markers.NewestFirst().Select(m => m.Sequence));
+            Assert.Equal(17, markers.All.Count);
+
+            // A live record after it empties the list and starts it afresh.
+            markers.Add(new EventRecord(EventRecord.KindEdge, 0, 3, 3000, EventRecord.ChannelButton, 0, 0, "Button released"));
+            Assert.Equal((1, "live", (string?)null), (markers.Count, markers.Source, markers.File));
+            Assert.Equal(new[] { 3 }, markers.All.Select(r => r.Sequence));
+            Assert.Equal(0, markers.Lost);
+        }
+    }
+
+    public class SdCardTests
+    {
+        private const string Trial = "data/DefaultTrial_1790927000";
+        private const string Session = Trial + "/Shimmer_2F31-000";
+
+        /// <summary>The SD card's listings, downloads and deletes the recorded sensor was sent from the <paramref name="from"/>th write, each with its path.</summary>
+        private static List<string> SdCalls(RecordedSensor sensor, int from) =>
+            sensor.Writes.Skip(from).Select(w =>
+            {
+                var call = w[0] switch { 0xCC => "list", 0xC4 => "download", 0xCA => "delete", _ => null };
+                var path = System.Text.RegularExpressions.Regex.Match(System.Text.Encoding.Latin1.GetString(w), "(data|events|audio)/[ -~]*$");
+                return call == null || !path.Success ? null : $"{call} {path.Value}";
+            }).Where(c => c != null).Select(c => c!).ToList();
+
+        /// <summary>
+        /// The recorded sensor's card with Consensys backup layout on, as sd_card_browsed and
+        /// sd_card_companions hold it: down to a session, both its files downloaded, the session's
+        /// folders under events/ and audio/ listed first; then the files and their folders deleted.
+        /// </summary>
+        private static async Task<(Device Device, SdCard Card)> DownloadAndDeleteTheBrowsedSession(RecordedSensor sensor, string into)
+        {
+            var device = new Device(Target.Recorded);
+            await device.ConnectAsync(sensor);
+            Assert.Equal(((bool?)true, (bool?)true), (device.Figures().EventChannel, device.Figures().Audio));
+            var card = new SdCard(device);
+            Assert.Null(await card.OpenAsync());
+            foreach (var path in new[] { "data", Trial, Session }) Assert.Null(await card.OpenFolderAsync(path));
+            foreach (var e in card.Entries) card.Selected.Add(SdCard.Child(Session, e.Name));
+            Assert.True(card.Consensys);
+
+            var from = sensor.Writes.Count;
+            Assert.Null(await card.DownloadAsync(into));
+            Assert.Equal(new[]
+            {
+                "list events/DefaultTrial_1790927000/Shimmer_2F31-000", "list audio/DefaultTrial_1790927000/Shimmer_2F31-000",
+                $"download {Session}/000", $"download {Session}/001",
+            }, SdCalls(sensor, from));
+            var run = card.Run!;
+            Assert.Equal(new[] { $"{Session}/000", $"{Session}/001" }, run.Verified);
+            // The session's two event files stay on the card; the card has no audio for it.
+            Assert.Equal(2, run.CompanionsLeft);
+            Assert.EndsWith("2 file(s) written beside them left on the card (Consensys backup layout).", run.Summary);
+
+            from = sensor.Writes.Count;
+            Assert.Null(await card.DeleteVerifiedAsync());
+            Assert.Equal(new[] { $"delete {Session}/000", $"delete {Session}/001", $"delete {Session}", $"delete {Trial}" }, SdCalls(sensor, from));
+            Assert.Equal(("data", 18), (card.At, card.Entries.Count));
+            return (device, card);
+        }
+
+        [Fact]
+        public async Task WithConsensysBackupLayoutTheFilesWrittenBesideASessionStayAndAreCounted()
+        {
+            using var sensor = Target.CreateRecorded();
+            var (device, _) = await DownloadAndDeleteTheBrowsedSession(sensor, Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid()));
+            Assert.True(device.Figures().Errors == 0, device.Figures().LastError);
+            await device.DisconnectAsync();
+        }
+
+        [Fact]
+        public async Task WithoutItEachDataFileBringsTheFilesWrittenBesideIt()
+        {
+            using var sensor = Target.CreateRecorded();
+            var into = Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid());
+            var (device, card) = await DownloadAndDeleteTheBrowsedSession(sensor, into);
+
+            const string trial = "data/Trial_00";
+            const string session = trial + "/Shimmer_2F31-000";
+            card.Consensys = false;
+            foreach (var path in new[] { trial, session }) Assert.Null(await card.OpenFolderAsync(path));
+            Assert.Equal(new[] { "000", "001" }, card.Entries.Select(e => e.Name));
+            foreach (var e in card.Entries) card.Selected.Add(SdCard.Child(session, e.Name));
+
+            // The session's folders under events/ and audio/ listed first; then each data file, its
+            // event file, its WAV and its fingerprint file, not the card's order (000.AFP, 000.WAV).
+            var from = sensor.Writes.Count;
+            Assert.Null(await card.DownloadAsync(into));
+            Assert.Equal(new[] { "list events/Trial_00/Shimmer_2F31-000", "list audio/Trial_00/Shimmer_2F31-000" }
+                .Concat(CaptureCheck.SessionWithCompanions.Select(p => "download " + p)), SdCalls(sensor, from));
+            var run = card.Run!;
+            Assert.Equal(CaptureCheck.SessionWithCompanions, run.Verified);
+            Assert.Equal(0, run.CompanionsLeft);
+            // Each at its path on the card, and read by the library's reader for its kind.
+            Assert.Equal(CaptureCheck.SessionWithCompanionsRead,
+                CaptureCheck.SessionWithCompanions.Select(p => CaptureCheck.Read(Path.Combine(into, p.Replace('/', Path.DirectorySeparatorChar)))));
+
+            // The eight deleted in that order, then the session's folders under data/, events/ and
+            // audio/, then the trial's under data/: events/Trial_00 was never listed, so it stays.
+            from = sensor.Writes.Count;
+            Assert.Null(await card.DeleteVerifiedAsync());
+            Assert.Equal(CaptureCheck.SessionWithCompanions.Select(p => "delete " + p)
+                .Concat(new[] { $"delete {session}", "delete events/Trial_00/Shimmer_2F31-000", "delete audio/Trial_00/Shimmer_2F31-000", $"delete {trial}" }),
+                SdCalls(sensor, from));
+            Assert.Equal(("data", 17), (card.At, card.Entries.Count));
+            Assert.DoesNotContain(card.Entries, e => e.Name == "Trial_00");
+            card.Consensys = true;
+            Assert.True(device.Figures().Errors == 0, device.Figures().LastError);
+            await device.DisconnectAsync();
+        }
     }
 
     public class FigureTests

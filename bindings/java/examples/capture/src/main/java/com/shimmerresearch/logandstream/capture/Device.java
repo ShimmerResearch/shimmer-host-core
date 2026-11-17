@@ -97,6 +97,8 @@ final class Device {
 	private final ReceptionStats stats = new ReceptionStats(now());
 	private List<Channel> channels = Collections.emptyList();
 	private int timestampIndex = -1;
+	/** The raw Timestamp's, which the event markers are placed from. */
+	private int rawTimestampIndex = -1;
 	private int arrivalIndex = -1;
 	private int batteryIndex = -1;
 	private int prrIndex = -1;
@@ -984,6 +986,22 @@ final class Device {
 		return b == null ? cardPath : b.read(p -> p.sdBackupPath(cardPath, importStamp), cardPath);
 	}
 
+	/**
+	 * A data path's companion of a kind, from the library: the file (an index into the kind's
+	 * extensions, or {@link com.shimmerresearch.logandstream.SdCompanionKind#NO_EXTENSION}) or the
+	 * folder the firmware writes beside it. Null without a session, or where there is none.
+	 */
+	String sdCompanionPath(String dataPath, int kind, int extension) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		return b == null ? null : b.read(p -> p.sdCompanionPath(dataPath, kind, extension), null);
+	}
+
+	/** The data file a file written beside one goes with, from the library; null for any other path, or without a session. */
+	String sdDataPathForCompanion(String path) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		return b == null ? null : b.read(p -> p.sdDataPathForCompanion(path), null);
+	}
+
 	/** Logs a line as this device's: for what a view does with it. */
 	/** Whether a write's result says something went to the device (not "nothing written"). */
 	private static boolean wroteSomething(String message) {
@@ -1278,8 +1296,12 @@ final class Device {
 				lines.add((e.eventStream.complete ? "" : "WARN ") + e.message);
 				break;
 			case EVENT_RECORD:
-				// Listed in the view, not logged: a TTL input can send many a second.
+				// Listed in the view, not logged: a TTL input can send many a second. While the device
+				// streams, an edge or a loss of edges is drawn on the plot too.
 				markers.add(e.eventRecord);
+				if (f.streaming() && new Markers.Row(e.eventRecord).drawn()) {
+					plot.mark(e.eventRecord.ticks, e.eventRecord.message, e.eventRecord.channel);
+				}
 				break;
 			case EVENT_CHANNEL_STATUS:
 				f.eventStatus = e.message;
@@ -1320,6 +1342,12 @@ final class Device {
 			plot.clear();
 		}
 		timestampIndex = indexOf(channels, "Timestamp");
+		rawTimestampIndex = -1;
+		for (int i = 0; i < channels.size() && rawTimestampIndex < 0; i++) {
+			if (channels.get(i).name.equals("Timestamp") && channels.get(i).format == Channel.Format.RAW) {
+				rawTimestampIndex = i;
+			}
+		}
 		arrivalIndex = indexOf(channels, "System_Timestamp");
 		batteryIndex = indexOf(channels, "Batt_Percentage");
 		prrIndex = indexOf(channels, "Packet_Reception_Rate_Trial");
@@ -1367,7 +1395,8 @@ final class Device {
 		}
 		// Plotted on the device's own clock, which is monotonic; arrival times step back within a
 		// chunk of the link.
-		plot.add(Double.isNaN(deviceMs) ? arrival : deviceMs, v);
+		plot.add(Double.isNaN(deviceMs) ? arrival : deviceMs, v,
+				rawTimestampIndex >= 0 && !Double.isNaN(v[rawTimestampIndex]) ? (long) v[rawTimestampIndex] : -1);
 	}
 
 	/** Under the device's lock. */
