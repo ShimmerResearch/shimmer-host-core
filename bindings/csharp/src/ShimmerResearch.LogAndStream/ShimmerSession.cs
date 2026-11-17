@@ -325,7 +325,7 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>A file's or directory's size and date.</summary>
         public Task<SdResult> SdFileInfoAsync(string path) => SdCall(() => _protocol.SdFileInfo(path), StepMs, $"the SD file {path}");
 
-        /// <summary>Deletes a file or an empty directory inside data/.</summary>
+        /// <summary>Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware that writes them.</summary>
         public Task<SdResult> SdDeleteAsync(string path) => SdCall(() => _protocol.SdDelete(path), StepMs, $"the SD delete of {path}");
 
         /// <summary>

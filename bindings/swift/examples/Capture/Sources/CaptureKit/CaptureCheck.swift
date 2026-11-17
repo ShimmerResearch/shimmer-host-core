@@ -15,7 +15,9 @@ public enum CaptureCheck {
     /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
     /// card and update its configuration file, read the names, write, preview and restore them and
     /// arm the reboot on disconnect, read the SD card and go down to a session, download its files
-    /// and delete them, run the data-rate test, run the factory test's chips suite and save its
+    /// (its companion files left on the card) and delete them, then with Consensys backup layout off
+    /// download another session's files with their event files, WAVs and fingerprint files and
+    /// delete them, run the data-rate test, run the factory test's chips suite and save its
     /// report, read the Bluetooth module's version and the clock, set the clock,
     /// toggle the red LED twice, measure the clock drift and save it, update the Bluetooth module
     /// (the recorded sensor only), disconnect, connect again.
@@ -287,10 +289,39 @@ public enum CaptureCheck {
             }
             step("SD card: downloaded under <stamp>/<MAC>/, \(run?.verified.count ?? 0) verified\(downloaded.map { ": \($0)" } ?? "")",
                  downloaded == nil && run?.verified.count == 2 && sizes == [3000, 2500])
+            // The session's event files stay on the card with the layout on; it has no audio.
+            step("SD card: \(run?.companionsLeft ?? 0) companion file(s) left on the card",
+                 run?.companionsLeft == 2 && run?.unlisted.isEmpty == true)
             let deleted = await card.deleteVerified()
             let left = await (card.at, card.entries.map(\.name))
             step("SD card: the verified deleted, and their folders\(deleted.map { ": \($0)" } ?? "")",
                  deleted == nil && left.0 == "data" && left.1.count == 18 && !left.1.contains("DefaultTrial_1790927000"))
+
+            // With the layout off, another session: each data file followed by its event file, its
+            // WAV and its fingerprint file, each verified at its path on the card, then all eight
+            // deleted with the session's folders under data/, events/ and audio/ and the trial's.
+            await MainActor.run { card.consensys = false }
+            let trial00 = "data/Trial_00/Shimmer_2F31-000"
+            var opening: String?
+            for path in ["data/Trial_00", trial00] where opening == nil {
+                opening = await card.openFolder(path)
+            }
+            let files = await card.entries.map(\.name)
+            step("SD card: down to \(trial00)\(opening.map { ": \($0)" } ?? ""), \(files)", opening == nil && files == ["000", "001"])
+            await MainActor.run { card.selected = Set(files.map { SdCard.child(trial00, $0) }) }
+            let withCompanions = await card.download(into: into)
+            let second = await card.run
+            let taken = second?.files.map(\.path) ?? []
+            let held = taken.map { described(into, $0) }
+            step("SD card: with the layout off, \(taken.count) file(s), \(second?.verified.count ?? 0) verified: \(held)"
+                + "\(withCompanions.map { ": \($0)" } ?? "")",
+                 withCompanions == nil && taken == companionDownload && second?.verified == companionDownload
+                    && held == companionFiguresExpected)
+            let deletedAll = await card.deleteVerified()
+            let after = await (card.at, card.entries.map(\.name))
+            step("SD card: the eight deleted, and their folders\(deletedAll.map { ": \($0)" } ?? "")",
+                 deletedAll == nil && after.0 == "data" && after.1.count == 17 && !after.1.contains("Trial_00"))
+            await MainActor.run { card.consensys = true }
         }
         _ = await session.wait(seconds: 5) { $0.ready }
 
@@ -382,6 +413,45 @@ public enum CaptureCheck {
         }
         await again.disconnect()
         return problems
+    }
+
+    /// The recorded sensor's second session, downloaded with Consensys backup layout off: each data
+    /// file, then its event file, its WAV and its fingerprint file (`sd_card_companions`).
+    static let companionDownload = ["000", "001"].flatMap { n in
+        [
+            "data/Trial_00/Shimmer_2F31-000/\(n)", "events/Trial_00/Shimmer_2F31-000/\(n)",
+            "audio/Trial_00/Shimmer_2F31-000/\(n).WAV", "audio/Trial_00/Shimmer_2F31-000/\(n).AFP",
+        ]
+    }
+
+    /// What `described` finds of those eight files, in their order.
+    static let companionFiguresExpected = [
+        "3000 B, logged data", "336 B, 17 records", "712 B, 100 samples", "556 B, 2 CHUNK, 3 LANDMARK",
+        "2500 B, logged data", "336 B, 17 records", "812 B, 150 samples", "556 B, 2 CHUNK, 3 LANDMARK",
+    ]
+
+    /// What a file downloaded into `folder` from `path` on the card holds, read back by the library:
+    /// its size, then for a data file that `SdDataFile` reads it, for an event file its records
+    /// after the header, for a WAV its samples, for a fingerprint file its CHUNK and LANDMARK
+    /// records; or that it does not read.
+    static func described(_ folder: URL, _ path: String) -> String {
+        let url = folder.appendingPathComponent(path)
+        guard let data = try? Data(contentsOf: url) else { return "missing" }
+        let size = "\(data.count) B"
+        if path.hasPrefix("data/") {
+            return SdCard.unverified(url, size: UInt64(data.count)) == nil ? "\(size), logged data" : "\(size), not read"
+        }
+        let kind = CompanionFile(name: url.lastPathComponent)
+        guard let file = try? kind.read(data) else { return "\(size), not read" }
+        switch kind {
+        case .events:
+            return "\(size), \(file.records.count - 1) records"
+        case .wav:
+            return "\(size), \(file.header.number("samples").map(csvNumber) ?? "-") samples"
+        case .fingerprint:
+            let kinds: [String?] = file.records.dropFirst().map { $0.text("kind") }
+            return "\(size), \(kinds.filter { $0 == "CHUNK" }.count) CHUNK, \(kinds.filter { $0 == "LANDMARK" }.count) LANDMARK"
+        }
     }
 
     /// shimmer-capture-web's file: names led by HostTime_ms and TIMESTAMP, units led by ms and ticks,

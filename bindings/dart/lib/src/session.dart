@@ -279,7 +279,8 @@ final class ShimmerSession {
   /// A file's or directory's size and date.
   Future<SdResult> sdFileInfo(String path) => _sdCall(() => protocol.sdFileInfo(path), _step, 'the SD file $path');
 
-  /// Deletes a file or an empty directory inside data/.
+  /// Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware
+  /// that writes them.
   Future<SdResult> sdDelete(String path) => _sdCall(() => protocol.sdDelete(path), _step, 'the SD delete of $path');
 
   /// Downloads a file from [offset] to its end: [onData] gets each verified run of bytes, in order,

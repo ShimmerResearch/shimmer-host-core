@@ -1,8 +1,10 @@
 // A Shimmer3R's SD card over Bluetooth in Shimmer Capture (bindings/CAPTURE.md): the card's folders
 // and free space; the files ticked downloaded into a folder, under Consensys' backup layout or as
 // the card lays them out, with progress, abort and resume; each verified, and the verified deleted
-// from the card with the folders they leave empty. The library does the transfer; this does the
-// folders and the files.
+// from the card with the folders they leave empty. The files the firmware writes beside a data file
+// (events/, audio/) go with their session: downloaded after it with the layout off, left on the card
+// and counted with it on. The library does the transfer and pairs the files; this does the folders
+// and the files.
 
 import 'dart:io';
 
@@ -11,18 +13,31 @@ import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 import 'configure.dart';
 import 'device.dart';
 import 'event_log.dart';
+import 'markers.dart';
 
 /// A file to download, with its size on the card.
 final class SdFile {
-  const SdFile(this.path, this.size);
+  const SdFile(this.path, this.size, {this.companion = false});
   final String path;
   final int size;
+
+  /// A file written beside a data file (an event file, a WAV, a fingerprint file), verified by the
+  /// library's parser for its kind instead of `SdDataFile`.
+  final bool companion;
 }
 
 /// A download: the device's MAC, where it goes, its files, those done and those verified (in
 /// order). Kept after it ends, to resume and to delete from.
 final class SdRun {
-  SdRun({required this.mac, required this.folder, required this.stamp, required this.consensys, required this.files});
+  SdRun({
+    required this.mac,
+    required this.folder,
+    required this.stamp,
+    required this.consensys,
+    required this.files,
+    this.companionsLeft = 0,
+    this.unlisted = const [],
+  });
   final String? mac;
   final Directory folder;
 
@@ -32,6 +47,14 @@ final class SdRun {
   final List<SdFile> files;
   final Set<String> done = {};
   final List<String> verified = [];
+
+  /// With Consensys backup layout on, the files written beside the data files it took that it left
+  /// on the card.
+  final int companionsLeft;
+
+  /// The companion folders the card refused to list for a reason other than "not found": their
+  /// sessions have none of that kind in this download.
+  final List<String> unlisted;
   bool get finished => done.length == files.length;
 }
 
@@ -153,11 +176,14 @@ final class SdCard {
   }
 
   /// Every entry of a folder, 16 at a time.
-  Future<String?> _list(ShimmerSession s, String path) async {
+  Future<String?> _list(ShimmerSession s, String path) async => (await _listing(s, path))?.message;
+
+  /// Every entry of a folder, 16 at a time; the result that refused it, or null.
+  Future<SdResult?> _listing(ShimmerSession s, String path) async {
     final entries = <SdEntry>[];
     for (;;) {
       final r = await s.sdListDirectory(path, start: entries.length);
-      if (!r.complete) return r.message;
+      if (!r.complete) return r;
       entries.addAll(r.entries);
       if (r.figures.length < 2 || r.figures[1] != 1 || r.entries.isEmpty) break;
     }
@@ -166,8 +192,15 @@ final class SdCard {
   }
 
   /// The files ticked, folders walked (listing what has not been listed), downloaded into [folder].
+  /// Before any is downloaded, the companion folders of the sessions they are taken from are listed;
+  /// with Consensys backup layout off each data file brings its companions, and with it on they are
+  /// counted and left on the card.
   Future<String?> download(Directory folder) async {
+    final layout = consensys;
     final files = <SdFile>[];
+    final taken = <SdFile>[];
+    var left = 0;
+    var unlisted = <String>[];
     final picked = await _working((s) async {
       for (final e in entries) {
         final path = child(at, e.name);
@@ -179,12 +212,94 @@ final class SdCard {
           files.add(SdFile(path, e.size));
         }
       }
-      return files.isEmpty ? 'nothing ticked to download' : null;
+      if (files.isEmpty) return 'nothing ticked to download';
+      final ticked = sdTicked(files, consensys: layout, companion: (p) => s.protocol.sdDataPathForCompanion(p) != null);
+      if (ticked.isEmpty) return 'with Consensys backup layout, the files written beside a data file stay on the card';
+      final kinds = _companionKinds();
+      unlisted = await _listCompanions(s, ticked, kinds);
+      for (final f in ticked) {
+        if (taken.any((t) => t.path == f.path)) continue;
+        taken.add(f);
+        final companions = _companions(s, f, kinds);
+        if (layout) {
+          left += companions.length;
+        } else {
+          taken.addAll(companions.where((c) => !taken.any((t) => t.path == c.path)).toList());
+        }
+      }
+      return null;
     });
     if (picked != null) return picked;
-    run = SdRun(mac: device.f.macAddress, folder: folder, stamp: importStamp(), consensys: consensys, files: files);
-    device.say(LogLevel.info, 'downloading ${files.length} file(s), ${byteCount(files.fold(0, (n, f) => n + f.size))}');
+    final r = run = SdRun(
+      mac: device.f.macAddress,
+      folder: folder,
+      stamp: importStamp(),
+      consensys: layout,
+      files: taken,
+      companionsLeft: left,
+      unlisted: unlisted,
+    );
+    device.say(
+      LogLevel.info,
+      'downloading ${r.files.length} file(s), ${byteCount(r.files.fold(0, (n, f) => n + f.size))}'
+      '${layout ? ', leaving $left companion file(s) on the card' : ''}',
+    );
     return resume();
+  }
+
+  /// The kinds of file written beside a data file that the device has, in the library's order: the
+  /// event file where its probe said it has the event markers, the WAV and the fingerprint file
+  /// where it said it records audio; none where it was not asked.
+  List<SdCompanionKind> _companionKinds() => [
+    for (final kind in SdCompanionKind.all)
+      if ((kind.name == 'events' && device.f.eventChannel == true) || (kind.name == 'audio' && device.f.audio == true))
+        kind,
+  ];
+
+  /// Lists the folder of each session a file under data/ is taken from, under each kind's root, as a
+  /// folder is (once): the sessions in the order their first files come, and for each the kinds in
+  /// the library's order. A listing refused as not found (FatFs 4 or 5) means that session has none
+  /// of that kind; any other refusal is returned, and that session has none of that kind in this
+  /// download.
+  Future<List<String>> _listCompanions(ShimmerSession s, List<SdFile> files, List<SdCompanionKind> kinds) async {
+    final sessions = <String>[];
+    for (final f in files) {
+      final dir = parent(f.path);
+      if (f.path.startsWith('data/') && !sessions.contains(dir)) sessions.add(dir);
+    }
+    final refusals = <String>[];
+    for (final dir in sessions) {
+      for (final kind in kinds) {
+        final companions = s.protocol.sdCompanionPath(dir, kind: kind.index);
+        if (companions == null || folders.containsKey(companions)) continue;
+        final refused = await _listing(s, companions);
+        if (refused == null || refused.status == 4 || refused.status == 5) continue;
+        refusals.add(refused.message);
+        device.say(LogLevel.warning, '$companions: not listed, so its files stay (${refused.message})');
+      }
+    }
+    return refusals;
+  }
+
+  /// A data file's companions, of the kinds given, in the library's order of kinds and extensions
+  /// (the event file; the WAV, then the fingerprint file), where its session's listing has them.
+  List<SdFile> _companions(ShimmerSession s, SdFile file, List<SdCompanionKind> kinds) {
+    if (!file.path.startsWith('data/')) return const [];
+    final out = <SdFile>[];
+    for (final kind in kinds) {
+      final List<int?> extensions = kind.extensions.isEmpty
+          ? [null]
+          : [for (var i = 0; i < kind.extensions.length; i++) i];
+      for (final e in extensions) {
+        final path = s.protocol.sdCompanionPath(file.path, kind: kind.index, fileExtension: e);
+        if (path == null) continue;
+        final dir = parent(path);
+        for (final entry in folders[dir] ?? const <SdEntry>[]) {
+          if (!entry.directory && child(dir, entry.name) == path) out.add(SdFile(path, entry.size, companion: true));
+        }
+      }
+    }
+    return out;
   }
 
   Future<String?> _walk(ShimmerSession s, String dir, List<SdFile> files) async {
@@ -261,7 +376,7 @@ final class SdCard {
             device.say(LogLevel.info, '${f.path}: already whole in the folder');
           }
           r.done.add(f.path);
-          final why = await unverified(file, f.size);
+          final why = await unverified(file, f.size, companion: f.companion);
           if (why != null) {
             device.say(LogLevel.warning, '${f.path}: not verified, so not to be deleted ($why)');
           } else {
@@ -289,8 +404,9 @@ final class SdCard {
   }
 
   /// A file downloaded whole and read by the library as a logged file: its header parses, its
-  /// records decode. Why not, or null if it is.
-  static Future<String?> unverified(File file, int size) async {
+  /// records decode; a companion read instead by the library's parser for its kind (the WAV by its
+  /// header, with its length). Why not, or null if it is.
+  static Future<String?> unverified(File file, int size, {bool companion = false}) async {
     final List<int> data;
     try {
       data = await file.readAsBytes();
@@ -298,6 +414,16 @@ final class SdCard {
       return 'it cannot be read back';
     }
     if (data.length != size) return '${data.length} bytes where the card has $size';
+    if (companion) {
+      try {
+        CompanionFile.of(file.uri.pathSegments.last).read(data);
+        return null;
+      } on Refused catch (e) {
+        return e.reason;
+      } catch (e) {
+        return '$e';
+      }
+    }
     final reader = SdDataFile();
     try {
       reader.receive(data);
@@ -310,12 +436,15 @@ final class SdCard {
     }
   }
 
-  /// Deletes the verified files from the card, then the folders they leave empty, deepest first,
-  /// inside data/ only (the firmware deletes nothing else); a folder not listed here is left alone,
-  /// and the card refuses one that is not empty.
+  /// Deletes the verified files from the card, in the order they were downloaded, then the folders
+  /// they leave empty, deepest first, inside data/ and, where the device has them, events/ and
+  /// audio/ (the firmware deletes nothing else); at one depth in the order their files were
+  /// downloaded, so a session's folder under data/ before its companions'. A folder not listed here
+  /// is left alone, and the card refuses one that is not empty.
   Future<String?> deleteVerified() async {
     final r = run;
     if (r == null || r.verified.isEmpty) return 'nothing verified to delete';
+    final roots = ['data/', for (final kind in _companionKinds()) '${kind.name}/'];
     return _working((s) async {
       String? problem;
       final emptied = <String>[];
@@ -332,9 +461,13 @@ final class SdCard {
       }
       int depth(String p) => p.split('/').length;
       while (emptied.isNotEmpty) {
-        emptied.sort((a, b) => depth(b) - depth(a));
-        final dir = emptied.removeAt(0);
-        if (!dir.startsWith('data/') || folders[dir]?.isEmpty != true) continue;
+        // The first of the deepest: the order the folders were emptied in.
+        var deepest = 0;
+        for (var i = 1; i < emptied.length; i++) {
+          if (depth(emptied[i]) > depth(emptied[deepest])) deepest = i;
+        }
+        final dir = emptied.removeAt(deepest);
+        if (!roots.any(dir.startsWith) || folders[dir]?.isEmpty != true) continue;
         final result = await s.sdDelete(dir);
         if (!result.complete) {
           problem ??= result.message;
@@ -352,4 +485,21 @@ final class SdCard {
       return problem;
     });
   }
+}
+
+/// The files ticked that a download takes, before the data files' companions join them
+/// (bindings/CAPTURE.md): each once; a file written beside a data file that is ticked itself
+/// ([companion] says so of its path) as a companion, read by its kind's parser; with Consensys
+/// backup layout, without those, which stay on the card.
+List<SdFile> sdTicked(List<SdFile> files, {required bool consensys, required bool Function(String path) companion}) {
+  final out = <SdFile>[];
+  for (final f in files) {
+    if (out.any((t) => t.path == f.path)) continue;
+    if (!companion(f.path)) {
+      out.add(f);
+    } else if (!consensys) {
+      out.add(SdFile(f.path, f.size, companion: true));
+    }
+  }
+  return out;
 }

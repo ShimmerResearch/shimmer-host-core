@@ -149,7 +149,10 @@ the app does.
   the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
   (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
   the clock with its difference from the phone's, the drift and the last factory test.
-- **Commands:** start and stop with the plot, read battery and status, the sampling rate, the
+- **Commands:** start and stop with the plot (each button or TTL edge and each loss of edges the
+  device sends while it streams drawn on it as a dashed line in its input's colour, with the
+  library's words for it, a label within 40 dp of the one before left out, the last 500 kept and
+  emptied with the samples), read battery and status, the sampling rate, the
   data-rate test (5, 10 or 30 s, with the steady rate), the factory self-test with each suite (its
   report shown with PASS, FAIL and WARNING picked out, saved and shared), read and set the clock,
   the clock drift (every 1, 10, 30 or 60 s, saved as CSV), the red LED, the Bluetooth module's
@@ -164,8 +167,15 @@ the app does.
   Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
   at READY whether it has the event markers and records audio; where it has them the markers are
   turned on and off, each record listed the newest first (the last 200, with the count the link
-  lost, and Clear), and the two statuses read. The SD card's downloads go under `SD card/` in the
-  app's storage.
+  lost, and Clear), and the two statuses read. Save as CSV writes every record since the list was
+  cleared as `events_<live or file>_<UTC time>.csv` into the app's storage and shares it; Open a
+  file reads an event file (no extension), a WAV (`.WAV`) or a fingerprint file (`.AFP`), picked
+  with the system's file picker and chosen by its extension in any case, and shows its header's
+  fields (and a fingerprint file's CHUNK and LANDMARK counts) or the library's refusal, an event
+  file's records then listed in place of the live ones until a live record arrives. The SD card's
+  downloads go under `SD card/` in the app's storage; with Consensys backup layout off each data
+  file brings the event file, WAV and fingerprint file written beside it, each verified and deleted
+  with it, and with the layout on the view says how many stayed on the card.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
   image is picked with the system's file picker; nothing is bundled.
@@ -209,8 +219,13 @@ hardware" lists them, through the app's own `Device`, and fails on any error. It
 ./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release -x :cargoNdk
 ```
 
+On the SD card the check downloads a session in Consensys' layout, the two event files beside it
+left and counted, then, the layout off, a session with its eight files (each data file, its event
+file, WAV and fingerprint file), each verified and deleted with their folders.
+
 Without `-PnativeDir`, the JVM's check and `DeviceJvmTest` are skipped, and the app's other unit
-tests (its files, figures, words, the recorded sensor's answers) run alone.
+tests (its files, figures, words, the recorded sensor's answers, the event markers' placing on the
+plot and their CSV) run alone.
 
 ## On a real Shimmer
 

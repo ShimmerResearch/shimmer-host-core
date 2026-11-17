@@ -14,17 +14,26 @@ import java.util.Collections;
 import java.util.List;
 
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.shimmerresearch.logandstream.Configuration;
+import com.shimmerresearch.logandstream.EventRecord;
 
 /**
  * The event markers and audio view of bindings/CAPTURE.md: the records listed and those the link lost
  * counted; then, against the recorded sensor, what the two probes said, the three settings written
  * as the recorded view writes them, the markers on and listed, both statuses read and the markers
- * off; and the question Write asks before an Audio Recording that keeps raw audio.
+ * off; and the question Write asks before an Audio Recording that keeps raw audio. Then the records
+ * on the plot, placed as "Checked with no hardware" has every app place them; the list saved as
+ * CSV; and an event file, a WAV and a fingerprint file opened, each the bytes of the library's
+ * conformance traces.
  */
 public class MarkersTest {
+
+	@Rule
+	public TemporaryFolder folder = new TemporaryFolder();
 
 	private final List<String> log = Collections.synchronizedList(new ArrayList<String>());
 	private RecordedSensor sensor;
@@ -186,6 +195,7 @@ public class MarkersTest {
 		// The markers on: the inputs' state, then a press about 1.5 s later and its release 250 ms after.
 		assertTrue(device.setEventMarkers(true));
 		assertTrue("three records: " + listed(device.markers), Device.await(() -> device.markers.size() >= 3, 5000));
+		assertTrue("listed and not drawn: the device is not streaming", device.plot.markers().isEmpty());
 		assertEquals(Arrays.asList("2 Button released", "1 Button pressed", "0 Initial state"), listed(device.markers));
 		assertEquals(0, device.markers.lost());
 		List<Markers.Row> rows = device.markers.rows();
@@ -310,5 +320,216 @@ public class MarkersTest {
 			assertEquals("the dock protocol has no such checks", -1, checked.corrected);
 			assertNull(checked.question);
 		}
+	}
+
+	// --- On the plot ---------------------------------------------------------------------------------
+
+	/** The placement table of "Checked with no hardware": a record's ticks, the latest sample's raw Timestamp, where it is drawn. */
+	@Test
+	public void eachRecordIsPlacedByItsSigned24BitDistanceFromTheLatestSample() {
+		double[][] cases = { { 1000000L, 967232L, 13.5 }, { 83616L, 100000L, 12.0 },
+				// The timestamp wrapped since; and before the wrap.
+				{ 16777472L, 16776960L, 12.515625 }, { 16776960L, 256L, 12.484375 },
+				// 0x0123456789AB: only its low 24 bits count.
+				{ 1250999896491L, 6782174L, 12.600006103515625 },
+				// Half the 24 bits away is the most it can be behind.
+				{ 8388608L, 0L, -243.5 } };
+		for (double[] c : cases) {
+			assertEquals((long) c[0] + " from " + (long) c[1], c[2], Markers.placed((long) c[0], (long) c[1], 12.5), 0);
+		}
+		assertEquals(-8388608, Markers.ticksFrom(0, 8388608));
+		assertEquals(8388607, Markers.ticksFrom(0, 8388607));
+	}
+
+	@Test
+	public void theEdgesAndLossesAreDrawnFromTheFirstSampleTheLast500KeptAndClearEmptiesThem() {
+		PlotBuffer plot = new PlotBuffer();
+		assertFalse("before the stream's first sample", plot.mark(1000000, "Button pressed", EventRecord.CHANNEL_BUTTON));
+		plot.add(12_500, new double[0], 967232);
+		assertTrue(plot.mark(1000000, "Button pressed", EventRecord.CHANNEL_BUTTON));
+		// A record that arrives after packets sampled later than its edge is kept in time order.
+		assertTrue(plot.mark(83616 + 967232 - 100000, "TTL high", EventRecord.CHANNEL_TTL));
+		List<PlotBuffer.Marker> markers = plot.markers();
+		assertEquals(2, markers.size());
+		assertEquals(12_000, markers.get(0).timeMs, 1e-9);
+		assertEquals("TTL high", markers.get(0).label);
+		assertEquals(EventRecord.CHANNEL_TTL, markers.get(0).channel);
+		assertEquals(13_500, markers.get(1).timeMs, 1e-9);
+
+		for (int i = 0; i < PlotBuffer.KEEP_MARKERS; i++) {
+			plot.mark(967232 + 32768 + i, "TTL low", EventRecord.CHANNEL_TTL);
+		}
+		markers = plot.markers();
+		assertEquals(PlotBuffer.KEEP_MARKERS, markers.size());
+		assertEquals("the oldest went first", "TTL low", markers.get(0).label);
+		plot.clear();
+		assertTrue(plot.markers().isEmpty());
+		assertFalse("cleared with the samples", plot.mark(1000000, "Button pressed", EventRecord.CHANNEL_BUTTON));
+
+		// Only an edge (1) and a loss of edges (4) are drawn.
+		int[] drawn = new int[5];
+		for (int kind = 1; kind <= 4; kind++) {
+			drawn[kind] = new Markers.Row(0, kind, 0, 0, 0, 0, 0, "").drawn() ? 1 : 0;
+		}
+		assertEquals("[0, 1, 0, 0, 1]", Arrays.toString(drawn));
+	}
+
+	@Test
+	public void aLabelCloserThan40PixelsToTheOneBeforeIsLeftOut() {
+		assertEquals("[true, false, true, false, true, true]",
+				Arrays.toString(PlotView.labelled(new double[] { 0, 39, 40, 79.5, 80, 200 })));
+		assertEquals(0, PlotView.labelled(new double[0]).length);
+	}
+
+	// --- Save as CSV ---------------------------------------------------------------------------------
+
+	/** The time table of "Checked with no hardware": a record's unix_ms and time_utc. */
+	@Test
+	public void eachRecordsTimeIsItsTicksPlusTheFilesOffsetOver32768() {
+		assertEquals("1794821400125.000", Markers.unixMsText(Markers.unixMs(58812707639296L, 0)));
+		assertEquals("2026-11-16T09:30:00.125Z", Markers.timeUtc(Markers.unixMs(58812707639296L, 0)));
+		assertEquals("1794821400125.031", Markers.unixMsText(Markers.unixMs(58812707639297L, 0)));
+		assertEquals("2026-11-16T09:30:00.125Z", Markers.timeUtc(Markers.unixMs(58812707639297L, 0)));
+		assertEquals("1794817800125.000", Markers.unixMsText(Markers.unixMs(58812707639296L, -117964800L)));
+		assertEquals("2026-11-16T08:30:00.125Z", Markers.timeUtc(Markers.unixMs(58812707639296L, -117964800L)));
+	}
+
+	@Test
+	public void theCsvIsNamedForItsSourceAndTimeWithARowARecordAndCrlfLineEnds() throws Exception {
+		assertEquals("events_live_2026-11-16T09-30-00-125Z.csv", Markers.csvName(Markers.LIVE, 1794821400125L));
+		assertEquals("events_file_2026-11-16T09-30-00-125Z.csv", Markers.csvName(Markers.FILE, 1794821400125L));
+		assertEquals("source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped",
+				String.join(",", Markers.CSV_NAMES));
+
+		Markers live = new Markers();
+		live.optedIn();
+		live.add(new Markers.Row(0, EventRecord.INITIAL_STATE, 0, 58812707639000L, EventRecord.CHANNEL_NONE,
+				EventRecord.INPUT_TTL, 0, "Initial state"));
+		live.add(new Markers.Row(1, EventRecord.EDGE, EventRecord.FLAG_SYNTHESIZED, 58812707639297L,
+				EventRecord.CHANNEL_BUTTON, EventRecord.INPUT_BUTTON | EventRecord.INPUT_TTL, 3, "Button pressed"));
+		assertEquals(
+				Arrays.asList("live", "1", "1", "Button pressed", "0", "1", "1", "0x02", "58812707639297", "1794821400125.031",
+						"2026-11-16T09:30:00.125Z", "3"),
+				Markers.csvRow(Markers.LIVE, live.rows().get(0), 0));
+		File saved = live.saveCsv(folder.getRoot(), 1794821400125L);
+		assertEquals("events_live_2026-11-16T09-30-00-125Z.csv", saved.getName());
+		String text = new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8);
+		assertEquals("source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped\r\n"
+				+ "live,0,2,Initial state,,0,1,0x00,58812707639000,1794821400115.967,2026-11-16T09:30:00.115Z,0\r\n"
+				+ "live,1,1,Button pressed,0,1,1,0x02,58812707639297,1794821400125.031,2026-11-16T09:30:00.125Z,3\r\n", text);
+
+		// A file's record: its time from the file's offset, the TTL input's channel, a cell with a comma quoted.
+		Markers.Row fromFile = new Markers.Row(7, EventRecord.EDGE, EventRecord.FLAG_HW_CAPTURE, 58812707639296L,
+				EventRecord.CHANNEL_TTL, 0, 0, "TTL low, late");
+		assertEquals(Arrays.asList("file", "7", "1", "\"TTL low, late\"", "1", "0", "0", "0x01", "58812707639296",
+				"1794817800125.000", "2026-11-16T08:30:00.125Z", "0"), Markers.csvRow(Markers.FILE, fromFile, -117964800L));
+	}
+
+	// --- Open a file ---------------------------------------------------------------------------------
+
+	/** The bytes of each call of one of the library's file-records traces, in order. */
+	private static List<byte[]> traceFiles(String trace) throws Exception {
+		List<byte[]> files = new ArrayList<byte[]>();
+		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, trace + ".trace").toPath(),
+				StandardCharsets.UTF_8)) {
+			String[] call = line.split("\t", -1);
+			if (call[0].equals("call")) {
+				// A WAV's call gives the file's length first.
+				files.add(RecordedSensor.unhex(call[call.length - 1]));
+			}
+		}
+		return files;
+	}
+
+	@Test
+	public void aFileIsReadByItsExtensionInAnyCase() {
+		assertEquals(OpenedFile.Kind.WAV, OpenedFile.kindOf("000.WAV"));
+		assertEquals(OpenedFile.Kind.WAV, OpenedFile.kindOf("000.wav"));
+		assertEquals(OpenedFile.Kind.FINGERPRINT, OpenedFile.kindOf("001.Afp"));
+		assertEquals(OpenedFile.Kind.EVENT_FILE, OpenedFile.kindOf("000"));
+		assertEquals(OpenedFile.Kind.EVENT_FILE, OpenedFile.kindOf("events.csv"));
+	}
+
+	@Test
+	public void anEventFilesHeaderIsShownAndItsRecordsReplaceTheListUntilALiveRecordClearsIt() throws Exception {
+		byte[] bytes = traceFiles("file_records_event_files").get(0);
+		assertEquals(336, bytes.length);
+		OpenedFile read = OpenedFile.read("000", bytes);
+		assertNull(read.refusal);
+		assertEquals(OpenedFile.Kind.EVENT_FILE, read.kind);
+		assertEquals("000", read.summary.get(0));
+		assertEquals("version: 1", read.summary.get(1));
+		assertTrue(read.summary.toString(), read.summary.contains("hardware_version: 10"));
+		assertTrue(read.summary.toString(), read.summary.contains("rtc_offset_ticks: 0"));
+		assertTrue(read.summary.toString(), read.summary.contains("complete: 1"));
+		assertEquals("the header's 16 fields", 17, read.summary.size());
+		assertEquals(17, read.records.size());
+		assertEquals("Button pressed", read.records.get(0).text);
+		assertEquals(EventRecord.EDGE, read.records.get(0).kind);
+
+		Markers markers = new Markers();
+		markers.optedIn();
+		markers.add(0, 0, "Initial state");
+		markers.showFile(read.name, read.rtcOffsetTicks, read.records);
+		assertEquals("000", markers.file());
+		assertEquals(17, markers.count());
+		assertEquals("the newest first", read.records.get(16).toString(), markers.rows().get(0).toString());
+		assertEquals(0, markers.lost());
+		File saved = markers.saveCsv(folder.getRoot(), 1794821400125L);
+		assertTrue(saved.getName(), saved.getName().startsWith("events_file_"));
+		assertEquals(1 + 17, Files.readAllLines(saved.toPath(), StandardCharsets.UTF_8).size());
+
+		// A live record clears the file's and starts the list afresh.
+		markers.add(1, 32768, "Button released");
+		assertNull(markers.file());
+		assertEquals(Collections.singletonList("1 Button released"), listed(markers));
+		assertEquals(0, markers.lost());
+	}
+
+	@Test
+	public void aWavAndAFingerprintFileAreSummarisedAndLeaveTheListAsItWas() throws Exception {
+		byte[] wav = traceFiles("file_records_audio_wav_headers").get(0);
+		OpenedFile read = OpenedFile.read("000.WAV", wav);
+		assertNull(read.refusal);
+		assertEquals("000.WAV", read.summary.get(0));
+		assertEquals("format_version: 1", read.summary.get(1));
+		assertTrue(read.summary.toString(), read.summary.contains("hardware_version: 10"));
+		assertTrue(read.records.isEmpty());
+
+		byte[] afp = traceFiles("file_records_audio_fingerprint_files").get(0);
+		read = OpenedFile.read("000.afp", afp);
+		assertNull(read.refusal);
+		assertEquals(OpenedFile.Kind.FINGERPRINT, read.kind);
+		assertEquals(2, read.chunks);
+		assertEquals(3, read.landmarks);
+		assertEquals("CHUNK records: 2", read.summary.get(read.summary.size() - 2));
+		assertEquals("LANDMARK records: 3", read.summary.get(read.summary.size() - 1));
+		assertTrue(read.records.isEmpty());
+	}
+
+	@Test
+	public void aFileTheLibraryRefusesShowsItsRefusalAndTheListIsUnchanged() throws Exception {
+		Markers markers = new Markers();
+		markers.optedIn();
+		markers.add(0, 0, "Initial state");
+		long changes = markers.changes();
+		// A WAV opened as a fingerprint file; and an empty event file.
+		byte[] wav = traceFiles("file_records_audio_wav_headers").get(0);
+		for (OpenedFile read : Arrays.asList(OpenedFile.read("000.AFP", wav), OpenedFile.read("000", new byte[0]))) {
+			assertTrue(read.summary.toString(), read.refusal != null && !read.refusal.isEmpty());
+			assertEquals(Arrays.asList(read.name, read.refusal), read.summary);
+			assertFalse(read.showIn(markers));
+			assertEquals(changes, markers.changes());
+			assertEquals(Collections.singletonList("0 Initial state"), listed(markers));
+			assertNull(markers.file());
+		}
+		assertEquals("not a fingerprint file: it starts \"RIFF\", not \"SAFP\"", OpenedFile.read("000.AFP", wav).refusal);
+		assertEquals("too short to be an event file", OpenedFile.read("000", new byte[0]).refusal);
+
+		// A WAV read leaves it too; an event file read takes its place.
+		assertTrue(OpenedFile.read("000.WAV", wav).showIn(markers));
+		assertEquals(changes, markers.changes());
+		assertTrue(OpenedFile.read("000", traceFiles("file_records_event_files").get(0)).showIn(markers));
+		assertEquals("000", markers.file());
 	}
 }

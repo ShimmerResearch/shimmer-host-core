@@ -10,11 +10,14 @@ on the edit first, and asks before writing an Audio Recording that keeps raw aud
 speech), shows and writes each sensor's
 calibration (Calibration...), asks once at READY whether the firmware has the event markers and
 records audio, turns the event markers on and off, lists each button and TTL record as it arrives
-and reads the event channel's and the audio recorder's status (Event markers and audio...), reads
+and draws each edge on the plot, saves the list as CSV, opens an event file, a WAV or a fingerprint
+file from this computer and reads the event channel's and the audio recorder's status (Event markers
+and audio...), reads
 and sets the device's clock, toggles the red LED, reads the
 Bluetooth module's version, reads and writes the device's names (Names...) and arms its reboot on
 disconnect, browses a Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout
-Consensys imports, then deleted from the card if asked), runs the data-rate test, the factory
+Consensys imports, then deleted from the card if asked; without that layout, each data file with the
+event file, WAV and fingerprint file written beside it), runs the data-rate test, the factory
 self-test (whose report it shows, copies and saves) and a clock-drift measurement, and updates the
 Bluetooth module (Module...). The protocol, the decoding and the calibration are the library's; the
 host is the binding's `ShimmerSession`.
@@ -63,7 +66,7 @@ against the recorded sensor, and saves each view as a picture in its output's `V
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |
@@ -76,8 +79,6 @@ against the recorded sensor, and saves each view as a picture in its output's `V
   for a Shimmer's GATT server, but has not yet met a unit.
 - Link options: the connection interval is asked short on Windows 11 and shown; there is no choice of
   it in the window.
-- The event markers on the plot or saved as CSV, an event file, a WAV header or a fingerprint file
-  opened from disk, and the `events/` and `audio/` files in the SD card view: in no Capture app yet.
 - A multi-slot dock (a Base6 or a Base15): the binding has `SmartDockProtocol` (C ABI 18), but the app
   has no base view yet.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring

@@ -359,7 +359,8 @@ final class LogAndStreamProtocol implements Finalizable {
     (p, m, w) => using((a) => shimmer_logandstream_sd_file_info(p, stringIn(a, path), m, w)),
   );
 
-  /// Deletes a file or an empty directory inside data/.
+  /// Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware
+  /// that writes them.
   Output sdDelete(String path, {int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => using((a) => shimmer_logandstream_sd_delete(p, stringIn(a, path), m, w)));
 

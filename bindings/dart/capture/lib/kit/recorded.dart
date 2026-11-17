@@ -7,7 +7,9 @@ import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 /// The traces it answers from, in order: the first that recorded a write answers it. The event
 /// markers and audio view's is first: its handshake makes the recorded sensor a Shimmer3R on
 /// LogAndStream v1.01.026, and after its configuration write every configuration read-back has
-/// that view's settings in.
+/// that view's settings in. After the SD card's, the same card with the files the firmware writes
+/// beside a data file: the companion folders of its session listed, and a second session downloaded
+/// with its event files, WAVs and fingerprint files, then deleted.
 const recordedTraces = [
   'events_and_audio_view',
   'if820_shimmer3r_v1_01_022',
@@ -26,6 +28,7 @@ const recordedTraces = [
   'sd_log_config_updated',
   'calibration_written',
   'sd_card_browsed',
+  'sd_card_companions',
   'names_view',
 ];
 

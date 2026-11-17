@@ -1,7 +1,8 @@
 /**
  * Live stream plotting for Shimmer Capture (Rust): one Chart.js line panel per
  * sensor group, fed from ring buffers, redrawn on an animation frame at a
- * self-limiting frame rate.
+ * self-limiting frame rate, with the sensor's event markers drawn across every
+ * panel.
  *
  * Panels group the library's channels by name. The names are the Java
  * driver's (`Accel_LN_X`, `Gyro_X`, `GSR_Skin_Conductance`), each calibrated
@@ -179,9 +180,13 @@ function cssVar(node, name, fallback) {
  *   {@link SHIMMER_TRACE_PALETTE}
  * @param {number} [opts.rateHz] expected sample rate, used to size the rings.
  *   `setSchema(fields, rateHz)` overrides it once the real rate is known.
+ * @param {(px: number[]) => boolean[]} [opts.markerLabels] which event
+ *   markers' labels are drawn, the markers at these pixels in order; all of
+ *   them if not given
  * @returns {{
  *   setSchema: (fields: unknown[], rateHz?: number) => void,
  *   push: (oc: {fields: {name: string, value: number, kind: string|null}[]}, tSec: number) => void,
+ *   setMarkers: (markers: {x: number, label: string, input: string}[]) => void,
  *   setWindow: (sec: number) => number,
  *   setKind: (kind: "raw"|"cal") => void,
  *   pause: () => void,
@@ -240,6 +245,56 @@ export function createStreamPlot(host, opts = {}) {
   let rafId = 0;
   let lastDrawMs = 0;
   let dirty = false;
+
+  /**
+   * Event markers - the sensor's button and TTL records - on the same x as the
+   * samples, in order along it. Drawn by {@link markerPlugin} over every panel,
+   * and kept out of the datasets on purpose: they are instants, not a signal,
+   * and a dataset would put them in the legend, the decimation and the y range.
+   * @type {{x: number, label: string, input: string}[]}
+   */
+  let markers = [];
+  /** A colour for each input: the button, the TTL input, neither. */
+  const MARKER_COLORS = { button: palette[0], ttl: palette[1], none: palette[2] };
+  const labelsShown = opts.markerLabels ?? ((px) => px.map(() => true));
+
+  /**
+   * Draws each marker in the visible window as a dashed vertical line with its
+   * label at the top, where it does not sit on the label before it. A plain
+   * Chart.js plugin, so no annotation plugin is needed in the vendored build.
+   */
+  const markerPlugin = {
+    id: "shimmerEventMarkers",
+    afterDatasetsDraw(chart) {
+      const x = chart.scales?.x;
+      const area = chart.chartArea;
+      if (!markers.length || !x || !area) return;
+      const shown = markers.filter((m) => m.x >= x.min && m.x <= x.max);
+      const px = shown.map((m) => Math.round(x.getPixelForValue(m.x)) + 0.5);
+      const labelled = labelsShown(px);
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+      ctx.clip();
+      ctx.lineWidth = 1;
+      ctx.font = "10px sans-serif";
+      ctx.textBaseline = "top";
+      shown.forEach((m, i) => {
+        ctx.strokeStyle = MARKER_COLORS[m.input] ?? MARKER_COLORS.none;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(px[i], area.top);
+        ctx.lineTo(px[i], area.bottom);
+        ctx.stroke();
+        if (!labelled[i]) return;
+        ctx.setLineDash([]);
+        ctx.fillStyle = themeColors().ink;
+        ctx.fillText(m.label, px[i] + 3, area.top + 2);
+      });
+      ctx.restore();
+    },
+  };
 
   function ringLength() {
     return Math.max(
@@ -381,6 +436,7 @@ export function createStreamPlot(host, opts = {}) {
           title: { display: true, text: def.label, color: colors.ink },
         },
       },
+      plugins: [markerPlugin],
     });
 
     return { id: def.id, label: def.label, wrap, canvas, chart };
@@ -582,6 +638,21 @@ export function createStreamPlot(host, opts = {}) {
     }
     write = (w + 1) % maxPoints;
     if (count < maxPoints) count++;
+    dirty = true;
+    if (!paused) schedule();
+  }
+
+  /**
+   * The event markers to draw, in order along the time axis, on the same x as
+   * the samples `push` was given: each `{x, label, input}`, the input
+   * `"button"`, `"ttl"` or `"none"` picking its colour. The list is kept, not
+   * copied: call again after it changes.
+   *
+   * @param {{x: number, label: string, input: string}[]} next
+   */
+  function setMarkers(next) {
+    if (destroyed) return;
+    markers = next;
     dirty = true;
     if (!paused) schedule();
   }
@@ -842,6 +913,7 @@ export function createStreamPlot(host, opts = {}) {
   return {
     setSchema,
     push,
+    setMarkers,
     setWindow,
     setKind,
     setTimeAxis,

@@ -417,7 +417,8 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.sdFileInfo(p, path, m, w), t);
   }
 
-  /** Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything
+  /** Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware
+   * that writes them (SD_DELETE); the device refuses anything
    * else. */
   sdDelete(path: string, ...t: Times): Output {
     return this.call((p, m, w) => this.core.sdDelete(p, path, m, w), t);

@@ -18,8 +18,9 @@ import android.widget.TextView;
  * over Bluetooth, its free space and folders, each entry ticked to download (a folder's name opens
  * it), the download into the app's storage under "SD card/" in Consensys' backup layout or the
  * card's, with its progress, Abort and Resume; each file verified; the verified deleted from the card
- * after a confirmation. The library does the work ({@link SdCard}); its calls run on the app's
- * worker, but for Abort.
+ * after a confirmation. The files written beside a data file go with it where the layout is off;
+ * with it on, the view says how many stayed on the card. The library does the work
+ * ({@link SdCard}); its calls run on the app's worker, but for Abort.
  */
 final class SdCardView {
 
@@ -109,7 +110,8 @@ final class SdCardView {
 		String free = card.free == null ? "" : Text.bytes((long) card.free[0] * 1024) + " free of " + Text.bytes((long) card.free[1] * 1024);
 		SdCard.Run r = card.run;
 		return free + (r == null ? "" : (free.isEmpty() ? "" : "; ") + r.done.size() + " of " + r.files.size() + " file(s) downloaded, "
-				+ r.verified.size() + " verified and not yet deleted");
+				+ r.verified.size() + " verified and not yet deleted" + (r.consensys ? "; " + r.companionsLeft
+						+ " file(s) written beside them (events/, audio/) left on the card, which Consensys does not read" : ""));
 	}
 
 	/** The path, each part opening its folder, then the entries of the folder shown. */
@@ -167,7 +169,8 @@ final class SdCardView {
 			return;
 		}
 		new AlertDialog.Builder(mActivity).setTitle("Delete verified from the card?")
-				.setMessage(card.run.verified.size() + " file(s) downloaded and verified, then the folders inside data/ they leave empty. "
+				.setMessage(card.run.verified.size() + " file(s) downloaded and verified, then the folders inside data/, events/ and audio/ "
+						+ "they leave empty. "
 						+ "This cannot be undone on the card.")
 				.setPositiveButton("Delete", (d, w) -> run("Deleting…", SdCard::deleteVerified)).setNegativeButton("Cancel", null).show();
 	}

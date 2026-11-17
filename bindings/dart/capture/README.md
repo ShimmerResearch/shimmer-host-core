@@ -18,10 +18,14 @@ MAC, Bluetooth module, clock, factory test and clock drift. It also does the fol
 - shows and writes each sensor's calibration (Calibration...);
 - reads and writes the device's names (Names...) and arms its reboot on disconnect;
 - turns a Shimmer3R's event markers on and off and lists them as they arrive, with the records the
-  link lost, and reads the event channel's and the audio recorder's status (Event markers and
-  audio...), on firmware that has them, as the probes at READY found;
+  link lost, draws each button and TTL edge on the plot while it streams, saves the list as CSV,
+  opens an event file, a WAV or a fingerprint file from disk and shows what the library read of it,
+  and reads the event channel's and the audio recorder's status (Event markers and audio...), on
+  firmware that has them, as the probes at READY found;
 - browses a Shimmer3R's SD card over Bluetooth and downloads its files (SD card...), verified and in
-  the layout Consensys imports, then deletes them from the card if asked;
+  the layout Consensys imports, then deletes them from the card if asked; without that layout each
+  data file brings its event file, WAV and fingerprint file, and with it they stay on the card and
+  the view says how many;
 - starts and stops SD logging, and updates the SD configuration file;
 - reads and sets the clock, and toggles the red LED;
 - runs the data-rate test, the factory self-test and a clock-drift measurement;
@@ -56,9 +60,12 @@ cd bindings/dart/capture && flutter test
 ```
 
 `test/check_test.dart` is the check (`lib/kit/check.dart`). `test/markers_test.dart` checks the
-event markers and audio view with no window: the list and its count of records lost, the view as
-the recorded sensor holds it, and the question before raw audio. `test/ui_test.dart` drives the window
-itself: it connects, streams, records, and opens each view, failing on any layout error. Set
+event markers and audio view with no window: the list and its count of records lost, where each
+marker is drawn on the plot, the CSV, each kind of file opened, the view as the recorded sensor
+holds it, and the question before raw audio. `test/sd_card_test.dart` checks the SD card's companion
+files against the recorded sensor, with Consensys backup layout on and off. `test/ui_test.dart`
+drives the window itself: it connects, streams, records, and opens each view, failing on any layout
+error. Set
 `SHIMMER_CAPTURE_SHOTS` to a folder to save a screenshot of each step there.
 
 ## What is where
@@ -68,7 +75,7 @@ itself: it connects, streams, records, and opens each view, failing on any layou
 | `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `markers.dart` (the event markers), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
 | `lib/ui` | The window: the devices, the device table, the chosen device and its commands, the plot, the Reception chart and the log (`home.dart`, `device_panel.dart`, `charts.dart`, `log_view.dart`), and the views (`views/`) |
 | `assets/traces` | The recorded sensor's traces |
-| `test` | The check, the traces' copies, and the window |
+| `test` | The check, the traces' copies, the event markers, the SD card's companion files, and the window |
 
 ## Not here yet
 

@@ -46,6 +46,14 @@ final class Device implements LogAndStreamSession.Listener {
 		void onLog(LogEntry entry);
 
 		void onSample(double[] values);
+
+		/**
+		 * An event marker to draw on the plot, while the device streams: a button or TTL edge or a
+		 * loss of edges, at its time on the plot's time axis (the device's Timestamp, in ms), with
+		 * the library's words for it and its input.
+		 */
+		default void onMarker(double timeMs, String label, int channel) {
+		}
 	}
 
 	/** How long the handshake may take. */
@@ -91,6 +99,11 @@ final class Device implements LogAndStreamSession.Listener {
 	private ReceptionStats mStats = new ReceptionStats(Double.NaN, now());
 	private List<Channel> mChannels = Collections.emptyList();
 	private int mTimestamp = -1;
+	/** The raw Timestamp's index, which the event markers are placed from. */
+	private int mRawTimestamp = -1;
+	/** The latest sample's raw Timestamp and its calibrated one (ms), while streaming; -1 before the stream's first. */
+	private long mLatestTimestamp = -1;
+	private double mLatestMs;
 	private int mArrival = -1;
 	private int mPrr = -1;
 	private int mBattery = -1;
@@ -879,12 +892,16 @@ final class Device implements LogAndStreamSession.Listener {
 		List<Object[]> logs = new ArrayList<Object[]>();
 		boolean ended = false;
 		String endedWhy = null;
+		EventMarkers.Marker marked = null;
+		double markedMs = 0;
 		synchronized (mLock) {
 			LogAndStreamSession s = mSession;
 			switch (e.type) {
 			case STATE_CHANGED:
 				State was = mF.state;
 				mF.state = e.state;
+				// A record before the stream's first sample, or while it does not stream, is not drawn.
+				mLatestTimestamp = -1;
 				if (was == State.STREAMING && e.state != State.STREAMING) {
 					closeRecording("the stream stopped");
 				}
@@ -902,6 +919,12 @@ final class Device implements LogAndStreamSession.Listener {
 				mF.rateHz = s.getSamplingRate();
 				mChannels = s.getChannels();
 				mTimestamp = index("Timestamp");
+				mRawTimestamp = -1;
+				for (int i = 0; i < mChannels.size() && mRawTimestamp < 0; i++) {
+					if (mChannels.get(i).name.equals("Timestamp") && mChannels.get(i).format == Channel.Format.RAW) {
+						mRawTimestamp = i;
+					}
+				}
 				mArrival = index("System_Timestamp");
 				mPrr = index("Packet_Reception_Rate_Trial");
 				mBattery = index("Batt_Percentage");
@@ -911,6 +934,9 @@ final class Device implements LogAndStreamSession.Listener {
 			case SAMPLE: {
 				double[] v = e.values;
 				mStats.sample(value(v, mTimestamp), value(v, mArrival), now());
+				double raw = value(v, mRawTimestamp);
+				mLatestMs = value(v, mTimestamp);
+				mLatestTimestamp = Double.isNaN(raw) || Double.isNaN(mLatestMs) ? -1 : (long) raw;
 				if (mPrr >= 0) {
 					mF.prr = v[mPrr];
 				}
@@ -1045,10 +1071,17 @@ final class Device implements LogAndStreamSession.Listener {
 				logs.add(new Object[] { e.eventStream.complete || !e.eventStream.enabled ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
 						e.message != null ? e.message : "event markers" });
 				break;
-			case EVENT_RECORD:
-				mMarkers.add(e.eventRecord.seq, e.eventRecord.ticks, e.message);
+			case EVENT_RECORD: {
+				EventMarkers.Marker m = new EventMarkers.Marker(e.eventRecord);
+				mMarkers.add(m);
+				// While the device streams, an edge or a loss of edges is drawn on the plot too.
+				if (mF.streaming() && m.drawn() && mLatestTimestamp >= 0) {
+					marked = m;
+					markedMs = EventMarkers.placed(m.ticks, mLatestTimestamp, mLatestMs / 1000) * 1000;
+				}
 				logs.add(new Object[] { LogEntry.Level.INFO, "event marker " + e.eventRecord.seq + ": " + e.message });
 				break;
+			}
 			case EVENT_CHANNEL_STATUS:
 				mF.eventChannelStatus = e.message;
 				logs.add(new Object[] { LogEntry.Level.INFO, "event status: " + e.message });
@@ -1073,6 +1106,9 @@ final class Device implements LogAndStreamSession.Listener {
 		}
 		if (e.type == Event.Type.SAMPLE) {
 			mListener.onSample(e.values);
+		}
+		if (marked != null) {
+			mListener.onMarker(markedMs, marked.text, marked.channel);
 		}
 		Consumer<Event> tap = mTap;
 		if (tap != null) {

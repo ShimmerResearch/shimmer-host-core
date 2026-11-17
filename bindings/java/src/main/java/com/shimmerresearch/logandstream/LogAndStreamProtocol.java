@@ -518,7 +518,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
-	/** Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything else. */
+	/** Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware
+	 * that writes them (SD_DELETE); the device refuses anything else. */
 	public Output sdDelete(String path, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_sd_delete(protocol(), path, monotonicMs, wallMs));
 		return drain();

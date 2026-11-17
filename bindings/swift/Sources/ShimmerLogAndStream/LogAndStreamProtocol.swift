@@ -410,7 +410,8 @@ public final class LogAndStreamProtocol {
         }
     }
 
-    /// Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses anything
+    /// Deletes a file or an empty directory inside data/, or events/ and audio/ on
+    /// firmware that writes them (SD_DELETE); the device refuses anything
     /// else.
     public func sdDelete(_ path: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in

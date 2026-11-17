@@ -1,8 +1,10 @@
 // A Shimmer3R's SD card over Bluetooth in Shimmer Capture (bindings/CAPTURE.md): the card's folders
 // and free space; the files ticked downloaded into a folder, under Consensys' backup layout or as
 // the card lays them out, with progress, abort and resume; each verified, and the verified deleted
-// from the card with the folders they leave empty. The library does the transfer; this does the
-// folders and the files.
+// from the card with the folders they leave empty. The files the firmware writes beside a data file
+// (events/, audio/) go with their session: downloaded after it with the layout off, left on the card
+// and counted with it on. The library does the transfer and pairs the files; this does the folders
+// and the files.
 
 import Combine
 import Foundation
@@ -12,6 +14,9 @@ import ShimmerLogAndStream
 public struct SdFile: Equatable, Sendable {
     public var path: String
     public var size: UInt64
+    /// A file written beside a data file (an event file, a WAV, a fingerprint file), verified by the
+    /// library's parser for its kind instead of `SdDataFile`.
+    public var companion = false
 }
 
 /// A download: the device's MAC, where it goes, its files, those done and those verified (in
@@ -25,6 +30,12 @@ public struct SdRun: Sendable {
     public var files: [SdFile]
     public var done: Set<String> = []
     public var verified: [String] = []
+    /// With Consensys backup layout on, the files written beside the data files it took that it
+    /// left on the card.
+    public var companionsLeft = 0
+    /// The companion folders the card refused to list for a reason other than "not found": their
+    /// sessions have none of that kind in this download.
+    public var unlisted: [String] = []
 
     public var finished: Bool { done.count == files.count }
 }
@@ -130,20 +141,20 @@ public final class SdCard: ObservableObject {
             return nil
         }
         return await working {
-            if let problem = await list(path) { return problem }
+            if let refused = await list(path) { return refused.message }
             at = path
             selected = []
             return nil
         }
     }
 
-    /// Every entry of a folder, 16 at a time.
-    private func list(_ path: String) async -> String? {
+    /// Every entry of a folder, 16 at a time. The result that refused it, or nil.
+    private func list(_ path: String) async -> SdResult? {
         var entries: [SdEntry] = []
         while true {
             let start = UInt16(clamping: entries.count)
             let r = await session.sd { try $0.sdListDirectory(path, start: start) }
-            guard r.complete else { return r.message }
+            guard r.complete else { return r }
             entries += r.entries
             if r.figures.count < 2 || r.figures[1] != 1 || r.entries.isEmpty { break }
         }
@@ -154,32 +165,112 @@ public final class SdCard: ObservableObject {
     // MARK: Downloading
 
     /// The files ticked, folders walked (listing what has not been listed), downloaded into
-    /// `folder`. What failed, or nil.
+    /// `folder`. Before any is downloaded, the companion folders of the sessions they are taken from
+    /// are listed; with Consensys backup layout off each data file brings its companions, and with it
+    /// on they are counted and left on the card. What failed, or nil.
     public func download(into folder: URL) async -> String? {
-        let picked = await working { () -> Result<[SdFile], SdProblem> in
+        let layout = consensys
+        let picked = await working { () -> Result<SdRun, SdProblem> in
             var files: [SdFile] = []
             for e in entries where selected.contains(Self.child(at, e.name)) && !e.nameTruncated {
                 let path = Self.child(at, e.name)
                 if e.directory {
-                    if let problem = await walk(path, into: &files) { return .failure(SdProblem(problem)) }
+                    if let refused = await walk(path, into: &files) { return .failure(SdProblem(refused.message)) }
                 } else {
                     files.append(SdFile(path: path, size: e.size))
                 }
             }
-            return files.isEmpty ? .failure(SdProblem("nothing ticked to download")) : .success(files)
+            if files.isEmpty { return .failure(SdProblem("nothing ticked to download")) }
+            let ticked = sdTicked(files, consensys: layout) { self.session.sdDataPathForCompanion($0) != nil }
+            if ticked.isEmpty {
+                return .failure(SdProblem("with Consensys backup layout, the files written beside a data file stay on the card"))
+            }
+            let kinds = companionKinds()
+            let unlisted = await listCompanions(of: ticked, kinds: kinds)
+            var taken: [SdFile] = []
+            var left = 0
+            for f in ticked where !taken.contains(where: { $0.path == f.path }) {
+                taken.append(f)
+                let companions = self.companions(of: f, kinds: kinds)
+                if layout {
+                    left += companions.count
+                } else {
+                    let notTaken = companions.filter { c in !taken.contains { $0.path == c.path } }
+                    taken += notTaken
+                }
+            }
+            return .success(SdRun(
+                mac: session.figures().macAddress, folder: folder, stamp: Self.importStamp(), consensys: layout,
+                files: taken, companionsLeft: left, unlisted: unlisted))
         }
         switch picked {
         case .failure(let problem): return problem.message
-        case .success(let files):
-            run = SdRun(mac: session.figures().macAddress, folder: folder, stamp: Self.importStamp(), consensys: consensys, files: files)
-            session.note(.info, "downloading \(files.count) file(s), \(byteCount(files.reduce(0) { $0 + $1.size }))")
+        case .success(let r):
+            run = r
+            session.note(.info, "downloading \(r.files.count) file(s), \(byteCount(r.files.reduce(0) { $0 + $1.size }))"
+                + (r.consensys ? ", leaving \(r.companionsLeft) companion file(s) on the card" : ""))
             return await resume()
         }
     }
 
-    /// The files under a folder, listing what has not been listed.
-    private func walk(_ dir: String, into files: inout [SdFile]) async -> String? {
-        if folders[dir] == nil, let problem = await list(dir) { return problem }
+    /// The kinds of file written beside a data file that the device has, in the library's order: the
+    /// event file where its probe said it has the event markers, the WAV and the fingerprint file
+    /// where it said it records audio; none where it was not asked.
+    private func companionKinds() -> [SdCompanionKind] {
+        let f = session.figures()
+        return SdCompanionKind.all.filter {
+            ($0.name == "events" && f.eventChannel == true) || ($0.name == "audio" && f.audio == true)
+        }
+    }
+
+    /// Lists the folder of each session a file under data/ is taken from, under each kind's root, as
+    /// a folder is (once): the sessions in the order their first files come, and for each the kinds in
+    /// the library's order. A listing refused as not found (FatFs 4 or 5) means that session has none
+    /// of that kind; any other refusal is returned, and that session has none of that kind in this
+    /// download.
+    private func listCompanions(of files: [SdFile], kinds: [SdCompanionKind]) async -> [String] {
+        var sessions: [String] = []
+        for f in files where f.path.hasPrefix("data/") {
+            let dir = Self.parent(f.path)
+            if !sessions.contains(dir) { sessions.append(dir) }
+        }
+        var refusals: [String] = []
+        for dir in sessions {
+            for kind in kinds {
+                guard let companions = session.sdCompanionPath(dir, kind: kind.index), folders[companions] == nil,
+                    let refused = await list(companions)
+                else { continue }
+                if refused.status != 4 && refused.status != 5 {
+                    refusals.append(refused.message)
+                    session.note(.warning, "\(companions): not listed, so its files stay (\(refused.message))")
+                }
+            }
+        }
+        return refusals
+    }
+
+    /// A data file's companions, of the kinds given, in the library's order of kinds and extensions
+    /// (the event file; the WAV, then the fingerprint file), where its session's listing has them.
+    private func companions(of file: SdFile, kinds: [SdCompanionKind]) -> [SdFile] {
+        guard file.path.hasPrefix("data/") else { return [] }
+        var out: [SdFile] = []
+        for kind in kinds {
+            let extensions: [Int?] = kind.extensions.isEmpty ? [nil] : kind.extensions.indices.map { Optional($0) }
+            for e in extensions {
+                guard let path = session.sdCompanionPath(file.path, kind: kind.index, fileExtension: e) else { continue }
+                let dir = Self.parent(path)
+                if let entry = folders[dir]?.first(where: { !$0.directory && Self.child(dir, $0.name) == path }) {
+                    out.append(SdFile(path: path, size: entry.size, companion: true))
+                }
+            }
+        }
+        return out
+    }
+
+    /// The files under a folder, listing what has not been listed. The result that refused a
+    /// listing, or nil.
+    private func walk(_ dir: String, into files: inout [SdFile]) async -> SdResult? {
+        if folders[dir] == nil, let refused = await list(dir) { return refused }
         for e in folders[dir] ?? [] where !e.nameTruncated {
             let path = Self.child(dir, e.name)
             if e.directory {
@@ -259,7 +350,7 @@ public final class SdCard: ObservableObject {
                     session.note(.info, "\(f.path): already whole in the folder")
                 }
                 r.done.insert(f.path)
-                if let why = Self.unverified(url, size: f.size) {
+                if let why = Self.unverified(url, size: f.size, companion: f.companion) {
                     session.note(.warning, "\(f.path): not verified, so not to be deleted (\(why))")
                 } else {
                     r.verified.append(f.path)
@@ -282,10 +373,21 @@ public final class SdCard: ObservableObject {
     }
 
     /// A file downloaded whole and read by the library as a logged file: its header parses, its
-    /// records decode. Why not, or nil if it is.
-    public nonisolated static func unverified(_ url: URL, size: UInt64) -> String? {
+    /// records decode; a companion read instead by the library's parser for its kind (the WAV by
+    /// its header, with its length). Why not, or nil if it is.
+    public nonisolated static func unverified(_ url: URL, size: UInt64, companion: Bool = false) -> String? {
         guard let data = try? Data(contentsOf: url) else { return "it cannot be read back" }
         if UInt64(data.count) != size { return "\(data.count) bytes where the card has \(size)" }
+        if companion {
+            do {
+                _ = try CompanionFile(name: url.lastPathComponent).read(data)
+            } catch LogAndStreamError.refused(let why) {
+                return why
+            } catch {
+                return "\(error)"
+            }
+            return nil
+        }
         let reader = SdDataFile()
         do {
             _ = try reader.receive(data)
@@ -298,11 +400,14 @@ public final class SdCard: ObservableObject {
 
     // MARK: Deleting
 
-    /// Deletes the verified files from the card, then the folders they leave empty, deepest first,
-    /// inside data/ only (the firmware deletes nothing else); a folder not listed here is left
-    /// alone, and the card refuses one that is not empty. What failed, or nil.
+    /// Deletes the verified files from the card, in the order they were downloaded, then the folders
+    /// they leave empty, deepest first, inside data/ and, where the device has them, events/ and
+    /// audio/ (the firmware deletes nothing else); at one depth in the order their files were
+    /// downloaded, so a session's folder under data/ before its companions'. A folder not listed
+    /// here is left alone, and the card refuses one that is not empty. What failed, or nil.
     public func deleteVerified() async -> String? {
         guard var r = run, !r.verified.isEmpty else { return "nothing verified to delete" }
+        let roots = ["data/"] + companionKinds().map { $0.name + "/" }
         return await working {
             var problem: String?
             var emptied: [String] = []
@@ -319,9 +424,10 @@ public final class SdCard: ObservableObject {
             }
             run = r
             let depth = { (p: String) in p.split(separator: "/").count }
+            // max(by:) takes the first of the deepest: the order the folders were emptied in.
             while let dir = emptied.max(by: { depth($0) < depth($1) }) {
                 emptied.removeAll { $0 == dir }
-                guard dir.hasPrefix("data/"), folders[dir]?.isEmpty == true else { continue }
+                guard roots.contains(where: { dir.hasPrefix($0) }), folders[dir]?.isEmpty == true else { continue }
                 let result = await session.sd { try $0.sdDelete(dir) }
                 guard result.complete else {
                     problem = problem ?? result.message
@@ -358,4 +464,20 @@ public func byteCount(_ n: UInt64) -> String {
     if d < 1024 * 1024 { return String(format: "%.1f KB", d / 1024) }
     if d < 1024 * 1024 * 1024 { return String(format: "%.1f MB", d / 1024 / 1024) }
     return String(format: "%.2f GB", d / 1024 / 1024 / 1024)
+}
+
+/// The files ticked that a download takes, before the data files' companions join them
+/// (bindings/CAPTURE.md): each once; a file written beside a data file that is ticked itself
+/// (`companion` says so of its path) as a companion, read by its kind's parser; with Consensys
+/// backup layout, without those, which stay on the card.
+public func sdTicked(_ files: [SdFile], consensys: Bool, companion: (String) -> Bool) -> [SdFile] {
+    var out: [SdFile] = []
+    for f in files where !out.contains(where: { $0.path == f.path }) {
+        if !companion(f.path) {
+            out.append(f)
+        } else if !consensys {
+            out.append(SdFile(path: f.path, size: f.size, companion: true))
+        }
+    }
+    return out
 }

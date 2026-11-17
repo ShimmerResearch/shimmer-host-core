@@ -1,5 +1,8 @@
 // The plot's panels, by the start of the library's channel names (the Java driver's), as
-// bindings/CAPTURE.md lists them; and the ring of samples the plot draws from.
+// bindings/CAPTURE.md lists them; the ring of samples the plot draws from; and the event markers
+// drawn on it.
+
+import 'markers.dart';
 
 enum PlotPanel {
   lowNoiseAccel('Low-noise accel'),
@@ -84,4 +87,77 @@ final class SampleRing {
         (time: _times[(_start + i) % count], values: _rows[(_start + i) % count]),
     ];
   }
+}
+
+/// The input an event marker is of, which its line's colour says.
+enum MarkerInput { button, ttl, other }
+
+/// An event record drawn on the plot: a dashed vertical line at [x], with the library's words for
+/// it beside it.
+final class PlotMarker {
+  const PlotMarker(this.x, this.label, this.input);
+
+  /// On the plot's time axis, in seconds: the ring's.
+  final double x;
+  final String label;
+  final MarkerInput input;
+}
+
+/// Where a record is drawn on the plot's time axis (bindings/CAPTURE.md): by its distance from the
+/// latest sample the device sent, the low 24 bits of the record's ticks less that sample's raw
+/// Timestamp, taken as a signed 24-bit difference, at 32768 ticks a second, added to where that
+/// sample is. The records and the packets' timestamps are the one clock, so this holds on any axis,
+/// and for a record that arrives after packets sampled later than its edge.
+double markerX(int ticks, int latestTimestamp, double latestX) {
+  var delta = ((ticks & 0xFFFFFF) - (latestTimestamp & 0xFFFFFF)) & 0xFFFFFF;
+  if (delta >= 0x800000) delta -= 0x1000000;
+  return latestX + delta / 32768;
+}
+
+/// A record as the plot draws it: an edge (type 1) or a loss of edges (type 4), placed by
+/// [markerX], coloured for its input; null for the inputs' state (2) and a heartbeat (3), which are
+/// listed but not drawn.
+PlotMarker? plotMarker(Marker m, int latestTimestamp, double latestX) {
+  if (m.kind != 1 && m.kind != 4) return null;
+  final MarkerInput input = switch (m.channel) {
+    0 => MarkerInput.button,
+    1 => MarkerInput.ttl,
+    _ => MarkerInput.other,
+  };
+  return PlotMarker(markerX(m.ticks, latestTimestamp, latestX), m.text, input);
+}
+
+/// Which of the markers at these positions (in logical pixels, in order) have their label drawn:
+/// one that would sit on the last one labelled, closer than [gap], is left out; its line is drawn.
+/// One exactly [gap] away is drawn.
+List<bool> markerLabelled(List<double> positions, {double gap = 40}) {
+  var last = double.negativeInfinity;
+  final labelled = <bool>[];
+  for (final double px in positions) {
+    final bool drawn = px - last >= gap;
+    if (drawn) last = px;
+    labelled.add(drawn);
+  }
+  return labelled;
+}
+
+/// The event markers on a device's plot: at most the last 500, in time order, the earliest dropped
+/// first.
+final class PlotMarkers {
+  /// The most markers kept.
+  static const int limit = 500;
+
+  final List<PlotMarker> markers = [];
+
+  /// A marker drawn. A record can arrive after later samples, so it goes in at its time.
+  void add(PlotMarker m) {
+    var i = markers.length;
+    while (i > 0 && markers[i - 1].x > m.x) {
+      i--;
+    }
+    markers.insert(i, m);
+    if (markers.length > limit) markers.removeRange(0, markers.length - limit);
+  }
+
+  void clear() => markers.clear();
 }

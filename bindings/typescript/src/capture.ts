@@ -1,25 +1,31 @@
 /**
  * What Shimmer Capture computes and writes, apart from how it shows it (bindings/CAPTURE.md): a
  * stream's figures, the recording's file name, columns and rows, the data-rate test's steady rate,
- * the factory test's verdict, the clock-drift fit, the SD download's import stamp and check, the
- * event markers and audio view's state, and what Write does before a configuration goes out. The
- * package's `/capture`, with no platform in it, so that the web's Capture page and React Native's
- * compute and write the same.
+ * the factory test's verdict, the clock-drift fit, the SD download's import stamp and check and
+ * the files written beside a data file that go with it, the event markers and audio view's state
+ * (its list, its markers on the plot, its CSV and the files it opens), and what Write does before a
+ * configuration goes out. The package's `/capture`, with no platform in it, so that the web's
+ * Capture page and React Native's compute and write the same.
  */
 
 import type { Configuration } from "./configuration.ts";
+import type { FileRecord } from "./fileRecords.ts";
 import type { LogAndStream } from "./library.ts";
+import type { LogAndStreamProtocol } from "./protocol.ts";
 import type { ConfigurationResult, ShimmerSession } from "./session.ts";
 import {
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
   Format,
+  State,
   type Channel,
   type DataRate,
   type Event,
   type EventRecord,
   type FactoryTestResult,
+  type SdEntry,
+  type SdResult,
 } from "./types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
@@ -360,13 +366,25 @@ export interface Marker {
 /** A record's sequence number is 16 bits: 0 follows 65535. */
 export const SEQUENCE_NUMBERS = 65536;
 
+/** Where the list's records are from: the device, as they arrive, or an event file opened. */
+export type EventSource = "live" | "file";
+
 /** The event markers a device sends once they are turned on, as the view lists them: the newest
  * first, at most the last 200, and how many records the link lost, by the gaps in their sequence
- * numbers, which are 16 bits: 0 follows 65535 with nothing lost. */
+ * numbers, which are 16 bits: 0 follows 65535 with nothing lost. Or an event file's records, which
+ * replace them until a live record arrives and starts the list afresh. Every record since the list
+ * was last cleared is kept for Save as CSV, not just the 200 shown. */
 export class EventMarkers {
   static readonly KEPT = 200;
   /** The markers kept, the newest first. */
   readonly list: Marker[] = [];
+  /** Every record since the list was last cleared, the oldest first: what Save as CSV writes. */
+  readonly records: EventRecord[] = [];
+  /** Where the records are from. */
+  source: EventSource = "live";
+  /** The event file the list shows, by its name, and its header's offset to real-world time
+   * (`rtc_offset_ticks`); null for live records. */
+  file: { readonly name: string; readonly offsetTicks: number } | null = null;
   /** Records the link lost, since the markers were last turned on or the list was last cleared. */
   lost = 0;
   /** The sequence number the next record has if none is lost; null before it is known. */
@@ -378,27 +396,247 @@ export class EventMarkers {
     this.lost = 0;
   }
 
-  /** A record, as it arrives. */
+  /** A record, as it arrives. One after an event file's records clears them first. */
   add(record: EventRecord): void {
+    if (this.source === "file") this.clear();
     if (this.next !== null) this.lost += (((record.seq - this.next) % SEQUENCE_NUMBERS) + SEQUENCE_NUMBERS) % SEQUENCE_NUMBERS;
     this.next = (record.seq + 1) % SEQUENCE_NUMBERS;
+    this.keep(record);
+  }
+
+  /** An event file's records in place of the list, the oldest first as the file has them. */
+  showFile(name: string, offsetTicks: number, records: readonly EventRecord[]): void {
+    this.clear();
+    this.source = "file";
+    this.file = { name, offsetTicks };
+    for (const record of records) this.keep(record);
+  }
+
+  private keep(record: EventRecord): void {
+    this.records.push(record);
     this.list.unshift({ seq: record.seq, seconds: record.ticks / TICKS_PER_SECOND, text: record.message });
     if (this.list.length > EventMarkers.KEPT) this.list.length = EventMarkers.KEPT;
   }
 
-  /** Empties the list, and the count of records lost. */
+  /** Empties the list, the records and the count of records lost; the list is live again. */
   clear(): void {
     this.list.length = 0;
+    this.records.length = 0;
     this.lost = 0;
+    this.source = "live";
+    this.file = null;
   }
+
+  /** Save as CSV: the file's name, saved at `savedMs`, and its text, every record kept. */
+  csv(savedMs: number): { name: string; text: string } {
+    const offset = this.file?.offsetTicks ?? 0;
+    return {
+      name: eventsCsvName(this.source, savedMs),
+      text: csvLine(EVENTS_CSV_COLUMNS) + this.records.map((r) => eventsCsvRow(this.source, r, offset)).join(""),
+    };
+  }
+}
+
+// The list saved as CSV, as shimmer-capture-web writes it (bindings/CAPTURE.md): a row of names, then
+// a row per record, the oldest first; the recording's cells, CRLF.
+
+/** The CSV's names. */
+export const EVENTS_CSV_COLUMNS = ["source", "seq", "type", "event", "channel", "button", "ttl", "flags", "ticks", "unix_ms", "time_utc", "dropped"] as const;
+
+/** `events_live_2026-11-16T09-30-00-125Z.csv`: where the records are from, and when the list was
+ * saved, in UTC, as ISO 8601 with `:` and `.` as `-`. */
+export const eventsCsvName = (source: EventSource, savedMs: number): string =>
+  `events_${source}_${new Date(savedMs).toISOString().replace(/[:.]/g, "-")}.csv`;
+
+/** A record's time in milliseconds since the Unix epoch: its ticks and the event file's offset to
+ * real-world time (0 for a live record), at 32.768 ticks a millisecond. */
+export const eventUnixMs = (ticks: number, offsetTicks = 0): number => (ticks + offsetTicks) / (TICKS_PER_SECOND / 1000);
+
+/** One record's row: where it is from, its sequence number, type and words, its input (0 the button,
+ * 1 the TTL input, empty for none), the button held and the TTL input high (1 or 0), its flags in
+ * hex, its ticks, its time since the Unix epoch in ms to three decimals and in UTC, and the edges
+ * dropped. */
+export function eventsCsvRow(source: EventSource, r: EventRecord, offsetTicks = 0): string {
+  const unixMs = eventUnixMs(r.ticks, offsetTicks);
+  return csvLine([
+    source,
+    r.seq,
+    r.kind,
+    r.message,
+    r.channel === EVENT_INPUT_NONE ? "" : r.channel,
+    r.state & 1 ? 1 : 0,
+    r.state & 2 ? 1 : 0,
+    `0x${r.flags.toString(16).padStart(2, "0")}`,
+    r.ticks,
+    unixMs.toFixed(3),
+    new Date(unixMs).toISOString(),
+    r.dropped,
+  ]);
+}
+
+/** A record's `channel` for neither input. */
+export const EVENT_INPUT_NONE = 255;
+
+/** An event file's record (a `LogAndStream.parseEventFile` record after its header) as the device
+ * sends one live. */
+export function eventRecordOf(fields: FileRecord): EventRecord {
+  const n = (key: string): number => Number(fields[key] ?? NaN);
+  return {
+    kind: n("kind"),
+    flags: n("flags"),
+    seq: n("seq"),
+    ticks: n("ticks"),
+    channel: n("channel"),
+    state: n("state"),
+    dropped: n("dropped"),
+    message: String(fields["describe"] ?? ""),
+  };
+}
+
+// --- The event markers on the plot -----------------------------------------------------------------
+
+/** A packet's raw Timestamp is the low 24 bits of the device's clock, which an event record's ticks
+ * count in full. */
+const TIMESTAMP_TICKS = 0x1000000;
+
+/** Where a record is drawn on the plot's time axis, in seconds (bindings/CAPTURE.md): the low 24
+ * bits of its ticks less the latest sample's raw Timestamp, taken as a signed 24-bit difference
+ * (-8388608 to 8388607 ticks), at 32768 ticks a second, added to where that sample is (`sampleX`).
+ * The records and the packets' timestamps are the one clock, so this holds on any time axis, and
+ * for a record that arrives after packets sampled later than its edge. */
+export function markerX(ticks: number, sampleTimestamp: number, sampleX: number): number {
+  let delta = (((ticks - sampleTimestamp) % TIMESTAMP_TICKS) + TIMESTAMP_TICKS) % TIMESTAMP_TICKS;
+  if (delta >= TIMESTAMP_TICKS / 2) delta -= TIMESTAMP_TICKS;
+  return sampleX + delta / TICKS_PER_SECOND;
+}
+
+/** The input a marker is coloured for: the button, the TTL input, or neither. */
+export type MarkerInput = "button" | "ttl" | "none";
+
+/** One record drawn on the plot: where, its words beside the line, and its input. */
+export interface PlotMarker {
+  readonly x: number;
+  readonly label: string;
+  readonly input: MarkerInput;
+}
+
+/** The record types drawn: an edge (1) and edges lost (4); the inputs' state (2) and heartbeats (3)
+ * are listed, not drawn. */
+const DRAWN_KINDS = new Set([1, 4]);
+
+/** The space a label needs on the plot: one closer than this to the one drawn before it is left
+ * out, its line still drawn. */
+export const MARKER_LABEL_GAP_PX = 40;
+
+/** Which markers' labels are drawn, the markers at these pixels in order: each not closer than
+ * `MARKER_LABEL_GAP_PX` to the label drawn before it. */
+export function markerLabels(px: readonly number[]): boolean[] {
+  let last = -Infinity;
+  return px.map((p) => {
+    if (p - last < MARKER_LABEL_GAP_PX) return false;
+    last = p;
+    return true;
+  });
+}
+
+/**
+ * The event markers on the plot (bindings/CAPTURE.md): each edge and each loss of edges a device
+ * sends while it streams, placed by its distance from the latest sample (`markerX`), in time order,
+ * at most the last 500, the oldest dropped first. A record before the stream's first sample, or
+ * while it is not streaming, is not drawn. The plot's Clear empties them with the samples.
+ */
+export class PlotMarkers {
+  static readonly KEPT = 500;
+  /** The markers, in order along the time axis. */
+  readonly list: PlotMarker[] = [];
+  /** The latest sample's raw Timestamp and where it is on the plot; null while none is. */
+  private latest: { readonly timestamp: number; readonly x: number } | null = null;
+
+  /** A sample, as the plot takes it: its raw Timestamp, and where it is on the time axis. */
+  sample(timestamp: number, x: number): void {
+    if (Number.isFinite(timestamp) && Number.isFinite(x)) this.latest = { timestamp, x };
+  }
+
+  /** The stream stopped: no sample is the latest until the next stream's first. */
+  stopped(): void {
+    this.latest = null;
+  }
+
+  /** A record as it arrives; the marker it drew, or null for one not drawn. */
+  add(record: EventRecord): PlotMarker | null {
+    const at = this.latest;
+    if (at === null || !DRAWN_KINDS.has(record.kind)) return null;
+    const marker: PlotMarker = {
+      x: markerX(record.ticks, at.timestamp, at.x),
+      label: record.message,
+      input: record.channel === 0 ? "button" : record.channel === 1 ? "ttl" : "none",
+    };
+    // A record can arrive after packets sampled later than its edge: kept in time order.
+    let i = this.list.length;
+    while (i > 0 && this.list[i - 1]!.x > marker.x) i--;
+    this.list.splice(i, 0, marker);
+    if (this.list.length > PlotMarkers.KEPT) this.list.splice(0, this.list.length - PlotMarkers.KEPT);
+    return marker;
+  }
+
+  /** Empties them, as the plot's Clear does its samples. */
+  clear(): void {
+    this.list.length = 0;
+  }
+}
+
+/** A stream's raw Timestamp, where its channels have one: the index of its values; -1 for none. */
+export const rawTimestampAt = (channels: readonly Channel[]): number =>
+  channels.findIndex((c) => c.name === "Timestamp" && c.format !== Format.CALIBRATED);
+
+// --- A file opened from this host ------------------------------------------------------------------
+
+/** What a file opened is, by the name's extension in any case: `.WAV`, `.AFP`, and anything else an
+ * event file. */
+export type OpenedKind = "event file" | "WAV" | "fingerprint file";
+
+export function openedKind(name: string): OpenedKind {
+  const lower = name.toLowerCase();
+  return lower.endsWith(".wav") ? "WAV" : lower.endsWith(".afp") ? "fingerprint file" : "event file";
+}
+
+/** A file opened, as the view shows it: its name, what it is, and either what the library read
+ * (`lines`: the name, each field of its header `key: value`, and for a fingerprint file the count
+ * of its CHUNK and its LANDMARK records) or why it does not read. */
+export interface OpenedFile {
+  readonly name: string;
+  readonly kind: OpenedKind;
+  readonly refusal: string | null;
+  readonly lines: readonly string[];
+  /** Its records, the header first; empty for one that does not read. */
+  readonly records: readonly FileRecord[];
+}
+
+/** Reads a file whole by the library's parser for what its name says it is: an event file
+ * (`parseEventFile`), a WAV (`parseAudioWavHeader`, with its length) or a fingerprint file
+ * (`parseAudioFingerprintFile`). */
+export function readOpenedFile(lib: LogAndStream, name: string, bytes: Uint8Array): OpenedFile {
+  const kind = openedKind(name);
+  const read =
+    kind === "WAV" ? lib.parseAudioWavHeader(bytes, bytes.length)
+    : kind === "fingerprint file" ? lib.parseAudioFingerprintFile(bytes)
+    : lib.parseEventFile(bytes);
+  if (read.refusal !== null) return { name, kind, refusal: read.refusal, lines: [name, read.refusal], records: [] };
+  const header = read.records[0] ?? {};
+  const lines = [name, ...Object.entries(header).map(([key, value]) => `${key}: ${String(value)}`)];
+  if (kind === "fingerprint file") {
+    for (const what of ["CHUNK", "LANDMARK"]) lines.push(`${what} records: ${read.records.filter((r) => r["kind"] === what).length}`);
+  }
+  return { name, kind, refusal: null, lines, records: read.records };
 }
 
 /**
  * The event markers and audio view's state for one device (bindings/CAPTURE.md): what the two probes
- * said, the markers' result and list, and the two statuses, each in the library's words. It hears
- * the session's events; the commands are the session's own (`setEventStream`,
- * `readEventChannelStatus`, `readAudioStatus`), each from READY and only where its probe said yes
- * (`eventsBlocked`, `audioBlocked`).
+ * said, the markers' result and list, the markers on the plot, the file opened last, and the two
+ * statuses, each in the library's words. It hears the session's events, and the plot's samples
+ * (`plot.sample`); the commands are the session's own (`setEventStream`, `readEventChannelStatus`,
+ * `readAudioStatus`), each from READY and only where its probe said yes (`eventsBlocked`,
+ * `audioBlocked`).
  */
 export class MarkersView {
   /** Whether the firmware has the event markers: true, false, or null, not asked yet. */
@@ -414,6 +652,23 @@ export class MarkersView {
   /** The audio recorder's status, as last read. */
   audioStatus: string | null = null;
   readonly markers = new EventMarkers();
+  /** The edges and losses drawn on the plot while the device streams; a new stream starts them
+   * afresh. */
+  readonly plot = new PlotMarkers();
+  /** The file opened last, as the view shows it; null before one. */
+  opened: OpenedFile | null = null;
+
+  /** Opens a file from this host, read whole by the library (`readOpenedFile`). An event file's
+   * records replace the list; a file that does not read leaves it as it was. */
+  openFile(lib: LogAndStream, name: string, bytes: Uint8Array): OpenedFile {
+    const file = readOpenedFile(lib, name, bytes);
+    this.opened = file;
+    if (file.refusal === null && file.kind === "event file") {
+      const offset = Number(file.records[0]?.["rtc_offset_ticks"] ?? 0);
+      this.markers.showFile(name, Number.isFinite(offset) ? offset : 0, file.records.slice(1).map(eventRecordOf));
+    }
+    return file;
+  }
 
   /** Why the event markers cannot be turned on or off, nor the event status read; null where the
    * firmware said it has them. */
@@ -426,9 +681,14 @@ export class MarkersView {
     return this.audio === true ? null : this.audio === false ? "this firmware does not record audio" : "the firmware has not been asked whether it records audio";
   }
 
-  /** One of the session's events; true if it was one of the view's, which then shows something new. */
+  /** One of the session's events; true if it was one of the view's, which then shows something new.
+   * A record is also drawn on the plot where it is one drawn (`PlotMarkers.add`). */
   onEvent(e: Event, session: Pick<ShimmerSession, "eventChannel">): boolean {
     switch (e.type) {
+      case EventType.STATE_CHANGED:
+        if (e.state === State.STREAMING) this.plot.clear();
+        else this.plot.stopped();
+        return false;
       case EventType.AUDIO_SUPPORT:
         this.audio = e.audioSupport.supported;
         return true;
@@ -442,6 +702,7 @@ export class MarkersView {
         return true;
       case EventType.EVENT_RECORD:
         this.markers.add(e.record);
+        this.plot.add(e.record);
         return true;
       case EventType.EVENT_CHANNEL_STATUS:
         this.eventStatus = e.message;
@@ -476,4 +737,202 @@ export function sdUnverified(lib: LogAndStream, bytes: Uint8Array, size: number)
   } finally {
     reader.close();
   }
+}
+
+// --- The files written beside a data file, in the SD card view --------------------------------------
+
+/** A file a download takes: its path on the card and its size; for a file written beside a data
+ * file, its kind's name (`events`, `audio`: the root of its tree on the card), and none for the
+ * rest. */
+export interface SdFile {
+  readonly path: string;
+  readonly size: number;
+  readonly companion?: string;
+}
+
+/** The kinds of file written beside a data file that a device has (bindings/CAPTURE.md), by their
+ * place in `LogAndStream.sdCompanionKinds`: the event file where it said it has the event channel,
+ * the WAV and the fingerprint file where it said it records audio; not asked, none. */
+export function sdCompanionKindsOf(lib: LogAndStream, has: { readonly eventChannel: boolean | null; readonly audio: boolean | null }): number[] {
+  const said: Readonly<Record<string, boolean | null>> = { events: has.eventChannel, audio: has.audio };
+  return lib.sdCompanionKinds.flatMap((k, i) => (said[k.name] === true ? [i] : []));
+}
+
+/** The roots a delete may leave a folder empty in, and take it: `data`, and each kind's the device
+ * has. The firmware deletes nothing else. */
+export const sdDeletableRoots = (lib: LogAndStream, kinds: readonly number[]): string[] => [
+  "data",
+  ...kinds.map((k) => lib.sdCompanionKinds[k]!.name),
+];
+
+/** Whether `path` is inside one of `roots`. */
+export const sdInside = (path: string, roots: readonly string[]): boolean => roots.some((r) => path.startsWith(`${r}/`));
+
+/** A session's folder listed under one kind's root, before a download: its entries; null where the
+ * card has no such folder (not found: FatFs FR_NO_FILE or FR_NO_PATH, which is not a failure), or
+ * where it refused the listing otherwise (`refusal`, shown), the session then having none of that
+ * kind in this download. */
+export interface SdCompanionListing {
+  /** The session's folder under `data/`. */
+  readonly session: string;
+  /** The kind's place in `LogAndStream.sdCompanionKinds`. */
+  readonly kind: number;
+  /** The folder listed: the session's under the kind's root. */
+  readonly path: string;
+  readonly entries: readonly SdEntry[] | null;
+  readonly refusal: string | null;
+}
+
+/** A listing's statuses that mean the card has no such folder: FatFs FR_NO_FILE and FR_NO_PATH. */
+export const SD_NOT_FOUND: readonly number[] = [4, 5];
+
+/**
+ * Lists the folders a download's files written beside its data files are in (bindings/CAPTURE.md),
+ * once the ticked entries are walked and before any file is downloaded, with Consensys backup layout
+ * on or off: the folder of each session a file under `data/` is taken from, under each kind's root
+ * the device has (`kinds`, from `sdCompanionKindsOf`), as a folder is, 16 at a time; the sessions in
+ * the order their first files come, and for each, the kinds in the library's order. A folder the view
+ * already holds (`held`, by path) is not listed again, as a folder opened again is not; Read the card
+ * lists afresh.
+ */
+export async function sdListCompanions(
+  session: Pick<ShimmerSession, "sdListDirectory"> & { readonly protocol: Pick<LogAndStreamProtocol, "sdCompanionPath"> },
+  files: readonly SdFile[],
+  kinds: readonly number[],
+  held: ReadonlyMap<string, readonly SdEntry[]> = new Map(),
+): Promise<SdCompanionListing[]> {
+  const sessions: string[] = [];
+  for (const f of files) {
+    const folder = sdParent(f.path);
+    if (f.path.startsWith("data/") && !sessions.includes(folder)) sessions.push(folder);
+  }
+  const listings: SdCompanionListing[] = [];
+  for (const folder of sessions) {
+    for (const kind of kinds) {
+      const path = session.protocol.sdCompanionPath(folder, kind);
+      if (path === null) continue;
+      const known = held.get(path);
+      if (known !== undefined) {
+        listings.push({ session: folder, kind, path, entries: [...known], refusal: null });
+        continue;
+      }
+      let entries: SdEntry[] | null = [];
+      let refusal: string | null = null;
+      for (;;) {
+        const r = await session.sdListDirectory(path, entries.length);
+        if (!r.complete) {
+          // Not found on the first ask is none of that kind; anything else is said.
+          if (!(entries.length === 0 && r.status !== null && SD_NOT_FOUND.includes(r.status))) refusal = r.message;
+          entries = null;
+          break;
+        }
+        entries.push(...r.entries);
+        if (r.figures[1] !== 1 || r.entries.length === 0) break;
+      }
+      listings.push({ session: folder, kind, path, entries, refusal });
+    }
+  }
+  return listings;
+}
+
+/**
+ * What a download takes, and how many files written beside its data files stay on the card
+ * (bindings/CAPTURE.md). With Consensys backup layout off, each data file, then its companions: for
+ * each kind listed, in the library's order of kinds and extensions (the event file; the WAV, then
+ * the fingerprint file), the file `sdCompanionPath` names, where its session's listing has it. With
+ * the layout on, the files as they are (Consensys' importer reads the first folder under a device's
+ * as data), and `left` counts the companions those listings have of the data files taken. A
+ * companion ticked itself (`sdDataPathForCompanion` knows its path) goes as one: with the layout off
+ * at its path, read by its kind's parser; with it on, it stays on the card. No file is taken twice.
+ */
+export function sdDownloadPlan(
+  lib: LogAndStream,
+  protocol: Pick<LogAndStreamProtocol, "sdCompanionPath" | "sdDataPathForCompanion">,
+  files: readonly SdFile[],
+  listings: readonly SdCompanionListing[],
+  consensys: boolean,
+): { files: SdFile[]; left: number } {
+  const kinds = lib.sdCompanionKinds;
+  const out: SdFile[] = [];
+  const seen = new Set<string>();
+  const take = (f: SdFile): void => {
+    if (seen.has(f.path)) return;
+    seen.add(f.path);
+    out.push(f);
+  };
+  let left = 0;
+  for (const f of files) {
+    if (protocol.sdDataPathForCompanion(f.path) !== null) {
+      // A companion ticked itself: its kind's name is its tree's root.
+      if (!consensys) take({ path: f.path, size: f.size, companion: f.path.split("/")[0]! });
+      continue;
+    }
+    take(f);
+    if (!f.path.startsWith("data/")) continue;
+    for (const listing of listings.filter((l) => l.session === sdParent(f.path))) {
+      const kind = kinds[listing.kind]!;
+      const extensions = kind.extensions.length ? kind.extensions.map((_, i) => i) : [null];
+      for (const extension of extensions) {
+        const path = protocol.sdCompanionPath(f.path, listing.kind, extension);
+        const entry = listing.entries?.find((e) => !e.directory && sdChild(listing.path, e.name) === path);
+        if (!path || !entry) continue;
+        if (consensys) left++;
+        else take({ path, size: entry.size, companion: kind.name });
+      }
+    }
+  }
+  return { files: out, left };
+}
+
+/**
+ * Delete verified from the card (bindings/CAPTURE.md): `sdDelete` of each file, in the order given
+ * (the order they were downloaded), then of each folder that leaves empty, deepest first, inside
+ * `roots` (`sdDeletableRoots`), as far as `folders` (each folder the view has listed, by its path)
+ * shows it empty; at one depth, in the order their files came, so a folder under `data/` before its
+ * companions' under `events/` and `audio/`. A folder not listed stays, and the card refuses one that
+ * is not empty. `folders` is kept as the card now is. Each result goes to `said`, and one that is
+ * not complete leaves its path and the rest carries on. The paths deleted, files then folders.
+ */
+export async function sdDeleteVerified(
+  session: Pick<ShimmerSession, "sdDelete">,
+  paths: readonly string[],
+  folders: Map<string, SdEntry[]>,
+  roots: readonly string[],
+  said: (r: SdResult) => void,
+): Promise<string[]> {
+  const deleted: string[] = [];
+  const emptied: string[] = [];
+  const gone = (path: string): void => {
+    deleted.push(path);
+    const dir = sdParent(path);
+    const left = folders.get(dir);
+    if (left) folders.set(dir, left.filter((e) => sdChild(dir, e.name) !== path));
+    if (!emptied.includes(dir)) emptied.push(dir);
+  };
+  for (const path of paths) {
+    const r = await session.sdDelete(path);
+    said(r);
+    if (r.complete) gone(path);
+  }
+  // A stable sort: at one depth, the order their files came.
+  const depth = (p: string): number => p.split("/").length;
+  while (emptied.length) {
+    emptied.sort((a, b) => depth(b) - depth(a));
+    const dir = emptied.shift()!;
+    if (!sdInside(dir, roots) || folders.get(dir)?.length !== 0) continue;
+    const r = await session.sdDelete(dir);
+    said(r);
+    if (!r.complete) continue;
+    folders.delete(dir);
+    gone(dir);
+  }
+  return deleted;
+}
+
+/** Why a file written beside a data file and downloaded is not the card's, or null: its size, and
+ * whether the library's parser for its kind reads it (`readOpenedFile`: the WAV by its header,
+ * with its length). */
+export function sdCompanionUnverified(lib: LogAndStream, path: string, bytes: Uint8Array, size: number): string | null {
+  if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
+  return readOpenedFile(lib, path, bytes).refusal;
 }

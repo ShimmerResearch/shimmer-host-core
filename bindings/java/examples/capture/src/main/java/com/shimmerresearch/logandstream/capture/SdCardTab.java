@@ -27,6 +27,8 @@ import com.shimmerresearch.logandstream.SdEntry;
  * last written in this host's local time (one whose name the card cut cannot be ticked). Download
  * selected into the app's {@code SD card} folder, in Consensys' backup layout unless turned off, with
  * progress, Abort and Resume; each file verified; Delete verified from the card after a confirmation.
+ * The files written beside a data file go with it where the layout is off; with it on, the view says
+ * how many stayed on the card.
  */
 final class SdCardTab extends JPanel {
 
@@ -235,8 +237,10 @@ final class SdCardTab extends JPanel {
 					+ Text.bytes(p.total) + ", " + Text.bytes((long) p.bytesPerSecond()) + "/s, "
 					+ (Double.isNaN(p.secondsLeft()) ? "-" : Text.number(p.secondsLeft(), 0)) + " s left");
 		} else if (c.run() != null) {
-			progress.setText("Last download: " + c.run().done.size() + " of " + c.run().files.size() + " file(s), "
-					+ c.run().verified.size() + " verified and not yet deleted");
+			SdCard.Run r = c.run();
+			progress.setText("Last download: " + r.done.size() + " of " + r.files.size() + " file(s), " + r.verified.size()
+					+ " verified and not yet deleted" + (r.consensys ? "; " + r.companionsLeft
+							+ " file(s) written beside them (events/, audio/) left on the card, which Consensys does not read" : ""));
 		}
 	}
 
