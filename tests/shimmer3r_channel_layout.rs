@@ -7,16 +7,16 @@
 //! The platforms differ in three places. The gyro is big-endian on a Shimmer3 and little-endian on
 //! a Shimmer3R. The pressure sensor's temperature takes two big-endian bytes on a Shimmer3 (BMP180,
 //! BMP280) and three little-endian bytes on a Shimmer3R (BMP390), and its pressure three bytes in
-//! the same byte orders. And the Shimmer3R's high-g accel and second mag (0x14-0x19) take no bytes
-//! on a Shimmer3, which the Java gives no type there. The ADCs differ in name only; the bridge
-//! amplifier (0x27, 0x28) and any channel ID nobody describes take two bytes on both, as the Java's
-//! u12 fallback.
+//! the same byte orders. And 0x14-0x19 are different sensors: on a Shimmer3R the high-g accel and
+//! second mag, on a Shimmer3 the MPU9x50/ICM-20948 accel and its magnetometer (DEV-1451), two bytes
+//! each on both. The ADCs differ in name only; the bridge amplifier (0x27, 0x28) and any channel
+//! ID nobody describes take two bytes on both, as the Java's u12 fallback.
 //!
 //! One channel is the firmware's and not the Java's: the Shimmer3R's sound level (0x38, DEV-1413),
-//! a signed 16-bit little-endian count, which takes no bytes on a Shimmer3, as the Shimmer3R's
-//! high-g accel does. Its values are in tests/sound_level.rs.
+//! a signed 16-bit little-endian count, which takes no bytes on a Shimmer3: it has no microphone and
+//! never lists it. Its values are in tests/sound_level.rs.
 //!
-//! The high-g accel's and the second mag's values are in tests/sensor_decode_cases.rs and
+//! The values on 0x14-0x19 are in tests/sensor_decode_cases.rs and
 //! tests/java_driver_sensor_decode.rs.
 
 use shimmer_logandstream::model::{DeviceModel, Format, Sample};
@@ -41,8 +41,8 @@ const JAVA_WIDTHS: [(u8, u8, usize, usize); 17] = [
     (0x07, 0x09, 2, 2), // mag, i16 (big-endian on a Shimmer3's LSM303DLHC)
     (0x0A, 0x0C, 2, 2), // gyro, i16 (big-endian on a Shimmer3)
     (0x0D, 0x13, 2, 2), // the ADCs: u12 on a Shimmer3, u14 on a Shimmer3R
-    (0x14, 0x16, 0, 2), // high-g accel, a Shimmer3R's: 12 bits, left-justified, big-endian
-    (0x17, 0x19, 0, 2), // second mag, a Shimmer3R's: i16
+    (0x14, 0x16, 2, 2), // alternative accel: i16 big-endian; a Shimmer3R's 12 bits left-justified
+    (0x17, 0x19, 2, 2), // alternative (second) mag, i16
     (0x1A, 0x1A, 2, 3), // the pressure sensor's temperature
     (0x1B, 0x1B, 3, 3), // and its pressure
     (0x1C, 0x1C, 2, 2), // GSR, u16
@@ -135,15 +135,15 @@ fn each_channel_id_takes_the_java_drivers_width_on_each_platform() {
         }
     }
 
-    // The IDs whose width differs between the platforms: the Shimmer3R's high-g accel and second
-    // mag, and the pressure sensor's temperature. Its pressure differs only in byte order.
+    // The ID whose width differs between the platforms: the pressure sensor's temperature. Its
+    // pressure differs only in byte order.
     let differ: Vec<u8> = (0x00..=0x28)
         .filter(|&id| {
             with_channels(SHIMMER_3, SHIMMER3_NEWER, &[id]).packet_size
                 != with_channels(SHIMMER_3R, SHIMMER3R_GSR, &[id]).packet_size
         })
         .collect();
-    assert_eq!(differ, (0x14..=0x1A).collect::<Vec<u8>>());
+    assert_eq!(differ, vec![0x1A]);
 
     // The sound level (0x38): the firmware's, two bytes on a Shimmer3R and none on a Shimmer3, so
     // GSR after it decodes from where the firmware put it on each.

@@ -72,12 +72,14 @@ conductance), the bridge amplifier, pressure and temperature (BMP180 with its ov
 BMP390, BMP581), and the channels the Java adds to every packet (battery %, reception rate, system
 timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12, LIS2MDL, and the ADXL371 high-g accel and
 LIS3MDL second mag) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR;
-KXRB5-2042, MPU9150, LSM303DLHC). A Shimmer3R's sound level (0x38, DEV-1413), which the firmware
-has and the Java does not, is decoded too (below). A channel ID the Java does not know is only
-sized, so the packet layout stays right. As the Java does, a Shimmer3R decodes the high-g accel and second mag even on a
-board that does not carry them, at their default calibrations. The channels decoded last (DEV-1339)
-are checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
-last bit: 38 cases, 570 packets, every range of the second mag and every BMP180 oversampling
+KXRB5-2042, MPU9150, LSM303DLHC; and the alternative accel and mag, the MPU9x50's or ICM-20948's
+own, raw only as the Java gives them). A Shimmer3R's sound level (0x38, DEV-1413), which the
+firmware has and the Java does not, is decoded too (below). A channel ID the Java does not know is
+only sized, so the packet layout stays right. As the Java does, a Shimmer3R decodes the high-g
+accel and second mag even on a board that does not carry them, at their default calibrations. The
+channels decoded last (DEV-1339, and the Shimmer3's alternative accel and mag, DEV-1451) are
+checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
+last bit: 42 cases, 630 packets, every range of the second mag and every BMP180 oversampling
 (`tests/data/java_sensor_decode.txt`, made by `tools/java-reference`).
 
 **Configuration writes** (DEV-1256). The sampling rate (`set_sampling_rate`) is set as the

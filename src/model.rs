@@ -300,10 +300,11 @@ impl Kind {
     }
 }
 
-/// A channel's type by its ID, or None for an ID that takes no bytes on this hardware (the Java
-/// gives Shimmer3 no branch for the Shimmer3R-only high-g accel and alternative mag). The sound level
-/// (0x38, DEV-1413) is the firmware's, which the Java does not have: a signed 16-bit little-endian
-/// count on a Shimmer3R, and nothing on a Shimmer3, which has no microphone and never lists it.
+/// A channel's type by its ID (ShimmerObject.interpretDataPacketFormat), or None for an ID that
+/// takes no bytes on this hardware. One nobody describes takes two, as the Java's u12 fallback. The
+/// sound level (0x38, DEV-1413) is the firmware's, which the Java does not have: a signed 16-bit
+/// little-endian count on a Shimmer3R, and nothing on a Shimmer3, which has no microphone and never
+/// lists it.
 fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
     if imu == Imu::Shimmer3R {
         return Some(match id {
@@ -326,7 +327,10 @@ fn channel_kind(imu: Imu, id: u8) -> Option<Kind> {
         0x07..=0x09 => Kind::I16R, // LSM303DLHC mag
         0x0A..=0x0C => Kind::I16R, // gyro
         0x0D..=0x13 => Kind::U12, // ADCs
-        0x14..=0x19 => return None,
+        // The alternative accel and mag: the MPU9x50/ICM-20948 accel, read from ACCEL_XOUT_H, and
+        // its AK8975/AK8963/AK09916, read from HXL (shimmer3-firmware I2C_configureChannels).
+        0x14..=0x16 => Kind::I16R,
+        0x17..=0x19 => Kind::I16,
         SOUND_LEVEL_CHANNEL => return None,
         0x1A => Kind::U16R, // BMP180/BMP280 temperature
         0x1B => Kind::U24R, // and pressure
@@ -371,9 +375,17 @@ const INERTIAL: [Inertial; 6] = [
 ];
 const ACCEL_LN: usize = 0;
 const ACCEL_WR: usize = 1;
-/// A Shimmer3R's ADXL371 and LIS3MDL; a Shimmer3 has no channel IDs for them.
+/// A Shimmer3R's ADXL371 and LIS3MDL. On a Shimmer3 the same IDs carry other sensors, named in
+/// `SHIMMER3_ALT`.
 const HIGH_G_ACCEL: usize = 2;
 const ALT_MAG: usize = 3;
+/// A Shimmer3's sensors on the high-g accel's and the second mag's IDs: the MPU9x50/ICM-20948
+/// accel and its magnetometer. The Java driver decodes them raw only, under the names a Shimmer3
+/// SD file gives them (ShimmerObject.buildMsg), so their calibrated columns hold NaN.
+const SHIMMER3_ALT: [(usize, [&str; 3]); 2] = [
+    (HIGH_G_ACCEL, ["Accel_MPU_X", "Accel_MPU_Y", "Accel_MPU_Z"]),
+    (ALT_MAG, ["Mag_MPU_X", "Mag_MPU_Y", "Mag_MPU_Z"]),
+];
 const GYRO: usize = 4;
 const MAG: usize = 5;
 const BATTERY: u8 = 0x03;
@@ -432,6 +444,8 @@ struct ExgDecode {
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Decoding {
     inertial: [bool; 6],
+    /// The inertial groups decoded raw only: a Shimmer3's `SHIMMER3_ALT`.
+    raw_only: [bool; 6],
     battery: bool,
     adcs: Vec<(u8, &'static str, AdcUnit)>,
     exg: Vec<ExgDecode>,
@@ -870,8 +884,8 @@ const SD_BMPX80: u32 = 1 << 18;
 
 /// A Shimmer3's records are not self-describing: ShimmerSDLog.interpretdatapacketformat builds
 /// their layout from the enabled sensors, in this fixed order, with these types. Channel IDs are
-/// the inquiry's, so that the decoder finds them; the MPU9150's and the firmware heart rate, which
-/// the inquiry has no IDs for and nothing decodes, take IDs of their own (0xE0 on).
+/// the inquiry's, so that the decoder finds them; the firmware heart rate, which the inquiry has
+/// no ID for and nothing decodes, takes an ID of its own (0xE6).
 fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
     use Kind::*;
     let groups: [(u32, &[(u8, Kind)]); 21] = [
@@ -889,8 +903,8 @@ fn sd_layout_shimmer3(enabled: u32, new_imu: bool) -> Vec<(u8, Kind)> {
         (SD_GYRO, &[(0x0A, I16R), (0x0B, I16R), (0x0C, I16R)]),
         (SD_ACCEL_WR, &[(0x04, I16), (0x05, I16), (0x06, I16)]),
         (SD_MAG, &[]), // below: its order and type depend on the sensor
-        (SD_ACCEL_MPU, &[(0xE0, I16R), (0xE1, I16R), (0xE2, I16R)]),
-        (SD_MAG_MPU, &[(0xE3, I16), (0xE4, I16), (0xE5, I16)]),
+        (SD_ACCEL_MPU, &[(0x14, I16R), (0x15, I16R), (0x16, I16R)]),
+        (SD_MAG_MPU, &[(0x17, I16), (0x18, I16), (0x19, I16)]),
         (SD_BMPX80, &[(0x1A, U16R), (0x1B, U24R)]), // temperature, then pressure
         (SD_EXG1_24BIT, &[(0x1D, U8), (0x1E, I24R), (0x1F, I24R)]),
         (SD_EXG2_24BIT, &[(0x20, U8), (0x21, I24R), (0x22, I24R)]),
@@ -2183,6 +2197,11 @@ impl DeviceModel {
                 for name in names {
                     both(&mut c, name, units, "no_units");
                 }
+            } else if d.raw_only[group] {
+                let (_, names) = SHIMMER3_ALT.iter().find(|&&(g, _)| g == group).unwrap();
+                for name in names {
+                    both(&mut c, name, "no_units", "no_units");
+                }
             }
         }
         if d.battery {
@@ -2408,6 +2427,10 @@ impl DeviceModel {
         };
         let mut d = Decoding::default();
         for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            if !r3 && SHIMMER3_ALT.iter().any(|&(g, _)| g == group) {
+                d.raw_only[group] = ids.iter().all(|&id| has(id));
+                continue;
+            }
             let (sensor_id, range) = self.inertial_calibration(group);
             d.inertial[group] = ids.iter().all(|&id| has(id))
                 && self.decoding_calibration(sensor_id, range).is_some();
@@ -2517,6 +2540,13 @@ impl DeviceModel {
         let raw = |id: u8| self.raw(packet, id).unwrap_or(f64::NAN);
         let mut gyro_values = None;
         for (group, (ids, _, _)) in INERTIAL.iter().enumerate() {
+            if d.raw_only[group] {
+                let u = self.raw3(packet, *ids).unwrap_or([f64::NAN; 3]);
+                for axis in u {
+                    v.extend([f64::NAN, axis]);
+                }
+                continue;
+            }
             if !d.inertial[group] {
                 continue;
             }

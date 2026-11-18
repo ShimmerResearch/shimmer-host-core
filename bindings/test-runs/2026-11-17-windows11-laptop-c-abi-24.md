@@ -18,8 +18,8 @@
 
 | Suite | Command | Result |
 |---|---|---|
-| Core and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release` | 1,692 passed, 0 failed, 103 test binaries; four new traces, no existing trace changed |
-| WebAssembly | `cargo +1.99.0-x86_64-pc-windows-gnu build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 24) |
+| Core and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release` | 1,692 passed, 0 failed, 103 test binaries; four new traces, no existing trace changed. Again on 2026-11-18 with main's #106 merged in: 1,693 passed, 0 failed |
+| WebAssembly | `cargo +1.99.0-x86_64-pc-windows-gnu build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 24), and again with #106 merged in |
 | Java | `./gradlew test -PnativeDir=<the release build>` | 437 passed, 0 failed: 334 traces, and the two new API tests |
 | Python | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 531 passed on 3.10.11 |
 | C# | `dotnet test` of the binding's tests | 415 passed, 0 failed |
