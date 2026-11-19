@@ -602,7 +602,10 @@ impl Traced {
     /// the trace keeps before the deadline.
     pub fn sd_backup_path(&mut self, card_path: &str, stamp: &str, t: u64) -> String {
         let mac = self.p.model().mac_address();
-        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp);
+        // None (a path that would leave the host's folder) is an empty line, as every binding
+        // gives it.
+        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
+            .unwrap_or_default();
         self.lines.push(format!(
             "{}\t{}\t{}",
             Self::call_line("sdbackuppath", time(t)),

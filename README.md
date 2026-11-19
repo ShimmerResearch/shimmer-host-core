@@ -315,10 +315,15 @@ of an earlier window passed over by their session; `sd_abort` stops it. The firs
 command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
-`<import stamp>/<MAC>/<the card's path>`. `tests/sd_transfer.rs`
+`<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose
+(`..`, an empty name, a `\` or a `:` in one, and the like: `sd_transfer::local_path_problem`) has
+no backup path, and a download or a delete of it is not sent; a listing keeps an entry with a name
+no host file can have, so that it pages as the card does, but flags it as one that cannot be
+opened by its name, as it does a name the card cut at 64 characters. A FAT card holds no such
+name: only a device that is not what it says sends one. `tests/sd_transfer.rs`
 drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
 one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
-listing, its dates, the layout); 24 traces carry it to every binding.
+listing, its dates, the layout); 26 traces carry it to every binding.
 Not yet run on a device.
 
 **The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in every binding):
