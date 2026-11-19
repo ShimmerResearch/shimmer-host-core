@@ -770,8 +770,19 @@ impl SdDownload {
 
     /// Takes what it can from `rx`; what it did. Once it returns a `Finished`, it is over.
     pub fn receive(&mut self, rx: &mut Vec<u8>, now: u64) -> Vec<Step> {
+        // Read from `at`, and what was read taken off once at the end: dropping a byte at a time
+        // from the front would move the rest each time.
+        let mut at = 0;
+        let steps = self.receive_from(rx, &mut at, now);
+        rx.drain(..at);
+        steps
+    }
+
+    /// `receive`, reading `buf` from `at` on and moving `at` past what it took.
+    fn receive_from(&mut self, buf: &[u8], at: &mut usize, now: u64) -> Vec<Step> {
         let mut steps = Vec::new();
         loop {
+            let rx = &buf[*at..];
             if rx.is_empty() {
                 break;
             }
@@ -781,7 +792,7 @@ impl SdDownload {
                     if rx.len() < 1 + self.crc_bytes {
                         break;
                     }
-                    rx.drain(..1 + self.crc_bytes);
+                    *at += 1 + self.crc_bytes;
                     self.last_activity = now;
                 }
                 INSTREAM_CMD_RESPONSE => {
@@ -793,7 +804,7 @@ impl SdDownload {
                             }
                             let len = usize::from(u16_at(rx, 5));
                             if len == 0 || len > BLOCK_BYTES_MAX {
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 continue;
                             }
                             if rx.len() < DATA_HEADER + len + 2 {
@@ -804,7 +815,7 @@ impl SdDownload {
                                 // Its length cannot be trusted either: resynchronise.
                                 let session = rx[2];
                                 let current = self.is_current(session);
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 if current {
                                     // The window's other frames are on their way: its session,
                                     // as the frame gives it, is an old one now.
@@ -817,7 +828,7 @@ impl SdDownload {
                             }
                             let (session, seq) = (rx[2], u16_at(rx, 3));
                             let payload = rx[DATA_HEADER..end].to_vec();
-                            rx.drain(..end + 2);
+                            *at += end + 2;
                             if !self.adopt(session) {
                                 continue;
                             }
@@ -845,7 +856,7 @@ impl SdDownload {
                             if crc(&rx[..8]) != [rx[8], rx[9]] {
                                 let session = rx[2];
                                 let current = self.is_current(session);
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 if current {
                                     self.remember(session);
                                     if self.reread("a status frame failed its CRC", now, &mut steps)
@@ -856,7 +867,7 @@ impl SdDownload {
                                 continue;
                             }
                             let (session, status, next) = (rx[2], rx[3], u64::from(u32_at(rx, 4)));
-                            rx.drain(..STATUS_FRAME);
+                            *at += STATUS_FRAME;
                             if status == XFER_SUPERSEDED {
                                 // Always an earlier window's: one asked for again replaced it.
                                 if self.session != Some(session) {
@@ -877,10 +888,11 @@ impl SdDownload {
                             match event_channel::frame_length(rx) {
                                 FrameLength::NeedMore => break,
                                 FrameLength::Frame(length) => {
-                                    let frame: Vec<u8> = rx.drain(..length).collect();
+                                    let frame = rx[..length].to_vec();
+                                    *at += length;
                                     steps.extend(event_channel::parse_frame(&frame).map(Step::EventRecord));
                                 }
-                                FrameLength::NotAFrame => self.drop(rx, 1),
+                                FrameLength::NotAFrame => self.drop(at, 1),
                             }
                         }
                         STATUS_RESPONSE => {
@@ -890,12 +902,12 @@ impl SdDownload {
                                 break;
                             }
                             steps.push(Step::Status(rx[2..2 + self.status_bytes].to_vec()));
-                            rx.drain(..n);
+                            *at += n;
                         }
-                        _ => self.drop(rx, 1),
+                        _ => self.drop(at, 1),
                     }
                 }
-                _ => self.drop(rx, 1),
+                _ => self.drop(at, 1),
             }
         }
         if self.dropped > 0 {
@@ -908,8 +920,8 @@ impl SdDownload {
         steps
     }
 
-    fn drop(&mut self, rx: &mut Vec<u8>, n: usize) {
-        rx.drain(..n);
+    fn drop(&mut self, at: &mut usize, n: usize) {
+        *at += n;
         self.dropped += n;
     }
 
