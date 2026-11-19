@@ -12,7 +12,7 @@ python -m pytest hil                                      # short, no-write base
 python -m pytest hil -m quick                             # the same named no-write baseline
 python -m pytest hil -m writes_infomem                    # opt-in configuration-rate write/read-back/restore
 python -m pytest hil -m slow                              # opt-in ten-minute timestamp rollover stream
-python -m pytest hil --checkout C:\wt\dev1256-logandstream   # another checkout's
+python -m pytest hil --checkout ../another-checkout          # another checkout's
 python -m pytest hil --unit s3r-86f8 --transport ble -k stream
 python -m pytest hil/test_quick_ble.py --rig /path/to/ble-rig.toml --transport ble  # two 5 s streams, one link
 cd bindings/dart/capture && flutter run -d macos -t lib/hil.dart --dart-define=HIL_UNIT=2F31  # Dart BLE smoke + loop

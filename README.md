@@ -1106,6 +1106,21 @@ cd bindings/swift && swift test               # the Swift binding, against that 
 When the core's behaviour changes on purpose, regenerate the traces with
 `SHIMMER_UPDATE_TRACES=1 cargo test --release` and review the difference.
 
+### Where a binding finds the library
+
+The Java, C# and Python bindings load the shared library by its full path, never by name: a
+library loaded by name is looked for by the system, in the working folder and along PATH, where
+another file of that name could be put. Each looks, in order:
+
+| Binding | Where it looks |
+|---|---|
+| Java | `SHIMMER_LOGANDSTREAM_LIBRARY` (the file, or its folder); each folder in `jna.library.path`; the copy in its jar, in JNA's folder for the platform (e.g. `win32-x86-64/`), unpacked by JNA; and, only when its classes are a checkout's build output (an IDE), that checkout's `target/release`. On Android, the AAR's own copy, which Android's linker finds in the app's library folder |
+| C# | `SHIMMER_LOGANDSTREAM_LIBRARY`; the application's native folders (beside it, and a package's `runtimes/<rid>/native/`); and, in a checkout, `target/release` (`bindings/csharp/README.md`) |
+| Python | `SHIMMER_LOGANDSTREAM_LIBRARY`; the package's `lib/`; and, only when it runs from a checkout's `bindings/python/src`, that checkout's `target/release` (`bindings/python/README.md`) |
+
+The Swift package links the core statically; Dart's build hook bundles the library it built by its
+path; TypeScript and React Native are given the WebAssembly module, or carry the core in the app.
+
 ## Next
 
 1. The USB connection in the Swift app (serial ports on macOS) and the Android app (a USB serial
