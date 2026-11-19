@@ -486,8 +486,8 @@ fn a_blob_in_another_format_is_refused_unsent() {
     );
 }
 
-/// Refused unsent unless the device reports v2.00.006 or later: before it a chunk overran the
-/// firmware's receive buffer. Firmware not known (a production configuration erased) is refused
+/// Refused unsent unless the device reports v2.00.006 or later, the first firmware that supports
+/// the write. Firmware not known (a production configuration erased) is refused
 /// too; v2.00.006 is written.
 #[test]
 fn a_calibration_write_needs_firmware_v2_00_006() {

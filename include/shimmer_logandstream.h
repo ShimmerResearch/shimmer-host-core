@@ -904,8 +904,8 @@
  *   verisense_session_write_calibration writes one in chunks of 128 bytes, each once the device has
  *     ACKed the one before, each waited for 3 s; a NACK or a chunk unanswered ends it, the device
  *     then holding a part-written blob until it is written again or restarts. Refused unsent, the
- *     result saying why: unless the device reports v2.00.006 or later (before it, a chunk overran
- *     the firmware's receive buffer and corrupted the blob); a blob that does not read as one, one
+ *     result saying why: unless the device reports v2.00.006 or later, the first firmware that
+ *     supports it; a blob that does not read as one, one
  *     in a format other than version 2, and one over the firmware's 1280 bytes.
  *   verisense_session_max86xxx_led_test lights the MAX86xxx PPG's LEDs (start non-zero) or turns
  *     them off, complete on the device's ACK. Otherwise a VERISENSE_PPG_LED_TEST_FAILED [failure,
