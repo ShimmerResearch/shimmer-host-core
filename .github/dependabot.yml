@@ -14,16 +14,15 @@
 #   runners. CI builds none of them. React Native's packages also have to move together, through
 #   its upgrade process, not one bump at a time.
 #
-# Updates run monthly while CI is off, so each round is small enough to test by hand. Make them
-# weekly again once CI is back on. Each ecosystem's minor and patch bumps come in one PR, across all
-# its directories. Majors come one per PR, unless a group below takes them. A dependency joins the
-# first group it matches, so the order of the groups matters.
+# Each ecosystem's minor and patch bumps come in one weekly PR, across all its directories. Majors
+# come one per PR, unless a group below takes them. A dependency joins the first group it matches,
+# so the order of the groups matters.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: '/'
     schedule:
-      interval: monthly
+      interval: weekly
     commit-message:
       prefix: 'chore'
       include: 'scope'
@@ -35,7 +34,7 @@ updates:
   - package-ecosystem: npm
     directory: '/bindings/typescript'
     schedule:
-      interval: monthly
+      interval: weekly
     commit-message:
       prefix: 'chore'
       include: 'scope'
@@ -55,7 +54,7 @@ updates:
       - '/bindings/java'
       - '/bindings/android'
     schedule:
-      interval: monthly
+      interval: weekly
     commit-message:
       prefix: 'chore'
       include: 'scope'
@@ -77,7 +76,7 @@ updates:
   - package-ecosystem: nuget
     directory: '/bindings/csharp'
     schedule:
-      interval: monthly
+      interval: weekly
     commit-message:
       prefix: 'chore'
       include: 'scope'
@@ -106,7 +105,7 @@ updates:
       - '/bindings/dart/ble'
       - '/bindings/dart/capture'
     schedule:
-      interval: monthly
+      interval: weekly
     commit-message:
       prefix: 'chore'
       include: 'scope'
