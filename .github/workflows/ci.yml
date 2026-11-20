@@ -52,6 +52,9 @@ jobs:
         run: |
           dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release
           dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release
+      - name: C# - Shimmer Capture's Avalonia window, built and driven headless against the recorded sensor
+        working-directory: bindings/csharp
+        run: dotnet test examples/Capture/ShimmerCapture.UiTests --configuration Release
 
       - uses: actions/setup-python@v7
         with:
