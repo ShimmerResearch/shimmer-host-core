@@ -1,6 +1,7 @@
-# Dependabot version updates cover only the parts of this repository that CI builds and tests, so a
-# green Dependabot PR means the update was checked. Dependabot alerts and security updates are on
-# for the whole repository, including the parts left out here.
+# Dependabot version updates cover only the parts of this repository that CI builds and tests, so
+# CI checks each update when it is on. While CI is off, run the jobs an update touches before
+# merging it, as for any PR (AGENTS.md). Dependabot alerts and security updates are on for the whole
+# repository, including the parts left out here.
 #
 # Left out of version updates:
 # - Cargo. The core has no dependencies, deliberately. tools/ble-device-test depends on a checkout
