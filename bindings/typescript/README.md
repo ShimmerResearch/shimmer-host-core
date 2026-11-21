@@ -189,7 +189,13 @@ through a paired Shimmer's serial port (Web Serial), and anything shaped like on
 for one, works as well. A link that does not open fails `start()`, saying why. A link that drops,
 or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
 answers from conformance traces, a real device's side of a recorded session, for a page or a
-test with no hardware (`test/session.test.ts`).
+test with no hardware (`test/session.test.ts`). Given Verisense session traces it answers as a
+Verisense (`verisense` is then true): start it with `verisense_session_host_view` from
+`conformance/library-traces/`, which holds what a host asks on connecting, then the bootstrap, the
+calibration read and the stream (`test/traceSensor.test.ts`). Its test hooks (`bindings/HOST.md`)
+are `RecordedSensorHooks`: `holdReplies(match)`, `failNext(match, reply)` and `drop(reason)`. Pass
+one to each sensor a page makes (`new TraceSensor(traces, { hooks })`) to keep them across its
+reconnects.
 
 **The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
 `session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update
