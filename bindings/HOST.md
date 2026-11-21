@@ -94,11 +94,17 @@ Its module update channel answers as a healthy IF820 by default; it can be set t
 over a given length, to write slowly, to report the old version for one more connection after its
 restart, or to refuse every VERIFY.
 
-The TypeScript binding's recorded sensor is the core's (`RecordedSensor`, and `TraceSensor` for one
-link). The other bindings' recorded sensors are their own still, and are to move onto the core:
-Java's and Android's Capture, Python's Capture and its test link, C#'s `RecordedSensor`, Dart's
-`TraceSensor` and Swift's Capture. Until they do, they have no hooks and keep no state, and none of
-them answers a Verisense.
+Every binding's recorded sensor is the core's, a device and its links:
+
+- **TypeScript and React Native:** `RecordedSensor` and `link()`, and `TraceSensor` for one link.
+- **Python:** `RecordedSensor` and `TraceSensor`, in the package; the tests' `TraceLink` on it.
+- **Java:** `RecordedDevice`, which Java's and Android's Captures wrap.
+- **C#:** `RecordedDevice`, which `RecordedSensor` (the `ILink`) wraps.
+- **Dart:** `RecordedSensor`, which `TraceSensor` wraps.
+- **Swift:** the package's `RecordedSensor`, which the Capture's wraps.
+
+Each has the hooks, keeps the state, and answers a Verisense where it is given a Verisense's
+traces. Dart's and Swift's have not been compiled or run yet (`TESTED.md`).
 
 **Finding a Shimmer over BLE.** A device has two names, and a platform may report either, or both.
 One is the local name in its advertisement. The other is its device name, which the platform reads
