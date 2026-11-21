@@ -293,6 +293,13 @@ fn memory_command(w: &[u8]) -> Option<MemoryCommand<'_>> {
     Some(MemoryCommand { store, write, at, len, data })
 }
 
+/// Whether the device keeps what this write sets: memory by address, its clock or its red LED.
+fn kept_by_the_device(w: &[u8]) -> bool {
+    memory_command(w).is_some_and(|c| c.write)
+        || (w[0] == SET_RWC && w.len() >= 9)
+        || (w[0] == TOGGLE_LED && w.len() == 1)
+}
+
 /// A memory read's reply, before its checksum: the response and what it carries.
 fn memory_reply(cmd: &MemoryCommand, data: &[u8]) -> Vec<u8> {
     let mut out = vec![ACK];
@@ -765,7 +772,8 @@ pub struct RecordedSensor {
     crc_mode: u8,
     memories: [Memory; 4],
     clock: Option<Clock>,
-    red_led: bool,
+    /// The red LED once the host has toggled it; until then, as recorded (off at power-up).
+    red_led: Option<bool>,
     module_version: Option<String>,
     version_after_update: Option<String>,
     /// Links still to open after a restart before the new version is reported.
@@ -807,7 +815,7 @@ impl RecordedSensor {
             crc_mode: 0,
             memories: Default::default(),
             clock: None,
-            red_led: false,
+            red_led: None,
             module_version: None,
             version_after_update: None,
             version_switch_in: None,
@@ -1077,9 +1085,16 @@ impl RecordedSensor {
             // A STOP with no recording: the ACK a Shimmer3R sends under the 1-byte checksum the
             // recorded handshake asks for, framed as the link is.
             None if ls && w[0] == STOP_STREAMING => {
-                let id_after = 10 + delay;
                 let bytes = framed(&[ACK], self.crc_mode);
-                self.send(&mut out, bytes, id_after);
+                self.send(&mut out, bytes, 10 + delay);
+                return out;
+            }
+            // A write the device's own state takes, which no recording makes: acknowledged, and
+            // kept.
+            None if ls && kept_by_the_device(w) => {
+                let bytes = framed(&[ACK], self.crc_mode);
+                self.send(&mut out, bytes, 10 + delay);
+                self.apply_write(w, now_ms, None);
                 return out;
             }
             None => None,
@@ -1196,7 +1211,7 @@ impl RecordedSensor {
                 let ticks = u64::from_le_bytes(w[1..9].try_into().unwrap_or([0; 8]));
                 self.clock = Some(Clock { ticks, at_ms: now_ms });
             }
-            TOGGLE_LED if w.len() == 1 => self.red_led = !self.red_led,
+            TOGGLE_LED if w.len() == 1 => self.red_led = Some(!self.red_led.unwrap_or(false)),
             _ => {}
         }
     }
@@ -1207,7 +1222,7 @@ impl RecordedSensor {
         let e = &self.exchanges[i];
         let touches_status = expected_response(e.write[0]) == Some((STATUS_RESPONSE, true))
             || e.replies.iter().any(|r| r.bytes.windows(2).any(|w| w == [INSTREAM, STATUS_RESPONSE]));
-        if e.crc_mode == self.crc_mode && !(self.red_led && touches_status) {
+        if e.crc_mode == self.crc_mode && !(self.red_led.is_some() && touches_status) {
             return e.replies.clone();
         }
         let joined: Vec<u8> = e.replies.iter().flat_map(|r| r.bytes.iter().copied()).collect();
@@ -1257,8 +1272,8 @@ impl RecordedSensor {
             [INSTREAM, STATUS_RESPONSE, ..] => 2,
             _ => return,
         };
-        if let Some(b) = content.get_mut(at) {
-            *b = (*b & !RED_LED) | if self.red_led { RED_LED } else { 0 };
+        if let (Some(b), Some(on)) = (content.get_mut(at), self.red_led) {
+            *b = (*b & !RED_LED) | if on { RED_LED } else { 0 };
         }
     }
 
