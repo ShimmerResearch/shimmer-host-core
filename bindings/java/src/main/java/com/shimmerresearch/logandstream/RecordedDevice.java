@@ -515,6 +515,9 @@ public final class RecordedDevice implements AutoCloseable {
 			synchronized (mLock) {
 				mChannelClosed = false;
 				mUpdate = this;
+				// A write the module never took (a stall) is abandoned: its completion must not go to
+				// a later write.
+				mPending.clear();
 				mOpenings.add(opened);
 				check(mLib.shimmer_logandstream_recorded_update_reconnect(handle(), now()));
 				carryOut();

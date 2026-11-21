@@ -306,3 +306,25 @@ test("what a replay cannot give, the device keeps: its red LED, a status it push
     await again.close();
   }
 });
+
+test("the module update channel: a stalled write reconnects and the update finishes, then the device reports the new version", async () => {
+  const device = new RecordedSensor(lib, [await trace("if820_shimmer3r_v1_01_022"), await trace("bt_version_read")]);
+  device.setUpdateOptions({ stallAbove: 200 });
+  device.setVersionAfterUpdate("CYW20820 app=v01.04.18.18, stack=0x00000000, protocol=0x0104, hardware=0xf1");
+  const s = new ShimmerSession(lib, device.link());
+  await s.start();
+  const image = Uint8Array.from({ length: 1300 }, (_, i) => (i * 7 + 3) & 0xff);
+  const r = await s.updateModule(image);
+  assert.equal(r.complete, true, r.message);
+  await s.close();
+  // The module restarts after its VERIFY, dropping whatever link is open then: wait for it, as a
+  // host does, then a new link reads the version the update installed.
+  await sleep(200);
+  const again = new ShimmerSession(lib, device.link());
+  try {
+    await again.start();
+    assert.match(await again.readBluetoothModuleVersion(), /v01\.04\.18\.18/);
+  } finally {
+    await again.close();
+  }
+});

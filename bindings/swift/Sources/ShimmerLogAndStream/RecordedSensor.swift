@@ -480,6 +480,11 @@ public final class RecordedUpdateChannel: @unchecked Sendable {
     public func reconnect() async throws -> If820Update.Service {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Update.Service, Error>) in
             self.sensor.queue.async {
+                // A write the module never took (a stall) is abandoned: its completion must not go
+                // to a later write.
+                let stalled = RecordedSensorError("the update channel was opened again")
+                for p in self.pending { p.resume(throwing: stalled) }
+                self.pending = []
                 self.opening(c) { shimmer_logandstream_recorded_update_reconnect($0, monotonicMs()) }
             }
         }

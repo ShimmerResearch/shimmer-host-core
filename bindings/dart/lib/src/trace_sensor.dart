@@ -424,6 +424,9 @@ final class _RecordedUpdateChannel implements UpdateChannel {
   @override
   Future<If820Service> reconnect() {
     _sensor._update = this;
+    // A write the module never took (a stall) is abandoned: its completion must not go to a later
+    // write.
+    _writes.clear();
     return _opening((s, m) => shimmer_logandstream_recorded_update_reconnect(s, m));
   }
 

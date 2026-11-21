@@ -262,14 +262,16 @@ export class RecordedSensor {
           setTimeout(() => this.drop(reason), after);
           break;
         }
+        // Each is the answer to the update channel's call being made now: tied to that call, so
+        // that a write the module never takes (a stall) holds up no later one.
         case RECORDED_ACTION_UPDATE_OPENED: {
-          const channel = this.update;
-          setTimeout(() => channel?.opened(), after);
+          const opened = this.update?.takeCall();
+          setTimeout(() => opened?.(), after);
           break;
         }
         case RECORDED_ACTION_UPDATE_WRITTEN: {
-          const channel = this.update;
-          setTimeout(() => channel?.written(), after);
+          const written = this.update?.takeCall();
+          setTimeout(() => written?.(), after);
           break;
         }
         case RECORDED_ACTION_UPDATE_STATUS: {
@@ -388,8 +390,8 @@ export class TraceSensor implements Link {
 class RecordedUpdateChannel implements UpdateChannel {
   private readonly sensor: RecordedSensor;
   private onStatus: ((status: number) => void) | null = null;
-  private openings: ((service: UpdateService) => void)[] = [];
-  private writes: (() => void)[] = [];
+  /** What completes the call being made: an open, a reconnect or a write. */
+  private call: (() => void) | null = null;
   private isClosed = false;
 
   constructor(sensor: RecordedSensor) {
@@ -409,10 +411,11 @@ class RecordedUpdateChannel implements UpdateChannel {
 
   write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     return new Promise((resolve) => {
-      this.writes.push(resolve);
+      this.call = resolve;
       const { core, handle } = this.sensor;
       check(core.recordedUpdateWrite(handle, toData ? 1 : 0, bytes, monotonicMs()), "recorded sensor");
       this.sensor.carryOut();
+      this.call = null;
     });
   }
 
@@ -425,14 +428,11 @@ class RecordedUpdateChannel implements UpdateChannel {
     this.sensor.core.recordedUpdateClose(this.sensor.handle);
   }
 
-  /** @internal */
-  opened(): void {
-    this.openings.shift()?.("plain");
-  }
-
-  /** @internal */
-  written(): void {
-    this.writes.shift()?.();
+  /** @internal What completes the call being made; once. */
+  takeCall(): (() => void) | null {
+    const call = this.call;
+    this.call = null;
+    return call;
   }
 
   /** @internal A status from the module; none once the channel is closed. */
@@ -442,9 +442,10 @@ class RecordedUpdateChannel implements UpdateChannel {
 
   private opening(call: (core: Core, handle: Handle) => number): Promise<UpdateService> {
     return new Promise((resolve) => {
-      this.openings.push(resolve);
+      this.call = () => resolve("plain");
       check(call(this.sensor.core, this.sensor.handle), "recorded sensor");
       this.sensor.carryOut();
+      this.call = null;
     });
   }
 }
