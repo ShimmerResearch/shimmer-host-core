@@ -314,6 +314,19 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**The recorded sensor** (C ABI 25): `RecordedSensor` is the library's recorded sensor
+(`bindings/HOST.md`), a Shimmer3 or Shimmer3R, a dock, a base or a Verisense that answers from the
+conformance traces whose text it is given, for trying a host with no hardware. It is one device, which
+lasts across the links a host opens to it (`link()`, a `TraceSensor`, with `open`, `write` and
+`close` as `BleLink` has them): its memory reads back as written, its clock runs from when it was
+set, its red LED is in its status, and each link starts with no checksum. `TraceSensor(traces)` is a
+sensor and its one link. Its test hooks: `hold_replies(match)` (its `held` and `release()`),
+`fail_next(match, reply)`, `push(data)` and `drop(reason)`, callable from any thread. A link's
+`module_update()` is an update channel answering as a healthy IF820, which `set_update_options`
+makes stall, write slowly, restart late or refuse VERIFY, and after which the module reports what
+`set_version_after_update` says. The package keeps time and moves bytes; what it answers is the
+library's.
+
 `examples/stream_ble.py` is a whole host by hand, over `BleLink`:
 
 ```
@@ -326,8 +339,8 @@ python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test   # the firmware's th
 binding ships and that does what `bindings/CAPTURE.md` says: several Shimmer3 and Shimmer3R devices
 at once, each over BLE (bleak) or Bluetooth Classic (the serial port the operating system makes for a
 paired device: a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once
-bound), and a recorded sensor that answers from the conformance traces, for trying it with no
-hardware. The protocol is the same on all of them; only the transport differs. Not here yet, of what
+bound), and the library's recorded sensor (the package's `TraceSensor`), which answers from the
+conformance traces, for trying it with no hardware. The protocol is the same on all of them; only the transport differs. Not here yet, of what
 `bindings/CAPTURE.md` asks: the Bluetooth module's update, which the binding's `Session` runs.
 
 ```
@@ -509,18 +522,21 @@ setting the clock, and the red LED. It exits 1 if anything failed. A BLE device 
 start of either of its names, its advertised one or its device name (`bindings/HOST.md`; a
 Shimmer3 advertises `S3BLE-XXXX`, its device name `Shimmer3-XXXX`).
 
-The recorded sensor answers all of it from the traces `bindings/CAPTURE.md` lists, read from
-`conformance/traces`, `events_and_audio_view` first, which makes it a Shimmer3R on LogAndStream
-v1.01.026. It answers what was recorded and nothing more:
+The recorded sensor is the library's (`RecordedSensor`, C ABI 25, `bindings/HOST.md`; the app only
+keeps time and moves bytes). It answers all of it from the traces `bindings/CAPTURE.md` lists, read
+from `conformance/traces`, `events_and_audio_view` first, which makes it a Shimmer3R on LogAndStream
+v1.01.026. It answers what was recorded, and keeps what a device keeps:
 
-- a configuration write reads back the configuration recorded, and a calibration write the
-  calibrations recorded; after its first configuration write, every configuration read back has the
-  event markers and audio view's settings in;
+- a configuration or a calibration written reads back as written, so the event markers and audio
+  view's settings, once written, are in every configuration read back;
 - both probes answer yes; with the markers on it sends the inputs' state, then a press and a
   release, at the pace recorded;
-- its clock reads the recorded time every time, so its drift is -1,000,000 ppm;
-- its red LED stays off;
-- its status never says it logs;
+- its clock runs from when the handshake set it, so its drift is nought;
+- its red LED turns on and off with the toggle, in its status, and the link's checksum is what the
+  app asked for;
+- the inquiry and the stream stay as recorded: a sampling-rate write reads back in the
+  configuration but the rate stays 51.2 Hz, and a sensor turned on adds no channel;
+- its status never says it logs, since the recorded unit is docked;
 - its SD card answers from `sd_card_browsed`: what each app does with it, down to a session of two
   real logged files, downloaded, then deleted with their folders; and, right after it in the list,
   from `sd_card_companions`: that session's companion folders, and a second session whose data
@@ -540,8 +556,8 @@ sensor only so far; the event markers on the plot, their CSV, the files opened f
 card's companion files, against the recorded sensor and the conformance traces' files only.
 
 CI starts it on Windows, macOS and Linux with no device, off-screen (`python examples/capture
---self-test`): the window must draw, the spec's check must pass against the recorded sensor, and the
-window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
+--self-test`): the window must draw, the spec's check must pass against the library's recorded
+sensor, and the window's own controls are pressed in turn on the recorded sensor: connect, battery, status, start,
 the plot, record (and the recording checked), stop, the event markers and audio view (what the
 probes said, its three settings set and written, raw audio asked about and not written on a no, the
 markers on, the three records listed and saved as CSV, both statuses, the markers off, Clear, an
@@ -573,9 +589,10 @@ python -m pip install pytest
 python -m pytest                       # every conformance trace, the API, BleLink and Session
 ```
 
-`Session`'s tests run it over `tests/trace_link.py`, a link that answers from the conformance traces
-as the recorded device did; `BleLink`'s run it against a stand-in for bleak's client. Neither needs
-a device.
+`Session`'s tests run it over `tests/trace_link.py`, the package's recorded sensor given its traces
+by name; `tests/test_recorded_sensor.py` holds this binding's side of the recorded sensor (its hooks,
+the state it keeps across links, its module update channel), and `BleLink`'s tests run it against a
+stand-in for bleak's client. None needs a device.
 
 A wheel is one platform's: copy that platform's library into `src/shimmer_logandstream/lib/`, then
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
