@@ -1,4 +1,7 @@
 /**
+ * The recorded sensor (the core's, C ABI 25) through this binding: as a Verisense, the binding's
+ * VerisenseSession over it; as a Shimmer3R, its ShimmerSession, with the state a replay cannot give.
+ *
  * TraceSensor as a Verisense: the binding's VerisenseSession over it, answered from the recorded
  * Verisense's session traces (conformance/traces/verisense_session_*.trace, and the queries'
  * conformance/library-traces/, which the C ABI does not carry yet); a request answered in turn as
@@ -11,7 +14,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
-  RecordedSensorHooks,
+  EventType,
+  RecordedSensor,
   ShimmerSession,
   monotonicMs,
   State,
@@ -33,16 +37,14 @@ const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2,
 
 /** What the recorded Verisense answers a host from: what a host does on connecting first, then the
  * bootstrap, the calibration read and the stream. */
-const recorded = async (hooks?: RecordedSensorHooks) =>
-  new TraceSensor(
-    [
-      await trace("verisense_session_host_view", "library-traces"),
-      await trace("verisense_session_bootstrap"),
-      await trace("verisense_session_calibration_read"),
-      await trace("verisense_session_streaming"),
-    ],
-    { hooks },
-  );
+const verisense = async () =>
+  new RecordedSensor(lib, [
+    await trace("verisense_session_host_view", "library-traces"),
+    await trace("verisense_session_bootstrap"),
+    await trace("verisense_session_calibration_read"),
+    await trace("verisense_session_streaming"),
+  ]);
+const recorded = async () => (await verisense()).link();
 
 /** Every chunk a sensor sends, as it comes. */
 async function opened(sensor: TraceSensor): Promise<{ received: Uint8Array[]; lost: string[] }> {
@@ -159,7 +161,7 @@ test("a Verisense stream is sent cut to whole messages, and a stop ends it after
 
   // A stop as the first message's first chunk arrives: the rest of that message, then what the
   // recording sent after the stop, and nothing more of the stream.
-  const late = new TraceSensor([await trace("verisense_session_streaming")]);
+  const late = new TraceSensor(lib, [await trace("verisense_session_streaming")]);
   const got: Uint8Array[] = [];
   await late.open(
     (b) => {
@@ -180,8 +182,8 @@ test("a Verisense stream is sent cut to whole messages, and a stop ends it after
 });
 
 test("the hooks hold a request's answers until released, fail the next of a kind once, and drop the link", async () => {
-  const hooks = new RecordedSensorHooks();
-  const sensor = await recorded(hooks);
+  const device = await verisense();
+  const sensor = device.link();
   const { received, lost } = await opened(sensor);
 
   const hold = sensor.holdReplies(0x1c);
@@ -200,7 +202,7 @@ test("the hooks hold a request's answers until released, fail the next of a kind
 
   // The next calibration read NACKed; the one after it answered as recorded.
   received.length = 0;
-  hooks.failNext([0x1d, 0x00, 0x00], [0x7d, 0x00, 0x00]);
+  device.failNext([0x1d, 0x00, 0x00], [0x7d, 0x00, 0x00]);
   await sensor.write(bytes("1d0000"));
   await sleep(30);
   await sensor.write(bytes("1d0000"));
@@ -208,20 +210,20 @@ test("the hooks hold a request's answers until released, fail the next of a kind
   assert.equal(hexOf(received[0]!), "7d0000");
   assert.equal(received[1]![0], 0x3d);
 
-  assert.equal(hooks.drop("out of range"), true);
+  assert.equal(device.drop("out of range"), true);
   assert.deepEqual(lost, ["out of range"]);
   await assert.rejects(sensor.write(bytes("1c0000")));
-  assert.equal(hooks.drop(), false, "none open");
+  assert.equal(device.drop(), false, "none open");
 });
 
 test("a hold set before a connection holds that connection's writes; a released write on a link since closed is not answered", async () => {
-  const hooks = new RecordedSensorHooks();
-  const hold = hooks.holdReplies(0x13);
-  const first = await recorded(hooks);
+  const device = await verisense();
+  const hold = device.holdReplies(0x13);
+  const first = device.link();
   const { received } = await opened(first);
   await first.write(bytes("130000"));
   await first.close();
-  const second = await recorded(hooks);
+  const second = device.link();
   const again = await opened(second);
   await second.write(bytes("130000"));
   assert.equal(hold.held, 2);
@@ -233,11 +235,8 @@ test("a hold set before a connection holds that connection's writes; a released 
 });
 
 test("the hooks act on the recorded Shimmer3R as well: a held battery read, and a drop the session reports", async () => {
-  const hooks = new RecordedSensorHooks();
-  const link = new TraceSensor(
-    [await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")],
-    { hooks },
-  );
+  const device = new RecordedSensor(lib, [await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
+  const link = device.link();
   const ended: string[] = [];
   const s = new ShimmerSession(lib, link, { onEnded: (why) => ended.push(why) });
   try {
@@ -254,10 +253,56 @@ test("the hooks act on the recorded Shimmer3R as well: a held battery read, and 
     await battery;
     assert.equal(read, true);
 
-    assert.equal(hooks.drop("switched off"), true);
+    assert.equal(device.drop("switched off"), true);
     await sleep(50);
     assert.equal(ended.length, 1, JSON.stringify(ended));
   } finally {
     await s.close();
+  }
+});
+
+test("what a replay cannot give, the device keeps: its red LED, a status it pushes, and a configuration read back as written, across links", async () => {
+  const device = new RecordedSensor(lib, [
+    await trace("shimmer3r_session"),
+    await trace("status_read_on_demand_while_ready"),
+    await trace("red_led_toggled"),
+    await trace("config_bytes_written"),
+  ]);
+  const statuses: boolean[] = [];
+  let written = -1;
+  const s = new ShimmerSession(lib, device.link(), {
+    onEvent: (e) => {
+      if (e.type === EventType.STATUS) statuses.push(e.status.redLedOn);
+    },
+  });
+  try {
+    await s.start();
+    assert.equal((await s.readStatus()).redLedOn, false);
+    await s.toggleLed();
+    assert.equal((await s.readStatus()).redLedOn, true, "the toggled LED, in the status");
+    // A status the device pushes, framed for the link (the handshake's 1-byte checksum), reaches the session.
+    const pushed = statuses.length;
+    device.push([0x8a, 0x71, 0x25 | 0x80, 0x00]);
+    await sleep(50);
+    assert.ok(statuses.length > pushed, "the pushed status");
+
+    // A configuration written reads back as written: a byte the recordings never wrote.
+    const config = s.configuration.slice();
+    config[3] = config[3]! ^ 0x04;
+    const result = await s.writeConfiguration(config);
+    assert.ok(result.complete, JSON.stringify(result));
+    assert.equal(s.configuration[3], config[3]);
+    written = config[3]!;
+  } finally {
+    await s.close();
+  }
+  // The device keeps its state across links: the LED stays on, the configuration as written.
+  const again = new ShimmerSession(lib, device.link());
+  try {
+    await again.start();
+    assert.equal((await again.readStatus()).redLedOn, true);
+    assert.equal(again.configuration[3], written);
+  } finally {
+    await again.close();
   }
 });

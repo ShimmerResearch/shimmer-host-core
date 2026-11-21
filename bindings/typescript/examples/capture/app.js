@@ -633,7 +633,7 @@ async function openRecordedUsb() {
       return res.text();
     }),
   );
-  return new TraceSensor(traces, { name: "Shimmer3R (recorded, USB)" });
+  return new TraceSensor(lib, traces, { name: "Shimmer3R (recorded, USB)" });
 }
 
 async function openRecorded() {
@@ -644,7 +644,7 @@ async function openRecorded() {
       return res.text();
     }),
   );
-  return new TraceSensor(traces);
+  return new TraceSensor(lib, traces);
 }
 
 /** The session is over, by Disconnect or by the link: tidy the page, keep what was recorded. */
@@ -2263,8 +2263,8 @@ async function fetchTraces(names) {
 async function openRecordedBase() {
   const [command, uart] = await Promise.all([fetchTraces(MOCK_BASE_TRACES), fetchTraces(MOCK_USB_TRACES)]);
   return {
-    link: new TraceSensor(command, { name: "Base6 (recorded)" }),
-    pickUart: async () => (slot) => new TraceSensor(uart, { name: `base slot ${slot} (recorded)` }),
+    link: new TraceSensor(lib, command, { name: "Base6 (recorded)" }),
+    pickUart: async () => (slot) => new TraceSensor(lib, uart, { name: `base slot ${slot} (recorded)` }),
   };
 }
 

@@ -1,221 +1,59 @@
 /**
- * A Shimmer or a Verisense that answers from conformance traces (conformance/traces): for trying a
- * host, a page or a test with no hardware on the desk.
+ * The recorded sensor: a Shimmer, a dock, a base or a Verisense that answers from conformance traces
+ * (conformance/traces), for trying a host, a page or a test with no hardware on the desk. It is the
+ * core's (C ABI 25, `recorded_*`, bindings/HOST.md): what it answers, and how, is the library's, the
+ * same in every binding. This file only keeps time and moves bytes.
  *
- * A trace records a real device's side of a session: after each write the protocol made, the
- * bytes the device sent back, with their times. TraceSensor is a `Link` that does the same: when
- * the host writes, it finds that write in the traces and sends back what the device sent after
- * it, at the pace it was sent. A write made more than once is answered as the first trace that
- * recorded it answered it each time, in turn, the last answer again after that. A write it has no
- * record of goes unanswered, as a real device would leave a command it did not understand.
- *
- *     const sensor = new TraceSensor([await (await fetch("traces/shimmer3r_session.trace")).text()]);
- *     const session = new ShimmerSession(lib, sensor);
+ *     const sensor = new RecordedSensor(lib, [await (await fetch("traces/shimmer3r_session.trace")).text()]);
+ *     const session = new ShimmerSession(lib, sensor.link());
  *     await session.start();          // opens it at once: it has nothing to connect to
  *
- * It is not a simulation. It answers what was recorded: the shimmer3r_session trace gives the
- * whole handshake, then about 12 s of stream after a start, from a real Shimmer3R (GSR+, LogAndStream
- * v1.01.016, 51.2 Hz). Pass more traces for more answers. A STOP it has no record of is answered
- * with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for. A
- * stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.
+ * A `RecordedSensor` is one device, which lasts across the links a host opens to it: what was
+ * written to its memory, its clock, its red LED and its test hooks stay; each link (`link()`, a
+ * `TraceSensor`) starts its answers afresh, with no link checksum. `new TraceSensor(lib, traces)` is
+ * a sensor and its one link, for a host that connects once.
  *
- * Given dock traces (`dock_capture_view`), it is a sensor on a USB port that answers the dock
- * protocol (bindings/HOST.md, the USB link) the same way: a frame it has no exact record of (a clock
- * set, a configuration chunk the host edited) is answered as the first recorded frame of the same
- * command, length, component and property.
+ * It is not a simulation. It answers what was recorded: each write as the first trace that recorded
+ * it answered it, in turn, the last answer again after that, else as the first recorded write of its
+ * kind, else not at all. The shimmer3r_session trace gives the whole handshake, then about 12 s of
+ * stream after a start, from a real Shimmer3R (GSR+, LogAndStream v1.01.016, 51.2 Hz). Pass more
+ * traces for more answers. What a replay cannot give, the device keeps: the link's checksum mode,
+ * its memory read back as written, its clock, its red LED, and the module's version after an update.
  *
- * Given smart dock traces (`smart_dock_capture_view`), it is a base's command port, answering each
- * ASCII command (SDV$, SDQ$, SDP,NN$, ...) as the recorded base answered it. A base's commands are
- * recorded exactly, so one it has no record of (a slot not selected in the recording) goes
- * unanswered.
- *
- * Given Verisense session traces (`verisense_session_*`, and `library-traces/`' for the requests
- * the C ABI does not carry yet), it is a Verisense on BLE: each request answered as the recorded
- * Verisense answered it, and a request it has no exact record of (a clock set, an operational
- * configuration the host edited) as the first recorded request of the same header, or for a debug
- * command, the same header and debug mode. A stream's start is answered with its ACK and the
- * recorded stream, cut to whole messages; a stop ends it after the message in flight.
- *
- * Its test hooks (`RecordedSensorHooks`, bindings/HOST.md) hold the answers to a request until
- * released, answer the next request of a kind with a given reply, such as a NACK, and drop the
- * link, whatever the protocol.
+ * Its test hooks (bindings/HOST.md) hold the answers to the writes that match until released, answer
+ * the next with a given reply, push bytes unasked, and drop the link, whatever the protocol.
  */
 
-import type { Link, UpdateChannel } from "./link.ts";
+import {
+  check,
+  ERROR_REFUSED,
+  RECORDED_ACTION_CANCEL,
+  RECORDED_ACTION_DROP_AFTER,
+  RECORDED_ACTION_LOST,
+  RECORDED_ACTION_NONE,
+  RECORDED_ACTION_SEND,
+  RECORDED_ACTION_UPDATE_OPENED,
+  RECORDED_ACTION_UPDATE_STATUS,
+  RECORDED_ACTION_UPDATE_WRITTEN,
+  RECORDED_DOCK,
+  RECORDED_MIN_REPLY_MS,
+  RECORDED_SMART_DOCK,
+  RECORDED_UPDATE_BYTE_DELAY_MS,
+  RECORDED_UPDATE_LATE_RESTART,
+  RECORDED_UPDATE_REFUSE_VERIFY,
+  RECORDED_UPDATE_STALL_ABOVE,
+  RECORDED_VERISENSE,
+  type Core,
+  type Handle,
+} from "./core.ts";
 import type { UpdateService } from "./if820Update.ts";
-
-interface Reply {
-  readonly bytes: Uint8Array<ArrayBuffer>;
-  /** After the write, on the trace's clock. */
-  readonly afterMs: number;
-}
-
-interface Exchange {
-  readonly write: string;
-  readonly replies: Reply[];
-}
-
-const unhex = (text: string): Uint8Array<ArrayBuffer> => {
-  const out = new Uint8Array(text.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(text.slice(2 * i, 2 * i + 2), 16);
-  return out;
-};
-const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
-const START_STREAMING = 0x07;
-const STOP_STREAMING = 0x20;
-const ACK = 0xff;
-const DATA_PACKET = 0x00;
-/** ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC. */
-const STOP_REPLY = "fff4";
-const STOP = STOP_STREAMING.toString(16);
-/** A dock frame starts with `$`; its command, length, component and property follow. */
-const DOCK_FRAME = "24";
-
-/** A Verisense session trace's first line. */
-const VERISENSE_SESSION_TRACE = "shimmer-logandstream-verisense-session-trace";
-/** A Verisense session trace's calls that carry no time. */
-const UNTIMED_VERISENSE_CALLS = new Set(["new", "retry", "retrybegin", "retrycancel", "retryfailed"]);
-/** A Verisense's stream started and stopped: WRITE of STREAMING, 1 and 2. */
-const VERISENSE_STREAM_START = "2a010001";
-const VERISENSE_STREAM_STOP = "2a010002";
-
-/** What a write is answered by when no recording holds it exactly: its opcode, or for a dock frame
- * its first five bytes. */
-function kindOf(write: string): string {
-  return write.startsWith(DOCK_FRAME) && write.length >= 10 ? write.slice(0, 10) : write.slice(0, 2);
-}
-
-/** A Verisense request's kind: its header, and for a debug command (property 9, FW_DEBUG) its debug
- * mode, the payload's first byte after the two of its length. */
-function verisenseKindOf(write: string): string {
-  return write[1] === "9" && write.length >= 8 ? write.slice(0, 2) + write.slice(6, 8) : write.slice(0, 2);
-}
-
-function isVerisenseTrace(trace: string): boolean {
-  return trace.startsWith(VERISENSE_SESSION_TRACE);
-}
-
-/** Every write in a trace, with what the device sent after it until the next write. A protocol
- * trace has `write <bytes>` and `call receive <monotonic> <wall> <bytes>`; a Verisense session
- * trace `write <with response> <bytes>` and `call receive <monotonic> <bytes>`, and a session made
- * afresh at each `call new`. */
-function exchangesOf(trace: string): Exchange[] {
-  const verisense = isVerisenseTrace(trace);
-  const exchanges: Exchange[] = [];
-  let current: { write: string; replies: Reply[]; atMs: number } | null = null;
-  let callMs = 0;
-  for (const line of trace.split("\n")) {
-    const fields = line.replace(/\r$/, "").split("\t");
-    if (fields[0] === "call") {
-      if (verisense && fields[1] === "new") current = null;
-      if (verisense && UNTIMED_VERISENSE_CALLS.has(fields[1]!)) continue;
-      callMs = Number(fields[2]);
-      const received = verisense ? fields[3] : fields[4];
-      if (fields[1] === "receive" && current && received) {
-        current.replies.push({ bytes: unhex(received), afterMs: callMs - current.atMs });
-      }
-    } else if (fields[0] === "write") {
-      const write = verisense ? fields[2] : fields[1];
-      if (write) {
-        current = { write, replies: [], atMs: callMs };
-        exchanges.push(current);
-      }
-    }
-  }
-  return exchanges;
-}
-
-/** The replies' bytes, joined. */
-function joined(replies: Reply[]): Uint8Array {
-  const data = new Uint8Array(replies.reduce((n, r) => n + r.bytes.length, 0));
-  let at = 0;
-  for (const r of replies) {
-    data.set(r.bytes, at);
-    at += r.bytes.length;
-  }
-  return data;
-}
-
-/**
- * The length on the wire of the data packets that follow a start: the period at which they begin
- * with DATA_PACKET. The recording's chunks are the link's, and do not line up with packets.
- */
-function packetLength(replies: Reply[]): number | null {
-  const lead = replies[0]?.bytes[0] === ACK ? 1 : 0;
-  const data = joined(replies.slice(lead));
-  for (let length = 4; length <= 256; length++) {
-    const packets = Math.floor(data.length / length);
-    if (packets < 20) break;
-    let aligned = true;
-    for (let k = 0; k < Math.min(packets, 200) && aligned; k++) aligned = data[k * length] === DATA_PACKET;
-    if (aligned) return length;
-  }
-  return null;
-}
-
-/** Where each whole Verisense message in the replies ends, as byte counts from their start: a
- * message is its header, its length (2 bytes, LSB first) and that many bytes. */
-function verisenseMessageEnds(replies: Reply[]): number[] {
-  const data = joined(replies);
-  const ends: number[] = [];
-  let at = 0;
-  while (at + 3 <= data.length) {
-    const end = at + 3 + (data[at + 1]! | (data[at + 2]! << 8));
-    if (end > data.length) break;
-    ends.push(end);
-    at = end;
-  }
-  return ends;
-}
-
-/** Replies cut to their first `keep` bytes after `lead` replies. */
-function cutTo(replies: Reply[], lead: number, keep: number): Reply[] {
-  let excess = replies.slice(lead).reduce((n, r) => n + r.bytes.length, 0) - keep;
-  const out = replies.slice();
-  while (excess > 0 && out.length > lead) {
-    const last = out.pop()!;
-    if (last.bytes.length > excess) out.push({ ...last, bytes: last.bytes.slice(0, last.bytes.length - excess) });
-    excess -= Math.min(excess, last.bytes.length);
-  }
-  return out;
-}
-
-/**
- * A stream's replies cut to a whole number of packets. A recording ends where it was cut, usually
- * inside a packet; a STOP sent once all of it has gone would have its ACK taken for the rest of
- * that packet, and the stop would never be acknowledged.
- */
-function wholePackets(replies: Reply[], lead: number, packetBytes: number | null): Reply[] {
-  if (!packetBytes) return replies;
-  const total = replies.slice(lead).reduce((n, r) => n + r.bytes.length, 0);
-  return cutTo(replies, lead, total - (total % packetBytes));
-}
-
-/** A start's stream, while its replies are being sent. */
-interface Stream {
-  readonly replies: Reply[];
-  /** The leading ACK, which is not stream data. */
-  readonly lead: number;
-  /** How many bytes are left of the packet, or message, in flight once `sent` stream bytes have
-   * gone. */
-  readonly leftOf: (sent: number) => number;
-  /** The next reply not yet sent. */
-  next: number;
-  /** Stream bytes sent so far. */
-  sent: number;
-}
+import type { LogAndStream } from "./library.ts";
+import type { Link, UpdateChannel } from "./link.ts";
+import { monotonicMs } from "./types.ts";
 
 /** Which writes a hook acts on: a byte, the write's first (a LogAndStream opcode, a Verisense
  * request's header), or the bytes it starts with. */
 export type WriteMatch = number | ArrayLike<number>;
-
-function matches(match: WriteMatch, bytes: Uint8Array): boolean {
-  if (typeof match === "number") return bytes[0] === match;
-  if (bytes.length < match.length) return false;
-  for (let i = 0; i < match.length; i++) if (bytes[i] !== match[i]) return false;
-  return true;
-}
 
 /** The writes a `holdReplies` holds. */
 export interface HeldReplies {
@@ -226,330 +64,355 @@ export interface HeldReplies {
   release(): void;
 }
 
-/**
- * The recorded sensor's test hooks (bindings/HOST.md), for any protocol it answers. Shared by every
- * TraceSensor made with them (`TraceSensorOptions.hooks`), so that a page which makes a sensor for
- * each connection keeps them across its reconnects: a hold set before a connection holds that
- * connection's writes, and `drop` drops whichever is open.
- */
-export class RecordedSensorHooks {
-  private readonly holds: { match: WriteMatch; queue: { sensor: TraceSensor; bytes: Uint8Array<ArrayBuffer> }[] }[] = [];
-  private readonly failures: { match: WriteMatch; reply: Uint8Array<ArrayBuffer> }[] = [];
-  private open: TraceSensor | null = null;
+/** What a recorded sensor answers, from its traces. */
+export type RecordedProtocol = "LogAndStream" | "dock" | "smartDock" | "Verisense";
 
-  /** Holds the answers to every write matching `match` from now until released: the write is
-   * taken, and answered only on `release()`. */
+export interface RecordedSensorOptions {
+  /** The device's name, for showing. */
+  name?: string;
+  /** The least time before a reply, so that none arrives inside the write that asked for it. 2 ms
+   * by default. */
+  minReplyMs?: number;
+}
+
+/** How the recorded Bluetooth module update channel behaves (a healthy IF820 by default). */
+export interface RecordedUpdateOptions {
+  /** A data write longer than this many bytes is never written, as on a link short of airtime. */
+  stallAbove?: number;
+  /** Each data byte takes this many milliseconds to write. */
+  byteDelayMs?: number;
+  /** After the module restarts, the device reports its old version for one more connection. */
+  lateRestart?: boolean;
+  /** The module refuses every VERIFY. */
+  refuseVerify?: boolean;
+}
+
+const bytesOf = (match: WriteMatch): Uint8Array =>
+  typeof match === "number" ? Uint8Array.of(match) : Uint8Array.from(match);
+
+/** One device answering from recordings, across the links a host opens to it. */
+export class RecordedSensor {
+  readonly name: string;
+  /** What it answers. */
+  readonly protocol: RecordedProtocol;
+  /** It answers a Verisense's requests: it was given Verisense session traces. */
+  readonly verisense: boolean;
+  /** Every write any of its links made, in order. */
+  readonly writes: Uint8Array[] = [];
+
+  /** @internal */
+  readonly core: Core;
+  /** @internal */
+  handle: Handle;
+  private open: TraceSensor | null = null;
+  private update: RecordedUpdateChannel | null = null;
+
+  /** @param traces the text of each trace, the first taking precedence where two record a write */
+  constructor(lib: LogAndStream | Core, traces: string[], options: RecordedSensorOptions = {}) {
+    this.core = "core" in lib ? lib.core : lib;
+    this.handle = this.core.recordedNew();
+    if (!this.handle) throw new Error("the shimmer-logandstream library could not make a recorded sensor");
+    for (const trace of traces) {
+      if (this.core.recordedAddTrace(this.handle, trace) < 0) {
+        throw new Error(`not a trace the recorded sensor answers from: ${trace.split("\n", 1)[0]}`);
+      }
+    }
+    const answers = this.core.recordedAnswers(this.handle);
+    this.protocol =
+      answers === RECORDED_VERISENSE
+        ? "Verisense"
+        : answers === RECORDED_DOCK
+          ? "dock"
+          : answers === RECORDED_SMART_DOCK
+            ? "smartDock"
+            : "LogAndStream";
+    this.verisense = this.protocol === "Verisense";
+    this.name = options.name ?? (this.verisense ? "Verisense (recorded)" : "Shimmer3R (recorded)");
+    if (options.minReplyMs !== undefined) {
+      check(this.core.recordedSetOption(this.handle, RECORDED_MIN_REPLY_MS, options.minReplyMs), "recorded sensor");
+    }
+  }
+
+  /** A link for one connection: answered afresh, the device's state kept. */
+  link(): TraceSensor {
+    return new TraceSensor(this);
+  }
+
+  /** Holds the answers to every write matching `match` from now until released, whichever link
+   * makes it: the write is taken, and answered only on `release()`, if its link is still open. */
   holdReplies(match: WriteMatch): HeldReplies {
-    const hold = { match, queue: [] as { sensor: TraceSensor; bytes: Uint8Array<ArrayBuffer> }[] };
-    this.holds.push(hold);
+    const core = this.core;
+    const handle = this.handle;
+    const id = core.recordedHold(handle, bytesOf(match));
     return {
       get held() {
-        return hold.queue.length;
+        return core.recordedHeld(handle, id);
       },
       release: () => {
-        const at = this.holds.indexOf(hold);
-        if (at >= 0) this.holds.splice(at, 1);
-        for (const { sensor, bytes } of hold.queue.splice(0)) sensor.answerLater(bytes);
+        check(core.recordedRelease(handle, id, monotonicMs()), "recorded sensor");
+        this.carryOut();
       },
     };
   }
 
   /** Answers the next write matching `match` with `reply` instead of its recording, which is left
-   * for the write after it: a NACK, a reply cut short, another property's. Once. */
+   * for the write after it: a NACK, a reply cut short, another property's. Once. On LogAndStream the
+   * reply is a frame given without the link's checksum, which the device adds. */
   failNext(match: WriteMatch, reply: ArrayLike<number>): void {
-    this.failures.push({ match, reply: Uint8Array.from(reply) });
+    check(this.core.recordedFailNext(this.handle, bytesOf(match), Uint8Array.from(reply)), "recorded sensor");
   }
 
-  /** Drops the open sensor's link, as a device going out of range would; false if none is open. */
+  /** The device sends these bytes now, unasked: a status push, an event record. On LogAndStream they
+   * are a frame without the link's checksum, which the device adds. Nothing if no link is open. */
+  push(bytes: ArrayLike<number>): void {
+    check(this.core.recordedPush(this.handle, Uint8Array.from(bytes), monotonicMs()), "recorded sensor");
+    this.carryOut();
+  }
+
+  /** Drops the open link, as a device going out of range would; false if none is open. */
   drop(reason = "the link dropped"): boolean {
-    const open = this.open;
-    if (!open) return false;
-    open.drop(reason);
+    if (!this.open) return false;
+    check(this.core.recordedDrop(this.handle, reason), "recorded sensor");
+    this.carryOut();
     return true;
   }
 
-  /** @internal Whether a hold took the write. */
-  hold(sensor: TraceSensor, bytes: Uint8Array<ArrayBuffer>): boolean {
-    const hold = this.holds.find((h) => matches(h.match, bytes));
-    if (!hold) return false;
-    hold.queue.push({ sensor, bytes: bytes.slice() });
-    return true;
+  /** What the Bluetooth module reports after an update has been verified and it has restarted. */
+  setVersionAfterUpdate(text: string): void {
+    check(this.core.recordedSetVersionAfterUpdate(this.handle, text), "recorded sensor");
   }
 
-  /** @internal The reply a failure gives the write, taken. */
-  failure(bytes: Uint8Array): Uint8Array<ArrayBuffer> | null {
-    const at = this.failures.findIndex((f) => matches(f.match, bytes));
-    if (at < 0) return null;
-    return this.failures.splice(at, 1)[0]!.reply;
+  /** How the module update channel behaves. */
+  setUpdateOptions(options: RecordedUpdateOptions): void {
+    const set = (option: number, value: number | boolean | undefined) => {
+      if (value !== undefined) check(this.core.recordedSetOption(this.handle, option, Number(value)), "recorded sensor");
+    };
+    set(RECORDED_UPDATE_STALL_ABOVE, options.stallAbove);
+    set(RECORDED_UPDATE_BYTE_DELAY_MS, options.byteDelayMs);
+    set(RECORDED_UPDATE_LATE_RESTART, options.lateRestart);
+    set(RECORDED_UPDATE_REFUSE_VERIFY, options.refuseVerify);
   }
 
-  /** @internal */
-  opened(sensor: TraceSensor): void {
-    this.open = sensor;
+  /** Frees the core's sensor; it answers nothing more. */
+  free(): void {
+    if (this.handle) this.core.recordedFree(this.handle);
+    this.handle = 0;
   }
 
-  /** @internal */
-  ended(sensor: TraceSensor): void {
-    if (this.open === sensor) this.open = null;
+  /** @internal A link opens. */
+  opened(link: TraceSensor): void {
+    if (this.open && this.open !== link) this.open.ended();
+    this.open = link;
+    check(this.core.recordedOpen(this.handle, monotonicMs()), "recorded sensor");
+  }
+
+  /** @internal A link writes. */
+  written(link: TraceSensor, bytes: Uint8Array<ArrayBuffer>): void {
+    if (this.open !== link) throw new Error("the link is closed");
+    this.writes.push(bytes.slice());
+    const code = this.core.recordedWrite(this.handle, bytes, monotonicMs());
+    if (code === ERROR_REFUSED) throw new Error("the link is closed");
+    check(code, "recorded sensor");
+    this.carryOut();
+  }
+
+  /** @internal A link closes. */
+  closed(link: TraceSensor): void {
+    if (this.open !== link) return;
+    this.open = null;
+    check(this.core.recordedClose(this.handle), "recorded sensor");
+    this.carryOut();
+  }
+
+  /** @internal The module update channel opens on this device. */
+  updateChannel(channel: RecordedUpdateChannel): void {
+    this.update = channel;
+  }
+
+  /** @internal Carries out what the device does, in order. */
+  carryOut(): void {
+    const core = this.core;
+    const h = this.handle;
+    for (let kind = core.recordedNextAction(h); kind !== RECORDED_ACTION_NONE; kind = core.recordedNextAction(h)) {
+      const after = core.recordedActionAfterMs(h);
+      switch (kind) {
+        case RECORDED_ACTION_SEND: {
+          const id = core.recordedActionId(h);
+          const bytes = core.recordedActionBytes(h) ?? new Uint8Array(0);
+          // Reported sent as it goes, before the host has it: a STOP made in answer then finds the
+          // stream where it got to.
+          this.open?.schedule(after, () => {
+            core.recordedSent(h, id);
+            return bytes;
+          });
+          break;
+        }
+        case RECORDED_ACTION_CANCEL:
+          this.open?.cancel();
+          break;
+        case RECORDED_ACTION_LOST: {
+          const reason = core.recordedActionText(h) || "the link dropped";
+          const link = this.open;
+          this.open = null;
+          link?.lost(reason);
+          break;
+        }
+        case RECORDED_ACTION_DROP_AFTER: {
+          const reason = core.recordedActionText(h) || "the link dropped";
+          setTimeout(() => this.drop(reason), after);
+          break;
+        }
+        case RECORDED_ACTION_UPDATE_OPENED: {
+          const channel = this.update;
+          setTimeout(() => channel?.opened(), after);
+          break;
+        }
+        case RECORDED_ACTION_UPDATE_WRITTEN: {
+          const channel = this.update;
+          setTimeout(() => channel?.written(), after);
+          break;
+        }
+        case RECORDED_ACTION_UPDATE_STATUS: {
+          const channel = this.update;
+          const status = core.recordedActionStatus(h);
+          setTimeout(() => channel?.status(status), after);
+          break;
+        }
+      }
+    }
   }
 }
 
-export interface TraceSensorOptions {
-  /** The device's name, for showing. */
-  name?: string;
-  /** The least time before a reply, so that none arrives inside the write that asked for it. */
-  minReplyMs?: number;
-  /** Test hooks shared with other sensors; its own otherwise. */
-  hooks?: RecordedSensorHooks;
-}
-
+/**
+ * A link to a recorded sensor, for one connection (bindings/HOST.md, the Recorded link). Made by
+ * `RecordedSensor.link()`, or as a sensor of its own: `new TraceSensor(lib, traces, options)`.
+ */
 export class TraceSensor implements Link {
   readonly name: string;
   readonly description = "Recorded";
-  /** Every write the host made, in order. */
+  /** Every write the host made on this link, in order. */
   readonly writes: Uint8Array[] = [];
-  /** Its test hooks: `holdReplies`, `failNext` and `drop` are theirs. */
-  readonly hooks: RecordedSensorHooks;
-  /** It answers a Verisense's requests: it was given Verisense session traces. */
+  /** The device it is a link to. */
+  readonly sensor: RecordedSensor;
+  /** It answers a Verisense's requests. */
   readonly verisense: boolean;
 
   private onBytes: ((bytes: Uint8Array) => void) | null = null;
   private onLost: ((reason: string) => void) | null = null;
-  private readonly byWrite = new Map<string, Exchange[]>();
-  private readonly byKind = new Map<string, Exchange[]>();
-  /** How many times each write (by its hex, or by its kind) has been answered. */
-  private readonly answered = new Map<string, number>();
-  private readonly minReplyMs: number;
   private timers = new Set<ReturnType<typeof setTimeout>>();
-  private stream: Stream | null = null;
-  private closed = false;
+  private isClosed = false;
 
-  /** @param traces the text of each trace, the first taking precedence where two record a write */
-  constructor(traces: string[], options: TraceSensorOptions = {}) {
-    this.verisense = traces.some(isVerisenseTrace);
-    this.name = options.name ?? (this.verisense ? "Verisense (recorded)" : "Shimmer3R (recorded)");
-    this.minReplyMs = options.minReplyMs ?? 2;
-    this.hooks = options.hooks ?? new RecordedSensorHooks();
-    for (const trace of traces) {
-      const own = new Map<string, Exchange[]>();
-      const ownByKind = new Map<string, Exchange[]>();
-      for (const e of exchangesOf(trace)) {
-        own.set(e.write, [...(own.get(e.write) ?? []), e]);
-        const kind = this.kindOf(e.write);
-        ownByKind.set(kind, [...(ownByKind.get(kind) ?? []), e]);
-      }
-      for (const [write, answers] of own) if (!this.byWrite.has(write)) this.byWrite.set(write, answers);
-      for (const [kind, answers] of ownByKind) if (!this.byKind.has(kind)) this.byKind.set(kind, answers);
-    }
-    if (!this.verisense && !this.byKind.has(kindOf(STOP))) {
-      const stop = { write: STOP, replies: [{ bytes: unhex(STOP_REPLY), afterMs: 10 }] };
-      this.byKind.set(kindOf(STOP), [stop]);
-    }
+  constructor(sensor: RecordedSensor);
+  constructor(lib: LogAndStream | Core, traces: string[], options?: RecordedSensorOptions);
+  constructor(lib: RecordedSensor | LogAndStream | Core, traces?: string[], options?: RecordedSensorOptions) {
+    this.sensor = lib instanceof RecordedSensor ? lib : new RecordedSensor(lib, traces ?? [], options);
+    this.name = this.sensor.name;
+    this.verisense = this.sensor.verisense;
   }
 
   async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     if (this.onBytes) throw new Error("a link is opened once");
-    if (this.closed) throw new Error("the link is closed");
+    if (this.isClosed) throw new Error("the link is closed");
     this.onBytes = onBytes;
     this.onLost = onLost;
-    this.hooks.opened(this);
+    this.sensor.opened(this);
   }
 
   async write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    if (this.closed) throw new Error("the link is closed");
+    if (this.isClosed || !this.onBytes) throw new Error("the link is closed");
     this.writes.push(bytes.slice());
-    if (this.hooks.hold(this, bytes)) return;
-    const failed = this.hooks.failure(bytes);
-    if (failed) {
-      this.send(failed, 0);
-      return;
-    }
-    this.answer(bytes);
-  }
-
-  /** Answers the hooks' held write, as if it had just been made, unless the link has ended. */
-  answerLater(bytes: Uint8Array<ArrayBuffer>): void {
-    if (!this.closed) this.answer(bytes);
-  }
-
-  /** Holds the answers to the writes matching `match` until released (`RecordedSensorHooks`). */
-  holdReplies(match: WriteMatch): HeldReplies {
-    return this.hooks.holdReplies(match);
-  }
-
-  /** Answers the next write matching `match` with `reply` (`RecordedSensorHooks`). */
-  failNext(match: WriteMatch, reply: ArrayLike<number>): void {
-    this.hooks.failNext(match, reply);
-  }
-
-  private kindOf(write: string): string {
-    return this.verisense ? verisenseKindOf(write) : kindOf(write);
-  }
-
-  private isStart(written: string): boolean {
-    return this.verisense ? written === VERISENSE_STREAM_START : written.startsWith(START_STREAMING.toString(16).padStart(2, "0"));
-  }
-
-  private isStop(written: string): boolean {
-    return this.verisense ? written === VERISENSE_STREAM_STOP : written.startsWith(STOP);
-  }
-
-  private answer(bytes: Uint8Array<ArrayBuffer>): void {
-    // A write with the time in it (SET_RWC, a dock's RTC_CFG_TIME, a Verisense's clock set) never
-    // matches a recording exactly: then its kind does.
-    const written = hex(bytes);
-    const kind = this.kindOf(written);
-    const exchange = this.next(this.byWrite.get(written), written) ?? this.next(this.byKind.get(kind), `kind ${kind}`);
-    // A stop ends the stream being sent, after the packet or message in flight, as the firmware
-    // does: one cut short would swallow the stop's ACK.
-    const tail = this.isStop(written) ? this.endStream() : null;
-    if (tail) this.send(tail, 0);
-    if (!exchange) return;
-    let stream: Stream | null = null;
-    let replies = exchange.replies;
-    if (this.isStart(written)) {
-      if (this.verisense) {
-        const ends = verisenseMessageEnds(replies);
-        replies = cutTo(replies, 0, ends[ends.length - 1] ?? 0);
-        const leftOf = (sent: number) => (ends.find((e) => e >= sent) ?? sent) - sent;
-        stream = { replies, lead: 0, leftOf, next: 0, sent: 0 };
-      } else {
-        const lead = replies[0]?.bytes[0] === ACK ? 1 : 0;
-        const packetBytes = packetLength(replies);
-        replies = wholePackets(replies, lead, packetBytes);
-        const leftOf = (sent: number) => (packetBytes ? (packetBytes - (sent % packetBytes)) % packetBytes : 0);
-        stream = { replies, lead, leftOf, next: 0, sent: 0 };
-      }
-      this.stream = stream;
-    }
-    replies.forEach((reply, i) => {
-      this.send(reply.bytes, reply.afterMs + (tail ? 1 : 0), () => {
-        if (stream && this.stream === stream) {
-          stream.next = i + 1;
-          if (i >= stream.lead) stream.sent += reply.bytes.length;
-        }
-      });
-    });
-  }
-
-  /** The next of a write's recorded answers, in turn, the last again after that. */
-  private next(answers: Exchange[] | undefined, key: string): Exchange | undefined {
-    if (!answers?.length) return undefined;
-    const n = this.answered.get(key) ?? 0;
-    this.answered.set(key, n + 1);
-    return answers[Math.min(n, answers.length - 1)];
-  }
-
-  private send(bytes: Uint8Array, afterMs: number, then?: () => void): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      if (this.closed) return;
-      then?.();
-      this.onBytes?.(bytes.slice());
-    }, Math.max(this.minReplyMs, afterMs));
-    this.timers.add(timer);
-  }
-
-  /** Stops the stream being sent; returns what is left of the packet or message in flight. */
-  private endStream(): Uint8Array | null {
-    const s = this.stream;
-    this.stream = null;
-    this.cancelReplies();
-    if (!s) return null;
-    let remaining = s.leftOf(s.sent);
-    const tail: number[] = [];
-    for (let i = s.next; i < s.replies.length && remaining > 0; i++) {
-      const b = s.replies[i]!.bytes.subarray(0, remaining);
-      tail.push(...b);
-      remaining -= b.length;
-    }
-    return tail.length ? new Uint8Array(tail) : null;
+    this.sensor.written(this, bytes);
   }
 
   async close(): Promise<void> {
-    this.closed = true;
-    this.cancelReplies();
-    this.hooks.ended(this);
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.cancel();
+    this.sensor.closed(this);
   }
 
-  /** A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
-   * any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
-   * which drops the link. */
-  moduleUpdate(): UpdateChannel {
-    return new RecordedUpdateChannel(this);
+  /** Holds the answers to the writes matching `match` until released (`RecordedSensor`). */
+  holdReplies(match: WriteMatch): HeldReplies {
+    return this.sensor.holdReplies(match);
+  }
+
+  /** Answers the next write matching `match` with `reply` (`RecordedSensor`). */
+  failNext(match: WriteMatch, reply: ArrayLike<number>): void {
+    this.sensor.failNext(match, reply);
   }
 
   /** The link drops, as a device going out of range would. */
   drop(reason = "the link dropped"): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.cancelReplies();
-    this.hooks.ended(this);
-    this.onLost?.(reason);
+    if (!this.isClosed) this.sensor.drop(reason);
   }
 
-  private cancelReplies(): void {
+  /** A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
+   * any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
+   * which drops the link. `RecordedSensor.setUpdateOptions` makes it less healthy. */
+  moduleUpdate(): UpdateChannel {
+    return new RecordedUpdateChannel(this.sensor);
+  }
+
+  /** @internal Sends what `bytes` gives after `afterMs`, unless cancelled or the link has ended. */
+  schedule(afterMs: number, bytes: () => Uint8Array): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (this.isClosed) return;
+      this.onBytes?.(bytes());
+    }, afterMs);
+    this.timers.add(timer);
+  }
+
+  /** @internal Cancels every send not yet made. */
+  cancel(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
   }
-}
 
-/** CRC-32/IEEE, which VERIFY carries. */
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const b of bytes) {
-    crc ^= b;
-    for (let k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  /** @internal The device dropped the link. */
+  lost(reason: string): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.cancel();
+    this.onLost?.(reason);
   }
-  return (crc ^ 0xffffffff) >>> 0;
+
+  /** @internal Another link to the device opened: this one is over. */
+  ended(): void {
+    this.isClosed = true;
+    this.cancel();
+  }
 }
 
-/** The recorded sensor's update channel: a healthy module, answering after a few milliseconds. */
+/** The recorded sensor's update channel: the core's module, on the timers here. */
 class RecordedUpdateChannel implements UpdateChannel {
-  private readonly sensor: TraceSensor;
+  private readonly sensor: RecordedSensor;
   private onStatus: ((status: number) => void) | null = null;
-  private received: number[] = [];
-  private size = 0;
-  private closed = false;
+  private openings: ((service: UpdateService) => void)[] = [];
+  private writes: (() => void)[] = [];
+  private isClosed = false;
 
-  constructor(sensor: TraceSensor) {
+  constructor(sensor: RecordedSensor) {
     this.sensor = sensor;
   }
 
   open(onStatus: (status: number) => void): Promise<UpdateService> {
     this.onStatus = onStatus;
-    return this.after(30, () => "plain" as const);
+    this.sensor.updateChannel(this);
+    return this.opening((core, h) => core.recordedUpdateOpen(h, monotonicMs()));
   }
 
   reconnect(): Promise<UpdateService> {
-    return this.after(30, () => "plain" as const);
+    this.sensor.updateChannel(this);
+    return this.opening((core, h) => core.recordedUpdateReconnect(h, monotonicMs()));
   }
 
   write(toData: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    if (toData) {
-      this.received.push(...bytes);
-      return this.after(5, () => undefined);
-    }
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const command = bytes[0];
-    let status: number | null = 0;
-    if (command === 2) {
-      this.size = view.getUint32(1, true);
-      this.received = [];
-    } else if (command === 3) {
-      const image = Uint8Array.from(this.received);
-      status = image.length === this.size && crc32(image) === view.getUint32(1, true) ? 0 : 3;
-    } else if (command === 7) {
-      status = null;
-    }
-    return this.after(5, () => {
-      if (status === null) return;
-      setTimeout(() => {
-        if (this.closed && command !== 3) return;
-        this.onStatus?.(status);
-        // The module restarts on its new image, dropping the link.
-        if (command === 3 && status === 0) setTimeout(() => this.sensor.drop("the Bluetooth module restarted on its new firmware"), 50);
-      }, 10);
+    return new Promise((resolve) => {
+      this.writes.push(resolve);
+      const { core, handle } = this.sensor;
+      check(core.recordedUpdateWrite(handle, toData ? 1 : 0, bytes, monotonicMs()), "recorded sensor");
+      this.sensor.carryOut();
     });
   }
 
@@ -558,10 +421,30 @@ class RecordedUpdateChannel implements UpdateChannel {
   }
 
   async close(): Promise<void> {
-    this.closed = true;
+    this.isClosed = true;
+    this.sensor.core.recordedUpdateClose(this.sensor.handle);
   }
 
-  private after<T>(ms: number, value: () => T): Promise<T> {
-    return new Promise((resolve) => setTimeout(() => resolve(value()), ms));
+  /** @internal */
+  opened(): void {
+    this.openings.shift()?.("plain");
+  }
+
+  /** @internal */
+  written(): void {
+    this.writes.shift()?.();
+  }
+
+  /** @internal A status from the module; none once the channel is closed. */
+  status(status: number): void {
+    if (!this.isClosed) this.onStatus?.(status);
+  }
+
+  private opening(call: (core: Core, handle: Handle) => number): Promise<UpdateService> {
+    return new Promise((resolve) => {
+      this.openings.push(resolve);
+      check(call(this.sensor.core, this.sensor.handle), "recorded sensor");
+      this.sensor.carryOut();
+    });
   }
 }
