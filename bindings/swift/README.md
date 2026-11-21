@@ -183,6 +183,22 @@ folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the
 `LogAndStreamError.refused` with its reason; a number out of its field's range throws
 `LogAndStreamError.invalidArgument`.
 
+C ABI 25's recorded sensor, the core's (`bindings/HOST.md`): a Shimmer3 or Shimmer3R, a dock, a base
+or a Verisense that answers from the conformance traces, for trying a host with no hardware.
+`RecordedSensor(traces:name:minReplyMs:)` is one device (`answers`, a `RecordedProtocol`), which
+lasts across the links a host opens to it; `link()` is a `TraceSensor` for one connection, opened
+once (`open(onBytes:onLost:)`, `write(_:)`, `close()`), its bytes and its loss delivered on the
+sensor's own serial queue. What a replay cannot give, the device keeps across its links: the link's
+checksum mode (each link starts with none), its memory read back as written, its clock, its red LED
+in the status, and the Bluetooth module's version after an update (`setVersionAfterUpdate(_:)`). Its
+test hooks are the device's: `holdReplies(_:)` (a `HeldReplies`: `held`, `release()`),
+`failNext(_:reply:)`, `push(_:)` and `drop(_:)`, each matching a write by the bytes it starts with or
+its first byte. `moduleUpdate()` is a `RecordedUpdateChannel`, the Bluetooth module's update channel
+answering as a healthy IF820, shaped as `ModuleUpdateChannel` (which is in the BLE product, so the
+package does not conform to it); `setUpdateOptions(_:)` makes it stall, write slowly, restart late or
+refuse VERIFY. This binding only keeps time and moves bytes. It was written on Windows and has not
+yet been compiled or run.
+
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
 unsupported device) is not thrown: it is an ERROR event and the FAILED state, as in every binding.
@@ -245,5 +261,7 @@ view yet.
 `FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
 reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
 the host utilities' through `VerisenseUtilities`;
-`APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
+`APITests.swift` checks what the traces do not, as the Python binding's tests do, and
+`RecordedSensorTests.swift` the recorded sensor's hooks, the state it keeps across links and its
+update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
