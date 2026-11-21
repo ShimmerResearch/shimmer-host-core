@@ -973,6 +973,41 @@
  * that gives text of its own keeps it on a messages handle (verisense_new), NULL where there is
  * none, and where the library refused, verisense_refusal says why (empty after every other).
  *
+ * The recorded sensor (ABI 25). A Shimmer3 or Shimmer3R, a dock, a base or a Verisense that
+ * answers from the conformance traces, for trying a host with no hardware: every binding's
+ * recorded sensor is one, and only keeps time and moves bytes. A ShimmerRecordedSensor
+ * (recorded_new) is one device, which lasts across the links a host opens to it: recorded_add_trace
+ * for each trace, the first taking precedence where two record a write (a trace with no first line
+ * is a protocol trace's writes and receives); recorded_answers says what it answers. Then for each
+ * link: recorded_open, recorded_write with each write the host makes, and recorded_close or
+ * recorded_drop. After each call, every action (recorded_next_action and the recorded_action_
+ * accessors), which the host carries out in order:
+ *   SEND: send recorded_action_bytes to the host's side after recorded_action_after_ms, then call
+ *     recorded_sent with recorded_action_id. That is how a STOP knows where the stream it ends got to.
+ *   CANCEL: cancel every SEND not yet sent.
+ *   LOST: the link has ended: tell the host's side, with recorded_action_text.
+ *   DROP_AFTER: after recorded_action_after_ms, recorded_drop with recorded_action_text.
+ *   UPDATE_OPENED, UPDATE_WRITTEN, UPDATE_STATUS (recorded_action_status): the module update
+ *     channel opened, its oldest pending write written, a status it sent; each after its delay.
+ * Each write is answered as the first trace that recorded it answered it, in turn, the last again
+ * after that, and failing that as the first recorded write of its kind (its opcode; a dock frame's
+ * command, length, component and property; a Verisense request's header, and a debug command's
+ * mode); one with no record goes unanswered. A stream is cut to whole packets or messages, and a
+ * STOP ends it after the packet in flight. A LogAndStream device keeps, across links, what a replay
+ * cannot give: the link's checksum mode (a new link has none), every reply framed for it; its four
+ * memories by address (the configuration, the calibration dump, the expansion board's memory and
+ * ID page), each what the recordings read with the host's writes over it, a read answered from it
+ * at any address; its clock, which runs from when it was set or first read; the red LED in its
+ * status; and its Bluetooth module's version after an update (recorded_set_version_after_update).
+ * The inquiry and the stream stay as recorded. A write the device's state takes and no recording
+ * makes is acknowledged. Its test hooks: recorded_hold holds the answers to the writes that start
+ * with a prefix until recorded_release (recorded_held counts them), answering those of the link
+ * still open; recorded_fail_next answers the next such write with a given reply; recorded_push
+ * sends bytes unasked; recorded_drop drops the link. On LogAndStream a fail_next reply and a push
+ * are frames, given without the checksum, which the device adds as the link's mode has it. Its
+ * module update channel, a healthy IF820's: recorded_update_open, _reconnect, _write, _close;
+ * recorded_set_option makes it stall, slow, restart late or refuse VERIFY.
+ *
  * Memory. A handle owns everything it returns. A returned pointer stays valid until the next
  * call that replaces it (next_write for a write; next_event for an event's text, values and
  * packet; configuration for the configuration; for a configuration handle, the next edit for its
@@ -989,6 +1024,7 @@
  * for sd_companion_path and sd_data_path_for_companion, the next call of each; for a Verisense
  * session, as for a protocol, its production fields and operational configuration until the next
  * input call; from ABI 23, a messages handle's utilities' text until its next utility call; for a
+ * recorded sensor, the next recorded_next_action for an action's bytes and text; for a
  * DFU, as for the module update; for a connection's retries or the DFU attempts,
  * the next failed call; for a calibration, the next parse or seed for its bytes and refusal, the
  * next of the value calls for their values) or until the handle is freed; a configuration handle's setting and sensor names, labels and option labels last
@@ -1015,7 +1051,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 23
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 25
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2432,6 +2468,92 @@ const char *shimmer_logandstream_verisense_charger_status_text(uint32_t hardware
 const char *shimmer_logandstream_verisense_firmware_version_text(ShimmerVerisenseMessages *messages,
                                                                  uint32_t major, uint32_t minor,
                                                                  uint32_t internal);
+
+/* The recorded sensor (ABI 25, above) */
+typedef struct ShimmerRecordedSensor ShimmerRecordedSensor;
+
+/* recorded_answers */
+#define SHIMMER_RECORDED_LOGANDSTREAM 1
+#define SHIMMER_RECORDED_DOCK 2
+#define SHIMMER_RECORDED_SMART_DOCK 3
+#define SHIMMER_RECORDED_VERISENSE 4
+
+/* recorded_next_action */
+#define SHIMMER_RECORDED_ACTION_NONE 0
+#define SHIMMER_RECORDED_ACTION_SEND 1
+#define SHIMMER_RECORDED_ACTION_CANCEL 2
+#define SHIMMER_RECORDED_ACTION_LOST 3
+#define SHIMMER_RECORDED_ACTION_DROP_AFTER 4
+#define SHIMMER_RECORDED_ACTION_UPDATE_OPENED 5
+#define SHIMMER_RECORDED_ACTION_UPDATE_WRITTEN 6
+#define SHIMMER_RECORDED_ACTION_UPDATE_STATUS 7
+
+/* recorded_set_option */
+#define SHIMMER_RECORDED_MIN_REPLY_MS 1          /* the least time before a reply; 2 by default */
+#define SHIMMER_RECORDED_UPDATE_STALL_ABOVE 2    /* a data write longer is never written; 0 none */
+#define SHIMMER_RECORDED_UPDATE_BYTE_DELAY_MS 3  /* each data byte takes this long to write */
+#define SHIMMER_RECORDED_UPDATE_LATE_RESTART 4   /* 1: the old version for one more link */
+#define SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY 5  /* 1: every VERIFY refused */
+
+ShimmerRecordedSensor *shimmer_logandstream_recorded_new(void);
+void shimmer_logandstream_recorded_free(ShimmerRecordedSensor *sensor); /* NULL is ignored */
+/* text: a trace, UTF-8, NUL-terminated. SHIMMER_ERROR_ARGUMENT for text that is not a trace, or
+   a Verisense's among a Shimmer's */
+int32_t shimmer_logandstream_recorded_add_trace(ShimmerRecordedSensor *sensor, const char *text);
+/* SHIMMER_RECORDED_LOGANDSTREAM to _VERISENSE; 0 before a trace */
+int32_t shimmer_logandstream_recorded_answers(ShimmerRecordedSensor *sensor);
+/* option: SHIMMER_RECORDED_MIN_REPLY_MS to _UPDATE_REFUSE_VERIFY (SHIMMER_ERROR_ARGUMENT for
+   another) */
+int32_t shimmer_logandstream_recorded_set_option(ShimmerRecordedSensor *sensor, int32_t option,
+                                                 uint64_t value);
+/* text: UTF-8, NUL-terminated. What GET_BT_VERSION_STR answers once an update is verified and the
+   module has restarted */
+int32_t shimmer_logandstream_recorded_set_version_after_update(ShimmerRecordedSensor *sensor,
+                                                               const char *text);
+/* The link */
+int32_t shimmer_logandstream_recorded_open(ShimmerRecordedSensor *sensor, uint64_t monotonic_ms);
+/* 1 while a link is open, else 0 */
+int32_t shimmer_logandstream_recorded_is_open(ShimmerRecordedSensor *sensor);
+/* SHIMMER_ERROR_REFUSED if no link is open */
+int32_t shimmer_logandstream_recorded_write(ShimmerRecordedSensor *sensor, const uint8_t *data,
+                                            uint32_t len, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_recorded_sent(ShimmerRecordedSensor *sensor, uint32_t id);
+int32_t shimmer_logandstream_recorded_close(ShimmerRecordedSensor *sensor);
+/* reason: UTF-8, NUL-terminated, or NULL for "the link dropped" */
+int32_t shimmer_logandstream_recorded_drop(ShimmerRecordedSensor *sensor, const char *reason);
+/* The test hooks. hold: the hold's id, from 1; 0 for an empty prefix */
+uint32_t shimmer_logandstream_recorded_hold(ShimmerRecordedSensor *sensor, const uint8_t *prefix,
+                                            uint32_t len);
+uint32_t shimmer_logandstream_recorded_held(ShimmerRecordedSensor *sensor, uint32_t hold);
+int32_t shimmer_logandstream_recorded_release(ShimmerRecordedSensor *sensor, uint32_t hold,
+                                              uint64_t monotonic_ms);
+int32_t shimmer_logandstream_recorded_fail_next(ShimmerRecordedSensor *sensor,
+                                                const uint8_t *prefix, uint32_t prefix_len,
+                                                const uint8_t *reply, uint32_t reply_len);
+int32_t shimmer_logandstream_recorded_push(ShimmerRecordedSensor *sensor, const uint8_t *data,
+                                           uint32_t len, uint64_t monotonic_ms);
+/* The module update channel. to_data: 1 the data characteristic, 0 the control point */
+int32_t shimmer_logandstream_recorded_update_open(ShimmerRecordedSensor *sensor,
+                                                  uint64_t monotonic_ms);
+int32_t shimmer_logandstream_recorded_update_reconnect(ShimmerRecordedSensor *sensor,
+                                                       uint64_t monotonic_ms);
+int32_t shimmer_logandstream_recorded_update_write(ShimmerRecordedSensor *sensor, int32_t to_data,
+                                                   const uint8_t *data, uint32_t len,
+                                                   uint64_t monotonic_ms);
+int32_t shimmer_logandstream_recorded_update_close(ShimmerRecordedSensor *sensor);
+/* Output: SHIMMER_RECORDED_ACTION_*, NONE when there is none */
+int32_t shimmer_logandstream_recorded_next_action(ShimmerRecordedSensor *sensor);
+/* A SEND's id; 0 for another action */
+uint32_t shimmer_logandstream_recorded_action_id(ShimmerRecordedSensor *sensor);
+/* ms after the call that produced it: a SEND's, DROP_AFTER's or UPDATE_ action's; 0 for another */
+uint64_t shimmer_logandstream_recorded_action_after_ms(ShimmerRecordedSensor *sensor);
+/* A SEND's bytes; NULL with a length of 0 for another action */
+const uint8_t *shimmer_logandstream_recorded_action_bytes(ShimmerRecordedSensor *sensor,
+                                                          uint32_t *len);
+/* A LOST's or DROP_AFTER's reason; empty for another action */
+const char *shimmer_logandstream_recorded_action_text(ShimmerRecordedSensor *sensor);
+/* An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action */
+int32_t shimmer_logandstream_recorded_action_status(ShimmerRecordedSensor *sensor);
 
 #ifdef __cplusplus
 }

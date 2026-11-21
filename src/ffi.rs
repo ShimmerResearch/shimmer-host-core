@@ -104,6 +104,9 @@ use crate::verisense::session::{
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
+pub mod recorded;
+pub use recorded::*;
+
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
 /// after which the channels may change. 5: the battery and the device's status (read_battery,
@@ -148,8 +151,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// read into records of named fields (event_file_parse, audio_wav_header_parse,
 /// audio_fingerprint_file_parse, file_records_*), their paths (sd_companion_*,
 /// sd_data_path_for_companion), and an SD header's two bytes (sd_data_file_button_log_mode,
-/// sd_data_file_audio_mode, sd_session_button_log_mode, sd_session_audio_mode).
-pub const ABI_VERSION: u32 = 23;
+/// sd_data_file_audio_mode, sd_session_button_log_mode, sd_session_audio_mode). 25: the recorded
+/// sensor, one for every binding (recorded_*, `ffi::recorded`): a device answering from the
+/// conformance traces, with its test hooks, its update channel and the state a replay cannot give.
+pub const ABI_VERSION: u32 = 25;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
