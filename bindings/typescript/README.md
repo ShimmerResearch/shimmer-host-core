@@ -187,15 +187,18 @@ A session takes any `Link`: a `name` and a `description`, `open(onBytes, onLost)
 after `close()`). `new SerialLink(await requestSerialPort())` is one for Bluetooth Classic,
 through a paired Shimmer's serial port (Web Serial), and anything shaped like one, a Node bridge
 for one, works as well. A link that does not open fails `start()`, saying why. A link that drops,
-or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
-answers from conformance traces, a real device's side of a recorded session, for a page or a
-test with no hardware (`test/session.test.ts`). Given Verisense session traces it answers as a
+or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. The recorded sensor answers from
+conformance traces, a real device's side of a recorded session, for a page or a test with no
+hardware: the core's (C ABI 25, `bindings/HOST.md`), which this binding only keeps time for.
+`new RecordedSensor(lib, traces)` is one device, and `link()` a `Link` to it for each connection,
+the device keeping what a device keeps across them: its memory as written, its clock, its red LED,
+and its link checksum as asked (`test/traceSensor.test.ts`). `new TraceSensor(lib, traces)` is a
+sensor and its one link (`test/session.test.ts`). Given Verisense session traces it answers as a
 Verisense (`verisense` is then true): start it with `verisense_session_host_view` from
 `conformance/library-traces/`, which holds what a host asks on connecting, then the bootstrap, the
-calibration read and the stream (`test/traceSensor.test.ts`). Its test hooks (`bindings/HOST.md`)
-are `RecordedSensorHooks`: `holdReplies(match)`, `failNext(match, reply)` and `drop(reason)`. Pass
-one to each sensor a page makes (`new TraceSensor(traces, { hooks })`) to keep them across its
-reconnects.
+calibration read and the stream. Its test hooks (`bindings/HOST.md`) are the device's:
+`holdReplies(match)`, `failNext(match, reply)`, `push(bytes)` and `drop(reason)`, kept across a
+page's reconnects.
 
 **The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
 `session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update
@@ -205,8 +208,8 @@ beside the serial one: `bindings/HOST.md`), and resolves with its result, comple
 the link, or the module has taken the image (it restarts), the session has ended. The update's two
 services are not advertised: `requestShimmer()` asks for them (`SHIMMER_REQUEST_OPTIONS`), and a page
 that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update runs per device
-(`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module
-(`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
+(`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module, or as
+`RecordedSensor.setUpdateOptions` makes it (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
 
 **C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
 streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
