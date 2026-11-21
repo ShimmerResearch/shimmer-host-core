@@ -35,9 +35,15 @@ Recordings, reports and downloads go to `Shimmer Capture` in Documents (Change..
 folder). The recorded sensor is always in the list: a real Shimmer3R's side of a session, answered from
 the conformance traces, which the build copies beside the app from `conformance/traces`, answering as
 LogAndStream v1.01.026: the event markers and audio view's trace (`events_and_audio_view`) is the
-first it answers from, then the binding's list (`RecordedSensor.CaptureTraces`). It answers what was
-recorded: after any configuration write it reads back that view's edit (every press recorded, the
-TTL input recorded, the audio fingerprint). Double-click a device to connect it.
+first it answers from, then the binding's list (`RecordedSensor.CaptureTraces`). It is the library's
+recorded sensor (C ABI 25, the binding's `RecordedDevice`), which the app keeps as one device across
+its connections (a `RecordedSensor` link each). It answers what was recorded, and keeps what a device
+keeps: a configuration, a calibration or the names written read back as written; its clock runs from
+when the handshake set it, so its drift is nought; its red LED turns on and off with the toggle, in its
+status; and the link's checksum is what the app asked for. The inquiry and the stream stay as
+recorded, so a sampling-rate write reads back in the configuration but the rate stays 51.2 Hz. Its
+module update channel answers as a healthy IF820, and its restart drops the link: connect again.
+Double-click a device to connect it.
 
 ## The check
 

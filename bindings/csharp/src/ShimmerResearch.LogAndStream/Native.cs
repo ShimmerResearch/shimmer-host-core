@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 23;
+        public const uint Version = 25;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -216,6 +216,34 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const string VerisenseBinaryFilesFolder = "BinaryFiles";
         public const string VerisenseCalibrationParametersFolder = "CalibrationParameters";
         public const string VerisenseSensorCalibrationFolder = "SensorCalibration";
+
+        // The recorded sensor (ABI 25): what it answers (recorded_answers)
+        public const int RecordedLogAndStream = 1;
+        public const int RecordedDock = 2;
+        public const int RecordedSmartDock = 3;
+        public const int RecordedVerisense = 4;
+
+        // recorded_next_action
+        public const int RecordedActionNone = 0;
+        public const int RecordedActionSend = 1;
+        public const int RecordedActionCancel = 2;
+        public const int RecordedActionLost = 3;
+        public const int RecordedActionDropAfter = 4;
+        public const int RecordedActionUpdateOpened = 5;
+        public const int RecordedActionUpdateWritten = 6;
+        public const int RecordedActionUpdateStatus = 7;
+
+        // recorded_set_option
+        /// <summary>The least time before a reply; 2 ms by default.</summary>
+        public const int RecordedMinReplyMs = 1;
+        /// <summary>A data write longer than this is never written; 0 for none.</summary>
+        public const int RecordedUpdateStallAbove = 2;
+        /// <summary>Each data byte takes this long to write.</summary>
+        public const int RecordedUpdateByteDelayMs = 3;
+        /// <summary>1: the old version for one more link.</summary>
+        public const int RecordedUpdateLateRestart = 4;
+        /// <summary>1: every VERIFY refused.</summary>
+        public const int RecordedUpdateRefuseVerify = 5;
     }
 
     /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
@@ -360,6 +388,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public VerisenseFilesHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_files_free(handle); return true; }
+    }
+
+    /// <summary>A device answering from recordings, across its links (ShimmerRecordedSensor *).</summary>
+    public sealed class RecordedSensorHandle : SafeHandle
+    {
+        public RecordedSensorHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_recorded_free(handle); return true; }
     }
 
     /// <summary>
@@ -852,5 +888,35 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_next_available_file_name(VerisenseMessagesHandle m, byte[] fileName, byte[] existing, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_charger_status_text(uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint statusValue);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_firmware_version_text(VerisenseMessagesHandle m, uint major, uint minor, uint internalVersion);
+
+        // The recorded sensor (ABI 25): the device, its links, its hooks and its update channel; after
+        // each call, its actions (recorded_next_action), each read before the next
+        [DllImport(Lib)] public static extern RecordedSensorHandle shimmer_logandstream_recorded_new();
+        [DllImport(Lib)] public static extern void shimmer_logandstream_recorded_free(IntPtr sensor);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_add_trace(RecordedSensorHandle r, byte[] text);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_answers(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_set_option(RecordedSensorHandle r, int option, ulong value);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_set_version_after_update(RecordedSensorHandle r, byte[] text);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_open(RecordedSensorHandle r, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_is_open(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_write(RecordedSensorHandle r, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_sent(RecordedSensorHandle r, uint id);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_close(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_drop(RecordedSensorHandle r, byte[]? reason);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_recorded_hold(RecordedSensorHandle r, byte[] prefix, uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_recorded_held(RecordedSensorHandle r, uint hold);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_release(RecordedSensorHandle r, uint hold, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_fail_next(RecordedSensorHandle r, byte[] prefix, uint prefixLen, byte[] reply, uint replyLen);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_push(RecordedSensorHandle r, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_update_open(RecordedSensorHandle r, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_update_reconnect(RecordedSensorHandle r, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_update_write(RecordedSensorHandle r, int toData, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_update_close(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_next_action(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_recorded_action_id(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern ulong shimmer_logandstream_recorded_action_after_ms(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_recorded_action_bytes(RecordedSensorHandle r, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_recorded_action_text(RecordedSensorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_action_status(RecordedSensorHandle r);
     }
 }

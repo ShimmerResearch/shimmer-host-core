@@ -38,8 +38,8 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
-| `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 23 declared, Verisense's included, for anything the classes do not cover yet |
+| `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
+| `Interop.Native` | Every function of ABI 25 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -141,6 +141,42 @@ utilities:
   the sensor's folder; `ApplyDuplicateSuffix` and `NextAvailableDuplicateFileName`; and
   `ChargerStatusText` and `FirmwareVersionText`. A refusal is a `ShimmerRefusedException` with the
   library's reason; a number out of its range, a `ShimmerLibraryException`.
+
+C ABI 25 puts the recorded sensor in the core (`bindings/HOST.md`, the recorded sensor), so it is the
+same device in every binding, and `RecordedSensor` only keeps time and moves bytes:
+
+- **One device across links.** A `RecordedDevice` answers from its traces, the first taking
+  precedence where two record a write (a trace with no first line is a protocol trace's writes and
+  receives); `Protocol` says what it answers. Each connection is a link: `device.Link()`, or
+  `sensor.Reconnect()` for the next link to a sensor's device. A link opens once; opening another
+  ends the one open, with no `onLost`. `new RecordedSensor(traces)` is a device of its own and its
+  first link, which disposes of the device with it; dispose of a `RecordedDevice` yourself.
+- **What it keeps,** across links, as a LogAndStream device does: the link's checksum mode (a new
+  link has none, so a STOP with no recording on a link that never asked for one gets a bare `ff`),
+  its memory (the configuration, the calibration dump, the expansion board's memory and ID page) read
+  back as written, its clock, running from when it was set (the handshake sets it), the red LED in its
+  status, and the Bluetooth module's version after an update (`SetVersionAfterUpdate`). A write its
+  state takes and no recording makes is acknowledged. The inquiry and the stream stay as recorded.
+- **Its test hooks,** the device's, so they last across reconnects: `HoldReplies(match)` (`Held`, and
+  `Release()`, which answers each held write on a link still open), `FailNext(match, reply)`,
+  `Push(bytes)` and `Drop(reason)`. A match is a byte, the write's first, or the bytes it starts
+  with; on LogAndStream a fail-next reply and a push are frames given without the link's checksum,
+  which the device adds. Each is on the link too.
+- **Its module update channel** (`ModuleUpdate()`) is a healthy IF820's; `SetUpdateOptions` makes it
+  stall on a write over a length, write slowly, report the old version for one more link after its
+  restart, or refuse every VERIFY.
+
+```csharp
+using var device = new RecordedDevice(traces);                 // the text of each trace
+await using (var s = new ShimmerSession(device.Link()))
+{
+    await s.OpenAsync();
+    await s.ToggleLedAsync();
+}
+var hold = device.HoldReplies(0x95);                           // GET_VBATT, held until hold.Release()
+await using var again = new ShimmerSession(device.Link());   // the same device: its red LED still on
+await again.OpenAsync();
+```
 
 ### The protocol on its own
 
