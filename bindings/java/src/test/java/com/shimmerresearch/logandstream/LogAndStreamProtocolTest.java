@@ -258,7 +258,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(23, NativeLibrary.ABI_VERSION);
+		assertEquals(25, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
