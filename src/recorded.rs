@@ -21,7 +21,15 @@
 //!   memory and its ID page. Each is what the recordings read of it, with what the host has written
 //!   over it. A read is answered from it, at any address and length.
 //! - **Its clock,** which runs from when it was set (SET_RWC), or from the first value a recording
-//!   read.
+//!   read. A set that arrives while the device is sensing (streaming, SD logging or both) is
+//!   acknowledged but waits until both have stopped, and the clock reads on unchanged until then.
+//!   It then reads the time the host asked for, as if set on arrival. A later set while still
+//!   sensing replaces an earlier one. This is the firmware's rule (log-and-stream-common's
+//!   ShimRtc_setRwc, docs/SHIMMER3_TIMEKEEPING.md §3, DEV-1539), so that a session keeps one
+//!   timeline.
+//! - **Whether it is streaming and logging,** from the host's acknowledged starts and stops.
+//!   Streaming also ends with its link, as the firmware's does when the host disconnects; logging
+//!   carries on.
 //! - **The red LED** (TOGGLE_LED), which the status then carries as bit 7 of its first byte.
 //! - **The Bluetooth module's version** after the module's update.
 //!
@@ -63,6 +71,8 @@ const START_STREAMING: u8 = 0x07;
 const STOP_STREAMING: u8 = 0x20;
 const START_SDBT: u8 = 0x70;
 const STOP_SDBT: u8 = 0x97;
+const START_LOGGING_ONLY: u8 = 0x92;
+const STOP_LOGGING_ONLY: u8 = 0x93;
 const SET_CRC: u8 = 0x8B;
 const SET_INFOMEM: u8 = 0x8C;
 const GET_INFOMEM: u8 = 0x8E;
@@ -772,6 +782,13 @@ pub struct RecordedSensor {
     crc_mode: u8,
     memories: [Memory; 4],
     clock: Option<Clock>,
+    /// A clock set made while sensing, which the clock takes once streaming and logging have both
+    /// stopped.
+    clock_set_waiting: Option<Clock>,
+    /// Streaming: from an acknowledged START_STREAMING or START_SDBT to a stop or the link's end.
+    streaming: bool,
+    /// Logging to its SD card: from an acknowledged START_SDBT or START_LOGGING_ONLY to a stop.
+    logging: bool,
     /// The red LED once the host has toggled it; until then, as recorded (off at power-up).
     red_led: Option<bool>,
     module_version: Option<String>,
@@ -815,6 +832,9 @@ impl RecordedSensor {
             crc_mode: 0,
             memories: Default::default(),
             clock: None,
+            clock_set_waiting: None,
+            streaming: false,
+            logging: false,
             red_led: None,
             module_version: None,
             version_after_update: None,
@@ -924,10 +944,10 @@ impl RecordedSensor {
 
     /// A new link: each write answered from its first recording again, no checksum, no stream.
     pub fn open(&mut self, _now_ms: u64) {
+        self.end_link();
         self.open = true;
         self.link += 1;
         self.answered.clear();
-        self.stream = None;
         self.crc_mode = 0;
         if let Some(n) = self.version_switch_in.as_mut() {
             *n = n.saturating_sub(1);
@@ -948,7 +968,7 @@ impl RecordedSensor {
             return Vec::new();
         }
         self.open = false;
-        self.stream = None;
+        self.end_link();
         vec![Action::Cancel]
     }
 
@@ -959,8 +979,34 @@ impl RecordedSensor {
             return Vec::new();
         }
         self.open = false;
-        self.stream = None;
+        self.end_link();
         vec![Action::Cancel, Action::Lost { reason: reason.to_string() }]
+    }
+
+    /// The link has ended, and the stream with it: the firmware stops streaming when the host
+    /// disconnects (ShimBt_handleBtRfCommStateChange), and logging carries on.
+    fn end_link(&mut self) {
+        self.stream = None;
+        self.streaming = false;
+        self.sensing_changed();
+    }
+
+    /// Sensing: streaming, SD logging or both (the firmware's shimmerStatus.sensing).
+    fn sensing(&self) -> bool {
+        self.streaming || self.logging
+    }
+
+    /// Once streaming and logging have both stopped, a clock set that waited takes effect: the
+    /// clock reads the time the host asked for, as if set on arrival. The firmware keeps the set
+    /// as its difference from the clock on arrival and adds it to the clock as it reads at the stop
+    /// (ShimRtc_applyDeferredRwc); with the clock running at its rate in between, the two are the
+    /// same.
+    fn sensing_changed(&mut self) {
+        if !self.sensing() {
+            if let Some(set) = self.clock_set_waiting.take() {
+                self.clock = Some(set);
+            }
+        }
     }
 
     /// The host wrote these bytes. Err if no link is open.
@@ -1087,6 +1133,7 @@ impl RecordedSensor {
             None if ls && w[0] == STOP_STREAMING => {
                 let bytes = framed(&[ACK], self.crc_mode);
                 self.send(&mut out, bytes, 10 + delay);
+                self.apply_write(w, now_ms, None);
                 return out;
             }
             // A write the device's own state takes, which no recording makes: acknowledged, and
@@ -1142,7 +1189,9 @@ impl RecordedSensor {
                 self.send(&mut out, r.bytes, r.after_ms + delay);
             }
         }
-        if acked {
+        // A stop stops, as the stream being sent did above, whatever its recording starts with: the
+        // packet that was in flight can come before its ACK.
+        if acked || self.is_stop(w) {
             self.apply_write(w, now_ms, Some(i));
         }
         out
@@ -1209,9 +1258,34 @@ impl RecordedSensor {
         match w[0] {
             SET_RWC if w.len() >= 9 => {
                 let ticks = u64::from_le_bytes(w[1..9].try_into().unwrap_or([0; 8]));
-                self.clock = Some(Clock { ticks, at_ms: now_ms });
+                let set = Clock { ticks, at_ms: now_ms };
+                // While sensing it waits for the stop, a later set replacing it (ShimRtc_setRwc).
+                if self.sensing() {
+                    self.clock_set_waiting = Some(set);
+                } else {
+                    self.clock = Some(set);
+                }
             }
             TOGGLE_LED if w.len() == 1 => self.red_led = Some(!self.red_led.unwrap_or(false)),
+            START_STREAMING if w.len() == 1 => self.streaming = true,
+            START_SDBT if w.len() == 1 => {
+                self.streaming = true;
+                self.logging = true;
+            }
+            START_LOGGING_ONLY if w.len() == 1 => self.logging = true,
+            STOP_STREAMING if w.len() == 1 => {
+                self.streaming = false;
+                self.sensing_changed();
+            }
+            STOP_SDBT if w.len() == 1 => {
+                self.streaming = false;
+                self.logging = false;
+                self.sensing_changed();
+            }
+            STOP_LOGGING_ONLY if w.len() == 1 => {
+                self.logging = false;
+                self.sensing_changed();
+            }
             _ => {}
         }
     }

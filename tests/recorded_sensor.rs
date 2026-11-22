@@ -224,6 +224,134 @@ fn the_clock_runs_from_when_it_was_set() {
     assert_eq!(ticks(&h.write("91")), set + 3276);
 }
 
+/// The ticks in a GET_RWC reply, `[ACK][0x90][8 bytes]`.
+fn rwc(reply: &[u8]) -> u64 {
+    u64::from_le_bytes(reply[2..10].try_into().unwrap())
+}
+
+/// SET_RWC of these ticks, in hex.
+fn set_rwc(ticks: u64) -> String {
+    format!("8f{}", hex(&ticks.to_le_bytes()))
+}
+
+/// What a clock that read `ticks` at `at_ms` reads at `now_ms`: 32768 ticks a second.
+fn ticks_at(ticks: u64, at_ms: u64, now_ms: u64) -> u64 {
+    ticks + (now_ms - at_ms) * 32768 / 1000
+}
+
+const HOUR: u64 = 3600 * 32768;
+
+// A clock set while sensing waits until streaming and logging have both stopped, as the firmware's
+// does (log-and-stream-common's ShimRtc_setRwc, docs/SHIMMER3_TIMEKEEPING.md §3): it is ACKed, and
+// the clock reads on unchanged until then, so a session keeps one timeline.
+
+#[test]
+fn a_clock_set_while_streaming_waits_for_the_stop_and_the_latest_wins() {
+    let mut h = Host::new(&["traces/clock_read_and_set", "traces/shimmer3r_session"]);
+    h.handshake();
+    let t0 = rwc(&h.write("91"));
+    let at0 = h.now;
+    h.write("07");
+    // Two sets while streaming, each acknowledged; the clock reads on as it was.
+    assert_eq!(hex(&h.write(&set_rwc(t0 + HOUR))), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    assert_eq!(hex(&h.write(&set_rwc(t0 + 2 * HOUR))), "fff4");
+    let at_later = h.now;
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    // At the stop, the later set, as if made when it arrived.
+    assert_eq!(hex(&h.write("20")), "fff4");
+    assert_eq!(
+        rwc(&h.write("91")),
+        ticks_at(t0 + 2 * HOUR, at_later, h.now)
+    );
+    // Not sensing, a set takes at once.
+    assert_eq!(hex(&h.write(&set_rwc(t0 + 3 * HOUR))), "fff4");
+    let at_idle = h.now;
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0 + 3 * HOUR, at_idle, h.now));
+}
+
+#[test]
+fn a_clock_set_while_streaming_takes_when_the_link_ends() {
+    let mut h = Host::new(&["traces/clock_read_and_set", "traces/shimmer3r_session"]);
+    h.handshake();
+    let t0 = rwc(&h.write("91"));
+    let at0 = h.now;
+    h.write("07");
+    h.write(&set_rwc(t0 + HOUR));
+    let at_set = h.now;
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    // The firmware stops streaming when the host disconnects, and with nothing logging, the set
+    // takes then.
+    h.sensor.drop_link("out of range");
+    h.sensor.open(h.now);
+    assert_eq!(hex(&h.write("8b01")), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0 + HOUR, at_set, h.now));
+}
+
+#[test]
+fn a_clock_set_while_streaming_and_logging_waits_until_logging_stops_too_whatever_the_link() {
+    let mut h = Host::new(&[
+        "traces/clock_read_and_set",
+        "traces/streaming_and_logging_started_and_stopped",
+    ]);
+    h.handshake();
+    let t0 = rwc(&h.write("91"));
+    let at0 = h.now;
+    // START_SDBT, then a set.
+    assert_eq!(hex(&h.write("70")[..2]), "fff4");
+    assert_eq!(hex(&h.write(&set_rwc(t0 + HOUR))), "fff4");
+    let at_set = h.now;
+    // The stream stopped, but logging carries on: still waiting.
+    assert_eq!(hex(&h.write("20")), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    // So it does on a new link.
+    h.sensor.close();
+    h.sensor.open(h.now);
+    assert_eq!(hex(&h.write("8b01")), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    // Both stopped (STOP_SDBT): the set, as if made when it arrived.
+    assert_eq!(hex(&h.write("97")), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0 + HOUR, at_set, h.now));
+}
+
+#[test]
+fn a_clock_set_while_logging_alone_waits_for_its_stop() {
+    let mut h = Host::new(&[
+        "traces/clock_read_and_set",
+        "traces/logging_started",
+        "traces/logging_stopped",
+    ]);
+    h.handshake();
+    let t0 = rwc(&h.write("91"));
+    let at0 = h.now;
+    assert_eq!(hex(&h.write("92")), "fff4");
+    assert_eq!(hex(&h.write(&set_rwc(t0 + HOUR))), "fff4");
+    let at_set = h.now;
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    assert_eq!(hex(&h.write("93")), "fff4");
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0 + HOUR, at_set, h.now));
+}
+
+#[test]
+fn a_stop_recorded_with_packets_before_its_ack_still_stops() {
+    // The only STOP recorded here was answered by the packets in flight, then its ACK.
+    let mut h = Host::new(&[
+        "traces/clock_read_and_set",
+        "traces/shimmer3r_session",
+        "traces/checksums_off_unanswered",
+    ]);
+    h.handshake();
+    let t0 = rwc(&h.write("91"));
+    let at0 = h.now;
+    h.write("07");
+    h.write(&set_rwc(t0 + HOUR));
+    let at_set = h.now;
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0, at0, h.now));
+    let stop = h.write("20");
+    assert_eq!(stop[0], 0x00, "{}", hex(&stop));
+    assert_eq!(rwc(&h.write("91")), ticks_at(t0 + HOUR, at_set, h.now));
+}
+
 #[test]
 fn the_red_led_is_in_the_status() {
     let mut h = Host::new(&["traces/red_led_toggled"]);

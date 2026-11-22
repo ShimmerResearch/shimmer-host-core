@@ -64,7 +64,8 @@ LogAndStream device does:
 |---|---|
 | The link's checksum mode | Set by SET_CRC, from its ACK, which comes in the new mode. Every reply is framed for the mode in force, whatever mode it was recorded in: the recordings are at one byte, and a host may ask for two, or none |
 | Its memory | The configuration, the calibration dump, the expansion board's memory and its ID page: each what the recordings read of it, with what the host has written over it. A read is answered from it at any address and length (the MAC, six bytes of the configuration at 0xE0, say), and a write reads back as written |
-| Its clock | Runs from when it was set (SET_RWC), or from the first value a recording read |
+| Its clock | Runs from when it was set (SET_RWC), or from the first value a recording read. A set while it is streaming or logging is acknowledged but waits until both have stopped, and the clock reads on unchanged until then; it then reads the time the host asked for, as if set on arrival, and a later set while still sensing replaces an earlier one. That is the firmware's rule (log-and-stream-common `docs/SHIMMER3_TIMEKEEPING.md` §3), so a session keeps one timeline |
+| Streaming and logging | Started by an acknowledged START_STREAMING, START_SDBT or START_LOGGING_ONLY, and ended by their stops. Streaming also ends with its link, as the firmware's does when the host disconnects; logging carries on |
 | The red LED | Toggled by TOGGLE_LED; the status carries it, as bit 7 of its first byte |
 | The Bluetooth module's version | What the host says the update installs, once a VERIFY has passed and the module has restarted |
 
