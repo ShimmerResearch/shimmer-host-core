@@ -250,8 +250,8 @@ process make the same request while Chrome held the link.
 | With a helper asking for 15 ms | 114.6 and 116.2 KiB/s |
 | bleak, through the Python host | 108-115 KiB/s |
 
-The page and the SDK measured the same at 60 ms: shimmer-web-sdk's page gave 27-32 KB/s in the
-same Chrome, minutes apart.
+An earlier web page, on the TypeScript implementation this library replaces, measured the same at
+60 ms: 27-32 KB/s in the same Chrome, minutes apart.
 
 **Shimmer3-3E36.** On 1M PHY, its RN4678 sends about one notification of up to 154 bytes per
 connection event. At 256 Hz this stream makes 2,816 bytes a second:
@@ -278,12 +278,12 @@ has two costs on this unit:
 Through most of 2026-10-27 Windows did not apply that request to any link here.
 
 Later the same day it did, with nothing asking on the host. Windows granted the device's 7.5 ms
-and 1 s to Chrome's links, for this page and shimmer-web-sdk's alike:
+and 1 s to Chrome's links, for this page and the earlier one alike:
 
 | Unit | 60 ms (Windows' own) | 15 ms (an app's request) | 7.5 ms (the device's request) |
 |---|---|---|---|
 | Shimmer3R-2F31 | 17-32 KiB/s | 114.6, 116.2 KiB/s | 68.3 KiB/s (66.6 steady) |
-| Shimmer3R-9A3F | not measured | 50.9-54.5 KiB/s | 62.9 KB/s (shimmer-web-sdk's page) |
+| Shimmer3R-9A3F | not measured | 50.9-54.5 KiB/s | 62.9 KB/s (the earlier page) |
 
 What changed is not known yet. Neither is how reliably Windows grants the request, nor whether
 7.5 ms or 15 ms suits Windows better: 15 ms was faster on 2F31 and slower on 9A3F.

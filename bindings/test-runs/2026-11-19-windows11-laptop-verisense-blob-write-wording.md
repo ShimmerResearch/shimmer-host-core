@@ -18,6 +18,14 @@ firmware is not known.
 |---|---|---|
 | Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 102 suites, 1,673 passed, 0 failed, `a_calibration_write_needs_firmware_v2_00_006` among them |
 
+## Again after merging main
+
+Main gained the recorded Verisense and the Verisense session's queries (#123), CI's Avalonia step and Dependabot (#121), and a docs change (#120). With them merged, on 2026-11-23:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 103 suites, 1,688 passed, 0 failed |
+
 ## Not run here, and why
 
 | What | Why |

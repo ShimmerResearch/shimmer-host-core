@@ -43,6 +43,19 @@ which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
+`library-traces/` holds the traces of calls the library has and the C ABI does not carry yet, in
+the same formats. No binding replays them. They move to `traces/` with the C ABI that carries their
+calls. The recorded sensor (`bindings/HOST.md`) answers from them as from any trace. Today they are
+the Verisense session's queries (`tests/verisense_session_queries.rs`):
+
+| Library trace | What it covers |
+|---|---|
+| `verisense_session_status_read` | STATUS twice, the battery as measured once this connection both times, then STATUS2 twice, each measured afresh |
+| `verisense_session_clock_read_and_set` | The clock read, set an hour ahead and ACKed, and read back; a time before 1970 not sent |
+| `verisense_session_ble_link` | The BLE link's parameters read, its optimisation asked for (answered with the link as it still is, and what was asked for), and read again as the updates left it; then a unit on v1.04.022, neither sent |
+| `verisense_session_queries_not_complete` | STATUS2 refused (NACK), the clock read unanswered for 3 s, and the link lost with a BLE link read under way |
+| `verisense_session_host_view` | What a host does on connecting to a Verisense, in its order, for the recorded sensor to answer each request as often as a host asks it: the bootstrap; STATUS2, the clock, the BLE link and the calibration read; the link optimised twice and read until it settles; STATUS2 twice more, the battery a little lower each time; and the clock set and read back |
+
 | Trace | What it covers |
 |---|---|
 | `shimmer3r_session`, `shimmer3_session` | A whole recorded session replayed: the handshake against the real device's replies, then 10 s of streaming; every sample's 31 values |
@@ -448,6 +461,7 @@ A Verisense on one link (ABI 20). The first line is
 | `call  ppgledtest  <t>  <1 or 0>` | `verisense_session_max86xxx_led_test` (ABI 23) | As `connect` |
 | `call  debugcommand  <t>  <request>` | `verisense_session_debug_command` (ABI 23): the command's request bytes, `[header][length, 2 bytes][mode][arguments]`, stand for it; the command is the mode (`SHIMMER_VERISENSE_DEBUG_*`), `arg0` the little-endian value of the one or two bytes after it, `arg1` that of the two after those, 0 where there are none | As `connect` |
 | `call  factorytestreport  <t>  <hardware major>  <hardware minor>  <hardware internal>  <suite>  <quiet ms>` | `verisense_session_run_factory_test_report` (ABI 23) | As `connect` |
+| `call  query  <t>  <query>  [time ms]` | `VerisenseSession::query` (the library only, `library-traces/`): the query by its name, `status`, `status2`, `time`, `set_time` (with the time it sets, milliseconds since 1970), `ble_link_parameters` or `ble_link_optimisation` | As `connect` |
 
 **The events:** `event  state  <STATE>` (a protocol trace's names); `event  ready`, then
 `production  <fields>` and each of the production configuration's fields, `number  <key>  <bits>` or
@@ -470,7 +484,9 @@ code `read_calibration`, `write_calibration`, `start_ppg_led_test`, `stop_ppg_le
 command's name, by its code: 0x02 `erase_flash_lookup_table`, 0x04 `erase_long_term_flash`, 0x05
 `erase_short_term_flash_1`, 0x06 `erase_short_term_flash_2`, 0x0C `load_test_lookup_table`, 0x0D
 `led_test`, 0x0F `check_payload_crc_errors`, 0x11 `power_profiler`, 0x13 `system_reset`, 0x14
-`ic_power_consumption_test`, 0x15 `delete_all_bonds`. Numbers are decimal.
+`ic_power_consumption_test`, 0x15 `delete_all_bonds`. And a query's end, the library only, after
+the operations': `event  query  <query>  <complete>  <bytes or none>  <text>`, the reply's payload,
+`none` for the clock set and for a query not answered. Numbers are decimal.
 
 ## Button mode traces, version 1
 
