@@ -19,9 +19,9 @@ What is new on React Native is only what has to be: how the core is loaded, and 
    WebAssembly engine and the web links apart from what every platform shares (Decision 3); the
    React Native package is still to come.
 
-`shimmer-web-sdk` met the second already: its clients take a `ShimmerTransport`, and its README tells
-React Native users to inject one over `react-native-ble-plx`. It never had the first, being written
-in TypeScript, but it is one of the parallel implementations this library is replacing.
+The TypeScript implementation this library is replacing met the second already: its clients take
+a transport, and its README tells React Native users to inject one over `react-native-ble-plx`. It
+never had the first, being written in TypeScript.
 
 ## Decision 1: the engine, a `Core` interface and a native module
 
@@ -152,9 +152,8 @@ the same TypeScript API, in a design of its own.
 
 ## Open questions
 
-- **Where customers install it from.** `shimmer-web-sdk` is published to GitHub Packages, which asks
-  for a GitHub login even to install; customers outside the organisation would need the public npm
-  registry.
+- **Where customers install it from.** GitHub Packages asks for a GitHub login even to install;
+  customers outside the organisation would need the public npm registry.
 - **The oldest versions supported.** React Native 0.82 or later is the New Architecture only, which
   `ble-plx` and a Turbo Module both assume; Expo SDK 55 or later. Android 7 as the AAR, or later; iOS
   as React Native's own minimum.
