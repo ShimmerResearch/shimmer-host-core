@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use shimmer_logandstream::protocol::{Output, State, SET_RWC_COMMAND};
 
+pub mod companion_files;
 pub mod older_shimmer3;
 pub mod trace;
 #[allow(unused_imports)]

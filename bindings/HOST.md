@@ -47,7 +47,28 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 | Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
 | Base | Two USB serial ports of a multi-slot base (Base6, Base15): its command port, and the Shimmer's UART, a USB link to the slot it selects (below). Where the platform has USB serial ports |
-| Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property |
+| Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces (`library-traces/` among them), it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks are below |
+
+**The recorded sensor's test hooks.** A recorded sensor offers three hooks, so that an app's own
+checks can catch it part-way through what a device does, with no hardware. They act on writes, so
+the same hooks serve every protocol it answers: a Shimmer3, a Shimmer3R, a dock and a Verisense.
+
+| Hook | What it does |
+|---|---|
+| Hold (`holdReplies(match)`) | Every write matching `match` from then on is taken and not answered until released. It returns how many it holds (`held`) and `release()`, which answers each held write in order as if it had just been made, unless its link has since ended, and holds no more |
+| Fail next (`failNext(match, reply)`) | The next write matching `match` is answered with `reply` instead of its recording: a NACK, a reply cut short, another property's. Once; the recording is left for the write after it |
+| Drop (`drop(reason)`) | The open link ends, as a device out of range would: the link's `onLost` gets the reason, and writes fail |
+
+A `match` is a byte, the write's first (a LogAndStream opcode, a Verisense request's header), or
+the bytes a write starts with. The hooks are an object of their own, which a host can share between
+the sensors it makes. A page that opens a new link at each connection then keeps the hooks across
+its reconnects: a hold set before a connection holds that connection's writes, and the drop hook
+drops whichever link is open.
+
+The TypeScript binding's `TraceSensor` has them (`RecordedSensorHooks`). The other bindings'
+recorded sensors are to follow: Java's and Android's Capture, Python's Capture and its test link,
+C#'s `RecordedSensor`, Dart's `TraceSensor` and Swift's Capture. None of the others answers a
+Verisense yet.
 
 **Finding a Shimmer over BLE.** A device has two names, and a platform may report either, or both.
 One is the local name in its advertisement. The other is its device name, which the platform reads

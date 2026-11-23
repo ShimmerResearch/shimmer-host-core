@@ -2,8 +2,10 @@
  * The recorded sensor (bindings/CAPTURE.md): a device that answers from the conformance traces, for
  * trying the app with nothing on the desk. The traces the web's Capture page answers from, in its
  * order: the first that recorded a write answers it. The first is the event markers and audio
- * view's, whose handshake makes the sensor a Shimmer3R on LogAndStream v1.01.026. And the same
- * sensor on USB, answering the dock protocol from what each app does over USB.
+ * view's, whose handshake makes the sensor a Shimmer3R on LogAndStream v1.01.026; the SD card view's
+ * are sd_card_browsed, then sd_card_companions, its card with the event files, WAVs and fingerprint
+ * files the firmware writes beside the data. And the same sensor on USB, answering the dock protocol
+ * from what each app does over USB.
  */
 
 import { TraceSensor } from '@shimmerresearch/logandstream';
@@ -23,6 +25,7 @@ export const RECORDED_TRACES = [
   'sd_log_config_updated',
   'calibration_written',
   'sd_card_browsed',
+  'sd_card_companions',
   'names_view',
   'factory_test_leds',
   'factory_test_chips_pass',

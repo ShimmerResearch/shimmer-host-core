@@ -59,6 +59,16 @@ final class Device {
 
   /// The event markers the device sent, the newest first (bindings/CAPTURE.md).
   final EventMarkers markers = EventMarkers();
+
+  /// The event markers on the plot, on the ring's time axis.
+  final PlotMarkers plotMarkers = PlotMarkers();
+
+  /// Where the raw Timestamp is in a sample's values.
+  int? _rawTimestamp;
+
+  /// The latest sample of the stream under way: its raw Timestamp and its time on the ring's axis;
+  /// null before the stream's first sample and while the device is not streaming.
+  ({int ticks, double time})? _latest;
   Recording? _recording;
   Timer? _driftTimer;
   bool _clockBusy = false;
@@ -156,6 +166,8 @@ final class Device {
     switch (e.type) {
       case EventType.stateChanged:
         f.state = e.state;
+        // A stream's markers are placed by its own samples: none before its first.
+        _latest = null;
         if (e.state == State.streaming) {
           _stats = ReceptionStats(samplingRateHz: s.samplingRate, now: appSeconds());
           _lastWindow = null;
@@ -174,6 +186,7 @@ final class Device {
           prr: at('Packet_Reception_Rate_Trial'),
           battery: at('Batt_Percentage'),
         );
+        _rawTimestamp = s.protocol.channelIndex('Timestamp', format: Format.raw);
       case EventType.battery:
         final b = e.battery!;
         f
@@ -236,7 +249,21 @@ final class Device {
         say(r.complete ? LogLevel.info : LogLevel.warning, r.message);
       case EventType.eventRecord:
         final r = e.eventRecord!;
-        markers.add(r.seq, r.ticks, r.message);
+        final m = Marker(
+          r.seq,
+          r.ticks,
+          r.message,
+          kind: r.kind,
+          flags: r.flags,
+          channel: r.channel,
+          state: r.state,
+          dropped: r.dropped,
+        );
+        markers.addMarker(m);
+        // Drawn while the device streams, from the stream's first sample on.
+        final latest = _latest;
+        final drawn = f.streaming && latest != null ? plotMarker(m, latest.ticks, latest.time) : null;
+        if (drawn != null) plotMarkers.add(drawn);
         say(LogLevel.info, 'event marker ${r.seq}: ${r.message}');
       case EventType.eventChannelStatus:
         f.eventStatus = e.message;
@@ -269,6 +296,8 @@ final class Device {
     final battery = at(_index.battery);
     if (!battery.isNaN) f.battery = battery;
     ring.append(now, values);
+    final int? raw = _rawTimestamp;
+    if (raw != null && values[raw].isFinite) _latest = (ticks: values[raw].toInt(), time: now);
     final r = _recording;
     if (r != null) {
       r.append(values, wallMs().toDouble());
@@ -449,6 +478,44 @@ final class Device {
   void clearMarkers() {
     markers.clear();
     onChange();
+  }
+
+  /// Empties the plot: its samples and its event markers.
+  void clearPlot() {
+    ring.clear();
+    plotMarkers.clear();
+    onChange();
+  }
+
+  /// Saves the list of event markers as CSV in [folder], where a recording is saved
+  /// (bindings/CAPTURE.md): every record since it was last cleared, the oldest first.
+  File saveMarkersCsv(Directory folder, {DateTime? saved}) {
+    if (markers.all.isEmpty) throw StateError('no record to save');
+    folder.createSync(recursive: true);
+    final file = File('${folder.path}/${eventCsvFileName(markers.source, saved ?? DateTime.now())}');
+    file.writeAsStringSync(eventCsv(markers));
+    say(LogLevel.info, 'saved ${markers.all.length} event marker(s) to ${file.uri.pathSegments.last}');
+    return file;
+  }
+
+  /// Opens a file from this host, read by the library whole (bindings/CAPTURE.md): an event file,
+  /// whose records replace the list; a WAV; a fingerprint file. What the library read, or the file's
+  /// name and the library's refusal, in which case the list is unchanged.
+  OpenedFile openFile(String name, List<int> data) {
+    final CompanionFile kind = CompanionFile.of(name);
+    final FileRecords file;
+    try {
+      file = kind.read(data);
+    } on Refused catch (e) {
+      say(LogLevel.warning, '$name: ${e.reason}');
+      return OpenedFile([name, e.reason], refused: true);
+    }
+    if (kind == CompanionFile.events) {
+      markers.showFile(name, eventFileMarkers(file), offsetTicks: (file.header.number('rtc_offset_ticks') ?? 0).toInt());
+    }
+    say(LogLevel.info, 'opened $name: ${file.records.length - 1} record(s) after its header');
+    onChange();
+    return OpenedFile(fileSummary(name, kind, file), refused: false);
   }
 
   /// Writes one sensor's calibration at one range, as the Java driver writes one; read back.

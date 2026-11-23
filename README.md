@@ -73,12 +73,14 @@ conductance), the bridge amplifier, pressure and temperature (BMP180 with its ov
 BMP390, BMP581), and the channels the Java adds to every packet (battery %, reception rate, system
 timestamps), for the Shimmer3R (LSM6DSV, LIS2DW12, LIS2MDL, and the ADXL371 high-g accel and
 LIS3MDL second mag) and both Shimmer3 sensor generations (KXTC9-2050, MPU9250, LSM303AHTR;
-KXRB5-2042, MPU9150, LSM303DLHC). A Shimmer3R's sound level (0x38, DEV-1413), which the firmware
-has and the Java does not, is decoded too (below). A channel ID the Java does not know is only
-sized, so the packet layout stays right. As the Java does, a Shimmer3R decodes the high-g accel and second mag even on a
-board that does not carry them, at their default calibrations. The channels decoded last (DEV-1339)
-are checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
-last bit: 38 cases, 570 packets, every range of the second mag and every BMP180 oversampling
+KXRB5-2042, MPU9150, LSM303DLHC; and the alternative accel and mag, the MPU9x50's or ICM-20948's
+own, raw only as the Java gives them). A Shimmer3R's sound level (0x38, DEV-1413), which the
+firmware has and the Java does not, is decoded too (below). A channel ID the Java does not know is
+only sized, so the packet layout stays right. As the Java does, a Shimmer3R decodes the high-g
+accel and second mag even on a board that does not carry them, at their default calibrations. The
+channels decoded last (DEV-1339, and the Shimmer3's alternative accel and mag, DEV-1451) are
+checked against the Java driver's buildMsg, streamed and from SD data files, every value to the
+last bit: 42 cases, 630 packets, every range of the second mag and every BMP180 oversampling
 (`tests/data/java_sensor_decode.txt`, made by `tools/java-reference`).
 
 **Configuration writes** (DEV-1256). The sampling rate (`set_sampling_rate`) is set as the
@@ -720,7 +722,9 @@ At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of
 the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 23:
+binding below replay, each at C ABI 23. Five more, of the Verisense session's queries, are in
+`conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
+replays them.
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -979,6 +983,22 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   at every byte, and writes three session traces (`verisense_session_factory_test_report*`) every
   binding replays. Through the C ABI, `verisense_session_run_factory_test_report` and three events,
   the text as it comes, the report whole with its outcome, and the result. Not yet run on a device.
+- **The queries** (`query`, a `Query`; the library only, not yet in the C ABI): a request the
+  device answers at once, from READY, its reply waited for 3 s, the firmware the reference
+  (asm_payload_parse.c, VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, 7.3 and 7.10).
+  - STATUS, the battery as measured once a connection, and STATUS2, measured afresh;
+  - the clock read, and set (ACKed; a time before 1970 not sent);
+  - the BLE link's parameters read, and its optimisation asked for (answered with the link as it
+    still is and what was asked), from firmware v1.04.023, not sent before it or with no firmware
+    known.
+
+  A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
+  apart from the operations, so the C ABI's matches are unchanged: complete when the reply reads as
+  what was asked (`payloads`' `StatusPayload`, `TimePayload` or `BleLinkParameters`), with the
+  reply's payload. `tests/verisense_session_queries.rs` drives them against the firmware's replies
+  and writes five traces into `conformance/library-traces/`, which no binding replays until the C
+  ABI carries the calls. One of them, `verisense_session_host_view`, is what a host does on
+  connecting, for the recorded sensor to answer.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.

@@ -87,7 +87,13 @@ export {
   type ModuleUpdateOptions,
   type SessionHandlers,
 } from "./session.ts";
-export { TraceSensor, type TraceSensorOptions } from "./traceSensor.ts";
+export {
+  RecordedSensorHooks,
+  TraceSensor,
+  type HeldReplies,
+  type TraceSensorOptions,
+  type WriteMatch,
+} from "./traceSensor.ts";
 export {
   VerisenseDataStream,
   VerisenseMessages,

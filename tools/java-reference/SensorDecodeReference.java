@@ -70,6 +70,7 @@ public class SensorDecodeReference {
 		}
 		streamed();
 		sd();
+		shimmer3AltAccelMag();
 	}
 
 	// --- Streamed --------------------------------------------------------------------------------
@@ -151,6 +152,32 @@ public class SensorDecodeReference {
 		streamedCase("shimmer3_bridge_amplifier", shimmer3Bridge, config, null, new byte[0], inquiry(shimmer3Bridge, config, 0, BRIDGE));
 		config = config(r1);
 		streamedCase("shimmer3r_bridge_amplifier", shimmer3rBridge, config, null, new byte[0], inquiry(shimmer3rBridge, config, 0, BRIDGE));
+	}
+
+	/**
+	 * A Shimmer3's alternative accel (0x14-0x16, the MPU9x50/ICM-20948 accel, big-endian) and
+	 * alternative mag (0x17-0x19, its magnetometer, little-endian), which the firmware sends 2
+	 * bytes each (DEV-1451): with every other inertial sensor and the pressure sensor after them, on
+	 * a newer board and on an older one (whose LSM303DLHC sends its mag X, Z, Y); the mag on its
+	 * own; and an SD data file with both.
+	 */
+	static void shimmer3AltAccelMag() throws Exception {
+		String older = "shimmer3_older", newer = "shimmer3_3e36";
+		byte[] config = config(newer);
+		streamedCase("shimmer3_alt_accel_alt_mag", newer, config, null, new byte[0], inquiry(newer, config, 0,
+				new byte[] { 0x00, 0x01, 0x02, 0x03, 0x0A, 0x0B, 0x0C, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x14, 0x15, 0x16, 0x17,
+						0x18, 0x19, 0x1A, 0x1B }));
+		config = config(older);
+		streamedCase("shimmer3_alt_accel_alt_mag_older_board", older, config, null, new byte[0], inquiry(older, config, 0,
+				new byte[] { 0x00, 0x01, 0x02, 0x0A, 0x0B, 0x0C, 0x04, 0x05, 0x06, 0x07, 0x09, 0x08, 0x14, 0x15, 0x16, 0x17, 0x18,
+						0x19 }));
+		config = config(newer);
+		streamedCase("shimmer3_alt_mag_alone", newer, config, null, new byte[0],
+				inquiry(newer, config, 0, new byte[] { 0x17, 0x18, 0x19, 0x03 }));
+
+		byte[] h = header(HW_ID.SHIMMER_3, 1, 1, 6, BATTERY | ALT_ACCEL | ALT_MAG | BMPX80, new int[] { 48, 4, 2 });
+		h[224] = 0x01;
+		sdCase("sd_shimmer3_alt_accel_alt_mag", h);
 	}
 
 	/** A ShimmerPC, never connected, whose inquiry parser the reference calls. */
@@ -314,7 +341,8 @@ public class SensorDecodeReference {
 
 		/**
 		 * ShimmerSDLog.interpretdatapacketformat's Shimmer3 layout, for the sensors these files
-		 * log: battery, the bridge amplifier, GSR, then temperature and pressure.
+		 * log: battery, the bridge amplifier, GSR, the MPU9x50's accel and mag, then temperature and
+		 * pressure.
 		 */
 		void shimmer3Layout() {
 			String[] names = new String[MAX_NUMBER_OF_SIGNALS];
@@ -336,6 +364,23 @@ public class SensorDecodeReference {
 			if ((mEnabledSensors & SDLogHeader.GSR) > 0) {
 				channels.add(new String[] { com.shimmerresearch.sensors.SensorGSR.ObjectClusterSensorName.GSR_RESISTANCE, "u16" });
 				idList.add(0x1C);
+			}
+			// The MPU9x50's accel, big-endian, and its mag, little-endian (DEV-1451)
+			if ((mEnabledSensors & SDLogHeader.ACCEL_MPU) > 0) {
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.ACCEL_MPU_X, "i16r" });
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.ACCEL_MPU_Y, "i16r" });
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.ACCEL_MPU_Z, "i16r" });
+				idList.add(0x14);
+				idList.add(0x15);
+				idList.add(0x16);
+			}
+			if ((mEnabledSensors & SDLogHeader.MAG_MPU) > 0) {
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.MAG_MPU_X, "i16" });
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.MAG_MPU_Y, "i16" });
+				channels.add(new String[] { com.shimmerresearch.driver.Configuration.Shimmer3.ObjectClusterSensorName.MAG_MPU_Z, "i16" });
+				idList.add(0x17);
+				idList.add(0x18);
+				idList.add(0x19);
 			}
 			if ((mEnabledSensors & SDLogHeader.BMPX80) > 0) {
 				boolean bmp280 = isSupportedBmp280();
@@ -509,9 +554,16 @@ public class SensorDecodeReference {
 			real.put(0x1A, new String[] { "6cfa", "7000", "5d00" });
 			real.put(0x1B, new String[] { be24(23843 << 8), be24(25000 << 8), be24(40000 << 8) });
 		}
-		real.put(0x14, new String[] { i12(1), i12(-5), i12(-10) });
-		real.put(0x15, new String[] { i12(-5), i12(100), i12(2047) });
-		real.put(0x16, new String[] { i12(-10), i12(-2048), i12(0) });
+		if (r) {
+			real.put(0x14, new String[] { i12(1), i12(-5), i12(-10) });
+			real.put(0x15, new String[] { i12(-5), i12(100), i12(2047) });
+			real.put(0x16, new String[] { i12(-10), i12(-2048), i12(0) });
+		} else {
+			// A Shimmer3's MPU9x50/ICM-20948 accel, big-endian: about 1 g on Z at +/-2 g
+			real.put(0x14, new String[] { be16(1234), be16(-310), be16(-16) });
+			real.put(0x15, new String[] { be16(-1234), be16(402), be16(32767) });
+			real.put(0x16, new String[] { be16(16384), be16(16250), be16(-32768) });
+		}
 		List<byte[]> packets = new ArrayList<byte[]>();
 		for (int k = 0; k < count; k++) {
 			StringBuilder sb = new StringBuilder();
@@ -707,6 +759,10 @@ public class SensorDecodeReference {
 
 	static String i12(int v) {
 		return String.format("%02x%02x", (v >> 4) & 0xFF, (v & 0x0F) << 4);
+	}
+
+	static String be16(int v) {
+		return String.format("%02x%02x", (v >> 8) & 0xFF, v & 0xFF);
 	}
 
 	static String le24(int v) {

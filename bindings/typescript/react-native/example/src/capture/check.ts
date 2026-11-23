@@ -5,14 +5,14 @@
  */
 
 import { FactoryTestOutcome, type LogAndStream } from '@shimmerresearch/logandstream';
-import { askedText, factoryVerdict } from '@shimmerresearch/logandstream/capture';
+import { EVENTS_CSV_COLUMNS, askedText, factoryVerdict } from '@shimmerresearch/logandstream/capture';
 
 import conformance from '../conformance.generated.json';
 import { clockDifference } from './clock';
 import { sensorName } from './configure';
 import { NOT_OVER_USB, type Device } from './device';
 import { formatted } from './figures';
-import { appFolder, join, readText, sizeOf } from './files';
+import { appFolder, baseName, join, readText, sizeOf } from './files';
 import { CaptureModel } from './model';
 import { NAME_FIELDS } from './namesCard';
 
@@ -47,6 +47,12 @@ function csvProblem(text: string, rows: number): string | null {
   if (!names.slice(2).every((n) => n.endsWith('_CAL') || n.endsWith('_RAW'))) return `names: ${lines[0]}`;
   const short = lines.slice(2, 2 + rows).findIndex((l) => l.split(',').length !== names.length);
   return short < 0 ? null : `row ${short + 1} has ${lines[2 + short]!.split(',').length} cells`;
+}
+
+/** The first file a file records trace reads: the hex of its first call, decoded. */
+function firstFile(trace: string): Uint8Array {
+  const hex = (trace.split('\n').find((line) => line.startsWith('call\t')) ?? '').trimEnd().split('\t').at(-1) ?? '';
+  return Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
 }
 
 export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
@@ -176,6 +182,37 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
     ok(`audio status: ${v.audioStatus ?? 'no answer'}`, v.audioStatus !== null);
     await d.setEventStream(false);
     ok(`event markers off: ${v.streamResult ?? 'no result'}`, v.streaming === false && d.ready);
+    ok(`event markers: not streaming, so none drawn on the plot (${v.plot.list.length})`, v.plot.list.length === 0);
+    // The list saved as CSV, where a recording is saved; then an event file opened in its place.
+    try {
+      const saved = await d.saveMarkersCsv();
+      const lines = (await readText(saved)).split('\r\n');
+      ok(
+        `event markers saved as CSV: ${baseName(saved)}, ${lines.length - 2} rows`,
+        /^events_live_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.csv$/.test(baseName(saved)) &&
+          lines[0] === EVENTS_CSV_COLUMNS.join(',') &&
+          lines.length === 1 + 3 + 1 &&
+          (lines[2] ?? '').startsWith('live,1,1,Button pressed,0,1,0,'),
+        lines.join(' | '),
+      );
+    } catch (e) {
+      step('event markers saved as CSV', e instanceof Error ? e.message : String(e));
+    }
+    const traces = conformance.traces as Record<string, string>;
+    const wav = d.openMarkersFile('000.WAV', firstFile(traces['file_records_audio_wav_headers.trace'] ?? ''));
+    const afp = d.openMarkersFile('000.AFP', firstFile(traces['file_records_audio_fingerprint_files.trace'] ?? ''));
+    ok(
+      `a WAV and a fingerprint file opened: ${wav.refusal ?? wav.lines[1]}; ${afp.refusal ?? afp.lines.slice(-2).join(', ')}`,
+      wav.refusal === null && afp.refusal === null && afp.lines.slice(-2).join() === 'CHUNK records: 2,LANDMARK records: 3' && v.markers.source === 'live',
+    );
+    const refused = d.openMarkersFile('not-an-event-file', Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7]));
+    ok(`a file the library refuses: ${refused.refusal ?? 'read'}; the list as it was`, refused.refusal !== null && v.markers.list.length === 3);
+    const events = d.openMarkersFile('000', firstFile(traces['file_records_event_files.trace'] ?? ''));
+    ok(
+      `an event file opened: ${events.refusal ?? `${v.markers.list.length} records in place of the list`}`,
+      events.refusal === null && v.markers.source === 'file' && v.markers.list.length === 17,
+    );
+    d.clearMarkers();
 
     let writes = d.f.configurationWrites;
     await d.setSamplingRate(d.f.rateHz === 256 ? 51.2 : 256);
@@ -264,6 +301,8 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
         downloaded === null && run?.verified.length === 2 && sizes.join(',') === '3000,2500',
         `${downloaded}; sizes ${sizes.join(',')}`,
       );
+      // With the backup layout on, the session's two event files stay on the card; it has no audio.
+      ok(`SD card: ${run?.left ?? 'no'} file(s) written beside them left on the card`, run?.files.length === 2 && run.left === 2, `${run?.files.length} files, ${run?.left} left`);
       const deleted = await card.deleteVerified();
       const left = card.entries.map((e) => e.name);
       ok(
@@ -271,6 +310,41 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
         deleted === null && card.at === 'data' && left.length === 18 && !left.includes('DefaultTrial_1790927000'),
         `${deleted}; at ${card.at}, ${left.length} left`,
       );
+
+      // Without the backup layout: Trial_00's session, each data file downloaded with its event
+      // file, WAV and fingerprint file, each verified at its path on the card; then the eight
+      // deleted in that order, and their folders under data/, events/ and audio/.
+      card.consensys = false;
+      const second = 'data/Trial_00/Shimmer_2F31-000';
+      let down: string | null = null;
+      for (const p of ['data/Trial_00', second]) down ??= await card.openFolder(p);
+      const files = card.entries.map((e) => e.name);
+      ok(`SD card, the layout off: down to ${second}, ${files.join(', ')}`, down === null && files.join(',') === '000,001', down ?? files.join(','));
+      for (const n of files) card.toggle(`${second}/${n}`);
+      const got = await card.download();
+      const run2 = card.run;
+      const beside = (n: string): string[] => [`${second}/${n}`, `events/Trial_00/Shimmer_2F31-000/${n}`, `audio/Trial_00/Shimmer_2F31-000/${n}.WAV`, `audio/Trial_00/Shimmer_2F31-000/${n}.AFP`];
+      const order = [...beside('000'), ...beside('001')];
+      const sizes2 = await Promise.all(order.map((p) => sizeOf(join(folder, 'SD card', p))));
+      ok(
+        `SD card, the layout off: each data file with its event file, WAV and fingerprint file, ${run2?.verified.length ?? 0} of ${run2?.files.length ?? 0} verified at their paths on the card${got ? `: ${got}` : ''}`,
+        got === null &&
+          run2?.files.map((f) => f.path).join() === order.join() &&
+          run2.verified.join() === order.join() &&
+          sizes2.join(',') === '3000,336,712,556,2500,336,812,556',
+        `${got}; ${run2?.files.map((f) => f.path).join(', ')}; sizes ${sizes2.join(',')}`,
+      );
+      const deletes = count('SD delete of');
+      const gone = await card.deleteVerified();
+      const said = model.log.filter((e) => e.text.startsWith('SD delete of')).slice(deletes).map((e) => e.text.replace(/^SD delete of (\S+): deleted$/, '$1'));
+      const folders = [second, 'events/Trial_00/Shimmer_2F31-000', 'audio/Trial_00/Shimmer_2F31-000', 'data/Trial_00'];
+      const after = card.entries.map((e) => e.name);
+      ok(
+        `SD card, the layout off: the eight deleted in that order, then their folders under data/, events/ and audio/${gone ? `: ${gone}` : ''}`,
+        gone === null && said.join() === [...order, ...folders].join() && card.at === 'data' && after.length === 17 && !after.includes('Trial_00'),
+        `${gone}; ${said.join(', ')}; at ${card.at}, ${after.length} left`,
+      );
+      card.consensys = true;
     }
 
     await d.dataRateTest(5);

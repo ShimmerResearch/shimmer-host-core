@@ -69,7 +69,8 @@ from device import (
     factory_test_summary,
     make_session,
 )
-from events import asked, audio_flags, view_lines
+from events import (BUTTON, TTL, EventMarkers, asked, audio_flags, labelled, open_path, save_markers_csv,
+                    view_lines)
 import links
 from links import (CLASSIC, RECORDED, RECORDED_TARGET, RECORDED_USB, RECORDED_USB_TARGET, USB, Target,
                    list_classic_ports, list_usb_ports, scan_ble)
@@ -83,6 +84,9 @@ RATE_TEST_S = (5, 10, 30)
 DRIFT_INTERVALS_S = (1, 10, 30, 60)  # how often the clock drift reads the device's clock
 # The factory test's report, its verdicts picked out.
 REPORT_WORDS = {"PASS": "#2e9d4f", "FAIL": "#d63a3a", "WARNING": "#d08a00"}
+# The event markers on the plot, coloured by their input: the button, the TTL input, or none.
+MARKER_COLOURS = {BUTTON: "#2b7bd6", TTL: "#c2410c"}
+MARKER_NO_INPUT = "#808080"
 LOG_LEVELS = ("All", "Warnings+", "Errors")
 RECEPTION_POINTS = 600  # ten minutes at a point a second
 STALL_MS = 1000  # no sample for this long while streaming marks the row as stalled
@@ -160,6 +164,9 @@ class CaptureWindow(QMainWindow):
         self._buffers: dict[int, collections.deque] = {}  # per session: (x, values) for the plot
         self._curves: dict[int, pg.PlotDataItem] = {}  # the plotted device's channel -> its curve
         self._plot_key: Optional[tuple] = None  # what the panels were built for
+        self._panels: list = []  # the plotted device's panels, each a PlotItem
+        self._marker_items: list = []  # the event markers drawn: (panel, its line)
+        self._markers_key: Optional[tuple] = None  # what they were drawn for: the markers shown, labels
         self._log_lines: collections.deque = collections.deque(maxlen=5000)  # (level, line)
         self._reception: dict[int, tuple] = {}  # per session: its three reception curves and data
         self._scanning = False
@@ -179,7 +186,9 @@ class CaptureWindow(QMainWindow):
         self._cal_session: Optional[DeviceSession] = None
         self._cal_key: Optional[tuple] = None
         self._cal_writing: Optional[int] = None  # the configuration writes before it
-        self._events_shown: Optional[tuple] = None  # the event markers listed: the device, and its list's changes
+        self._events_shown: Optional[tuple] = None  # the event markers listed: the list, and its changes
+        # An event file opened with no device chosen: its records, listed until a device is chosen.
+        self._file_markers = EventMarkers()
         # The SD card view's: each device's card, by its target, kept across its reconnections to resume
         # a download; the one shown, what of it the listing shows, and the entries ticked in its folder.
         self._sd_cards: dict[str, SdCard] = {}
@@ -273,6 +282,7 @@ class CaptureWindow(QMainWindow):
 
         background = self.palette().color(QPalette.ColorRole.Base)
         foreground = self.palette().color(QPalette.ColorRole.Text)
+        self._ink = foreground  # the event markers' labels
         pg.setConfigOptions(antialias=True, background=background, foreground=foreground)
         # The chosen device's channels, a panel per kind of signal (panels.py), over the window.
         self.combo_window = _combo([f"{s} s" for s in PLOT_WINDOWS_S])
@@ -476,8 +486,10 @@ class CaptureWindow(QMainWindow):
         """The event markers and audio view (bindings/CAPTURE.md, "Event markers and audio
         recording"): whether the chosen device's firmware has each, as the probes said; the event
         markers turned on and off, and each record listed as it arrives, the newest first; the
-        event channel's status and the audio recorder's status read. Its settings are in the
-        Configure tab, listed by the library like every other."""
+        event channel's status and the audio recorder's status read; the list saved as CSV; and an
+        event file, a WAV or a fingerprint file opened from this computer, what the library read
+        shown, an event file's records in place of the list. Its settings are in the Configure tab,
+        listed by the library like every other. The records are also drawn on the plot."""
         self.lbl_ev_probes = QLabel("Choose a connected device in the table.")
         self.lbl_ev_probes.setWordWrap(True)
         self.btn_ev_on = QPushButton("Event markers on")
@@ -485,6 +497,12 @@ class CaptureWindow(QMainWindow):
         self.btn_ev_clear = QPushButton("Clear")
         self.btn_ev_status = QPushButton("Read event status")
         self.btn_audio_status = QPushButton("Read audio status")
+        self.btn_ev_save = QPushButton("Save as CSV")
+        self.btn_ev_open = QPushButton("Open a file...")
+        self.ev_file_view = QPlainTextEdit()  # what the library read of the file opened
+        self.ev_file_view.setReadOnly(True)
+        self.ev_file_view.setMaximumHeight(150)
+        self.ev_file_view.setPlaceholderText("Open an event file, a WAV or a fingerprint file to see what it holds.")
         self.lbl_ev_result = QLabel("")
         self.lbl_ev_count = QLabel("")
         self.lbl_ev_status = QLabel("")
@@ -509,19 +527,26 @@ class CaptureWindow(QMainWindow):
                                       "firmware said it has the event markers")
         self.btn_audio_status.setToolTip("The audio recorder's status, in the library's words; offered where the "
                                          "firmware said it records audio")
+        self.btn_ev_save.setToolTip(f"Every record in the list since it was last cleared, the oldest first, to "
+                                    f"events_<live or file>_<time>.csv in {Path.cwd()}, where the recordings go")
+        self.btn_ev_open.setToolTip("An event file (no extension), a WAV (.WAV) or a fingerprint file (.AFP), copied "
+                                    "off the card or downloaded with its session: what the library reads in it is "
+                                    "shown, and an event file's records replace the list")
         hint = QLabel("A Shimmer3R on LogAndStream v1.01.026 or later records the button's presses and the TTL "
                       "input's edges, and its microphone, beside its data while it logs to its SD card. Whether "
                       "this device does is asked once, when it connects. Button Mode, What Else Starts Logging, "
                       "Record TTL Input, Audio Recording and Sound Level are in the Configure tab, where the device "
                       "has them. Each record's time is the device's clock, its ticks at 32768 a second; a gap in the "
-                      "sequence numbers is records the link lost.")
+                      "sequence numbers is records the link lost. While the device streams, each button or TTL edge, "
+                      "and each loss of edges, is drawn on the plot as a dashed line at its time.")
         hint.setWordWrap(True)
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.addWidget(self.lbl_ev_probes)
         buttons = QHBoxLayout()
-        for widget in (self.btn_ev_on, self.btn_ev_off, self.btn_ev_status, self.btn_audio_status, self.btn_ev_clear):
+        for widget in (self.btn_ev_on, self.btn_ev_off, self.btn_ev_status, self.btn_audio_status, self.btn_ev_clear,
+                       self.btn_ev_save, self.btn_ev_open):
             buttons.addWidget(widget)
         buttons.addStretch(1)
         layout.addLayout(buttons)
@@ -530,6 +555,7 @@ class CaptureWindow(QMainWindow):
         layout.addWidget(self.lbl_audio_status)
         layout.addWidget(self.lbl_ev_count)
         layout.addWidget(self.ev_table, 1)
+        layout.addWidget(self.ev_file_view)
         layout.addWidget(hint)
         return tab
 
@@ -572,13 +598,17 @@ class CaptureWindow(QMainWindow):
         self.btn_sd_resume.setToolTip("Carries on with the last download from this device, into the same folder: "
                                       "a file whole there already is not read again, one part held continues")
         self.chk_sd_consensys.setToolTip("Each file to <date and time>/<MAC>/<its path on the card>, which Consensys' "
-                                         "Import Data From Backup Directory takes; unticked, to its path on the card")
+                                         "Import Data From Backup Directory takes, the files written beside each data "
+                                         "file (events/, audio/) left on the card; unticked, each to its path on the "
+                                         "card, each data file followed by its event file, WAV and fingerprint file")
         self.btn_sd_delete.setToolTip("After a confirmation: the verified files, then the folders they leave empty, "
-                                      "inside data/ only")
+                                      "inside data/, events/ and audio/")
         hint = QLabel(f"Into {Path.cwd() / SD_FOLDER}. A Shimmer3R on LogAndStream v1.01.011 or later, not while it "
                       "streams or logs, or is docked or on USB; about 10 to 30 KB/s. A file downloaded whole, its size "
-                      "the card's, and read by the library as a logged file is verified; only verified files can be "
-                      "deleted, and the folders they leave empty go with them.")
+                      "the card's, and read by the library as a logged file (or as the event file, WAV or fingerprint "
+                      "file it is) is verified; only verified files can be deleted, and the folders they leave empty "
+                      "go with them. The files written beside a data file go with it where the device said it has "
+                      "the event markers or records audio (the Events and audio tab).")
         hint.setWordWrap(True)
 
         tab = QWidget()
@@ -655,7 +685,9 @@ class CaptureWindow(QMainWindow):
         self.btn_ev_off.clicked.connect(lambda: self._command("set_event_stream", False))
         self.btn_ev_status.clicked.connect(lambda: self._command("read_event_status"))
         self.btn_audio_status.clicked.connect(lambda: self._command("read_audio_status"))
-        self.btn_ev_clear.clicked.connect(lambda: self._command("clear_markers"))
+        self.btn_ev_clear.clicked.connect(self._ev_clear)
+        self.btn_ev_save.clicked.connect(self._ev_save)
+        self.btn_ev_open.clicked.connect(self._ev_open)
         self.btn_sd_read.clicked.connect(lambda: self._sd_step(lambda card: card.open()))
         self.btn_sd_download.clicked.connect(self._sd_download)
         self.btn_sd_resume.clicked.connect(lambda: self._sd_step(lambda card: card.resume()))
@@ -823,14 +855,18 @@ class CaptureWindow(QMainWindow):
         return self.sessions[0] if len(self.sessions) == 1 else None
 
     def _clear_plot(self) -> None:
+        """Empties the chosen device's plot: its samples, and the event markers with them."""
         s = self._chosen()
         if s is not None and id(s) in self._buffers:
             self._buffers[id(s)].clear()
+        if s is not None:
+            self.io.call(s.plot_markers.clear)
 
     def _build_panels(self, s: Optional[DeviceSession], raw: bool) -> None:
         """A panel per kind of signal the device has (panels.py), its channels in one format."""
         self.signal_plot.clear()
         self._curves.clear()
+        self._panels, self._marker_items, self._markers_key = [], [], None
         self.lbl_plotting.setText(s.name if s is not None else "No device chosen")
         if s is None:
             return
@@ -845,6 +881,7 @@ class CaptureWindow(QMainWindow):
             plot = self.signal_plot.addPlot(row=row, col=0, title=panel)
             plot.addLegend(offset=(10, 5))
             plot.showGrid(x=True, y=True, alpha=0.2)
+            self._panels.append(plot)
             if first is None:
                 first = plot
             else:
@@ -888,6 +925,32 @@ class CaptureWindow(QMainWindow):
             curve.setData(xs, [v[channel] for _, v in recent])
         end = (last - self._started_ms) / 1000.0
         next(iter(self._curves.values())).getViewBox().setXRange(end - window_ms / 1000, end, padding=0)
+        self._draw_markers(s, end - window_ms / 1000, end)
+
+    def _draw_markers(self, s: DeviceSession, start: float, end: float) -> None:
+        """The chosen device's event markers in the window, on every panel (bindings/CAPTURE.md, "On
+        the plot"): each a dashed vertical line at its time, in its input's colour, with the
+        library's words for it beside it, a label closer than 40 pixels to the one before it left
+        out. Drawn afresh only when what is shown changes: the lines move with the axis."""
+        shown = [((m.at_ms - self._started_ms) / 1000.0, m) for m in s.plot_markers.markers]
+        shown = [(x, m) for x, m in shown if start <= x <= end]
+        width = self._panels[0].getViewBox().width() if self._panels and end > start else 0.0
+        labels = labelled([(x - start) * width / (end - start) for x, _ in shown]) if width > 0 else [True] * len(shown)
+        key = (id(s), tuple((m, label) for (_, m), label in zip(shown, labels)))
+        if key == self._markers_key:
+            return
+        self._markers_key = key
+        for panel, line in self._marker_items:
+            panel.removeItem(line)
+        self._marker_items = []
+        for (x, m), label in zip(shown, labels):
+            pen = pg.mkPen(MARKER_COLOURS.get(m.channel, MARKER_NO_INPUT), width=1, style=Qt.PenStyle.DashLine)
+            for panel in self._panels:
+                line = pg.InfiniteLine(pos=x, angle=90, movable=False, pen=pen, label=m.text if label else None,
+                                       labelOpts={"position": 0.95, "color": self._ink,
+                                                  "anchors": [(0, 0), (0, 0)]})
+                panel.addItem(line, ignoreBounds=True)
+                self._marker_items.append((panel, line))
 
     # --- The configuration editor --------------------------------------------------------------------
 
@@ -1125,16 +1188,60 @@ class CaptureWindow(QMainWindow):
                                lines):
             if label.text() != text:
                 label.setText(text)
-        shown = (id(s), s.markers.changes) if s is not None else None
+        markers = self._ev_list()
+        shown = (id(markers), markers.changes)
         if shown == self._events_shown:
             return
         self._events_shown = shown
-        records = s.markers.records if s is not None else ()
-        self.lbl_ev_count.setText(s.markers.summary if s is not None and not s.over_usb else "")
+        records = markers.records
+        listed = markers.file is not None or (s is not None and not s.over_usb)
+        self.lbl_ev_count.setText(markers.summary if listed else "")
         self.ev_table.setRowCount(len(records))
         for row, marker in enumerate(records):
             for column, text in enumerate(marker.cells):
                 self.ev_table.setItem(row, column, QTableWidgetItem(text))
+        self._update_buttons()
+
+    def _ev_list(self) -> EventMarkers:
+        """The list the view shows: the chosen device's, or with none chosen, an event file's opened."""
+        s = self._chosen()
+        return s.markers if s is not None else self._file_markers
+
+    def _ev_clear(self) -> None:
+        s = self._chosen()
+        if s is not None:
+            self._each([s], "clear_markers")
+        else:
+            self._file_markers.clear()
+
+    def _ev_save(self) -> None:
+        """Saves the list as CSV where the recordings go (bindings/CAPTURE.md, "Save as CSV")."""
+        markers = self._ev_list()
+        try:
+            path = save_markers_csv(markers, Path.cwd())
+            self.log(self._chosen(), f"saved {len(markers.every)} event record(s) to {path}")
+        except (OSError, ValueError) as e:
+            self.log(self._chosen(), f"ERROR not saved: {e}")
+
+    def _ask_file(self) -> str:
+        """The file to open, chosen from this computer; empty if none."""
+        return QFileDialog.getOpenFileName(self, "Open an event file, a WAV or a fingerprint file", str(Path.cwd()),
+                                           "All files (*)")[0]
+
+    def _ev_open(self) -> None:
+        """Opens an event file, a WAV or a fingerprint file (bindings/CAPTURE.md, "Open a file"): what
+        the library read is shown, or its refusal; an event file's records replace the list."""
+        name = self._ask_file()
+        if not name:
+            return
+        f = open_path(Path(name))
+        self.ev_file_view.setPlainText("\n".join(f.lines))
+        s = self._chosen()
+        if s is not None:
+            self.io.call(s.markers.take, f)
+        else:
+            self._file_markers.take(f)
+        self.log(s, f"WARN {f.lines[-1]}: {name}" if f.refused else f"opened {name}")
 
     # --- The SD card view ----------------------------------------------------------------------------
 
@@ -1227,10 +1334,7 @@ class CaptureWindow(QMainWindow):
                 f"file {p.index + 1} of {p.count}: {p.path}, {byte_count(p.done)} of {byte_count(p.total)}"
                 + (f", {rate / 1024:.1f} KiB/s, {left:.0f} s left" if rate > 0 and left is not None else ""))
         elif card is not None and card.run is not None:
-            r = card.run
-            self.lbl_sd_progress.setText(f"Last download: {len(r.done)} of {len(r.files)} file(s) done, "
-                                         f"{len(r.verified)} verified and not yet deleted, into "
-                                         f"{r.folder / r.stamp if r.consensys else r.folder}")
+            self.lbl_sd_progress.setText(card.run.summary)  # with the layout on, the companion files it left
         else:
             self.lbl_sd_progress.setText("")
         self._update_buttons()
@@ -1465,7 +1569,9 @@ class CaptureWindow(QMainWindow):
         for button in (self.btn_ev_on, self.btn_ev_off, self.btn_ev_status):
             button.setEnabled(markers)
         self.btn_audio_status.setEnabled(ready and bool(c.audio))
-        self.btn_ev_clear.setEnabled(c is not None and bool(c.markers.records or c.markers.lost))
+        listed = self._ev_list()
+        self.btn_ev_clear.setEnabled(bool(listed.records or listed.lost))
+        self.btn_ev_save.setEnabled(bool(listed.every))  # while the list holds a record
         # The SD card view: one step at a time, each from READY; Abort while a download runs.
         card = self._sd_card
         sd_idle = card is not None and not card.busy

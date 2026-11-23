@@ -1,6 +1,7 @@
 // Shimmer Capture's check with no hardware (bindings/CAPTURE.md): every command driven against the
-// recorded sensor, failing on any error; the event markers and audio view and the editor's Write as
-// the recorded sensor answers them; and the figures, files and panels as the spec defines them.
+// recorded sensor, failing on any error; the event markers and audio view, the files opened in it,
+// the SD card's companion files and the editor's Write as the recorded sensor answers them; and the
+// figures, files, panels and event markers as the spec defines them.
 
 import Foundation
 import ShimmerLogAndStream
@@ -13,6 +14,32 @@ let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deleti
     .deletingLastPathComponent()
 let repository = package.appendingPathComponent("../../../..").standardized
 
+/// The bytes of the `n`th file (from 0) a file records trace reads, decoded from its hex as the
+/// binding's replay decodes them: real files the firmware writes beside a data file.
+func fileRecordsBytes(_ trace: String, _ n: Int) throws -> Data {
+    let text = try String(contentsOf: repository.appendingPathComponent("conformance/traces/\(trace).trace"), encoding: .utf8)
+    let calls = text.split(separator: "\n").map { $0.split(separator: "\t", omittingEmptySubsequences: false) }
+        .filter { $0.first == "call" }
+    // A WAV's call gives the file's length before its bytes.
+    let hex = String(calls[n].last ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    var data = Data(capacity: hex.count / 2)
+    var index = hex.startIndex
+    while let next = hex.index(index, offsetBy: 2, limitedBy: hex.endIndex), index < hex.endIndex {
+        data.append(UInt8(hex[index..<next], radix: 16)!)
+        index = next
+    }
+    return data
+}
+
+/// The paths of the SD commands of one opcode the host wrote to the recorded sensor, in order: each
+/// write ends with its path, after a byte that gives the path's length.
+func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
+    writes.filter { $0.first == opcode }.map { w -> String in
+        let bytes = [UInt8](w)
+        let k = (1..<bytes.count).first { Int(bytes[$0]) == bytes.count - $0 - 1 } ?? bytes.count
+        return String(decoding: bytes[min(k + 1, bytes.count)...], as: UTF8.self)
+    }
+}
 @Suite(.serialized) struct RecordedSensorTests {
     @Test func everyCommandWorksAgainstTheRecordedSensor() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
@@ -175,6 +202,134 @@ let repository = package.appendingPathComponent("../../../..").standardized
         // Every command of the view is from READY: on a session that has ended, none is made.
         #expect(await events.setMarkers(true) == "the device is not READY")
         #expect(await events.readEventStatus() == "the device is not READY")
+    }
+
+    @MainActor @Test func eachKindOfFileIsOpenedAndAnEventFilesRecordsReplaceTheListUntilALiveOne() async throws {
+        let session = DeviceSession(target: .recorded)
+        try await session.connect()
+        let events = EventsCard(session: session)
+
+        // A WAV, by its extension in any case: its header's fields, numbers as the recording writes them.
+        let wav = try fileRecordsBytes("file_records_audio_wav_headers", 0)
+        #expect(events.open(name: "000.wav", data: wav) == nil)
+        var lines = try #require(events.opened?.lines)
+        #expect(events.opened?.refused == false)
+        #expect(lines.first == "000.wav")
+        for line in ["format_version: 1", "mode: 3", "mac: CF9B9E3615BC", "gain: -8", "samples: 57600000"] {
+            #expect(lines.contains(line), "\(line)")
+        }
+        // A fingerprint file: its header, then the count of its CHUNK and LANDMARK records.
+        let fingerprint = try fileRecordsBytes("file_records_audio_fingerprint_files", 0)
+        #expect(events.open(name: "000.Afp", data: fingerprint) == nil)
+        lines = try #require(events.opened?.lines)
+        #expect(lines.first == "000.Afp" && lines.contains("sample_rate_hz: 16000") && lines.contains("chunks: 2"))
+        #expect(Array(lines.suffix(2)) == ["CHUNK records: 2", "LANDMARK records: 3"])
+        #expect(events.markers.all.isEmpty, "neither a WAV nor a fingerprint file is listed")
+
+        // An event file (no extension): its header, and its 17 records in place of the list.
+        let eventFile = try fileRecordsBytes("file_records_event_files", 0)
+        #expect(events.open(name: "000", data: eventFile) == nil)
+        lines = try #require(events.opened?.lines)
+        #expect(lines.first == "000" && lines.contains("file_open_ticks: 58764666478592") && lines.contains("complete: 1"))
+        #expect(events.markers.file == "000" && events.markers.source == "file")
+        #expect(events.markers.all.count == 17 && events.markers.records.count == 17)
+        #expect(events.markers.all.first?.message == "Button pressed" && events.markers.records.first?.message == "End of file")
+
+        // A file the library does not read: its refusal, and the list as it was.
+        let refusal = events.open(name: "001", data: Data([0, 1, 2, 3, 4, 5, 6, 7]))
+        #expect(refusal == #"001: not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT""#)
+        #expect(events.opened?.refused == true)
+        #expect(events.opened?.lines == ["001", #"not an event file: it starts "\0\u{1}\u{2}\u{3}", not "SEVT""#])
+        #expect(events.markers.file == "000" && events.markers.all.count == 17)
+
+        // A record arriving live clears it, and the list starts afresh.
+        #expect(await events.setMarkers(true) == nil)
+        #expect(await eventually(10) { session.eventMarkers().records.count >= 3 && session.eventMarkers().file == nil })
+        events.refresh()
+        #expect(events.markers.file == nil && events.markers.source == "live")
+        #expect(events.markers.all.map(\.message) == ["Initial state", "Button pressed", "Button released"])
+        #expect(await events.setMarkers(false) == nil)
+        await session.disconnect()
+    }
+
+    @MainActor @Test func theSdCardsCompanionFilesStayOnTheCardWithTheLayoutOn() async throws {
+        // The recorded sensor said yes to both probes: its sessions' event files and audio go with them.
+        let session = DeviceSession(target: .recorded)
+        let sensor = try RecordedSensor.standard()
+        session.testLink = sensor
+        try await session.connect()
+        #expect(session.figures().eventChannel == true && session.figures().audio == true)
+        let card = SdCard(session: session)
+        #expect(await card.open() == nil)
+        let sessionFolder = "data/DefaultTrial_1790927000/Shimmer_2F31-000"
+        for path in ["data", "data/DefaultTrial_1790927000", sessionFolder] {
+            #expect(await card.openFolder(path) == nil, "\(path)")
+        }
+        card.selected = [sessionFolder + "/000", sessionFolder + "/001"]
+        let into = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
+        #expect(await card.download(into: into) == nil)
+
+        // Before the two files, the session's folder listed under events/ (its two event files) and
+        // under audio/ (not found: none); the two event files left on the card.
+        let listed = sdPaths(sensor.writes, opcode: 0xCC)
+        #expect(Array(listed.suffix(2))
+            == ["events/DefaultTrial_1790927000/Shimmer_2F31-000", "audio/DefaultTrial_1790927000/Shimmer_2F31-000"])
+        #expect(card.folders["events/DefaultTrial_1790927000/Shimmer_2F31-000"]?.map(\.size) == [336, 336])
+        #expect(card.folders["audio/DefaultTrial_1790927000/Shimmer_2F31-000"] == nil)
+        let run = try #require(card.run)
+        #expect(run.consensys && run.files.map(\.path) == [sessionFolder + "/000", sessionFolder + "/001"])
+        #expect(run.verified.count == 2 && run.companionsLeft == 2 && run.unlisted.isEmpty)
+        #expect(sdPaths(sensor.writes, opcode: 0xC4) == run.files.map(\.path))
+
+        // The deletes as before: the two files, the session's folder and the trial's, under data/ only.
+        #expect(await card.deleteVerified() == nil)
+        #expect(sdPaths(sensor.writes, opcode: 0xCA)
+            == run.files.map(\.path) + [sessionFolder, "data/DefaultTrial_1790927000"])
+        #expect(card.at == "data" && card.entries.count == 18)
+        #expect(session.figures().errors == 0)
+        await session.disconnect()
+    }
+
+    @MainActor @Test func theSdCardDownloadsEachDataFileWithItsCompanionsWithTheLayoutOff() async throws {
+        let session = DeviceSession(target: .recorded)
+        let sensor = try RecordedSensor.standard()
+        session.testLink = sensor
+        try await session.connect()
+        let card = SdCard(session: session)
+        card.consensys = false
+        #expect(await card.open() == nil)
+        let trial = "data/Trial_00/Shimmer_2F31-000"
+        for path in ["data", "data/Trial_00", trial] {
+            #expect(await card.openFolder(path) == nil, "\(path)")
+        }
+        #expect(card.entries.map(\.name) == ["000", "001"])
+        card.selected = [trial + "/000", trial + "/001"]
+        let into = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
+        #expect(await card.download(into: into) == nil)
+
+        // The session's folders under events/ and audio/ listed first, the audio in the card's order,
+        // which is not the download's; then each data file followed by its event file, its WAV and its
+        // fingerprint file, each at its path on the card and verified by its kind's parser.
+        #expect(Array(sdPaths(sensor.writes, opcode: 0xCC).suffix(2))
+            == ["events/Trial_00/Shimmer_2F31-000", "audio/Trial_00/Shimmer_2F31-000"])
+        #expect(card.folders["audio/Trial_00/Shimmer_2F31-000"]?.map(\.name) == ["000.AFP", "000.WAV", "001.AFP", "001.WAV"])
+        let run = try #require(card.run)
+        #expect(!run.consensys && run.companionsLeft == 0)
+        #expect(run.files.map(\.path) == CaptureCheck.companionDownload)
+        #expect(run.files.map(\.companion) == [false, true, true, true, false, true, true, true])
+        #expect(sdPaths(sensor.writes, opcode: 0xC4) == CaptureCheck.companionDownload)
+        #expect(run.verified == CaptureCheck.companionDownload)
+        #expect(CaptureCheck.companionDownload.map { CaptureCheck.described(into, $0) } == CaptureCheck.companionFiguresExpected)
+
+        // The eight deleted in that order, then the session's folders under data/, events/ and audio/,
+        // and the trial's under data/: no trial's folder under events/ or audio/ was listed.
+        #expect(await card.deleteVerified() == nil)
+        #expect(sdPaths(sensor.writes, opcode: 0xCA) == CaptureCheck.companionDownload + [
+            trial, "events/Trial_00/Shimmer_2F31-000", "audio/Trial_00/Shimmer_2F31-000", "data/Trial_00",
+        ])
+        #expect(card.at == "data" && card.entries.count == 18 && !card.entries.map(\.name).contains("Trial_00"))
+        #expect(session.figures().errors == 0)
+        await session.disconnect()
     }
 
     @Test func rawAudioIsAskedAboutAndNotWrittenWhenTheAnswerIsNo() async throws {
@@ -371,6 +526,115 @@ final class Received: @unchecked Sendable {
         #expect(eventSeconds(32768 * 3 + 16384) == "3.500")
         #expect(probeText(nil) == "not asked yet" && probeText(true) == "yes" && probeText(false) == "no")
         #expect(audioFlagsText(DeviceFigures()) == nil, "not where the firmware does not record audio")
+    }
+
+    @Test func eventMarkersAreDrawnAtTheirDistanceFromTheLatestSample() {
+        // bindings/CAPTURE.md's cases: a record's ticks, the latest sample's raw Timestamp, and where
+        // the record is drawn with that sample at 12.5 s.
+        let cases: [(ticks: Int, timestamp: Int, x: Double)] = [
+            (1_000_000, 967_232, 13.5),
+            (83616, 100_000, 12.0),
+            (16_777_472, 16_776_960, 12.515625),  // the timestamp wrapped since
+            (16_776_960, 256, 12.484375),  // before the wrap
+            (0x0123_4567_89AB, 6_782_174, 12.600006103515625),
+            (8_388_608, 0, -243.5),  // half the 24 bits away
+        ]
+        for c in cases {
+            #expect(markerX(ticks: c.ticks, latestTimestamp: c.timestamp, latestX: 12.5) == c.x, "\(c)")
+        }
+
+        // Edges (type 1) and losses of edges (type 4) are drawn, coloured for their input; the inputs'
+        // state (2) and heartbeats (3) are not.
+        func record(_ kind: Int, channel: Int) -> EventRecord {
+            EventRecord(kind: kind, flags: 0, seq: 0, ticks: 1_000_000, channel: channel, state: 0, dropped: 0, message: "words")
+        }
+        #expect(plotMarker(record(1, channel: 0), latestTimestamp: 967_232, latestX: 12.5)
+            == PlotMarker(x: 13.5, label: "words", input: .button))
+        #expect(plotMarker(record(1, channel: 1), latestTimestamp: 967_232, latestX: 12.5)?.input == .ttl)
+        #expect(plotMarker(record(4, channel: 255), latestTimestamp: 967_232, latestX: 12.5)?.input == .other)
+        #expect(plotMarker(record(2, channel: 255), latestTimestamp: 967_232, latestX: 12.5) == nil)
+        #expect(plotMarker(record(3, channel: 255), latestTimestamp: 967_232, latestX: 12.5) == nil)
+
+        // A label closer than 40 points to the last one drawn is left out.
+        #expect(markerLabelled([0, 30, 41, 80, 81.5, 200]) == [true, false, true, false, true, true])
+        #expect(markerLabelled([0, 40, 79.5, 80]) == [true, true, false, true]) // one exactly 40 away is drawn
+
+        // At most the last 500, kept in time order, the earliest dropped first; Clear empties them.
+        var list = PlotMarkerList()
+        list.add(PlotMarker(x: 2, label: "b", input: .button))
+        list.add(PlotMarker(x: 1, label: "a", input: .button))
+        #expect(list.markers.map(\.label) == ["a", "b"])
+        for i in 0..<600 { list.add(PlotMarker(x: 10 + Double(i), label: "\(i)", input: .ttl)) }
+        #expect(list.markers.count == 500 && list.markers.first?.label == "100" && list.markers.last?.label == "599")
+        list.clear()
+        #expect(list.markers.isEmpty)
+    }
+
+    @Test func aRecordsTimeIsWrittenInMillisecondsSinceTheEpochAndInUtc() {
+        // bindings/CAPTURE.md's cases.
+        let cases: [(ticks: Int, offset: Int, unixMs: String, utc: String)] = [
+            (58_812_707_639_296, 0, "1794821400125.000", "2026-11-16T09:30:00.125Z"),
+            (58_812_707_639_297, 0, "1794821400125.031", "2026-11-16T09:30:00.125Z"),
+            (58_812_707_639_296, -117_964_800, "1794817800125.000", "2026-11-16T08:30:00.125Z"),
+        ]
+        for c in cases {
+            let ms = eventUnixMs(ticks: c.ticks, offsetTicks: c.offset)
+            #expect(String(format: "%.3f", ms) == c.unixMs, "\(c)")
+            #expect(isoUtc(ms) == c.utc, "\(c)")
+        }
+        // The milliseconds are taken whole, not rounded: .998 is still the 59th.
+        #expect(isoUtc(1_793_355_451_059.998) == "2026-10-30T10:17:31.059Z")
+    }
+
+    @Test func theEventMarkersAreSavedAsShimmerCaptureWebSavesThem() throws {
+        let saved = Date(timeIntervalSince1970: 1_794_821_400.125)
+        #expect(eventCsvFileName(source: "live", saved: saved) == "events_live_2026-11-16T09-30-00-125Z.csv")
+        #expect(eventCsvFileName(source: "file", saved: saved) == "events_file_2026-11-16T09-30-00-125Z.csv")
+
+        // A live record: its offset 0.
+        let live = EventRecord(
+            kind: 1, flags: 0x05, seq: 7, ticks: 58_812_707_639_296, channel: 1, state: 2, dropped: 3, message: "TTL high")
+        #expect(eventCsvRow(live, source: "live", offsetTicks: 0)
+            == "live,7,1,TTL high,1,0,1,0x05,58812707639296,1794821400125.000,2026-11-16T09:30:00.125Z,3")
+        var list = EventMarkerList()
+        list.optedIn()
+        list.add(live)
+        #expect(eventCsv(list) == eventCsvNames + "\r\n"
+            + "live,7,1,TTL high,1,0,1,0x05,58812707639296,1794821400125.000,2026-11-16T09:30:00.125Z,3\r\n")
+        #expect(eventCsvNames == "source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped")
+
+        // An event file's records, read by the library: the first, a press; the last, which is of no
+        // input; every one since the list was cleared, the oldest first, not just the 200 shown.
+        let bytes = try fileRecordsBytes("file_records_event_files", 0)
+        let file = try CompanionFile.events.read(bytes)
+        let records = eventFileRecords(file)
+        #expect(records.count == 17)
+        list.showFile("000", records: records, offsetTicks: 0)
+        let lines = eventCsv(list).components(separatedBy: "\r\n")
+        #expect(lines.count == 1 + 17 + 1 && lines.last == "")
+        #expect(lines[1] == "file,0,1,Button pressed,0,1,0,0x00,58764666458276,1793355299630.005,2026-10-30T10:14:59.630Z,0")
+        #expect(lines[17] == "file,16,3,End of file,,0,0,0x80,58764671420334,1793355451059.998,2026-10-30T10:17:31.059Z,0")
+        #expect(!eventCsv(list).replacingOccurrences(of: "\r\n", with: "").contains("\n"))
+        // A cell with a comma is quoted, as a recording's.
+        var quoted = live
+        quoted.message = "a, b"
+        #expect(eventCsvRow(quoted, source: "live", offsetTicks: 0).contains(",\"a, b\","))
+    }
+
+    @Test func aCompanionTickedItselfIsTakenOnceAndStaysWithConsensysLayout() {
+        let data = SdFile(path: "data/T/S-000/000", size: 10)
+        let event = SdFile(path: "events/T/S-000/000", size: 4)
+        let companion = { (path: String) in !path.hasPrefix("data/") }
+        let off = sdTicked([event, data, event], consensys: false, companion: companion)
+        #expect(off.map(\.path) == [event.path, data.path] && off.map(\.companion) == [true, false])
+        #expect(sdTicked([event, data], consensys: true, companion: companion).map(\.path) == [data.path])
+        #expect(sdTicked([event], consensys: true, companion: companion).isEmpty)
+    }
+
+    @Test func aFilesKindIsItsExtensionInAnyCase() {
+        #expect(CompanionFile(name: "000.WAV") == .wav && CompanionFile(name: "001.wav") == .wav)
+        #expect(CompanionFile(name: "000.AFP") == .fingerprint && CompanionFile(name: "000.aFp") == .fingerprint)
+        #expect(CompanionFile(name: "000") == .events && CompanionFile(name: "000.bin") == .events)
     }
 
     @Test func statesAreNamedAsTheLibraryNamesThem() {

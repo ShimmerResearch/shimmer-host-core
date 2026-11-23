@@ -26,3 +26,12 @@ the C ABI, so no binding, trace or vector can reach it, and none of them changed
 | WebAssembly, Java, Python, C#, TypeScript, Android and the other bindings | the C ABI is unchanged (the new module is not exported), so their traces and vectors cannot differ |
 | Any unit over BLE or Bluetooth Classic | nothing calls the policy yet: no session reconnects. The firmware's lost-link behaviour that `plan_stream_resume` assumes (stream stopped, SD log left running) is read from `log-and-stream-common`'s source, not observed on a unit |
 | `cargo clippy`, `cargo fmt --check` | not installed with the `minimal` toolchain profile |
+
+## Again after merging main
+
+Main gained the recorded Verisense and the Verisense session's queries (#123), CI's Avalonia step and Dependabot (#121), and a docs change (#120). With them merged, on 2026-11-23, with the MSVC toolchain and a clean target directory:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 104 suites, 1,715 passed, 0 failed |
+| WebAssembly | `node conformance/run_traces.mjs` | 330 of 330 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |

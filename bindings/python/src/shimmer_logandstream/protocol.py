@@ -1354,7 +1354,8 @@ class LogAndStreamProtocol:
     def sd_delete(
         self, path: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Deletes a file or an empty directory inside data/ (SD_DELETE); the device refuses
+        """Deletes a file or an empty directory inside data/, or events/ and audio/ on
+        firmware that writes them (SD_DELETE); the device refuses
         anything else."""
         encoded = path.encode("utf-8")
         return self._call(

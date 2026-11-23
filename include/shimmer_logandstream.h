@@ -427,7 +427,8 @@
  *     time read as UTC; 0 for none).
  *   sd_file_info: SD_FILE_STAT (0xC2). No figures; complete, its one entry is the file or
  *     directory, named by its path.
- *   sd_delete: SD_DELETE (0xCA), a file or an empty directory inside data/ only (else 0xF2). No
+ *   sd_delete: SD_DELETE (0xCA), a file or an empty directory inside data/, or inside events/ on
+ *     firmware with the event channel and audio/ on firmware that records audio (else 0xF2). No
  *     figures.
  *   sd_download: SD_FILE_READ (0xC4), the file from offset (0, or the bytes already held, to
  *     resume) to its end, in windows of 128 KiB of 512-byte blocks, each frame with its own CRC.

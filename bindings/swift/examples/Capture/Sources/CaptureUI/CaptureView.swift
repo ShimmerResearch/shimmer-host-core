@@ -289,7 +289,7 @@ struct DeviceControls: View {
         }
         .sheet(isPresented: $showingEvents) {
             if let session {
-                EventsView(card: model.eventsCard(for: session))
+                EventsView(model: model, card: model.eventsCard(for: session))
             }
         }
         .sheet(isPresented: $showingModule) {
@@ -848,8 +848,10 @@ struct SdCardView: View {
                         ? String(format: ", %.1f KiB/s, ", p.bytesPerSecond / 1024) + "\(Int(p.secondsLeft.rounded())) s left" : ""))
                     .font(.caption.monospaced()).lineLimit(1)
             } else if let r = card.run {
-                Text("Last download: \(r.done.count) of \(r.files.count) file(s) done, \(r.verified.count) verified and not yet deleted")
+                Text("Last download: \(r.done.count) of \(r.files.count) file(s) done, \(r.verified.count) verified and not yet deleted"
+                    + (r.consensys ? "; \(r.companionsLeft) companion file(s) (events/, audio/) left on the card" : ""))
                     .font(.caption)
+                ForEach(r.unlisted, id: \.self) { Text($0).font(.caption).foregroundStyle(.red).lineLimit(2) }
             }
             if let problem { Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2) }
             HStack {
@@ -867,7 +869,9 @@ struct SdCardView: View {
                 + "about 10 to 30 KB/s. With the Consensys backup layout the files go under <date and time>/<MAC>/, which "
                 + "Consensys' Import Data From Backup Directory takes. A file downloaded whole, its size the card's, and read "
                 + "by the library as a logged file is verified; only verified files can be deleted, and folders left empty "
-                + "go with them.")
+                + "go with them. Where the device has the event markers or records audio, each data file's event file, WAV "
+                + "and fingerprint file (events/, audio/) come with it without the layout, each read by the library to be "
+                + "verified; with it, they stay on the card, which Consensys' importer needs.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -995,11 +999,15 @@ struct NamesView: View {
 
 /// The event markers and audio recording (bindings/CAPTURE.md): whether the firmware has each, as
 /// the probes at READY found; the event markers turned on and off, and each record listed as it
-/// arrives, the newest first; the event channel's status and the audio recorder's status read.
+/// arrives, the newest first; the event channel's status and the audio recorder's status read; the
+/// list saved as CSV; an event file, a WAV or a fingerprint file opened from this host.
 struct EventsView: View {
+    @ObservedObject var model: CaptureModel
     @ObservedObject var card: EventsCard
     @Environment(\.dismiss) private var dismiss
     @SwiftUI.State private var problem: String?
+    @SwiftUI.State private var picking = false
+    @SwiftUI.State private var saved: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1026,16 +1034,30 @@ struct EventsView: View {
                 if let status = card.eventStatus { Text("Event status: \(status)").font(.caption).lineLimit(3) }
                 if let status = card.audioStatus { Text("Audio status: \(status)").font(.caption).lineLimit(3) }
                 if let problem, problem != card.streamResult?.message, problem != card.eventStatus,
-                   problem != card.audioStatus
+                   problem != card.audioStatus, problem != card.opened?.lines.first
                 {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
             }
             HStack {
-                Text("\(card.markers.records.count) record(s) listed, the newest first; \(card.markers.lost) lost on the link")
+                Text(card.markers.file.map { "The event file \($0): \(card.markers.all.count) record(s), the newest first" }
+                    ?? "\(card.markers.records.count) record(s) listed, the newest first; \(card.markers.lost) lost on the link")
                     .font(.caption)
                 Spacer()
+                Button("Open a file...") { picking = true }
+                Button("Save as CSV") { save() }.disabled(card.markers.all.isEmpty)
                 Button("Clear") { card.clear() }
+            }
+            if let saved { Text(saved).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if let opened = card.opened {
+                ScrollView {
+                    Text(opened.lines.joined(separator: "\n"))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(opened.refused ? Color.red : Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 120)
             }
             List {
                 ForEach(card.markers.records.indices, id: \.self) { i in
@@ -1059,13 +1081,30 @@ struct EventsView: View {
                 + "card; the app asks once, at READY, whether the firmware has each. With the event markers on, the "
                 + "device sends every record on this connection, in any state, until they are turned off or the link "
                 + "drops: the inputs' state first. Each is listed with its sequence number, its time on the device's "
-                + "clock in seconds, and what it is; a gap in the sequence numbers is records the link lost. The "
-                + "settings are in Configure. Every command here needs the device READY, and its probe to have "
-                + "said yes.")
+                + "clock in seconds, and what it is; a gap in the sequence numbers is records the link lost. While the "
+                + "device streams, each edge and each loss of edges is drawn on the plot at its time. The settings are "
+                + "in Configure. Every command here needs the device READY, and its probe to have said yes. Save as CSV "
+                + "writes every record since Clear into the recordings' folder. Open a file reads an event file (no "
+                + "extension: its records replace the list until a record arrives live), a WAV (.WAV) or a fingerprint "
+                + "file (.AFP), copied off the card or downloaded with its session.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .frame(minWidth: 640, minHeight: 520)
+        .frame(minWidth: 640, minHeight: 560)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
+            switch result {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    problem = card.open(name: url.lastPathComponent, data: try Data(contentsOf: url))
+                } catch {
+                    problem = "\(url.lastPathComponent) could not be read: \(error.localizedDescription)"
+                }
+            case .failure(let error):
+                problem = error.localizedDescription
+            }
+        }
         .task {
             while !Task.isCancelled {
                 await card.refresh()
@@ -1077,6 +1116,15 @@ struct EventsView: View {
     /// Whether the event markers' commands can be made now, and the audio status read.
     private var events: Bool { !card.busy && card.ready && card.eventChannel == true }
     private var audio: Bool { !card.busy && card.ready && card.audio == true }
+
+    private func save() {
+        do {
+            saved = "Saved to \(try card.saveCsv(folder: model.recordingFolder).path)"
+            problem = nil
+        } catch {
+            problem = "\(error)"
+        }
+    }
 
     private func act(_ body: @escaping () async -> String?) {
         problem = nil

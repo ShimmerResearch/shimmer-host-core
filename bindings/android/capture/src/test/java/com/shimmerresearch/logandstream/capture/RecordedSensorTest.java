@@ -62,6 +62,22 @@ public class RecordedSensorTest {
 		assertEquals("ff2f03000100011a", reply());
 	}
 
+	/**
+	 * The card's files written beside a data file: sd_card_companions right after sd_card_browsed, its
+	 * session's folder under events/ listed (two event files) and under audio/ refused as not found.
+	 */
+	@Test
+	public void theFilesWrittenBesideTheCardsDataFilesAreAnsweredAfterTheBrowsedCard() throws Exception {
+		int browsed = RecordedSensor.CAPTURE_TRACES.indexOf("sd_card_browsed");
+		assertTrue(browsed >= 0);
+		assertEquals("sd_card_companions", RecordedSensor.CAPTURE_TRACES.get(browsed + 1));
+		RecordedSensor s = sensor();
+		s.write(RecordedSensor.unhex("cc0000102f6576656e74732f44656661756c74547269616c5f313739303932373030302f5368696d6d65725f324633312d303030"));
+		assertEquals("ffc10000001a0002000050010000425d0f40033030300050010000425d0f40033030313e", reply());
+		s.write(RecordedSensor.unhex("cc0000102e617564696f2f44656661756c74547269616c5f313739303932373030302f5368696d6d65725f324633312d303030"));
+		assertEquals("FR_NO_PATH (5)", "ffc105000000000000ae", reply());
+	}
+
 	@Test
 	public void theEventMarkersArriveAtThePaceRecordedOnceTurnedOn() throws Exception {
 		RecordedSensor s = sensor();

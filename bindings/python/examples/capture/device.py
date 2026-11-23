@@ -38,7 +38,7 @@ from shimmer_logandstream import (
 )
 
 from configure import RANGE_SETTINGS, keeps_raw_audio
-from events import EventMarkers, asked
+from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
 from links import Target, make_link
 
 TICK_S = 0.02  # how often the protocol's timeouts are checked
@@ -377,6 +377,7 @@ class DeviceSession:
         self.event_stream: Optional[str] = None
         self.event_streaming = False
         self.markers = EventMarkers()
+        self.plot_markers = PlotMarkers()  # the records drawn on the plot: edges and edges lost, while it streams
         self.event_status: Optional[str] = None
         self.audio_status: Optional[str] = None
         self.firmware_checks: Optional[int] = None  # the bytes the firmware's checks last changed of an edit
@@ -407,6 +408,10 @@ class DeviceSession:
 
         self._protocol: Optional[LogAndStreamProtocol] = None
         self._index: dict[str, int] = {}
+        self._ticks_index: Optional[int] = None  # the raw Timestamp's, the device's clock in a sample
+        # The latest sample of this stream, for placing a record on the plot: where it is on the plot's
+        # time axis (this host's ms) and its raw Timestamp. None before the stream's first sample.
+        self._last_sample: Optional[tuple[float, int]] = None
         self._writes: Optional[asyncio.Queue] = None
         self._tasks: list[asyncio.Task] = []
         self._settled: Optional[asyncio.Event] = None
@@ -514,6 +519,7 @@ class DeviceSession:
             return self._run
         self._stream_rate = self.sampling_rate
         self.stats.reset(self._stream_rate)
+        self._last_sample = None
         self._record_on_stream = record_to
         self._run += 1
         self.log(f"start streaming at {self._stream_rate:g} Hz")
@@ -649,6 +655,14 @@ class DeviceSession:
     def clear_markers(self) -> None:
         self.markers.clear()
 
+    def plot_marker(self, r, text: str) -> None:
+        """Draws a record on the plot (bindings/CAPTURE.md, "On the plot"): an edge or edges lost,
+        while the device streams, placed by its distance from the latest sample. One that comes
+        before the stream's first sample, or while it does not stream, is only listed."""
+        if drawn(r.kind) and self.streaming and self._last_sample is not None:
+            sample_ms, timestamp = self._last_sample
+            self.plot_markers.add(PlotMarker(placed_at(r.ticks, timestamp, sample_ms / 1000) * 1000, text, r.channel))
+
     def start_logging(self) -> None:
         """Tells the device to log to its SD card (its clock set first, unless it logs already),
         then reads the status, which alone says whether it logs: it does only if it can."""
@@ -696,6 +710,17 @@ class DeviceSession:
         """Where a file from the card goes for Consensys to import it, ``<import_stamp>/<MAC>/<card_path>``
         (the library's ``sd_backup_path``); empty once the session has ended."""
         return self._protocol.sd_backup_path(card_path, import_stamp) if self._protocol is not None else ""
+
+    def sd_companion_path(self, data_path: str, kind: int, extension: Optional[int] = None) -> Optional[str]:
+        """Where the firmware writes a kind of file beside a path under data/ (the library's
+        ``sd_companion_path``): a folder's folder, or a file's file; None once the session has
+        ended, and for a path not under data/."""
+        return self._protocol.sd_companion_path(data_path, kind, extension) if self._protocol is not None else None
+
+    def sd_data_path_for_companion(self, path: str) -> Optional[str]:
+        """The data file a file written beside one goes with (the library's
+        ``sd_data_path_for_companion``); None for any other path, or once the session has closed."""
+        return self._protocol.sd_data_path_for_companion(path) if self._protocol is not None else None
 
     def start_factory_test(self, suite: int) -> None:
         """Runs the firmware's factory self-test with one of its suites (FACTORY_SUITES). The device
@@ -900,7 +925,8 @@ class DeviceSession:
             self._event_stream_result(e)
         elif t is EventType.EVENT_RECORD:
             r = e.event_record
-            self.markers.add(r.seq, r.ticks, e.message)
+            self.markers.add(r.seq, r.ticks, e.message, r.kind, r.flags, r.channel, r.state, r.dropped)
+            self.plot_marker(r, e.message)
             self.log(f"event marker {r.seq}: {e.message}")
         elif t is EventType.EVENT_CHANNEL_STATUS:
             self.event_status = e.message
@@ -924,6 +950,7 @@ class DeviceSession:
         self.channels = p.channels
         self.sampling_rate = p.sampling_rate
         self._index = {c.name: i for i, c in enumerate(self.channels) if c.format is Format.CALIBRATED}
+        self._ticks_index = recording_columns(self.channels)[0]
         identity = p.device_identity
         self.platform = "Shimmer3R" if identity is not None and identity.hardware_version == 10 else "Shimmer3"
         self.mac_address = p.mac_address
@@ -1029,7 +1056,10 @@ class DeviceSession:
             if time.monotonic() - self._csv_flushed >= 1:  # on disk as it records, a second at a time
                 self._csv_file.flush()
                 self._csv_flushed = time.monotonic()
-        self.new_samples.append((v[i["System_Timestamp_Plot"]] if "System_Timestamp_Plot" in i else arrival, v))
+        at = v[i["System_Timestamp_Plot"]] if "System_Timestamp_Plot" in i else arrival
+        if self._ticks_index is not None and not math.isnan(v[self._ticks_index]):
+            self._last_sample = (at, int(v[self._ticks_index]))
+        self.new_samples.append((at, v))
 
     @staticmethod
     def _data_rate_figures(r) -> str:

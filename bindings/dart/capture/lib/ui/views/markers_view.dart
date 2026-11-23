@@ -1,10 +1,13 @@
 // The event markers and audio view (bindings/CAPTURE.md): whether the firmware has the event
 // markers and records audio, as the probes at READY answered; the markers turned on and off, and
-// listed as they arrive, the newest first; and the event channel's status and the audio recorder's
-// read. Their settings are in the configuration editor.
+// listed as they arrive, the newest first; the list saved as CSV; an event file, a WAV or a
+// fingerprint file opened from this host and what the library read of it shown; and the event
+// channel's status and the audio recorder's read. Their settings are in the configuration editor.
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../kit/capture_model.dart';
@@ -12,17 +15,50 @@ import '../../kit/device.dart';
 import '../../kit/figures.dart';
 import '../../kit/markers.dart';
 
-class MarkersView extends StatelessWidget {
+class MarkersView extends StatefulWidget {
   const MarkersView(this.model, this.device, {super.key});
   final CaptureModel model;
   final Device device;
 
   @override
+  State<MarkersView> createState() => _MarkersViewState();
+}
+
+class _MarkersViewState extends State<MarkersView> {
+  /// The file last opened: what the library read of it, or its refusal.
+  OpenedFile? opened;
+
+  /// Where the list was last saved, or why it was not.
+  String? saved;
+
+  /// Opens a file from this host: an event file (no extension), a WAV or a fingerprint file.
+  Future<void> _open() async {
+    final XFile? file = await openFile();
+    if (file == null) return;
+    final List<int> bytes = await File(file.path).readAsBytes();
+    final OpenedFile result = widget.device.openFile(file.name, bytes);
+    if (mounted) setState(() => opened = result);
+  }
+
+  /// Saves the list as CSV where a recording is saved.
+  void _save() {
+    String text;
+    try {
+      text = 'Saved to ${widget.device.saveMarkersCsv(widget.model.folder).path}';
+    } catch (e) {
+      text = '$e';
+    }
+    setState(() => saved = text);
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: model,
+    listenable: widget.model,
     builder: (context, _) {
       final ThemeData theme = Theme.of(context);
-      final Device d = device;
+      final Device d = widget.device;
+      final OpenedFile? file = opened;
+      final String? savedTo = saved;
       final DeviceFigures f = d.figures();
       final bool idle = f.ready && f.busy == null;
       // From READY, and each only where its probe said yes.
@@ -61,11 +97,25 @@ class MarkersView extends StatelessWidget {
                 child: const Text('Markers off'),
               ),
               OutlinedButton(onPressed: d.clearMarkers, child: const Text('Clear')),
+              OutlinedButton(
+                onPressed: markers.all.isEmpty ? null : _save,
+                child: const Text('Save as CSV'),
+              ),
+              OutlinedButton(onPressed: () => unawaited(_open()), child: const Text('Open a file...')),
               Text(f.eventStreaming ? 'On: the device sends each record' : 'Off'),
             ],
           ),
           const SizedBox(height: 6),
           if (stream != null) Text(stream, style: theme.textTheme.bodySmall),
+          if (savedTo != null) Text(savedTo, style: theme.textTheme.bodySmall),
+          if (file != null)
+            SelectableText(
+              file.lines.join('\n'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'monospace',
+                color: file.refused ? theme.colorScheme.error : null,
+              ),
+            ),
           Text(markers.summary, style: theme.textTheme.bodySmall),
           const SizedBox(height: 4),
           for (final Marker m in markers.records)
@@ -101,7 +151,10 @@ class MarkersView extends StatelessWidget {
           Text(
             'The markers and both status reads are from READY, each only where the firmware has it. Once on, the '
             'device sends every button and TTL record on this connection, in any state, until they are turned off '
-            'or the link drops.',
+            'or the link drops; while it streams, each edge and each loss of edges is drawn on the plot at its time. '
+            'Save as CSV writes every record since Clear where recordings go. Open a file reads an event file (no '
+            'extension: its records replace the list until a record arrives live), a WAV (.WAV) or a fingerprint '
+            'file (.AFP), copied off the card or downloaded with its session.',
             style: theme.textTheme.bodySmall,
           ),
         ],

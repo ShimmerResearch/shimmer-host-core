@@ -19,7 +19,9 @@ The package has three entry points, so that an app carries only what its platfor
 - `@shimmerresearch/logandstream/capture`: what Shimmer Capture computes and writes, apart from how
   it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
   data-rate test's steady rate, the factory test's verdict, the clock-drift fit, the SD download's
-  check. The web's Capture page uses it, and React Native's is to.
+  check and the files written beside a data file that go with it, and the event markers and audio
+  view (the list, the markers on the plot, the CSV, the files opened). The web's Capture page and
+  React Native's use it.
 - `@shimmerresearch/logandstream/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
@@ -97,10 +99,10 @@ Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each
 with the calibration in force and the defaults.
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sdFreeSpace`,
 `sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow),
-`sdFileInfo`, `sdDelete` (inside `data/`) and `sdDownload` from an offset (TRANSFERRING, each
-verified run of bytes an SD_DATA, then the SD_RESULT; `sdAbort` stops it), each ending with one
-SD_RESULT (`sd`: complete, the status, the figures, the entries); `sdBackupPath` is where a file goes
-for Consensys to import it.
+`sdFileInfo`, `sdDelete` (inside `data/`, or `events/` and `audio/` where the firmware writes them)
+and `sdDownload` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA, then the
+SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`sd`: complete, the status, the
+figures, the entries); `sdBackupPath` is where a file goes for Consensys to import it.
 The device's names (Shimmer3R LogAndStream v1.01.009 or later, Shimmer3 v1.01.004 or later) are read
 (`readNames`) and written and read back (`writeNames`, `restoreStockNames`), each ending with one
 NAMES_RESULT, the record then `names`; `setRebootOnDisconnect` has the device take them when the
@@ -187,7 +189,13 @@ through a paired Shimmer's serial port (Web Serial), and anything shaped like on
 for one, works as well. A link that does not open fails `start()`, saying why. A link that drops,
 or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. `TraceSensor` is a `Link` that
 answers from conformance traces, a real device's side of a recorded session, for a page or a
-test with no hardware (`test/session.test.ts`).
+test with no hardware (`test/session.test.ts`). Given Verisense session traces it answers as a
+Verisense (`verisense` is then true): start it with `verisense_session_host_view` from
+`conformance/library-traces/`, which holds what a host asks on connecting, then the bootstrap, the
+calibration read and the stream (`test/traceSensor.test.ts`). Its test hooks (`bindings/HOST.md`)
+are `RecordedSensorHooks`: `holdReplies(match)`, `failNext(match, reply)` and `drop(reason)`. Pass
+one to each sensor a page makes (`new TraceSensor(traces, { hooks })`) to keep them across its
+reconnects.
 
 **The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
 `session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update

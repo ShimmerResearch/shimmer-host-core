@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -22,7 +23,63 @@ import com.shimmerresearch.logandstream.SdEntry;
  */
 final class CaptureCheck {
 
+	/** The session the recorded card has with the files written beside its data files, downloaded with the layout off. */
+	static final String COMPANIONS_SESSION = "data/Trial_00/Shimmer_2F31-000";
+
+	/**
+	 * The files on the card in the order the download takes them with Consensys' layout off: each
+	 * data file, then its event file, its WAV and its fingerprint file.
+	 */
+	static final List<String> COMPANIONS_DOWNLOADED = Collections.unmodifiableList(Arrays.asList(
+			"data/Trial_00/Shimmer_2F31-000/000", "events/Trial_00/Shimmer_2F31-000/000",
+			"audio/Trial_00/Shimmer_2F31-000/000.WAV", "audio/Trial_00/Shimmer_2F31-000/000.AFP",
+			"data/Trial_00/Shimmer_2F31-000/001", "events/Trial_00/Shimmer_2F31-000/001",
+			"audio/Trial_00/Shimmer_2F31-000/001.WAV", "audio/Trial_00/Shimmer_2F31-000/001.AFP"));
+
 	private CaptureCheck() {
+	}
+
+	/**
+	 * With Consensys' layout off, from data: down to {@link #COMPANIONS_SESSION}, both its files
+	 * ticked and downloaded with those written beside them (eight, each verified, at its path on the
+	 * card), the eight deleted and the session's folders under data/, events/ and audio/, and the
+	 * trial's under data/; then the layout on again.
+	 */
+	private static void sdCardCompanions(SdCard card, File into, Step step) {
+		card.consensys = false;
+		try {
+			String problem = card.openFolder(SdCard.parent(COMPANIONS_SESSION));
+			if (problem == null) {
+				problem = card.openFolder(COMPANIONS_SESSION);
+			}
+			List<String> entries = new ArrayList<String>();
+			for (SdEntry e : card.entries()) {
+				entries.add(e.name);
+				card.selected.add(SdCard.child(COMPANIONS_SESSION, e.name));
+			}
+			step.check("SD card, Consensys backup layout off: down to " + COMPANIONS_SESSION + (problem == null ? "" : ": " + problem)
+					+ ", " + entries, problem == null && entries.equals(Arrays.asList("000", "001")));
+			String downloaded = card.download(into);
+			SdCard.Run run = card.run;
+			List<String> taken = new ArrayList<String>();
+			boolean whole = run != null;
+			for (SdCard.SdFile f : run == null ? new ArrayList<SdCard.SdFile>() : run.files) {
+				taken.add(f.path);
+				whole &= new File(into, f.path).length() == f.size;
+			}
+			step.check("SD card: downloaded with the files written beside them, " + taken.size() + " at their paths on the card, "
+					+ (run == null ? 0 : run.verified.size()) + " verified" + (downloaded == null ? "" : ": " + downloaded),
+					downloaded == null && whole && taken.equals(COMPANIONS_DOWNLOADED) && run.verified.equals(COMPANIONS_DOWNLOADED));
+			String deleted = card.deleteVerified();
+			List<String> left = new ArrayList<String>();
+			for (SdEntry e : card.entries()) {
+				left.add(e.name);
+			}
+			step.check("SD card: the eight deleted, and their folders under data/, events/ and audio/" + (deleted == null ? "" : ": " + deleted),
+					deleted == null && card.at.equals("data") && left.size() == 17 && !left.contains("Trial_00"));
+		} finally {
+			card.consensys = true;
+		}
 	}
 
 	/**
@@ -33,7 +90,11 @@ final class CaptureCheck {
 	 * write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
 	 * and write it, read the calibrations and write one, start and stop logging and update the SD
 	 * configuration file, read the names, write, preview and restore them and arm the reboot on
-	 * disconnect, read the SD card, go down to a session, download its files and delete them, run the
+	 * disconnect, read the SD card, go down to a session, download its files (the view saying it left
+	 * the session's 2 event files on the card) and delete them, turn Consensys' layout off, go down
+	 * to another session, download its files with their event files, WAVs and fingerprint files
+	 * (eight, each verified, at its path on the card), delete the eight and the folders under data/,
+	 * events/ and audio/, and turn the layout on again, run the
 	 * data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
 	 * module's version, the MAC and the clock, set the clock, toggle the red LED twice, measure the
 	 * clock drift and save it, update the Bluetooth module (the recorded sensor only), disconnect,
@@ -284,9 +345,11 @@ final class CaptureCheck {
 				File p = new File(into, stamp + "/e747aa7d2f31/" + session + "/" + n);
 				sizes.add(p.exists() ? p.length() : 0);
 			}
-			step.check("SD card: downloaded under <stamp>/<MAC>/, " + (run == null ? 0 : run.verified.size()) + " verified"
+			step.check("SD card: downloaded under <stamp>/<MAC>/, " + (run == null ? 0 : run.verified.size()) + " verified, "
+					+ (run == null ? 0 : run.companionsLeft) + " file(s) written beside them left on the card"
 					+ (downloaded == null ? "" : ": " + downloaded),
-					downloaded == null && run != null && run.verified.size() == 2 && sizes.equals(Arrays.asList(3000L, 2500L)));
+					downloaded == null && run != null && run.verified.size() == 2 && run.companionsLeft == 2
+							&& sizes.equals(Arrays.asList(3000L, 2500L)));
 			String deleted = card.deleteVerified();
 			List<String> left = new ArrayList<String>();
 			for (SdEntry e : card.entries()) {
@@ -294,6 +357,7 @@ final class CaptureCheck {
 			}
 			step.check("SD card: the verified deleted, and their folders" + (deleted == null ? "" : ": " + deleted),
 					deleted == null && card.at.equals("data") && left.size() == 18 && !left.contains("DefaultTrial_1790927000"));
+			sdCardCompanions(card, into, step);
 		}
 
 		boolean tested = device.dataRateTest(5);

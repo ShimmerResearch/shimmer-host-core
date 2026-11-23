@@ -367,7 +367,8 @@ export class ShimmerSession {
     return this.sdCall(() => this.protocol.sdFileInfo(path), STEP_MS, `the SD file ${path}`);
   }
 
-  /** Deletes a file or an empty directory inside data/ (`LogAndStreamProtocol.sdDelete`). */
+  /** Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware that
+   * writes them (`LogAndStreamProtocol.sdDelete`). */
   sdDelete(path: string): Promise<SdResult> {
     return this.sdCall(() => this.protocol.sdDelete(path), STEP_MS, `the SD delete of ${path}`);
   }

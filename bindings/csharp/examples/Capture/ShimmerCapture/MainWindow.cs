@@ -185,7 +185,7 @@ namespace ShimmerCapture
             var header = Ui.Column(4, _title, _subtitle, Ui.Row(_connect,
                 Command("Configure...", ReadyOrStreaming, d => Open(new ConfigureWindow(d))),
                 Command("Calibration...", ReadyOrStreaming, d => Open(new CalibrationWindow(d))),
-                Command("Event markers and audio...", ReadyOrStreaming, d => Open(new MarkersWindow(d))),
+                Command("Event markers and audio...", ReadyOrStreaming, d => Open(new MarkersWindow(_m, d))),
                 Command("SD card...", f => f.Ready, d => Open(new SdCardWindow(_m, d))),
                 Command("Names...", f => f.Ready, d => Open(new NamesWindow(d))),
                 Command("Module...", f => f.Ready || f.UpdatingModule, d => Open(new ModuleWindow(d)))), _details);
@@ -452,6 +452,7 @@ namespace ShimmerCapture
             var d = _m.Selected;
             _plot.WindowSeconds = Ui.Chosen<double>(_plotWindow);
             _plot.Panels = d == null ? Array.Empty<PanelData>() : d.PlotData(_plot.WindowSeconds, Ui.Chosen<bool>(_plotValues));
+            _plot.Markers = d == null ? Array.Empty<PlotMarker>() : d.PlotMarkers(_plot.WindowSeconds);
             _plot.Empty = d == null ? "Choose a connected device." : "Start a stream to plot it.";
             _plot.InvalidateVisual();
         }

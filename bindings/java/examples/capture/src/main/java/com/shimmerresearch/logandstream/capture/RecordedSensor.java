@@ -50,7 +50,7 @@ final class RecordedSensor implements Link {
 			"if820_shimmer3r_v1_01_022", "shimmer3r_session", "status_read_on_demand_while_ready", "config_sampling_rate_written", "data_rate_test",
 			"factory_test_leds", "factory_test_chips_pass", "factory_test_everything_fail", "clock_read_and_set",
 			"bt_version_read", "red_led_toggled", "logging_started", "logging_stopped", "sd_log_config_updated",
-			"calibration_written", "sd_card_browsed", "names_view"));
+			"calibration_written", "sd_card_browsed", "sd_card_companions", "names_view"));
 
 	/** The trace bindings/CAPTURE.md has the recorded sensor on USB answer from. */
 	static final List<String> USB_TRACES = Collections.singletonList("dock_capture_view");

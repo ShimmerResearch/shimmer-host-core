@@ -61,11 +61,19 @@ import {
   factoryVerdict,
   importStamp,
   localMinute,
+  markerLabels,
   plainLabel,
   probeMarkersAndAudio,
+  rawTimestampAt,
   recordingColumns,
   recordingName,
   sdChild,
+  sdCompanionKindsOf,
+  sdCompanionUnverified,
+  sdDeletableRoots,
+  sdDeleteVerified,
+  sdDownloadPlan,
+  sdListCompanions,
   sdParent,
   sdUnverified,
   steadyKibPerS,
@@ -109,6 +117,10 @@ const MOCK_TRACES = [
   "calibration_written",
   // The SD card view: down to a session, its two files downloaded, then deleted with their folders.
   "sd_card_browsed",
+  // The files written beside them: the session's event files left on the card with the backup
+  // layout on; then another session downloaded with its event files, WAVs and fingerprint files
+  // with it off, and all deleted with their folders.
+  "sd_card_companions",
   // The names: read, the Acme names written and read back, the reboot armed, the stock restored.
   "names_view",
   // The factory test, one suite each; the LED states (3) are answered by the first, the LEDs'.
@@ -171,7 +183,7 @@ const log = createLog($("log"), {
   toast: showToast,
 });
 const gate = createGate();
-const plot = createStreamPlot($("plots"), { windowSec: Number($("selWindow").value) });
+const plot = createStreamPlot($("plots"), { windowSec: Number($("selWindow").value), markerLabels });
 initTabs();
 initThemeToggle($("themeBtn"));
 
@@ -212,6 +224,7 @@ let firmwareChecks = null;
 /** The event markers and audio view of the sensor connected: what the probes said, the markers and
  * the two statuses. */
 let markers = new MarkersView();
+plot.setMarkers(markers.plot.list);
 /** The list shows every record that has arrived. */
 let markersDrawn = true;
 
@@ -248,10 +261,14 @@ const SENSOR_NAMES = {
 const kindOf = (c) => (c.format === Format.CALIBRATED ? "cal" : "raw");
 
 /** The stream's figures (the package's StreamFigures), with the plot's view of its channels: one
- * field per column. */
+ * field per column; and where its raw Timestamp is, which places the event markers on the plot. */
 function planStream(channels, rateHz) {
   const fields = channels.map((c) => ({ name: c.name, unit: c.units, kind: kindOf(c), value: NaN }));
-  return Object.assign(new StreamFigures(channels, rateHz, performance.now()), { frame: { fields }, recent: planRecent(channels) });
+  return Object.assign(new StreamFigures(channels, rateHz, performance.now()), {
+    frame: { fields },
+    recent: planRecent(channels),
+    rawAt: rawTimestampAt(channels),
+  });
 }
 
 /** For a test driving the page (the HIL): the last RECENT samples' device timestamp (ms), page
@@ -296,6 +313,8 @@ function render() {
   $("btnUsb").disabled = lib === null || s !== null || busy || !globalThis.navigator?.serial;
   $("btnMockUsb").disabled = lib === null || s !== null || busy;
   $("btnDisconnect").disabled = s === null;
+  // A file is opened by the library, with or without a sensor.
+  $("btnMarkersOpen").disabled = lib === null;
   renderBase();
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
@@ -394,9 +413,12 @@ function showStatus(status) {
 function onEvent(e, s) {
   if (s !== session) return;
   if (markers.onEvent(e, s)) {
-    // A record is drawn with the next tick, a few times a second: a TTL input can send many.
-    if (e.type === EventType.EVENT_RECORD) markersDrawn = false;
-    else {
+    // A record is listed with the next tick, a few times a second: a TTL input can send many. The
+    // plot draws its markers with its next frame.
+    if (e.type === EventType.EVENT_RECORD) {
+      markersDrawn = false;
+      plot.setMarkers(markers.plot.list);
+    } else {
       renderMarkers();
       render(); // the view's controls follow what the probes said
     }
@@ -465,7 +487,11 @@ function onSample(values, s) {
   keepRecent(st.recent, values, now);
   const { fields } = st.frame;
   for (let k = 0; k < fields.length; k++) fields[k].value = values[k];
-  if (st.xAt >= 0) plot.push(st.frame, values[st.xAt] / 1000, { unix: st.xIsUnix });
+  if (st.xAt < 0) return;
+  const x = values[st.xAt] / 1000;
+  plot.push(st.frame, x, { unix: st.xIsUnix });
+  // The latest sample, from which each event record is placed.
+  if (st.rawAt >= 0) markers.plot.sample(values[st.rawAt], x);
 }
 
 function onEnded(reason, s) {
@@ -643,6 +669,7 @@ async function finish() {
   $("namesResult").textContent = "not written";
   $("namesResult").className = "pill";
   markers = new MarkersView();
+  plot.setMarkers(markers.plot.list);
   firmwareChecks = null;
   $("cfgChecks").textContent = "not checked";
   if (recorder) saveRecording("the session ended");
@@ -1124,7 +1151,9 @@ $("btnModuleCancel").addEventListener("click", () => {
  * the folder shown, and the entries ticked there. */
 let sdCard = null;
 /** The last download: the sensor's MAC, where it went (the folder, the import stamp, the layout),
- * each file with its size on the card, those done, those verified. Kept, to resume, until another. */
+ * each file with its size on the card (with the layout off, the files written beside each data
+ * file after it), those done, those verified; how many files written beside them it left on the
+ * card, and the roots a delete may take an emptied folder from. Kept, to resume, until another. */
 let sdRun = null;
 /** The download under way: its progress, for the bar. */
 let sdTransfer = null;
@@ -1202,8 +1231,10 @@ function renderSd() {
       (rate > 0 ? `, ${(rate / 1024).toFixed(1)} KiB/s, ${fmtDuration(left)} left` : "");
   } else {
     const r = sdRun;
+    // With the backup layout on, the files written beside the data files stay on the card.
+    const left = r?.consensys && r.kinds.length ? `; ${r.left} file(s) written beside them left on the card` : "";
     $("sdProgressText").textContent = r
-      ? `last download: ${r.done.size} of ${r.files.length} file(s) done, ${r.verified.size} verified and not yet deleted`
+      ? `last download: ${r.done.size} of ${r.files.length} file(s) done, ${r.verified.size} verified and not yet deleted${left}`
       : "";
   }
 }
@@ -1333,7 +1364,8 @@ async function sdDownloadRun(s) {
       if (handle) bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
       else downloadBlob(target.replaceAll("/", "_"), new Blob([bytes]));
       run.done.add(f.path);
-      const why = sdUnverified(lib, bytes, f.size);
+      // A data file read by SdDataFile; a file written beside one by its kind's parser.
+      const why = f.companion ? sdCompanionUnverified(lib, f.path, bytes, f.size) : sdUnverified(lib, bytes, f.size);
       if (why === null) {
         run.verified.set(f.path, f.size);
         log.log(`${f.path}: verified, ${fmtBytes(f.size)}`);
@@ -1376,10 +1408,33 @@ $("btnSdDownload").addEventListener("click", async () => {
     return;
   }
   await step("collecting the files ticked", async (s) => {
-    const files = await sdFilesSelected(s);
-    if (!files.length) throw new Error("nothing ticked to download");
-    sdRun = { mac: s.macAddress, root, stamp: importStamp(), consensys: $("chkSdConsensys").checked, files, done: new Set(), verified: new Map() };
+    const ticked = await sdFilesSelected(s);
+    if (!ticked.length) throw new Error("nothing ticked to download");
+    // The folders of the files written beside the data files, listed before any is downloaded, with
+    // the layout on or off: each kept as a folder listed is, to delete from.
+    const kinds = sdCompanionKindsOf(lib, s);
+    const listings = await sdListCompanions(s, ticked, kinds, sdCard.folders);
+    for (const l of listings) {
+      if (l.refusal !== null) log.warn(`${l.path}: ${l.refusal}; none of its files go with this download`);
+      if (l.entries) sdCard.folders.set(l.path, [...l.entries]);
+    }
+    const consensys = $("chkSdConsensys").checked;
+    const { files, left } = sdDownloadPlan(lib, s.protocol, ticked, listings, consensys);
+    if (!files.length) throw new Error("with Consensys backup layout, the files written beside a data file stay on the card");
+    sdRun = {
+      mac: s.macAddress,
+      root,
+      stamp: importStamp(),
+      consensys,
+      files,
+      done: new Set(),
+      verified: new Map(),
+      kinds,
+      left,
+      roots: sdDeletableRoots(lib, kinds),
+    };
     log.log(`downloading ${files.length} file(s), ${fmtBytes(files.reduce((n, f) => n + f.size, 0))}`);
+    if (consensys && kinds.length) log.log(`${left} file(s) written beside them left on the card: Consensys imports the data alone`);
   });
   if (sdRun?.files.length && sdRun.done.size === 0) await sdDownloadStep("downloading from the SD card");
 });
@@ -1396,37 +1451,13 @@ $("btnSdDelete").addEventListener("click", () => {
   if (!run?.verified.size) return;
   if (!globalThis.confirm(`Delete the ${run.verified.size} verified file(s) from the sensor's card? They are in the folder you chose.`)) return;
   void step("deleting from the SD card", async (s) => {
-    const emptied = new Set();
-    for (const path of [...run.verified.keys()]) {
-      const r = await s.sdDelete(path);
-      if (!r.complete) {
-        log.warn(r.message);
-        continue;
-      }
-      log.log(r.message);
-      run.verified.delete(path);
-      const dir = sdParent(path);
-      const left = (sdCard.folders.get(dir) ?? []).filter((e) => sdChild(dir, e.name) !== path);
-      if (sdCard.folders.has(dir)) sdCard.folders.set(dir, left);
-      emptied.add(dir);
-    }
-    // Folders left empty, deepest first, inside data/ only (the firmware deletes nothing else); a
-    // folder not listed here is left alone, and one not empty the card refuses.
-    const deepestFirst = (a, b) => b.split("/").length - a.split("/").length;
-    for (let dirs = [...emptied].sort(deepestFirst); dirs.length; dirs = dirs.sort(deepestFirst)) {
-      const dir = dirs.shift();
-      if (!dir.startsWith("data/") || sdCard.folders.get(dir)?.length !== 0) continue;
-      const r = await s.sdDelete(dir);
-      if (!r.complete) {
-        log.warn(r.message);
-        continue;
-      }
-      log.log(r.message);
-      sdCard.folders.delete(dir);
-      const parent = sdParent(dir);
-      if (sdCard.folders.has(parent)) sdCard.folders.set(parent, sdCard.folders.get(parent).filter((e) => sdChild(parent, e.name) !== dir));
-      if (!dirs.includes(parent)) dirs.push(parent);
-    }
+    // The files in the order they were downloaded, then the folders they leave empty, deepest first,
+    // inside data/ and the roots of the files written beside them (the firmware deletes nothing
+    // else); a folder not listed here is left alone, and one not empty the card refuses.
+    const deleted = await sdDeleteVerified(s, [...run.verified.keys()], sdCard.folders, run.roots, (r) =>
+      r.complete ? log.log(r.message) : log.warn(r.message),
+    );
+    for (const path of deleted) run.verified.delete(path);
     while (sdCard.at !== "/" && !sdCard.folders.has(sdCard.at)) sdCard.at = sdParent(sdCard.at);
     sdCard.selected.clear();
     renderSd();
@@ -1523,7 +1554,8 @@ $("btnNamesReboot").addEventListener("click", () =>
 // Event markers and audio recording (bindings/CAPTURE.md)
 // ---------------------------------------------------------------------------
 
-/** What the probes said, the markers' result and list, and the two statuses. */
+/** What the probes said, the markers' result and list (live, or an event file's), the file opened
+ * last, and the two statuses. */
 function renderMarkers() {
   const s = session;
   const v = markers;
@@ -1537,9 +1569,15 @@ function renderMarkers() {
   $("eventStatus").textContent = v.eventStatus ?? "not read";
   $("audioStatus").textContent = v.audioStatus ?? "not read";
   const list = v.markers.list;
-  $("markersCount").textContent = list.length ? `${list.length} record(s), the newest first` : "no records";
+  const from = v.markers.file ? ` from the file ${v.markers.file.name}` : "";
+  $("markersCount").textContent = list.length ? `${list.length} record(s)${from}, the newest first` : "no records";
   $("markersLost").textContent = `${v.markers.lost} lost on the link`;
   $("btnMarkersClear").disabled = list.length === 0;
+  $("btnMarkersCsv").disabled = v.markers.records.length === 0;
+  const opened = v.opened;
+  $("markersFile").hidden = opened === null;
+  $("markersFile").replaceChildren(...(opened?.lines ?? []).map((line) => el("div", {}, line)));
+  if (opened?.refusal) $("markersFile").firstChild?.append(": not read");
   $("markersList").replaceChildren(
     ...(list.length
       ? list.map((m) =>
@@ -1571,6 +1609,42 @@ $("btnMarkersOff").addEventListener("click", () => step("turning the event marke
 $("btnMarkersClear").addEventListener("click", () => {
   markers.markers.clear();
   renderMarkers();
+});
+
+/** Opens a file from this computer: an event file, a WAV or a fingerprint file, read whole by the
+ * library; an event file's records in place of the list. */
+function openMarkersFile(name, bytes) {
+  const f = markers.openFile(lib, name, bytes);
+  if (f.refusal !== null) log.warn(`${name} not read: ${f.refusal}`);
+  else log.log(`opened ${name}: ${f.kind === "event file" ? `an event file, ${f.records.length - 1} record(s)` : `a ${f.kind}`}`);
+  renderMarkers();
+  return f;
+}
+
+$("btnMarkersOpen").addEventListener("click", () => $("markersFileInput").click());
+$("markersFileInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file && lib) openMarkersFile(file.name, new Uint8Array(await file.arrayBuffer()));
+});
+
+/** Save as CSV: every record since the list was cleared, where a recording is saved (a file picked,
+ * where the browser has the File System Access API, otherwise a download). */
+$("btnMarkersCsv").addEventListener("click", async () => {
+  const { name, text } = markers.markers.csv(Date.now());
+  if (typeof globalThis.showSaveFilePicker === "function") {
+    try {
+      const handle = await globalThis.showSaveFilePicker({ suggestedName: name, types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }] });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+    } catch (e) {
+      if (e?.name === "AbortError") log.log("the event markers were not saved: no file chosen");
+      else log.error(`the event markers were not saved: ${e instanceof Error ? e.message : e}`);
+      return;
+    }
+  } else downloadBlob(name, new Blob([text], { type: "text/csv" }));
+  log.log(`saved ${markers.markers.records.length} event record(s) to ${name}`);
 });
 $("btnEventStatus").addEventListener("click", () =>
   step("reading the event status", (s) => readMarkersStatus("eventStatus", () => s.readEventChannelStatus())),
@@ -1910,7 +1984,12 @@ $("btnCalWrite").addEventListener("click", () =>
 
 $("selWindow").addEventListener("change", (e) => plot.setWindow(Number(e.target.value)));
 $("selKind").addEventListener("change", (e) => plot.setKind(e.target.value));
-$("btnClearPlots").addEventListener("click", () => plot.clear({ keepOrigin: true }));
+// Clear empties the event markers with the samples.
+$("btnClearPlots").addEventListener("click", () => {
+  plot.clear({ keepOrigin: true });
+  markers.plot.clear();
+  plot.setMarkers(markers.plot.list);
+});
 
 // For a test driving the page (a headless browser, the HIL): what the page shows, as values.
 globalThis.capture = {
@@ -2000,8 +2079,9 @@ globalThis.capture = {
     return firmwareChecks;
   },
   /** The event markers and audio view: what each probe said (true, false, or null, not asked yet),
-   * whether the markers are on and the last result, the records listed (the newest first) and those
-   * the link lost, and the two statuses as last read. */
+   * whether the markers are on and the last result, the records listed (the newest first), where
+   * they are from and how many Save as CSV writes, those the link lost, the markers on the plot, the
+   * file opened last (its lines, or why it was not read), and the two statuses as last read. */
   get markers() {
     const v = markers;
     return {
@@ -2010,10 +2090,20 @@ globalThis.capture = {
       streaming: v.streaming,
       streamResult: v.streamResult,
       list: v.markers.list.map((m) => ({ ...m })),
+      source: v.markers.source,
+      file: v.markers.file?.name ?? null,
+      records: v.markers.records.length,
       lost: v.markers.lost,
+      plotted: v.plot.list.map((m) => ({ ...m })),
+      opened: v.opened ? { name: v.opened.name, kind: v.opened.kind, refusal: v.opened.refusal, lines: [...v.opened.lines] } : null,
       eventStatus: v.eventStatus,
       audioStatus: v.audioStatus,
     };
+  },
+  /** A file opened in the event markers and audio view, as if picked: no file dialog can be
+   * answered here. */
+  openMarkersFile(bytes, name) {
+    return openMarkersFile(name, Uint8Array.from(bytes)).refusal;
   },
   /** The calibration shown: its sensor, range, whether it is the sensor's own, and the inputs. */
   get calibration() {
@@ -2040,7 +2130,8 @@ globalThis.capture = {
     };
   },
   /** The SD card as read: its free and total KiB, the folder shown and its entries, the ticked; and
-   * the last download's files, those done and those verified. */
+   * the last download's files (with the files written beside each data file, where they go with
+   * it), those done and those verified, and how many written beside them it left on the card. */
   get sd() {
     const c = sdCard;
     return {
@@ -2049,7 +2140,16 @@ globalThis.capture = {
       entries: c ? (c.folders.get(c.at) ?? []).map((e) => e.name) : [],
       selected: c ? [...c.selected] : [],
       downloading: sdTransfer !== null,
-      run: sdRun ? { stamp: sdRun.stamp, files: sdRun.files.map((f) => f.path), done: [...sdRun.done], verified: [...sdRun.verified.keys()] } : null,
+      run: sdRun
+        ? {
+            stamp: sdRun.stamp,
+            consensys: sdRun.consensys,
+            files: sdRun.files.map((f) => f.path),
+            done: [...sdRun.done],
+            verified: [...sdRun.verified.keys()],
+            left: sdRun.left,
+          }
+        : null,
     };
   },
   /** The clock drift's samples and fitted slope (a fraction; NaN under 3 samples). */

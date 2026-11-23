@@ -1,6 +1,6 @@
 // The SD card view (bindings/CAPTURE.md): a Shimmer3R's card over Bluetooth, its folders, a
-// download of the files ticked (Consensys' backup layout, progress, abort, resume), and the
-// verified deleted.
+// download of the files ticked (Consensys' backup layout, progress, abort, resume) with the files
+// written beside each data file, and the verified deleted.
 
 import 'dart:async';
 import 'dart:io';
@@ -129,7 +129,11 @@ class _SdCardViewState extends State<SdCardView> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Consensys backup layout'),
-              subtitle: const Text('<stamp>/<MAC>/<path on the card>, for "Import Data From Backup Directory"'),
+              subtitle: const Text(
+                '<stamp>/<MAC>/<path on the card>, for "Import Data From Backup Directory"; the event files, WAVs '
+                'and fingerprint files stay on the card. Off, they come with each data file, at their paths on '
+                'the card.',
+              ),
               value: c.consensys,
               onChanged: c.busy ? null : (v) => setState(() => c.consensys = v),
             ),
@@ -194,6 +198,13 @@ class _SdCardViewState extends State<SdCardView> {
               'Into ${run.consensys ? '${run.folder.path}/${run.stamp}' : run.folder.path}',
               style: theme.textTheme.bodySmall,
             ),
+            if (run.consensys)
+              Text(
+                '${run.companionsLeft} companion file(s) (events/, audio/) left on the card',
+                style: theme.textTheme.bodySmall,
+              ),
+            for (final why in run.unlisted)
+              Text(why, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
             for (final file in run.files)
               Text(
                 '${file.path}: ${!run.done.contains(file.path)

@@ -56,7 +56,8 @@ own.
   `status_read_on_demand_while_ready`, `config_sampling_rate_written`, `data_rate_test`,
   `factory_test_leds`, `factory_test_chips_pass`, `factory_test_everything_fail`,
   `clock_read_and_set`, `bt_version_read`, `red_led_toggled`, `logging_started`, `logging_stopped`,
-  `sd_log_config_updated`, `calibration_written`, `sd_card_browsed` and `names_view`, the first
+  `sd_log_config_updated`, `calibration_written`, `sd_card_browsed`, `sd_card_companions` and
+  `names_view`, the first
   that recorded a write answering it, and a write made more than once answered as that trace
   answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.026, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
@@ -249,17 +250,60 @@ on USB.
 - **Verified:** a file downloaded whole, its size the size the card listed, and read by the library's
   `SdDataFile` from the folder it went to without an error and with at least one record. Each file
   says whether it was, and why not.
-- **Delete verified from the card**, after a confirmation: `sd_delete` of each verified file, then of
-  each folder that leaves empty, deepest first, inside `data/` only (the firmware deletes nothing
-  else), as far as what was listed shows it empty; the card refuses a folder that is not. The view
-  goes up to the nearest folder still there. A result that is not complete is shown, and the rest
-  carries on.
+- **The files written beside a data file** (above, `events/` and `audio/`) go with their session
+  where the device has them: an event file where it said it has the event channel, a WAV and a
+  fingerprint file where it said it records audio (the probes, in the event markers and audio
+  view; not asked, none). Pairing them is the library's (`sd_companion_path`).
+  - **Listed first,** with the layout on or off: once the ticked entries are walked, and before
+    any file is downloaded, the folder of each session a file under `data/` is taken from is
+    listed under each kind's root the device has (`sd_companion_path` of the session's folder),
+    as a folder is, 16 at a time, and as a folder is, not again where the view already holds it
+    (Read the card lists afresh): the sessions in the order their first files come, and for each,
+    `events/` then `audio/`, the library's order of kinds. A listing the card refuses as not found
+    (FR_NO_FILE or FR_NO_PATH, statuses 4 and 5) means that session has none of that kind, and is
+    not a failure; any other refusal is shown, and that session has none of that kind in this
+    download.
+  - **With Consensys backup layout off,** each file under `data/` that a download takes brings its
+    companions: for each kind the device has, in the library's order of kinds and extensions (the
+    event file; the WAV, then the fingerprint file), the file `sd_companion_path` names, where its
+    session's listing has it. Each data file is downloaded, then its companions, each to its path
+    on the card; the progress counts them among the files and the bytes. A companion is verified
+    as a data file is, but read by the library's parser for its kind (the WAV by its header, with
+    its length) instead of `SdDataFile`.
+  - **A companion ticked itself** (a file under `events/` or `audio/` that `sd_data_path_for_companion`
+    knows) goes as one: with the layout off, at its path on the card, verified by its kind's
+    parser; with the layout on, it stays on the card, and a download of nothing else says so. No
+    file is taken twice: one ticked and also its data file's companion is downloaded, and deleted,
+    once.
+  - **With Consensys backup layout on,** they stay on the card: Consensys' importer reads the first
+    folder under a device folder as data, whatever it is called. The view says how many it left:
+    the companions those listings have of the data files it took.
+- **Delete verified from the card**, after a confirmation: `sd_delete` of each verified file, in the
+  order they were downloaded, then of each folder that leaves empty, deepest first, inside `data/`
+  and, where the device has them, `events/` and `audio/` (the firmware deletes nothing else), as
+  far as what was listed shows it empty; at one depth, in the order their files were downloaded,
+  a folder under `data/` before its companions' under `events/` and `audio/`. A download lists no
+  trial's folder under `events/` or `audio/`, so unless the view listed it, it stays. The card
+  refuses a folder that is not empty. The view goes up to the nearest folder still there. A result that is not complete is
+  shown, and the rest carries on.
 
 **The recorded sensor** answers this view from `sd_card_browsed`, which holds what each app does with
 it, in this order: read the card; open `data` (its 19 folders in two listings), its
 `DefaultTrial_1790927000`, and that trial's `Shimmer_2F31-000`; tick both files there (`000` and
 `001`, two real logged files) and download them; delete them, then the session's folder and the
 trial's. The app lists nothing twice in that order, so that each listing is answered as recorded.
+
+The files written beside them it answers from `sd_card_companions`, after `sd_card_browsed` in its
+list: the same card with the `events/` and `audio/` trees the firmware writes, on a device that
+has said yes to both probes (the event markers and audio view, which the app runs first). In the
+download above, with Consensys backup layout on, before the two files: the session's folder
+listed under `events/` (its two event files) and under `audio/` (not found: none); the view says
+it left 2. Then, with the layout off, from `data`: open `Trial_00` and its `Shimmer_2F31-000`; tick
+both files there (`000` and `001`) and download them: the session's folders under `events/` and
+`audio/` listed first, then each data file followed by its event file, its WAV and its fingerprint
+file, eight files, each verified; delete the eight in that order, then the session's folder under
+`data/`, `events/` and `audio/`, and the trial's under `data/`. The card's root is still listed as
+`sd_card_browsed` recorded it, without `events` and `audio`.
 
 ## The names
 
@@ -327,9 +371,52 @@ level as a channel in the data. Over Bluetooth only: the dock protocol has none 
   (`read_audio_status`): each shown in the library's words (the event's text). From READY, each
   only where its probe said yes; the library refuses them otherwise, saying why.
 
-Not yet, in any app: the records marked on the plot; the list saved as CSV; an event file, a WAV
-header or a fingerprint file opened from disk (the library reads all three); and the `events/` and
-`audio/` files listed and downloaded with their session in the SD card view.
+- **On the plot.** While the chosen device streams, each button or TTL edge (a record of type 1)
+  and each loss of edges (type 4) is drawn on every panel as a dashed vertical line at its time,
+  with the library's words for it beside the line ("Button pressed"), in a colour for its input:
+  the button, the TTL input, or none. The inputs' state (type 2) and heartbeats (type 3) are listed
+  but not drawn. A record is placed by its distance from the latest sample the device sent: the low
+  24 bits of the record's ticks less that sample's raw `Timestamp`, taken as a signed 24-bit
+  difference (from -8388608 to 8388607 ticks), at 32768 ticks a second, added to where that
+  sample is on the plot's time axis. The records and the packets' timestamps are the one clock, so
+  this holds on whatever axis the plot has, and for a record that arrives after packets sampled
+  later than its edge. A record that comes before the stream's first sample, or while the device
+  is not streaming, is listed and not drawn. At most 500 are kept, in their order on the time
+  axis, the earliest dropped first; Clear empties them with the samples. A label that would sit on
+  the one before it (closer than 40 pixels, or the platform's nearest measure; one exactly 40 away
+  is drawn) is left out; its line is drawn.
+- **Save as CSV** writes every record in the list since it was last cleared, the oldest first, not
+  just the 200 shown, as shimmer-capture-web writes it:
+  - **named** `events_<source>_<time>.csv`: the source `live` or `file` (below), and the time it
+    was saved in UTC, as `yyyy-mm-ddThh-mm-ss-mmmZ` (ISO 8601 with `:` and `.` as `-`);
+  - **a row of names:** `source,seq,type,event,channel,button,ttl,flags,ticks,unix_ms,time_utc,dropped`;
+  - **a row per record:** the source; the sequence number; the type (1 to 4); the library's words
+    for it; the channel (0 the button, 1 the TTL input, empty for none); the button held, 1 or 0;
+    the TTL input high, 1 or 0; the flags as `0x` and two lower-case hex digits; the ticks, a whole
+    number; the record's time in milliseconds since the Unix epoch, `(ticks + offset) / 32.768`
+    with three decimals, the offset the event file's `rtc_offset_ticks` and 0 for a live record;
+    that time in UTC as ISO 8601 with milliseconds, any fraction of a millisecond cut, not rounded
+    (`2026-11-16T09:30:00.125Z`); and the edges
+    dropped;
+  - **cells** as the recording's, and **lines** ending CRLF.
+
+  It is offered where the list holds a record, and is saved where a recording is.
+- **Open a file** from this host, one copied off the card or downloaded with its session (below),
+  each read by the library whole:
+  - **an event file** (`events/<trial>/<session>/<NNN>`, no extension), by `event_file_parse`.
+    Its records replace the list, which then says it shows a file and which; a live record arriving
+    after that clears the list and starts it afresh;
+  - **a WAV** (`.WAV`), by `audio_wav_header_parse` with the file's length;
+  - **a fingerprint file** (`.AFP`), by `audio_fingerprint_file_parse`.
+
+  Which it is goes by the name's extension, in any case: `.WAV`, `.AFP`, and anything else an event
+  file. What the library read is shown: the file's name, then each field of its first record (the
+  header) as the library names it, `key: value`, a number as the recording writes one and text as
+  it is; for a fingerprint file, then the count of its CHUNK records and of its LANDMARK records,
+  as `CHUNK records: 2` and `LANDMARK records: 3`.
+  A file the library does not read shows its name, then the refusal as the library words it, and
+  the list is unchanged. Nothing plays the
+  audio or draws the landmarks, and a file's records are not drawn on the plot.
 
 **The recorded sensor** answers this view from `events_and_audio_view`, which holds what each app
 does with it, in this order: the two probes, both answered yes; the configuration taken afresh,
@@ -485,6 +572,9 @@ a row per sample, the times in milliseconds since the Unix epoch, the fit counte
 
 **The SD card's files** go where the SD card view says (above), each as the card holds it.
 
+**The event markers' list** is saved as CSV as the event markers and audio view says (above), where
+a recording is saved.
+
 **The event log** lists what each device reported (errors, discards, battery, status, results) and
 what the app did, with the time and the device's name. It can be filtered to errors, or warnings
 and errors, and saved. **Copy summary** puts the devices' figures, the platform and the library's
@@ -502,8 +592,14 @@ the sampling rate, edit the configuration (a sensor turned on, the gyro's range 
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
 update the SD configuration file, read the names, type the Acme names (each previewed with the
 recorded unit's `2F31`) and write them, arm the reboot on disconnect, restore the stock names, read
-the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files (verified, under `<stamp>/e747aa7d2f31/`), delete them and their folders, run the data-rate test, run the
-factory test's chips suite and save its report,
+the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files
+(verified, under `<stamp>/e747aa7d2f31/`; the view saying it left the session's 2 event files on
+the card, and it has no audio), delete them and their folders, turn Consensys backup layout off,
+open `data/Trial_00/Shimmer_2F31-000`, download both its files with their event files, WAVs and
+fingerprint files (eight, in that order, each verified, at its path on the card), delete the eight,
+the session's folders under `data/`, `events/` and `audio/`, and the trial's under `data/`, and
+turn the layout on again, run the data-rate test, run the factory test's chips suite and save its
+report,
 read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
 twice, measure the clock drift over 3 samples and save it, update the Bluetooth module with an image
 of 1300 bytes (taken in 512-byte writes; the session ends as the module restarts) and connect again,
@@ -526,9 +622,27 @@ library's refusal, on a device without them), the factory test (which
 writes a file to its SD card), setting the clock, the red LED, and the module's update, which is
 never run on a unit from the check.
 
+Each app's tests also hold its event markers to these cases, so that every app draws and saves
+the same:
+
+| A record's ticks | The latest sample's raw `Timestamp` | Where it is drawn, that sample at 12.5 s |
+|---|---|---|
+| 1000000 | 967232 | 13.5 s |
+| 83616 | 100000 | 12.0 s |
+| 16777472 (the timestamp wrapped since) | 16776960 | 12.515625 s |
+| 16776960 (before the wrap) | 256 | 12.484375 s |
+| 1250999896491 (0x0123456789AB) | 6782174 | 12.600006103515625 s |
+| 8388608 (half the 24 bits away) | 0 | -243.5 s |
+
+| A record | `unix_ms` | `time_utc` |
+|---|---|---|
+| live, ticks 58812707639296 | `1794821400125.000` | `2026-11-16T09:30:00.125Z` |
+| live, ticks 58812707639297 | `1794821400125.031` | `2026-11-16T09:30:00.125Z` |
+| from a file whose `rtc_offset_ticks` is -117964800, ticks 58812707639296 | `1794817800125.000` | `2026-11-16T08:30:00.125Z` |
+
 ## Toward retiring shimmer-capture-web
 
-shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`, on shimmer-web-sdk) is the web app in use
+shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`) is the web app in use
 today. These apps are to replace it, so that it can be retired and one implementation of the protocol
 serves every platform. In the browser it is the TypeScript app that replaces it; the others do what
 this spec says, as for everything else. What it does that these apps do not do yet, in the order it
@@ -544,7 +658,7 @@ is to come, and whether the library does it yet:
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
 | Done | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Yes: the dock protocol, C ABI 17; the USB link in the TypeScript and Python apps |
-| In hand | **Event markers and audio recording** (LogAndStream_Shimmer3R v1.01.026): the button and TTL settings, the microphone's and the sound level's; the markers live; the two statuses; the audio flags | Yes: C ABI 22. Not yet in the apps: the markers on the plot and as CSV, the event and audio files opened or downloaded with their session |
+| Done | **Event markers and audio recording** (LogAndStream_Shimmer3R v1.01.026): the button and TTL settings, the microphone's and the sound level's; the markers live, on the plot and as CSV; the two statuses; the audio flags; the event and audio files opened from disk, and downloaded with their session | Yes: C ABI 22 |
 | Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service |
 
 Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
