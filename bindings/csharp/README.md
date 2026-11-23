@@ -5,7 +5,7 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 23), by
+(`include/shimmer_logandstream.h`, ABI 24), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -112,6 +112,14 @@ C ABI 22 adds the event channel and audio recording:
   its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
   `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
   read the library does not send fails with the library's reason.
+
+C ABI 24 adds the SR number, the board's identity, programmed as Consensys's factory build does:
+`LogAndStreamProtocol.WriteExpansionBoard(boardId, revision, specialRevision)` over Bluetooth (a
+`CommandResult` with command 0x64, complete only if the board reads back as written) and
+`DockProtocol.WriteExpansionBoard` over the dock (the `WriteExpansionBoardId` request's result,
+`MalformedReply` where the page reads back otherwise), each refusing an ID of 0 or 255 unsent; and
+`SrBoard.ListFor(hardwareVersion)`, the boards to offer, "ECG/EMG/Resp (SR47)", a Shimmer3R's five
+or the Shimmer3's sensor boards.
 
 C ABI 23 adds a Verisense session's operations, the button mode in two parts, and a host's Verisense
 utilities:

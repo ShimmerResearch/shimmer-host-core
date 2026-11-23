@@ -16,10 +16,10 @@ clock set time, board identity and bootloader entry, and a Shimmer3 before LogAn
 configured by its setting commands (C ABI 21), and the event channel and audio recording, the
 firmware's checks on a configuration, and the event, WAV and fingerprint files written beside a
 data file (C ABI 22, `FileRecords`), and a Verisense session's operations, the button mode in two
-parts and a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), and the recorded sensor
-(C ABI 25, `RecordedSensor`). It also has the link and session `bindings/HOST.md` defines: `Link`,
-`TraceSensor` (a link to the recorded sensor) and `ShimmerSession`, whose commands return futures.
-Beside it:
+parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR number (C ABI 24,
+`srBoards`) and the recorded sensor (C ABI 25, `RecordedSensor`). It also has the link and session
+`bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor) and
+`ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |
 |---|---|
@@ -236,6 +236,11 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   firmware version's. A refusal throws `Refused` with the library's reason;
 - the recorded sensor (C ABI 25), `RecordedSensor` and its links, `TraceSensor` (The session,
   above). Text that is not a trace throws `InvalidArgument`.
+
+- the SR number, the board's identity (C ABI 24): `LogAndStreamProtocol.writeExpansionBoard` and
+  `DockProtocol.writeExpansionBoard` program it as Consensys's factory build does, the whole page
+  written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
+  boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.

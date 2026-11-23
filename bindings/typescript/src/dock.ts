@@ -1,7 +1,7 @@
 /** The dock protocol (C ABI 17), from the shimmer-logandstream library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, check, type Core, type Handle } from "./core.ts";
+import { DEVICE_ITEMS, boardValues, check, type Core, type Handle } from "./core.ts";
 import {
   EventType,
   batteryFrom,
@@ -145,6 +145,18 @@ export class DockProtocol {
    * and a Shimmer3R before LogAndStream v1.00.027, are not sent it: BAD_COMMAND at once. */
   enterBootloader(seconds: number, ...t: Times): Output {
     return this.call((d, m, w) => this.core.dockEnterBootloader(d, seconds, m, w), t);
+  }
+
+  /** Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
+   * (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0, written and
+   * read back as `writeExpansionBoardId` does, its result that request's. A page that reads back
+   * other than written ends MALFORMED_REPLY; an ID of 0 or 255 is not sent, BAD_ARGUMENT at once.
+   * Throws for a value that is not a byte. */
+  writeExpansionBoard(boardId: number, revision: number, specialRevision: number, ...t: Times): Output {
+    return this.call(
+      (d, m, w) => this.core.dockWriteExpansionBoard(d, ...boardValues(boardId, revision, specialRevision), m, w),
+      t,
+    );
   }
 
   // --- Queries -------------------------------------------------------------------------------

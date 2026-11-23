@@ -682,4 +682,6 @@ its firmware update, its calibration blob and its factory test report (`Verisens
 commands: the link's checksum mode and its failed frames (`set_crc_mode`, `crc_failures`), the
 calibration dump applied again (`update_calibration_dump`), memory read and written by address, the
 dock's clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream
-v0.5.4 configured by its settings' own commands (`configure`).
+v0.5.4 configured by its settings' own commands (`configure`); and C ABI 24's SR number, the board's
+identity programmed over Bluetooth or the dock (`write_expansion_board`, `dock_write_expansion_board`)
+from the boards a host offers (`sr_board_*`).

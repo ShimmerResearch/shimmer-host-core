@@ -263,6 +263,12 @@ _SIGNATURES = {
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    # The SR number (ABI 24)
+    "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),
+    "shimmer_logandstream_sr_board_id": (c_int32, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_name": (c_char_p, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_label": (c_char_p, [c_uint32, c_uint32]),
     "shimmer_logandstream_read_configuration_memory": (c_int32, [_PROTOCOL, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_write_configuration_memory": (
         c_int32,
@@ -644,6 +650,7 @@ _SIGNATURES = {
         [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
     ),
     "shimmer_logandstream_dock_enter_bootloader": (c_int32, [_DOCK, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_write_expansion_board": (c_int32, [_DOCK, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_state": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
     "shimmer_logandstream_dock_mac_address": (c_char_p, [_DOCK]),

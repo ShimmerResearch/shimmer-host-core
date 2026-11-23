@@ -17,6 +17,23 @@ final _finalizer = NativeFinalizer(
 /// `applyFirmwareRules`). Not exported.
 Pointer<ShimmerLogAndStream> protocolHandle(LogAndStreamProtocol protocol) => protocol._handle;
 
+/// The boards to offer when a host programs a sensor's SR number (C ABI 24), in SR order: for a
+/// Shimmer3R (hardware version 10) its five fourth-generation boards (SR31, SR38, SR47, SR48, SR49);
+/// for any other, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards, never a dock or
+/// the Span.
+List<SrBoard> srBoards(int hardwareVersion) {
+  checkAbi();
+  final hardware = hardwareVersion & 0xFFFFFFFF;
+  return List.generate(
+    shimmer_logandstream_sr_board_count(hardware),
+    (i) => SrBoard(
+      shimmer_logandstream_sr_board_id(hardware, i),
+      string(shimmer_logandstream_sr_board_name(hardware, i)) ?? '',
+      string(shimmer_logandstream_sr_board_label(hardware, i)) ?? '',
+    ),
+  );
+}
+
 /// The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
 /// device model behind it: the shimmer-logandstream library every platform uses, here through its
 /// C ABI.
@@ -258,6 +275,22 @@ final class LogAndStreamProtocol implements Finalizable {
   /// Writes the bytes to the expansion board's EEPROM at host [offset], in chunks of 128
   /// (SET_DAUGHTER_CARD_MEM), each acknowledged before the next: one COMMAND_RESULT, not complete
   /// if a chunk was refused. Nothing is read back.
+  /// Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's factory
+  /// build does: the whole 16-byte identity page, `[boardId, revision, specialRevision, 0xFF x 13]`
+  /// (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID (0x64),
+  /// then read back and taken into the device. One COMMAND_RESULT (0x64), complete only if the board
+  /// read back is the one written; an ID of 0 or 255 ends with one at once, not complete, and nothing
+  /// is sent. The device keeps what it decided from its old board at boot until it restarts. Throws
+  /// [InvalidArgument] for a value that is not a byte; [srBoards] lists the boards to offer.
+  Output writeExpansionBoard(int boardId, int revision, int specialRevision, {int? monotonicMs, int? wallMs}) {
+    checkBoardValues(boardId, revision, specialRevision);
+    return _call(
+      monotonicMs,
+      wallMs,
+      (p, m, w) => shimmer_logandstream_write_expansion_board(p, boardId, revision, specialRevision, m, w),
+    );
+  }
+
   Output writeExpansionBoardMemory(int offset, List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,

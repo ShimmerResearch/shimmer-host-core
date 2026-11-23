@@ -120,10 +120,12 @@ from .protocol import (
     SdEntry,
     SdResult,
     SlotAccess,
+    SrBoard,
     State,
     library_version,
     monotonic_ms,
     sd_companion_kinds,
+    sr_boards,
     wall_ms,
 )
 from .dock import DockProtocol
@@ -256,6 +258,7 @@ __all__ = [
     "SettingOption",
     "SlotAccess",
     "SmartDockProtocol",
+    "SrBoard",
     "State",
     "TestResult",
     "TraceSensor",
@@ -294,6 +297,7 @@ __all__ = [
     "VerisenseWrite",
     "audio_mode_records_speech",
     "button_logging_options",
+    "sr_boards",
     "can_record_presses_with",
     "join_button_mode",
     "library_version",

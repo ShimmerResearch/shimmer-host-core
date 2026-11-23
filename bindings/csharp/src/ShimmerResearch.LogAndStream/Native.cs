@@ -442,6 +442,8 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        // The SR number (ABI 24)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_expansion_board_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
@@ -776,6 +778,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern double shimmer_logandstream_dock_clock_set_time(DockHandle d);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_id(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_enter_bootloader(DockHandle d, uint seconds, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board(DockHandle d, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_state(DockHandle d);
         [DllImport(Lib)] public static extern long shimmer_logandstream_dock_next_deadline(DockHandle d);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_mac_address(DockHandle d);
@@ -872,6 +875,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_button_logging_option_count();
         [DllImport(Lib)] public static extern int shimmer_logandstream_button_logging_option_value(uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_button_logging_option_label(uint i);
+        // The boards a host offers for the SR number (ABI 24): -1 and null out of range
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sr_board_count(uint hardware);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sr_board_id(uint hardware, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sr_board_name(uint hardware, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sr_board_label(uint hardware, uint i);
 
         // A Verisense host's utilities (ABI 23), each text valid until the handle's next utility call
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_pairing_pin(VerisenseMessagesHandle m, byte[] uniqueId);

@@ -121,6 +121,15 @@ export interface Core {
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 24: the SR number, each value a byte. */
+  writeExpansionBoard(
+    p: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
   readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
   writeConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   readExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
@@ -271,6 +280,12 @@ export interface Core {
   buttonLoggingOptionCount(): number;
   buttonLoggingOptionValue(i: number): number;
   buttonLoggingOptionLabel(i: number): string | null;
+  /** ABI 24: the boards a host offers for the SR number, for a hardware version (10 a Shimmer3R,
+   * any other the Shimmer3's): -1 and null out of range. */
+  srBoardCount(hardware: number): number;
+  srBoardId(hardware: number, i: number): number;
+  srBoardName(hardware: number, i: number): string | null;
+  srBoardLabel(hardware: number, i: number): string | null;
 
   verisenseNew(): Handle;
   verisenseFree(m: Handle): void;
@@ -419,6 +434,15 @@ export interface Core {
   dockClockSetTime(d: Handle): number;
   dockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
+  /** ABI 24: the SR number, each value a byte. */
+  dockWriteExpansionBoard(
+    d: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
   dockState(d: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
   dockNextDeadline(d: Handle): number;
@@ -703,6 +727,17 @@ export interface Core {
   recordedActionBytes(r: Handle): Uint8Array<ArrayBuffer> | null;
   recordedActionText(r: Handle): string | null;
   recordedActionStatus(r: Handle): number;
+}
+
+/** A board's three values for the SR number's writes (C ABI 24); a RangeError for one that is not
+ * a byte, which the C ABI would refuse as an argument. */
+export function boardValues(boardId: number, revision: number, specialRevision: number): [number, number, number] {
+  const values: [number, number, number] = [boardId, revision, specialRevision];
+  const names = ["ID", "revision", "special revision"];
+  values.forEach((v, i) => {
+    if (!Number.isInteger(v) || v < 0 || v > 0xff) throw new RangeError(`an SR board's ${names[i]} is a byte, not ${v}`);
+  });
+  return values;
 }
 
 /** Throws for a negative return code. */

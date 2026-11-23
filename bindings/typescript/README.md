@@ -291,6 +291,14 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 24: the SR number.** The board's identity, programmed as Consensys's factory build does:
+`protocol.writeExpansionBoard(boardId, revision, specialRevision)` writes the whole 16-byte page over
+Bluetooth and reads it back (one "commandResult", command 0x64, complete only if the board reads
+back as written); `dock.writeExpansionBoard(...)` does it over the dock (the WRITE_EXPANSION_BOARD_ID
+request's result, MALFORMED_REPLY where the page reads back otherwise). An ID of 0 or 255 is refused
+unsent, and a value that is not a byte throws a RangeError. `lib.srBoards(hardwareVersion)` lists
+the boards to offer (`SrBoard`: `id`, `name` and `label`, "ECG/EMG/Resp (SR47)").
+
 **C ABI 23: a Verisense session's operations, the button mode in two parts, a host's Verisense
 utilities.** A `VerisenseSession` runs one operation at a time from READY, each ending with an
 "operationResult" event (`operation`, a `VerisenseOperation`; `command`, the `VerisenseDebugCommand`

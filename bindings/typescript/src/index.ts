@@ -179,6 +179,7 @@ export {
   type Battery,
   type ButtonLoggingOption,
   type ButtonModeParts,
+  type SrBoard,
   type Calibration,
   type CalibrationValues,
   type Channel,
