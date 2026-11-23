@@ -642,7 +642,7 @@ the same:
 
 ## Toward retiring shimmer-capture-web
 
-shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`, on shimmer-web-sdk) is the web app in use
+shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`) is the web app in use
 today. These apps are to replace it, so that it can be retired and one implementation of the protocol
 serves every platform. In the browser it is the TypeScript app that replaces it; the others do what
 this spec says, as for everything else. What it does that these apps do not do yet, in the order it

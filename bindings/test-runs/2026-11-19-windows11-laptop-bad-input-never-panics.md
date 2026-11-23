@@ -38,6 +38,15 @@ Outside the repository, a fuzzing harness over the library's public API:
 | The dock | 15.8 s | 1.1 ms |
 | An SD download | 10.1 s | 0.7 ms |
 
+## Again after merging main
+
+Main gained the recorded Verisense and the Verisense session's queries (#123), CI's Avalonia step and Dependabot (#121), and a docs change (#120). With them merged, on 2026-11-23:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 104 suites, 1,695 passed, 0 failed |
+| WebAssembly | `node conformance/run_traces.mjs` | 330 of 330 traces and 9 of 9 Verisense vector files replayed identically |
+
 ## Not run here, and why
 
 | What | Why |

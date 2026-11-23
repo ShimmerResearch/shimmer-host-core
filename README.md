@@ -721,7 +721,9 @@ At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of
 the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 23:
+binding below replay, each at C ABI 23. Five more, of the Verisense session's queries, are in
+`conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
+replays them.
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -962,6 +964,22 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   at every byte, and writes three session traces (`verisense_session_factory_test_report*`) every
   binding replays. Through the C ABI, `verisense_session_run_factory_test_report` and three events,
   the text as it comes, the report whole with its outcome, and the result. Not yet run on a device.
+- **The queries** (`query`, a `Query`; the library only, not yet in the C ABI): a request the
+  device answers at once, from READY, its reply waited for 3 s, the firmware the reference
+  (asm_payload_parse.c, VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, 7.3 and 7.10).
+  - STATUS, the battery as measured once a connection, and STATUS2, measured afresh;
+  - the clock read, and set (ACKed; a time before 1970 not sent);
+  - the BLE link's parameters read, and its optimisation asked for (answered with the link as it
+    still is and what was asked), from firmware v1.04.023, not sent before it or with no firmware
+    known.
+
+  A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
+  apart from the operations, so the C ABI's matches are unchanged: complete when the reply reads as
+  what was asked (`payloads`' `StatusPayload`, `TimePayload` or `BleLinkParameters`), with the
+  reply's payload. `tests/verisense_session_queries.rs` drives them against the firmware's replies
+  and writes five traces into `conformance/library-traces/`, which no binding replays until the C
+  ABI carries the calls. One of them, `verisense_session_host_view`, is what a host does on
+  connecting, for the recorded sensor to answer.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.

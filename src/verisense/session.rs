@@ -55,12 +55,24 @@
 //! These last four are operations: their events are `Output::operations`, apart from `events`,
 //! and each ends with one `OperationEvent::Result`. They run from READY, one request at a time as
 //! the others do, and leave the state as it was.
+//!
+//! - **The queries** (`query`, a `Query`): a request the device answers at once, a read of its
+//!   state or its clock set. The status (STATUS, its battery measured once a connection, and
+//!   STATUS2, measured afresh), the clock read and set, and the BLE link's parameters read and its
+//!   optimisation asked for (from firmware v1.04.023, refused unsent before it or when the
+//!   firmware is not known). Each is written, then its reply waited for `REQUEST_TIMEOUT_MS`; a
+//!   NACK of its property ends it refused. Its end is one `QueryResult` in `Output::queries`, with
+//!   the reply's payload for `payloads` to read. They run from READY, as the operations do, and
+//!   leave the state as it was. The library has them; the C ABI does not carry them yet.
 
 
 use super::calibration::{self, CalibrationBlob};
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
 use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
-use super::payloads::{payload_crc_error_bank_indexes, ProductionConfig, VALID_CONFIG_BYTE};
+use super::payloads::{
+    payload_crc_error_bank_indexes, BleLinkParameters, ProductionConfig, StatusPayload,
+    TimePayload, VALID_CONFIG_BYTE,
+};
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
 use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
@@ -319,6 +331,84 @@ pub enum OperationEvent {
     },
 }
 
+/// A request the device answers at once (`VerisenseSession::query`): a read of its state, or its
+/// clock set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Query {
+    /// STATUS (`message::read_status`): the battery as the device measured it once this
+    /// connection, repeated on every later read (VERISENSE_COMMUNICATION_PROTOCOL.md 7.2).
+    Status,
+    /// STATUS2 (`message::read_status2`): the same status, the battery measured afresh.
+    Status2,
+    /// The device's clock (`message::read_time`).
+    Time,
+    /// Sets the device's clock (`message::write_time`) to this time, milliseconds since 1970 on
+    /// the clock the host means the device to keep. ACKed; refused unsent before 1970.
+    SetTime(i64),
+    /// The BLE link's parameters (`message::read_ble_link_parameters`), from firmware v1.04.023.
+    BleLinkParameters,
+    /// Asks the device to speed the BLE link up (`message::write_ble_link_optimisation`), from
+    /// firmware v1.04.023: answered with the link's parameters and what was asked for.
+    BleLinkOptimisation,
+}
+
+impl Query {
+    /// Its name, as hosts and traces give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Query::Status => "status",
+            Query::Status2 => "status2",
+            Query::Time => "time",
+            Query::SetTime(_) => "set_time",
+            Query::BleLinkParameters => "ble_link_parameters",
+            Query::BleLinkOptimisation => "ble_link_optimisation",
+        }
+    }
+
+    /// Its request, or why it is not sent: the BLE link's two need the firmware the production
+    /// configuration reports, from v1.04.023.
+    fn request(self, firmware: Option<FirmwareVersion>) -> Result<Vec<u8>, String> {
+        match self {
+            Query::Status => Ok(message::read_status()),
+            Query::Status2 => Ok(message::read_status2()),
+            Query::Time => Ok(message::read_time()),
+            Query::SetTime(time_ms) => message::write_time(time_ms),
+            Query::BleLinkParameters => message::read_ble_link_parameters(firmware),
+            Query::BleLinkOptimisation => message::write_ble_link_optimisation(firmware),
+        }
+    }
+
+    /// The property it asks about, whose NACK refuses it.
+    fn property(self) -> Property {
+        match self {
+            Query::Status => Property::Status,
+            Query::Status2 => Property::Status2,
+            Query::Time | Query::SetTime(_) => Property::Time,
+            Query::BleLinkParameters | Query::BleLinkOptimisation => Property::FwDebug,
+        }
+    }
+
+    /// The header of the message that answers it: a response of its property, or for the clock
+    /// set, its ACK.
+    fn reply(self) -> u8 {
+        match self {
+            Query::SetTime(_) => header(Command::Ack, Property::Time),
+            q => header(Command::Response, q.property()),
+        }
+    }
+}
+
+/// A query's end (`Output::queries`): complete on its reply, with the reply's payload as the
+/// device sent it, for `payloads` to read (`StatusPayload`, `TimePayload`, `BleLinkParameters`).
+/// The payload is None for the clock set, which the device ACKs, and for a query not answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryResult {
+    pub query: Query,
+    pub complete: bool,
+    pub payload: Option<Vec<u8>>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Output {
     pub writes: Vec<Write>,
@@ -326,6 +416,8 @@ pub struct Output {
     /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
     /// `debug_command`, `run_factory_test_report`).
     pub operations: Vec<OperationEvent>,
+    /// The queries' ends (`query`). The C ABI does not carry them yet.
+    pub queries: Vec<QueryResult>,
 }
 
 /// What a reply is awaited for.
@@ -345,6 +437,7 @@ enum Awaiting {
     /// The LED test, started (true) or stopped.
     PpgLedTest(bool),
     Debug(DebugCommand),
+    Query(Query),
 }
 
 #[derive(Debug, Clone)]
@@ -557,6 +650,15 @@ impl VerisenseSession {
                 let what = if command.is_answered() { "reply" } else { "ACK" };
                 let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
                 operation_result(Operation::Debug(command), false, why, &mut out);
+            }
+            Some(Awaiting::Query(query)) => {
+                let what = if matches!(query, Query::SetTime(_)) {
+                    "ACK"
+                } else {
+                    "reply"
+                };
+                let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
+                query_result(query, false, None, why, &mut out);
             }
             Some(Awaiting::Production) | Some(Awaiting::Operational) => {
                 let what = if self.production.is_none() && !self.production_erased {
@@ -772,6 +874,21 @@ impl VerisenseSession {
         out
     }
 
+    /// Sends a query, from READY: a `QueryResult` in `Output::queries` ends it, complete on its
+    /// reply. Not sent, the result saying why, where its request is refused (the BLE link's two
+    /// before firmware v1.04.023 or with none known, a clock before 1970).
+    pub fn query(&mut self, query: Query, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("query", out);
+        }
+        match query.request(self.firmware()) {
+            Ok(request) => self.ask(request, Awaiting::Query(query), now, &mut out),
+            Err(why) => query_result(query, false, None, format!("not sent: {}", why), &mut out),
+        }
+        out
+    }
+
     // --- Internals ---------------------------------------------------------------------------
 
     fn ask(&mut self, request: Vec<u8>, awaiting: Awaiting, now: u64, out: &mut Output) {
@@ -977,6 +1094,21 @@ impl VerisenseSession {
                 self.deadline = None;
                 let why = format!("the device refused it ({})", command.refused());
                 operation_result(Operation::Debug(command), false, why, out);
+            }
+            Awaiting::Query(query) if m.header == query.reply() => {
+                self.deadline = None;
+                query_answered(query, m.payload, out);
+            }
+            Awaiting::Query(query) if nack && m.property() == Some(query.property()) => {
+                self.deadline = None;
+                let why = match query {
+                    Query::BleLinkParameters | Query::BleLinkOptimisation => {
+                        "the device refused it (firmware without the BLE link's debug reads, or a \
+                         link that is not BLE)"
+                    }
+                    _ => "the device refused it",
+                };
+                query_result(query, false, None, why.into(), out);
             }
             Awaiting::PpgLedTest(start) if nack && m.property() == Some(Property::FwDebug) => {
                 self.deadline = None;
@@ -1196,6 +1328,7 @@ impl VerisenseSession {
             Some(Awaiting::Debug(command)) => {
                 operation_result(Operation::Debug(command), false, why.into(), out)
             }
+            Some(Awaiting::Query(query)) => query_result(query, false, None, why.into(), out),
             _ => {}
         }
     }
@@ -1247,6 +1380,78 @@ fn operation_result(operation: Operation, complete: bool, message: String, out: 
         complete,
         message,
     });
+}
+
+fn query_result(
+    query: Query,
+    complete: bool,
+    payload: Option<Vec<u8>>,
+    message: String,
+    out: &mut Output,
+) {
+    out.queries.push(QueryResult {
+        query,
+        complete,
+        payload,
+        message,
+    });
+}
+
+/// A query's reply: complete when its payload reads as what was asked for, the result saying what
+/// it read; the payload given either way.
+fn query_answered(query: Query, payload: Vec<u8>, out: &mut Output) {
+    let read = match query {
+        Query::SetTime(_) => Ok("the clock set".to_string()),
+        Query::Status | Query::Status2 => StatusPayload::parse(&payload).map(|s| {
+            let when = if query == Query::Status2 {
+                "measured afresh"
+            } else {
+                "as measured this connection"
+            };
+            format!(
+                "the status read: the battery {} mV, {}% ({})",
+                s.battery_level_millivolts, s.battery_percentage, when
+            )
+        }),
+        Query::Time => TimePayload::parse(&payload).map(|t| {
+            format!(
+                "the clock read: {} minutes and {} ticks since 1970",
+                t.minutes, t.ticks
+            )
+        }),
+        Query::BleLinkParameters | Query::BleLinkOptimisation => {
+            BleLinkParameters::parse(&payload).map(|p| ble_link_message(query, &p))
+        }
+    };
+    let payload = (!matches!(query, Query::SetTime(_))).then_some(payload);
+    match read {
+        Ok(message) => query_result(query, true, payload, message, out),
+        Err(why) => {
+            let why = format!("the reply could not be read: {}", why);
+            query_result(query, false, payload, why, out)
+        }
+    }
+}
+
+/// What a BLE link query read: the link, and for the optimisation, what it asked for.
+fn ble_link_message(query: Query, p: &BleLinkParameters) -> String {
+    let asked = if query == Query::BleLinkOptimisation {
+        format!(
+            "the optimisation asked for (result 0x{:02X}); ",
+            p.optimisation_result
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "{}the BLE link: ATT MTU {}, data length {}, interval {} ms, PHY {} and {}",
+        asked,
+        p.att_mtu,
+        p.max_data_length,
+        p.connection_interval_ms(),
+        p.tx_phy,
+        p.rx_phy
+    )
 }
 
 /// The LED test's operation, and what its ACK means.
