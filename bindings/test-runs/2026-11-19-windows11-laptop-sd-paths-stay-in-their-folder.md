@@ -58,6 +58,17 @@ names unflagged), and each app's folder check where its tests run here (Python, 
 and React Native: each always taking the path as inside). Every one of their tests failed, then
 passed again once restored.
 
+## Again after merging main
+
+Main gained the recorded Verisense and the Verisense session's queries (#123), CI's Avalonia step and Dependabot (#121), and a docs change (#120). With them merged, on 2026-11-23:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 103 suites, 1,691 passed, 0 failed |
+| WebAssembly | `node conformance/run_traces.mjs` | 331 of 331 traces and 9 of 9 Verisense vector files replayed identically |
+| TypeScript | typecheck, build, `npm test` | 463 passed |
+| React Native, the package | `npm test` | 40 of 40 |
+
 ## Not run here, and why
 
 | What | Why |
