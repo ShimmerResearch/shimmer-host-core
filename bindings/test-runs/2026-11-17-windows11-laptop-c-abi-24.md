@@ -35,6 +35,19 @@ Each binding's new mapping was broken once on purpose and its replay failed, the
 | C# | `DockProtocol.WriteExpansionBoard`'s ID and revision swapped | `dock_expansion_board_written`, the call on line 25 |
 | TypeScript | `DockProtocol.writeExpansionBoard`'s revision and special revision swapped | `dock_expansion_board_written`, line 25 |
 
+## Again after merging main
+
+Main gained the Capture apps' event markers and files (#117) before this branch was made; since then the recorded Verisense and the Verisense session's queries (#123), CI's Avalonia step and Dependabot (#121), and a docs change (#120). With them merged, on 2026-11-23, with the MSVC toolchain and a clean target directory:
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 104 suites, 1,708 passed, 0 failed |
+| WebAssembly | `node conformance/run_traces.mjs` | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 24) |
+| TypeScript | typecheck, build, `npm test` | 467 passed |
+| React Native, the package | `npm test` | 39 of 39 |
+
+Not re-run after the merge: Java, Android, Python and C#, whose code main did not change.
+
 ## Not run here, and why
 
 | What | Why |
