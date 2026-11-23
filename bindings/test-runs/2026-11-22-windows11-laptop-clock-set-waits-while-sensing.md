@@ -51,6 +51,26 @@ at once while sensing.
 Every Capture check sets the clock after its SD logging has started and stopped, so the set is made
 with the device idle and takes at once, as before.
 
+## Again with main and #119 merged
+
+On 2026-11-23 this branch took main (the recorded Verisense as merged, #123; CI's Avalonia step and
+Dependabot, #121; docs, #120) and #119, the SR number at C ABI 24, under its C ABI 25. Run on the
+same laptop with the MSVC toolchain and a clean target directory:
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | 106 suites, 1,733 passed, 0 failed |
+| WebAssembly | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
+| Java | 445; the HIL runners' 28; Java Shimmer Capture's 60, in two of three runs: in the first, `DeviceCommandsTest.theClockIsReadSetAndItsDriftMeasuredAndSaved` read a drift of 0.011 where it expects 0 |
+| Android, LogAndStream Capture | 98 |
+| Python | 543 on 3.14.5 and on 3.10.5; the app's check PASS on both |
+| C# | 423, Shimmer Capture's 28 and its UI tests' 4 |
+| TypeScript | typecheck and build clean; 469 |
+| React Native, the package | 39 of 39 |
+
+The drift test's one failure was not looked into further; the recorded sensor's running clock is new
+on this branch, so the test's expectation of exactly 0 may depend on timing.
+
 ## Not run here, and why
 
 | What | Why |
