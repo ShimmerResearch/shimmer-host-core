@@ -1,0 +1,117 @@
+# Dependabot version updates cover only the parts of this repository that CI builds and tests, so
+# CI checks each update when it is on. While CI is off, run the jobs an update touches before
+# merging it, as for any PR (AGENTS.md). Dependabot alerts and security updates are on for the whole
+# repository, including the parts left out here.
+#
+# Left out of version updates:
+# - Cargo. The core has no dependencies, deliberately. tools/ble-device-test takes its one dependency
+#   from the public Java driver's repository by git, at the commit its Cargo.lock pins, and moves
+#   with that branch rather than with releases. The Rust toolchain is pinned to the Java
+#   driver's BLE library's (rust-toolchain.toml), so it is not bumped here either.
+# - Python. The package declares lower bounds only (bleak>=0.22 and so on). Newer releases already
+#   satisfy them, and raising them would only narrow what users can install.
+# - Swift. It has path dependencies only.
+# - The React Native package and its example, the Flutter app's Android project, and the C# HIL
+#   runners. CI builds none of them. React Native's packages also have to move together, through
+#   its upgrade process, not one bump at a time.
+#
+# Each ecosystem's minor and patch bumps come in one weekly PR, across all its directories. Majors
+# come one per PR, unless a group below takes them. A dependency joins the first group it matches,
+# so the order of the groups matters.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+
+  - package-ecosystem: npm
+    directory: '/bindings/typescript'
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    ignore:
+      # The binding supports Node 22.18 and later (engines), so its Node types stay on 22.
+      - dependency-name: '@types/node'
+        update-types:
+          - 'version-update:semver-major'
+    groups:
+      npm:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: gradle
+    directories:
+      - '/bindings/java'
+      - '/bindings/android'
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      # The jar and the AAR ship the same JNA, so both bindings take every bump together.
+      jna:
+        patterns:
+          - 'net.java.dev.jna:*'
+      # The Android library and application plugins are one release, so they have to match.
+      android-gradle-plugin:
+        patterns:
+          - 'com.android.*'
+          - 'com.android.tools.build:gradle'
+      gradle:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: nuget
+    directory: '/bindings/csharp'
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    ignore:
+      # These follow the .NET release the library targets (net8.0), not the newest one.
+      - dependency-name: 'System.IO.Ports'
+        update-types:
+          - 'version-update:semver-major'
+      - dependency-name: 'Microsoft.Bcl.AsyncInterfaces'
+        update-types:
+          - 'version-update:semver-major'
+    groups:
+      # Avalonia's packages are released together and have to match, majors included.
+      avalonia:
+        patterns:
+          - 'Avalonia'
+          - 'Avalonia.*'
+      nuget:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: pub
+    directories:
+      - '/bindings/dart'
+      - '/bindings/dart/ble'
+      - '/bindings/dart/capture'
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      pub:
+        update-types:
+          - minor
+          - patch
