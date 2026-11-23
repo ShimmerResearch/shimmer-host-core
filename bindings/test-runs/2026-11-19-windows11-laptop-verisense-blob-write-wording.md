@@ -16,7 +16,7 @@ firmware is not known.
 
 | Suite | Command | Result |
 |---|---|---|
-| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 102 suites, 1,673 passed, 0 failed, `a_calibration_write_needs_firmware_v2_00_006` among them |
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | **Withdrawn.** It reported 102 suites, 1,673 passed, but its target directory had been copied from another checkout with newer timestamps than this branch's sources, so Cargo did not rebuild the library and the run tested the code before this change. The run below, after merging main, rebuilt it |
 
 ## Again after merging main
 
