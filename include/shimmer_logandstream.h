@@ -422,14 +422,16 @@
  *   sd_list_directory: SD_LIST_DIR (0xCC), up to 16 entries from the start'th. Figures: the start,
  *     and 1 if more entries follow (ask again from start plus the entries given). The entries are
  *     read with sd_entry_count, sd_entry_name and sd_entry_values while the SD_RESULT is current:
- *     a directory (1 or 0), its name cut at 64 characters (1 or 0: it cannot be opened by it), its
+ *     a directory (1 or 0), whether it cannot be opened by its name (1 or 0: the card cut it at 64
+ *     characters, or it is a name no file on a host can have, such as `..` or one with a `/`, a `\`
+ *     or a `:`, which no FAT card holds and only a device that is not what it says sends), its
  *     size in bytes, and when it was last written, ms since the Unix epoch (the card's FAT date and
  *     time read as UTC; 0 for none).
  *   sd_file_info: SD_FILE_STAT (0xC2). No figures; complete, its one entry is the file or
  *     directory, named by its path.
  *   sd_delete: SD_DELETE (0xCA), a file or an empty directory inside data/, or inside events/ on
  *     firmware with the event channel and audio/ on firmware that records audio (else 0xF2). No
- *     figures.
+ *     figures. A path that would leave a host's folder (see sd_backup_path) is not sent.
  *   sd_download: SD_FILE_READ (0xC4), the file from offset (0, or the bytes already held, to
  *     resume) to its end, in windows of 128 KiB of 512-byte blocks, each frame with its own CRC.
  *     TRANSFERRING from the call; each verified run of bytes comes as an SD_DATA, in order: event_values is its offset in the file, event_packet its bytes. A block
@@ -439,7 +441,8 @@
  *     USB, 4 filesystem error, 6 denied, 7 not found), complete only at the end of the file; its
  *     figures the end (the offset after the last byte held, where to resume), the windows, the
  *     re-reads and the start offset. Then READY. The first window waits for a command in flight,
- *     as any command does; without its ACK within 5 s the download ends unfinished, READY.
+ *     as any command does; without its ACK within 5 s the download ends unfinished, READY. A path
+ *     that would leave a host's folder (see sd_backup_path) is not sent.
  *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame, or 2 s
  *     without one, ends it. Before its first window is sent, it ends at once. Nothing if none.
  * Unanswered, a one-shot fails the protocol, as any command from READY does; if the link is lost
@@ -447,7 +450,11 @@
  * sd_backup_path says where a downloaded file goes for Consensys to import it ("Import Data From
  * Backup Directory"): <import stamp>/<the device's MAC, 12 lower-case hex digits>/<the card's
  * path>, the stamp the host's local time as yyyy-MM-dd_HH.mm.ss; without a MAC, the session
- * folder's device name (<name>-NNN), else Unknown_Shimmer.
+ * folder's device name (<name>-NNN), else Unknown_Shimmer. NULL for a card path that would leave
+ * the folder a host chose: one of its names empty, `.` or `..`, ending in a dot or a space, holding
+ * a `\`, a `:`, a `*`, a `?`, a `"`, a `<`, a `>`, a `|` or a control character, or a name Windows
+ * keeps for a device (CON, PRN, AUX, NUL, COM0-9, LPT0-9). A host writes no file for it, and
+ * checks besides that the file it writes lies inside its folder.
  *
  * The device's names (ABI 15): the brand record in the expansion board's EEPROM, 80 bytes at host
  * offset 1936, from which the device takes the names it advertises over Bluetooth Classic and BLE
@@ -1342,8 +1349,8 @@ uint32_t shimmer_logandstream_sd_entry_count(ShimmerLogAndStream *protocol);
 const char *shimmer_logandstream_sd_entry_name(ShimmerLogAndStream *protocol, uint32_t i);
 const double *shimmer_logandstream_sd_entry_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                    uint32_t *count);
-/* ABI 14. Where the file at card_path goes for Consensys (see above); NULL for a NULL string.
-   Valid until the next call to this function. */
+/* ABI 14. Where the file at card_path goes for Consensys (see above); NULL for a NULL string, and
+   for a card path that would leave a host's folder. Valid until the next call to this function. */
 const char *shimmer_logandstream_sd_backup_path(ShimmerLogAndStream *protocol,
                                                 const char *card_path, const char *import_stamp);
 /* ABI 15. A name (SHIMMER_NAME_*) of the record last read, as far as it could be read; NULL before

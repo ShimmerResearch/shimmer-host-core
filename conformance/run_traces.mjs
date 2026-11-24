@@ -383,7 +383,8 @@ function replay(name, trace) {
         const path = withText(more[0], (card) =>
           withText(arg, (stamp) => text(x.shimmer_logandstream_sd_backup_path(p, card, stamp))),
         );
-        got.push(`sdbackuppath\t${path}`);
+        // Null for a path that would leave the host's folder: an empty line, as the bindings give it.
+        got.push(`sdbackuppath\t${path ?? ""}`);
       }
       if (op === "calibrations") {
         for (let c = 0; c < x.shimmer_logandstream_calibration_count(p); c++) {
