@@ -8,10 +8,12 @@
 //! `protocol` is the state machine (handshake, commands, timeouts, streaming, the data-rate
 //! test); `sd_data_file` reads the files the firmware logs to its SD card; `framing` splits the
 //! streams into packets; `model` is the device behind them (identity, firmware rules,
-//! configuration, calibration, decoding) for Shimmer3 and Shimmer3R; `event_channel` is their
+//! configuration, calibration, decoding) for Shimmer3 and Shimmer3R; `expansion_board` is their
+//! board identity (the SR number) and the page that programs it; `event_channel` is their
 //! button and TTL records and configuration byte 232; `audio` is a Shimmer3R's audio recording and
 //! configuration byte 233; `if820_update` updates a Shimmer3R's
-//! Bluetooth module over BLE; `verisense` is the Verisense's own protocol and device.
+//! Bluetooth module over BLE; `reconnect` says when to reconnect after a lost link and what to
+//! send once back; `verisense` is the Verisense's own protocol and device.
 //! The Java driver is the reference: the tests require identical results.
 
 pub mod audio;
@@ -21,6 +23,7 @@ pub mod crc;
 pub mod dock;
 pub mod event_channel;
 pub mod exg;
+pub mod expansion_board;
 pub mod factory_test;
 pub mod factory_test_report;
 pub mod ffi;
@@ -29,6 +32,8 @@ pub mod if820_update;
 pub mod model;
 pub mod names;
 pub mod protocol;
+pub mod reconnect;
+pub mod recorded;
 pub mod sd_data_file;
 pub mod sd_session;
 pub mod sd_transfer;

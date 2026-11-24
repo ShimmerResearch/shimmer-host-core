@@ -246,6 +246,20 @@ final class DockProtocol implements Finalizable {
   Output enterBootloader(int seconds, {int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (d, m, w) => shimmer_logandstream_dock_enter_bootloader(d, seconds, m, w));
 
+  /// Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
+  /// (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0, written and
+  /// read back as [writeExpansionBoardId] does, its result that request's. A page that reads back
+  /// other than written ends [DockOutcome.malformedReply]; an ID of 0 or 255 is not sent,
+  /// [DockOutcome.badArgument] at once. Throws [InvalidArgument] for a value that is not a byte.
+  Output writeExpansionBoard(int boardId, int revision, int specialRevision, {int? monotonicMs, int? wallMs}) {
+    checkBoardValues(boardId, revision, specialRevision);
+    return _call(
+      monotonicMs,
+      wallMs,
+      (d, m, w) => shimmer_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w),
+    );
+  }
+
   // Queries
 
   /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.

@@ -99,6 +99,14 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
 
+And C ABI 24's, shared with the Java binding: the SR number, the board's identity, programmed as
+Consensys's factory build does. `LogAndStreamProtocol.writeExpansionBoard(boardId, revision,
+specialRevision)` writes the whole 16-byte page over Bluetooth and reads it back (one
+`COMMAND_RESULT`, command 0x64, complete only if the board reads back as written);
+`DockProtocol.writeExpansionBoard` does it over the dock (`MALFORMED_REPLY` where the page reads
+back otherwise). An ID of 0 or 255 is refused unsent. `SrBoard.listFor(hardwareVersion)` lists the
+boards to offer, "ECG/EMG/Resp (SR47)".
+
 And C ABI 23's, shared with the Java binding:
 
 - **A Verisense session's operations:** from READY, one at a time, `VerisenseSession.readCalibration`,
@@ -127,6 +135,17 @@ And C ABI 23's, shared with the Java binding:
 The instrumented tests replay the operations' traces, the button mode trace and the utilities'
 vectors with the rest.
 
+And C ABI 25's, shared with the Java binding: `RecordedDevice`, the recorded sensor (`HOST.md`), a
+device that answers from conformance traces given as texts, for trying a host with no hardware. It
+is one device across the links a host opens to it (`link()`, a `RecordedDevice.Link`: `open` with a
+`Receiver`, `write`, `close`), and keeps what a replay cannot give: the link's checksum mode, its
+memory read back as written, its clock, its red LED, and the module's version after an update
+(`setVersionAfterUpdate`). Its test hooks are `holdReplies` (a `Hold`: `held`, `release`),
+`failNext`, `push` and `drop`; `Link.moduleUpdate()` is its module update channel, a healthy IF820
+unless `setUpdateOptions` says otherwise. What it answers is the library's; the class keeps time,
+on a thread of its own, and moves bytes. The desktop's `RecordedDeviceTest` reads the traces from
+the checkout, so the instrumented tests leave it out.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,
@@ -139,9 +158,13 @@ the app does.
 - **Devices and links:** a scan lists the Shimmers in range by `HOST.md`'s rule; connect asks for
   MTU 517, notifications, and the connection priority and PHY chosen on screen, which can change
   while connected. **The recorded sensor** is listed first: a Shimmer3R answered from the
-  conformance traces `CAPTURE.md` names (`RecordedSensor`; the app carries the traces as assets),
-  for trying the app with nothing on the desk. Connect on the device already connected only says
-  so.
+  conformance traces `CAPTURE.md` names, for trying the app with nothing on the desk. It is the
+  library's (the binding's `RecordedDevice`, C ABI 25, `HOST.md`); the app's `RecordedSensor` is a
+  connection to it, and the app keeps one device across its connections (it carries the traces as
+  assets). It keeps what a device keeps: a configuration, calibration or names written read back as
+  written, its clock runs from when the handshake set it, its red LED shows in its status, and its
+  link checksum is what the app asked for; the inquiry and the stream stay as recorded. Its module
+  update channel answers as a healthy IF820. Connect on the device already connected only says so.
 - **What each device shows:** every figure of `CAPTURE.md`'s table (the link with its MTU, interval
   and PHY, the state, the rate, Rx /s, samples, missing, reception, PRR, delay now and worst, the
   last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
@@ -223,9 +246,9 @@ On the SD card the check downloads a session in Consensys' layout, the two event
 left and counted, then, the layout off, a session with its eight files (each data file, its event
 file, WAV and fingerprint file), each verified and deleted with their folders.
 
-Without `-PnativeDir`, the JVM's check and `DeviceJvmTest` are skipped, and the app's other unit
-tests (its files, figures, words, the recorded sensor's answers, the event markers' placing on the
-plot and their CSV) run alone.
+Without `-PnativeDir`, the JVM's check, `DeviceJvmTest` and `RecordedSensorTest` (the recorded
+sensor's answers, which are the library's) are skipped, and the app's other unit tests (its files,
+figures, words, the event markers' placing on the plot and their CSV) run alone.
 
 ## On a real Shimmer
 

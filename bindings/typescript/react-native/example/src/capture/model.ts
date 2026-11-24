@@ -68,8 +68,8 @@ export class CaptureModel {
     this.lib = lib;
     this.options = options;
     this.folder = options.folder ?? appFolder;
-    this.recorded = { id: 'recorded', name: 'Shimmer3R (recorded)', transport: 'Recorded', makeLink: () => recordedSensor(options.traces) };
-    this.recordedUsb = { id: 'recorded-usb', name: 'Shimmer3R (recorded, USB)', transport: 'USB', makeLink: () => recordedUsbSensor(options.traces) };
+    this.recorded = { id: 'recorded', name: 'Shimmer3R (recorded)', transport: 'Recorded', makeLink: () => recordedSensor(lib, options.traces) };
+    this.recordedUsb = { id: 'recorded-usb', name: 'Shimmer3R (recorded, USB)', transport: 'USB', makeLink: () => recordedUsbSensor(lib, options.traces) };
     this.say(LogLevel.INFO, `${options.platform ?? 'React Native'}, shimmer-logandstream ${lib.version} (C ABI ${lib.abiVersion})`);
     this.timers = [setInterval(() => this.changed(), 250), setInterval(() => this.endWindows(), 1000)];
   }

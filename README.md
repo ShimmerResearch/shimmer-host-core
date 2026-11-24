@@ -46,6 +46,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
 | `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
 | `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
+| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; not yet in the C ABI) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -302,6 +303,29 @@ v1.00.003, log-and-stream-common's first release, and refused unsent on earlier 
 confirmed to have them. `tests/memory_by_address.rs` holds each command to its bytes. Not yet run on
 a device.
 
+**The SR number** (DEV-1493, C ABI 24; `src/expansion_board.rs`): the board's identity,
+the expansion board's identity page (EEPROM bytes 0-15), whose ID, revision and special revision
+the firmware keys its hardware on, programmed as Consensys's factory build programs it ("Program
+Exp. Board ID"). `expansion_board::id_page` builds the whole page, `[id, revision, special
+revision, 0xFF × 13]`, as the Java driver's `ExpansionBoardDetails.generateExpBrdIdArray` does,
+and refuses an ID of 0 or 255 (the "no board" patterns) or a value outside a byte; an SR number
+the table does not name is taken. `boards_for` gives the boards a host offers, named as Consensys
+lists them ("ECG/EMG/Resp (SR47)"): the five fourth-generation boards for a Shimmer3R, the
+Shimmer3's sensor boards otherwise, never a dock or the Span. From READY, `write_expansion_board`
+writes the page over Bluetooth (SET_DAUGHTER_CARD_ID, `[0x64][16][0][page]`, which the Java driver
+does not name), reads it back (GET_DAUGHTER_CARD_ID) into the model, and ends with one
+COMMAND_RESULT, complete only if the board read back is the one written: the firmware
+acknowledges a write outside the page without making it. A NACK (while logging) ends it unread;
+firmware before LogAndStream v0.3.0, which cannot read the board back, is refused unsent. The
+dock's `write_expansion_board` writes the same page with `write_expansion_board_id`. The device
+keeps what it decided from the old board at boot until it restarts. `tests/expansion_board.rs`
+and `tests/dock.rs` hold each to its bytes. Through C ABI 24, in every binding:
+`write_expansion_board` and `dock_write_expansion_board`, and `sr_board_count`, `sr_board_id`,
+`sr_board_name` and `sr_board_label` for the boards, which need no handle. The page builder stays
+the library's own, since both writes build the page themselves. Four traces carry it to every
+binding (`expansion_board_written`, `expansion_board_not_read_back`,
+`expansion_board_no_board_refused` and `dock_expansion_board_written`). Not yet run on a device.
+
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
@@ -525,7 +549,8 @@ out what the dock cannot do. Through C ABI 21, in every binding (`SHIMMER_DOCK_R
 `_ENTER_BOOTLOADER`, 8 to 10): reading when
 the clock was last set (`read_clock_set_time`, READ RTC_CFG_TIME, then `clock_set_time`), writing
 the expansion board's identity page (`write_expansion_board_id`, WRITE CARD_ID, up to 16 bytes, then
-read back and the board taken into the model), and rebooting a Shimmer3R into its bootloader in a
+read back and the board taken into the model; a read-back that is not the bytes written ends it
+MALFORMED_REPLY, its text saying what was written and what read back), and rebooting a Shimmer3R into its bootloader in a
 number of seconds, or cancelling it (`enter_bootloader`, WRITE ENTER_BOOTLOADER; only a Shimmer3R
 from LogAndStream v1.00.027 has it, and on others it is not sent and ends BAD_CMD, which they would
 answer), each as the Java driver's `readRealWorldClockConfigTime`, `writeDaughterCardId` and
@@ -722,11 +747,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
+At C ABI 24 there are 334 traces (214 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 27 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 23. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 24. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -801,6 +826,24 @@ one to the optional SET_CRC_OFF before it. If the first sending's reply was only
 answers both: the first reply is taken, and the second, arriving where the next command's is
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
+
+**Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; not yet in the C ABI or any
+session). A device out of range or switched off ends the link; a host reconnects by the
+platform's id for the same device (BLE) or by reopening the same serial port (Classic), with no
+picker. The core gives the policy around it:
+- **The schedule:** the first try 1 s after the loss, then 2, 4, 8 and at most 15 s between tries,
+  until cancelled or an optional limit on tries or time runs out.
+- **`Reconnector`:** the tries as a state machine on the host's monotonic clock. Each try has 30 s,
+  because a BLE connect on Windows can stay pending forever. One that overruns is abandoned and the
+  host told to release it. One that connects after being abandoned is to be closed.
+- **`plan_stream_resume`:** what to send once back. The firmware stops the stream on a lost link
+  and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
+  `Sensing/shimmer_sensing.c`). So a stream with a log comes back as a plain stream while the log
+  runs, and as stream and log only when the status says the log ended too. With no status, it never
+  starts a second log.
+
+`tests/reconnect.rs` holds the cases. Still to come, on DEV-1484: the calls in the C ABI and every
+binding, an optional reconnect in each session, and the setting in each Capture app.
 
 ### Verisense
 
@@ -1000,8 +1043,8 @@ state left as it was.
   CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
   has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
   saying the device holds a part-written blob until it is written again or restarts. Refused unsent:
-  a write unless the device reports v2.00.006 or later (before it, a 128-byte chunk overran the
-  firmware's receive buffer and corrupted the blob; firmware not known is refused too); a blob that
+  a write unless the device reports v2.00.006 or later, the first firmware that supports it
+  (firmware not known is refused too); a blob that
   does not read as one; one in a format other than version 2, which the firmware ACKs but drops for
   its defaults at its next start; and one over the firmware's 1280 bytes.
 - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
@@ -1163,7 +1206,8 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    and its replay of the other vectors.
 5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
    `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
-   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run.
+   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run;
+   so is C ABI 25 (the recorded sensor, DEV-1537).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

@@ -45,9 +45,8 @@ final class CaptureCheck {
 	/**
 	 * Over Bluetooth: connect and handshake, read the battery and the status, start, record and check
 	 * the CSV, stop, run the event markers and audio view as the recorded sensor holds it (the probes'
-	 * answers, the three settings written, the markers on, the records listed, both statuses read,
-	 * the markers off; before any other configuration write, since the recorded sensor answers every
-	 * read-back after this one with these settings in), write the sampling rate, edit the
+	 * answers, the three settings written and read back, the markers on, the records listed, both
+	 * statuses read, the markers off), write the sampling rate, edit the
 	 * configuration (a sensor turned on, the gyro's range changed) and write it, read the calibrations
 	 * and write one (the gyro's, its offset changed), start and stop logging and update the SD
 	 * configuration file, read the names, type the Acme names (each previewed), write them, arm the

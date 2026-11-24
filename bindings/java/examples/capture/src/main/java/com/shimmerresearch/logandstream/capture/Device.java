@@ -123,13 +123,21 @@ final class Device {
 		f.usb = usb;
 	}
 
-	/** What the recorded sensor says of itself when it connects: it is not a unit. */
-	static final String RECORDED_NOTE = "this is the recorded sensor, with no hardware: it replays a real Shimmer3R's recorded session, "
-			+ "answers only what was recorded, and keeps nothing written to it";
+	/** What the recorded sensor says of itself when it connects over Bluetooth: it is not a unit. */
+	static final String RECORDED_NOTE = "this is the recorded sensor, with no hardware: it answers from a real Shimmer3R's recorded "
+			+ "session, and keeps what is written to it, but its inquiry and its stream stay as recorded";
 
-	/** What it says after a write: the write was answered, and what it reads back is what was recorded. */
-	static final String RECORDED_WRITE_NOTE = "the recorded sensor keeps no write: it answered, then read back what was recorded, "
-			+ "so the change is not there; write to a unit to see it stay";
+	/** What it says after a write over Bluetooth: the write was kept, and the stream is still the recorded one. */
+	static final String RECORDED_WRITE_NOTE = "the recorded sensor keeps the write, but its inquiry and its stream stay as recorded: "
+			+ "a sensor turned on adds no channel, and the rate stays 51.2 Hz; write to a unit to see the stream change";
+
+	/** What the recorded sensor on USB says of itself when it connects: it keeps no state yet (bindings/CAPTURE.md). */
+	static final String RECORDED_USB_NOTE = "this is the recorded sensor on USB, with no hardware: it replays a real Shimmer3R's recorded "
+			+ "session, answers only what was recorded, and keeps nothing written to it";
+
+	/** What it says after a write on USB: the write was answered, and what it reads back is what was recorded. */
+	static final String RECORDED_USB_WRITE_NOTE = "the recorded sensor on USB keeps no write: it answered, then read back what was "
+			+ "recorded, so the change is not there; write to a unit to see it stay";
 
 	/** Whether this is the recorded sensor (over Bluetooth or on USB) rather than a unit on a port. */
 	boolean recorded() {
@@ -199,7 +207,7 @@ final class Device {
 		}
 		say("connecting over " + link.description());
 		if (recorded) {
-			say(RECORDED_NOTE);
+			say(usb ? RECORDED_USB_NOTE : RECORDED_NOTE);
 		}
 		try {
 			if (usb) {
@@ -1457,7 +1465,7 @@ final class Device {
 			f.rateHz = configuredRate();
 			f.configurationWrites++;
 			if (recorded && wroteSomething(r.message)) {
-				lines.add(RECORDED_WRITE_NOTE);
+				lines.add(RECORDED_USB_WRITE_NOTE);
 			}
 			break;
 		case READ_BATTERY:

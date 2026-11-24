@@ -47,8 +47,13 @@ recordings go to `Shimmer Capture` in your Documents folder, as the Swift app's 
 to the app's Documents folder, which the Files app shows.
 
 A **recorded sensor** is always in the list. It is a real Shimmer3R's side of a session, answered
-from the conformance traces CAPTURE.md names, and answers as LogAndStream v1.01.026. Its traces are
-copies in `assets/traces`, which a test keeps equal to `conformance/traces`.
+from the conformance traces CAPTURE.md names, and answers as LogAndStream v1.01.026. It is the
+core's recorded sensor (C ABI 25, the binding's `TraceSensor`), so it answers as every binding's
+does, and keeps what a replay cannot give: a configuration written reads back as written, the clock
+runs from when the handshake set it, and the red LED shows in the status. Each connection is a new
+one, as the recordings left it. Its traces are copies in `assets/traces`, which a test keeps equal to
+`conformance/traces`. The C ABI 25 binding it runs on was written on Windows and has not yet been
+compiled or run.
 
 ## The check
 

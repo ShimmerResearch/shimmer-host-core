@@ -377,8 +377,7 @@ public final class VerisenseSession {
     /// chunks of 128 bytes, each once the device has ACKed the one before, each waited for 3 s. A
     /// NACK or a chunk unanswered ends it, the device then holding a part-written blob until it is
     /// written again or restarts. Not sent, the result saying why: unless the device reports
-    /// v2.00.006 or later (before it, a chunk overran the firmware's receive buffer and corrupted
-    /// the blob); a blob that does not read as one, one in a format other than version 2, and one
+    /// v2.00.006 or later, the first firmware that supports it; a blob that does not read as one, one in a format other than version 2, and one
     /// over the firmware's 1280 bytes.
     public func writeCalibration(_ blob: Data, monotonicMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs) { s, m in

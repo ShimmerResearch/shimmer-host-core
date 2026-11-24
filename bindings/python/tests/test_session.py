@@ -159,7 +159,8 @@ def test_the_battery_and_the_clock_are_read_and_the_clock_set() -> None:
         assert isinstance(battery, Battery)
         assert round(battery.volts, 2) == 3.93
         assert s.battery == battery
-        assert s.read_real_time_clock() == 1_790_942_400_000
+        # The recorded sensor's clock runs from when the handshake set it, not the recorded value.
+        assert abs(s.read_real_time_clock() - time.time() * 1000) < 5000
         s.set_real_time_clock()
         assert s.state is State.READY
 

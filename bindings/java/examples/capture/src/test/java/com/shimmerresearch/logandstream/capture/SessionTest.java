@@ -17,14 +17,16 @@ public class SessionTest {
 	@Test
 	public void aCommandTheDeviceNeverAnswersEndsTheSessionWithTheProtocolsError() throws Exception {
 		List<String> log = Collections.synchronizedList(new ArrayList<String>());
-		// The session alone, with the answer to the event markers' probe asked at READY: it never recorded a
-		// toggle of the red LED.
+		// The session alone, with the answer to the event markers' probe asked at READY.
 		RecordedSensor sensor = new RecordedSensor(
 				RecordedSensor.read(RecordingTest.TRACES, Arrays.asList("shimmer3r_session", "events_and_audio_view")),
 				"Recorded");
 		Device device = new Device(RecordedSensor.NAME, sensor, false, log::add);
 		assertTrue(device.connect());
 		assertTrue(log.toString(), device.figures().ready());
+		// The device now acknowledges a toggle of the red LED that no trace recorded (it keeps the LED), so
+		// its answer is held, never released: the toggle goes unanswered.
+		sensor.device().holdReplies(0x06);
 		assertFalse(device.toggleLed());
 		Figures f = device.figures();
 		assertTrue(f.ended);

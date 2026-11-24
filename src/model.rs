@@ -189,26 +189,6 @@ const SR_EXG_UNIFIED: u8 = 47;
 const SR_GSR_UNIFIED: u8 = 48;
 const SR_BR_AMP_UNIFIED: u8 = 49;
 
-/// The boards' names (ShimmerVerDetails.mMapOfShimmerHardware), for the Shimmer3 family's SR
-/// numbers only.
-const SR_BOARD_NAMES: [(u8, &str); 15] = [
-    (8, "Bridge Amplifier+"),
-    (9, "Span"),
-    (14, "GSR+"),
-    (31, "IMU"),
-    (36, "PROTO3 Mini"),
-    (37, "ECG/EMG"),
-    (38, "PROTO3 Deluxe"),
-    (41, "Base15U"),
-    (42, "Base6U"),
-    (44, "200g Accel"),
-    (46, "GPS"),
-    (47, "ECG/EMG/Resp"),
-    (48, "GSR+"),
-    (49, "Bridge Amplifier+"),
-    (55, "High-g Accel"),
-];
-
 // Calibration sensor IDs (Configuration.Shimmer3.SENSOR_ID), as the calibration dump names them.
 pub const SENSOR_ANALOG_ACCEL: u16 = 2; // Shimmer3: KXRB5-2042 or KXTC9-2050
 pub const SENSOR_MPU9X50_GYRO: u16 = 30;
@@ -539,9 +519,15 @@ fn default_calibrations(
         }
         Imu::Shimmer3NewImu | Imu::Shimmer3 => {
             let new = imu == Imu::Shimmer3NewImu;
-            // KXTC9-2050: 1.65 V zero-g offset, 660 mV/g; KXRB5-2042: 1.5 V, 600 mV/g. ±2 g.
-            let (offset, s) = if new { (2253.0, 92.0) } else { (2047.0, 83.0) };
-            let k = KinematicCalibration::new(same(offset), same(s), KIONIX_ALIGNMENT, 1.0);
+            // The low-noise accel, ±2 g: a KXRB5-2042 on the older boards, a KXTC9-2050 on the newer.
+            // Both read 2047 at zero g and 83 counts per m/s². The KXTC9-2050's output is
+            // ratiometric to its supply: its datasheet gives 1.65 V and 660 mV/g at 3.3 V, with an
+            // offset and a sensitivity ratiometric error. Every Shimmer3 board that carries it runs
+            // it from the 3.0 V rail that is also the ADC's reference, where it gives 1.5 V and
+            // 600 mV/g, the KXRB5-2042's figures. So the Java driver's defaults (DEV-1521) and the
+            // firmware's own default calibration record (log-and-stream-common
+            // ShimCalib_setDefaultKionixCalib) are 2047 and 83 for both.
+            let k = KinematicCalibration::new(same(2047.0), same(83.0), KIONIX_ALIGNMENT, 1.0);
             c.push(((SENSOR_ANALOG_ACCEL, 0), k));
             for (r, s) in [131.0, 65.5, 32.8, 16.4].into_iter().enumerate() {
                 let k = KinematicCalibration::new(zero, same(s), MPU9X50_ALIGNMENT, 100.0);
@@ -1256,9 +1242,10 @@ impl DeviceModel {
         if [id, rev, special] == [0x00; 3] || [id, rev, special] == [0xFF; 3] {
             return platform.to_string();
         }
-        match SR_BOARD_NAMES.iter().find(|(code, _)| *code == id) {
-            Some((_, name)) => format!("{} {} (SR{}-{}-{})", platform, name, id, rev, special),
-            None => format!("{} (SR{}-{}-{})", platform, id, rev, special),
+        let code = crate::expansion_board::sr_code([id, rev, special]);
+        match crate::expansion_board::board_name(id) {
+            Some(name) => format!("{} {} ({})", platform, name, code),
+            None => format!("{} ({})", platform, code),
         }
     }
 

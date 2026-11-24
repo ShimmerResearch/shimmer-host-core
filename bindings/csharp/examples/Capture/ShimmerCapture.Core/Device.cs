@@ -40,10 +40,15 @@ namespace ShimmerCapture
         public static readonly IReadOnlyList<string> RecordedTraces =
             new[] { "events_and_audio_view" }.Concat(RecordedSensor.CaptureTraces).ToList();
 
-        /// <summary>The recorded sensor, answering from <see cref="RecordedTraces"/>.</summary>
+        /// <summary>The recorded sensor, answering from <see cref="RecordedTraces"/>: a device of its own, and its first link.</summary>
         public static RecordedSensor CreateRecorded(string name = "Shimmer3R (recorded)") =>
             new RecordedSensor(RecordedTraces.Select(t => File.ReadAllText(Path.Combine(TracesDirectory, t + ".trace"))), name);
 
+        /// <summary>The recorded device, answering from <see cref="RecordedTraces"/>, which the app keeps across its connections (a link each, <see cref="RecordedDevice.Link"/>).</summary>
+        public static RecordedDevice CreateRecordedDevice(string name = "Shimmer3R (recorded)") =>
+            new RecordedDevice(RecordedTraces.Select(t => File.ReadAllText(Path.Combine(TracesDirectory, t + ".trace"))), name);
+
+        /// <summary>A link to the device: for the recorded sensor, a device of its own (the app's own is <see cref="CaptureModel"/>'s).</summary>
         public ILink CreateLink() => Transport switch
         {
             Transport.Recorded => CreateRecorded(Name),

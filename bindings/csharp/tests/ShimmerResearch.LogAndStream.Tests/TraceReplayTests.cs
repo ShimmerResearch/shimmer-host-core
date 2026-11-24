@@ -278,6 +278,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writecardmem": return p.WriteExpansionBoardMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "configure": return p.Configure(FromHex(Arg(0)), m, w);
+                case "writeboard": return p.WriteExpansionBoard(uint.Parse(Arg(0)), uint.Parse(Arg(1)), uint.Parse(Arg(2)), m, w);
                 case "probeevents": return p.ProbeEventChannel(m, w);
                 case "eventstream": return p.SetEventStream(Arg(0) == "1", m, w);
                 case "readeventstatus": return p.ReadEventChannelStatus(m, w);
@@ -689,6 +690,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "readclocksettime": return d.ReadClockSetTime(m, w);
                 case "writeboardid": return d.WriteExpansionBoardId(uint.Parse(a[0]), FromHex(a[1]), m, w);
                 case "enterbootloader": return d.EnterBootloader(uint.Parse(a[0]), m, w);
+                case "writeboard": return d.WriteExpansionBoard(uint.Parse(a[0]), uint.Parse(a[1]), uint.Parse(a[2]), m, w);
                 // Queries: their answers come first, below.
                 case "clocksettime":
                 case "identity":

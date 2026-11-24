@@ -150,6 +150,14 @@ why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configu
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
 
+C ABI 24's SR number, the board's identity, programmed as Consensys's factory build does:
+`LogAndStreamProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over Bluetooth (one
+`.commandResult`, command 0x64, complete only if the board reads back as written) and
+`DockProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over the dock (`.malformedReply`
+where the page reads back otherwise), an ID of 0 or 255 refused unsent; and
+`SrBoard.list(forHardwareVersion:)`, the boards to offer, "ECG/EMG/Resp (SR47)". Written on Windows
+and not compiled.
+
 C ABI 23's Verisense operations, button mode in two parts and host utilities. From READY a
 `VerisenseSession` runs one operation at a time: `readCalibration()`, `writeCalibration(_:)`,
 `max86xxxLedTest(_:)`, `debugCommand(_:arg0:arg1:)` (a `VerisenseDebugCommand`, with its library
@@ -182,6 +190,22 @@ folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the
 `chargerStatusText` and `firmwareVersionText`. Where the library refuses, they throw
 `LogAndStreamError.refused` with its reason; a number out of its field's range throws
 `LogAndStreamError.invalidArgument`.
+
+C ABI 25's recorded sensor, the core's (`bindings/HOST.md`): a Shimmer3 or Shimmer3R, a dock, a base
+or a Verisense that answers from the conformance traces, for trying a host with no hardware.
+`RecordedSensor(traces:name:minReplyMs:)` is one device (`answers`, a `RecordedProtocol`), which
+lasts across the links a host opens to it; `link()` is a `TraceSensor` for one connection, opened
+once (`open(onBytes:onLost:)`, `write(_:)`, `close()`), its bytes and its loss delivered on the
+sensor's own serial queue. What a replay cannot give, the device keeps across its links: the link's
+checksum mode (each link starts with none), its memory read back as written, its clock, its red LED
+in the status, and the Bluetooth module's version after an update (`setVersionAfterUpdate(_:)`). Its
+test hooks are the device's: `holdReplies(_:)` (a `HeldReplies`: `held`, `release()`),
+`failNext(_:reply:)`, `push(_:)` and `drop(_:)`, each matching a write by the bytes it starts with or
+its first byte. `moduleUpdate()` is a `RecordedUpdateChannel`, the Bluetooth module's update channel
+answering as a healthy IF820, shaped as `ModuleUpdateChannel` (which is in the BLE product, so the
+package does not conform to it); `setUpdateOptions(_:)` makes it stall, write slowly, restart late or
+refuse VERIFY. This binding only keeps time and moves bytes. It was written on Windows and has not
+yet been compiled or run.
 
 Calls throw `LogAndStreamError`: a configuration change refused (with the core's reason), an
 argument it cannot pass on, or the core failing internally. A protocol failure (a timeout, an
@@ -245,5 +269,7 @@ view yet.
 `FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
 reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
 the host utilities' through `VerisenseUtilities`;
-`APITests.swift` checks what the traces do not, as the Python binding's tests do. CI runs them on
+`APITests.swift` checks what the traces do not, as the Python binding's tests do, and
+`RecordedSensorTests.swift` the recorded sensor's hooks, the state it keeps across links and its
+update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
