@@ -563,9 +563,11 @@ Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 
 ## Develop and test
 
-The package looks for the library in `SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its
-directory), then inside the package (`lib/`, where a wheel carries it), then in this checkout's
-`target/release`.
+The package loads the library by its full path, never by name, so that the system's search (the
+working folder, PATH) cannot supply another file of that name. It looks in
+`SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its directory), then inside the package (`lib/`, where a
+wheel carries it), then, only when the package runs from this checkout's `bindings/python/src` (not
+once installed), in the checkout's `target/release`.
 
 ```
 cargo build --release                  # at the repository root
