@@ -36,4 +36,4 @@ What changed: `SmartDockProtocol` (`src/smart_dock.rs`) sends a command whose tr
 |---|---|
 | Java Shimmer Capture, the C# Capture apps, the Python Capture app | no change reaches them: they drive no base |
 | Swift, Dart, Android | no Swift, Dart or Android toolchain on this machine; only their `tick` documentation changed, and they replay the same traces |
-| Any base, Base6 or Base15 | not run in this sitting. The scripted base in `tests/smart_dock.rs` and `hil/test_base_offline.py` plays the bench Base6's refusals as observed. `hil/base_hil.py` on the bench Base6 is the hardware check still to run |
+| Any base, Base6 or Base15 | not run in this sitting. The scripted base in `tests/smart_dock.rs` and `hil/test_base_offline.py` plays the bench Base6's refusals as observed. `hil/base_hil.py` ran on the bench Base6 later that day, with the base's lost bytes replayed ([run](2026-11-24-windows11-laptop-hil-base6.md)) |
