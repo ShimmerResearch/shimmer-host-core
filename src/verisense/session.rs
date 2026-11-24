@@ -75,7 +75,7 @@ use super::payloads::{
 };
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
-use super::factory_test_run::{Phase, ReportRun};
+use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
 use crate::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
@@ -1164,6 +1164,17 @@ impl VerisenseSession {
         self.deadline = run.deadline();
         if !taken.text.is_empty() {
             out.operations.push(OperationEvent::FactoryTestReportText(taken.text));
+        }
+        if taken.too_long {
+            // Given up as a quiet report is; the rest of these bytes are swallowed with what
+            // still comes.
+            let why = format!(
+                "not finished: the report passed {} bytes with no TEST END line; the device was \
+                 told to stop",
+                REPORT_MAX_BYTES
+            );
+            self.stop_report(FactoryTestOutcome::Incomplete, why, now, out);
+            return bytes.len();
         }
         let Some(n) = taken.ended else { return bytes.len() };
         let end = if draining {
