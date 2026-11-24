@@ -3020,7 +3020,14 @@ impl LogAndStreamProtocol {
         let what = sd_transfer::command_name(opcode, path.unwrap_or(""));
         let refusal = self
             .sd_refusal()
-            .or_else(|| path.and_then(sd_transfer::path_problem));
+            .or_else(|| path.and_then(sd_transfer::path_problem))
+            .or_else(|| {
+                // A delete names what a host downloaded: a path that would leave the host's folder
+                // was never downloaded, and is not sent.
+                (opcode == sd_transfer::SD_DELETE_COMMAND)
+                    .then(|| path.and_then(sd_transfer::local_path_problem))
+                    .flatten()
+            });
         if let Some(why) = refusal {
             out.events.push(Event::SdResult(SdResult::without_answer(
                 opcode,
@@ -3112,6 +3119,7 @@ impl LogAndStreamProtocol {
         let refusal = self
             .sd_refusal()
             .or_else(|| sd_transfer::path_problem(path))
+            .or_else(|| sd_transfer::local_path_problem(path))
             .or_else(|| {
                 (offset > u64::from(u32::MAX))
                     .then(|| format!("offset {} is past the 4 GiB a FAT file can hold", offset))

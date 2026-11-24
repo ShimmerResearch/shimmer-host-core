@@ -9,7 +9,11 @@ public final class SdEntry {
 	/** Its name in a listing; its path for a file's details. */
 	public final String name;
 	public final boolean directory;
-	/** Its name was longer than 64 characters and was cut: it cannot be opened by it. */
+	/**
+	 * It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on a
+	 * host can have ({@code ..}, a {@code /}, a {@code \} or a {@code :} in it, and the like), which
+	 * only a device that is not what it says sends.
+	 */
 	public final boolean nameTruncated;
 	public final long size;
 	/**
