@@ -23,8 +23,10 @@ DOCK_MAC = "E747AA7D2F31"
 class ScriptedBase:
     """A base's command port, answering as the smart_dock traces record a base answering: SDV$ its
     version, SDQ$ its occupancy, SDP$ the routed slot (``C`` alone for none), SDP,NN$ and SDC,NN$
-    the slot routed, SDD$ none. ``silent``: it answers nothing. ``refuse``: commands starting with
-    each key are answered ``E`` that many times first, as a base that refuses at random does."""
+    the slot routed, SDD$ none. As the bases' firmware does, a command it does not know is answered
+    ``E`` at its ``$`` (one short its first byte, say), and one with no ``$`` not at all.
+    ``silent``: it answers nothing. ``refuse``: commands starting with each key are answered ``E``
+    that many times first, as a base that refuses at random does."""
 
     def __init__(self, held=(1, 2), slots=6, silent=False, refuse=None):
         self.version = "V,2,3,0,5,0" if slots == 6 else "V,1,3,0,5,0"
@@ -46,6 +48,8 @@ class ScriptedBase:
             self._loop.call_later(0.002, self._on_bytes, (reply + "\r\n").encode("ascii"))
 
     def answer(self, command: str):
+        if not command.endswith("$"):
+            return None
         for start, left in self.refuse.items():
             if command.startswith(start) and left:
                 self.refuse[start] = left - 1
@@ -65,10 +69,18 @@ class ScriptedBase:
         if command == "SDD$":
             self.active = None
             return "D"
-        return None
+        return "E"
 
     async def close(self) -> None:
         self.closed = True
+
+
+class ForgivingBase(ScriptedBase):
+    """A base that takes a command short its first byte or its $ as the whole command: one that
+    loses no byte, against which base.resend cannot show a command sent again."""
+
+    def answer(self, command: str):
+        return super().answer(("" if command.startswith("S") else "S") + command.rstrip("$") + "$")
 
 
 class DockedShimmer(TraceLink):
@@ -87,9 +99,11 @@ class DockedShimmer(TraceLink):
         await super().write(data)
 
 
-def run(base, uart, write=False):
+def run(base, uart, write=False, resend=False):
+    """The items, with no rest between slots. base.resend only if ``resend``: its retries take real
+    time, 2 s each."""
     report = Report()
-    asyncio.run(BaseHil(lambda: base, lambda: uart, report, settle_s=0, write=write).run())
+    asyncio.run(BaseHil(lambda: base, lambda: uart, report, settle_s=0, write=write, resend=resend).run())
     return report
 
 
@@ -121,14 +135,23 @@ def test_held_slots_count_from_one_and_the_battery_is_a_docked_shimmers():
 
 def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
     base = ScriptedBase(held=(1, 2))
-    report = run(base, DockedShimmer(DOCK_TRACE))
+    report = run(base, DockedShimmer(DOCK_TRACE), resend=True)
     assert statuses(report) == dict.fromkeys(base_hil.ITEMS, "pass"), report.log
     select = report.items["base.select"]
     assert select["runs"] == 2
     assert "slot 1 without its SD card" in select["notes"][0] and "slot 2" in select["notes"][1]
     assert "battery 3.73 V" in select["notes"][0] and "configuration" in select["notes"][0]
+    # base.resend: each first try cut, as the base received it, then the same command whole.
+    resend = report.items["base.resend"]
+    assert resend["runs"] == 4
+    assert resend["notes"][0].startswith("SDQ$ short its first byte: SDQ$: refused (E), try 1 of 8")
+    assert resend["notes"][1].startswith("SDP,01$ short its first byte: SDP,01$: refused (E)")
+    assert resend["notes"][2].startswith("SDP$ short its $: no answer to SDP$ within 1000 ms, try 1 of 8")
+    assert resend["notes"][3].startswith("SDD$ short its first byte: SDD$: refused (E)")
+    assert all("on try 2 of 8" in note for note in resend["notes"])
     # Each slot released before the next is selected, and at the end.
     assert base.writes == ["SDV$", "SDQ$", "SDP$", "SDP,01$", "SDD$", "SDP,02$", "SDD$", "SDC,01$", "SDD$",
+                           "DQ$", "SDQ$", "DP,01$", "SDP,01$", "SDP", "SDP$", "DD$", "SDD$",
                            "SDD$", "SDP$"]
     assert base.closed
 
@@ -161,15 +184,35 @@ def test_commands_the_base_refuses_are_sent_again_until_taken():
     # A base that refuses at random, as the bench Base6 did: each command is sent again 2 s later.
     base = ScriptedBase(held=(1,), refuse={"SDQ$": 1, "SDC,": 2, "SDD$": 1})
     report = run(base, DockedShimmer(DOCK_TRACE))
-    assert set(statuses(report).values()) == {"pass"}
+    s = statuses(report)
+    assert s.pop("base.resend") == "not_covered" and set(s.values()) == {"pass"}
     assert base.writes.count("SDQ$") == 2 and base.writes.count("SDC,01$") == 3
     assert not any(base.refuse.values())
 
 
 def test_an_empty_base_covers_no_select():
-    report = run(ScriptedBase(held=()), DockedShimmer(DOCK_TRACE))
+    base = ScriptedBase(held=())
+    report = run(base, DockedShimmer(DOCK_TRACE), resend=True)
     assert statuses(report) == {"base.connect": "pass", "base.active_slot": "pass", "base.select": "not_covered",
-                                "base.select_sd": "not_covered", "base.release": "pass"}
+                                "base.select_sd": "not_covered", "base.resend": "not_covered",
+                                "base.release": "pass"}
+    # base.resend sends no slot change, and the rest as on a base with Shimmers.
+    resend = report.items["base.resend"]
+    assert [n.split(":")[0] for n in resend["notes"]] == [
+        "SDQ$ short its first byte", "SDP,NN$ not sent", "SDP$ short its $", "SDD$ short its first byte"]
+    assert base.writes[3:] == ["DQ$", "SDQ$", "SDP", "SDP$", "DD$", "SDD$", "SDD$", "SDP$"]
+
+
+def test_a_base_that_takes_a_cut_command_fails_resend_and_is_released():
+    # No byte lost, so nothing is sent again: each run fails, and the slot is released all the same.
+    base = ForgivingBase(held=(2,))
+    report = run(base, DockedShimmer(DOCK_TRACE), resend=True)
+    s = statuses(report)
+    assert s.pop("base.resend") == "fail" and set(s.values()) == {"pass"}, report.log
+    resend = report.items["base.resend"]
+    assert resend["runs"] == 4 and all("taken on its first try" in n for n in resend["notes"])
+    assert base.writes[7:] == ["DQ$", "DP,02$", "SDD$", "SDP", "DD$", "SDD$", "SDP$"]
+    assert base.active is None
 
 
 def test_a_silent_shimmer_fails_its_slot_and_the_slot_is_still_released():

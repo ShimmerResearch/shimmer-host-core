@@ -13,6 +13,8 @@ own result, in the Python HIL's report (conftest.py), in hil/out/<time>-base/rep
     base.select       each held slot without its SD card, settled; its Shimmer over the dock
                       protocol, its battery and configuration read; then every slot released
     base.select_sd    one held slot with its SD card, settled; its Shimmer connected; released
+    base.resend       SDQ$, SDP,NN$, SDP$ and SDD$, each first try cut as the base loses a byte,
+                      each taken on its second try, sent whole
     base.release      every slot released (SDD$), and the base saying none is routed
 
 It exits non-zero if an item failed.
@@ -40,7 +42,7 @@ RANK = {"pass": 0, "not_covered": 1, "fail": 2}
 # release and the next slot's select.
 SETTLE_S = 8.0
 LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
-ITEMS = ("base.connect", "base.active_slot", "base.select", "base.select_sd", "base.release")
+ITEMS = ("base.connect", "base.active_slot", "base.select", "base.select_sd", "base.resend", "base.release")
 
 # How long each step is given. The protocols time a silent base or Shimmer out themselves: a base
 # command in 1 s and a slot change in 10 s, each sent up to 8 times 2 s apart (22 s and 94 s in
@@ -53,6 +55,19 @@ DOCK_CONNECT_S = 20.0
 DOCK_REQUEST_S = 10.0
 # A docked Shimmer's battery, as the Python HIL's smoke.quick checks it.
 BATTERY_V = (3.0, 4.5)
+
+
+# base.resend's two cuts. A base's UART keeps only the last byte it received, so a byte that comes
+# while its main loop is busy is lost (src/smart_dock.rs, the module documentation).
+
+def without_first_byte(command: bytes) -> bytes:
+    """A command short its first byte: the base refuses it, ``E`` at its ``$``."""
+    return command[1:]
+
+
+def without_dollar(command: bytes) -> bytes:
+    """A command short its ``$``: the base leaves it unanswered."""
+    return command[:-1]
 
 
 def setup_paths(checkout: Path) -> None:
@@ -74,13 +89,17 @@ class BaseHilError(Exception):
 
 class Port:
     """The loop every host of the library runs (hil/host.py's, for one protocol on one link):
-    every chunk read to ``receive``, each write written, ``tick`` at ``next_deadline``."""
+    every chunk read to ``receive``, each write written, ``tick`` at ``next_deadline``.
+    ``written`` keeps each write as the protocol gave it. ``cut``, if set, changes the next write
+    only, as the link would lose its bytes (base.resend)."""
 
     def __init__(self, name: str, protocol, link, say: Callable[[str], None]):
         self.name, self.p, self.link, self.say = name, protocol, link, say
         self.rx: asyncio.Queue = asyncio.Queue()
         self.lost: Optional[str] = None
         self.events: list = []
+        self.written: list[bytes] = []
+        self.cut: Optional[Callable[[bytes], bytes]] = None
 
     async def open(self) -> None:
         loop = asyncio.get_running_loop()
@@ -92,6 +111,12 @@ class Port:
 
     async def apply(self, out) -> None:
         for w in out.writes:
+            w = bytes(w)
+            self.written.append(w)
+            if self.cut is not None:
+                sent, self.cut = self.cut(w), None
+                self.say(f"{self.name}: {w!r} sent as {sent!r}, this try only")
+                w = sent
             await self.link.write(w)
         for e in out.events:
             self.events.append(e)
@@ -226,15 +251,21 @@ def held_slots(occupancy) -> list[int]:
     return [i + 1 for i, held in enumerate(occupancy or ()) if held]
 
 
+def describe(active) -> str:
+    """An ActiveSlot, or None, as a note says it."""
+    return "no slot routed" if active is None else f"slot {active.slot} routed, {active.access.name.lower()}"
+
+
 class BaseHil:
     """The items, in order, on one base: one link to its command port for the whole run, and the
     Shimmer's UART opened at the first slot selected. ``command_link`` and ``uart_link`` make the
-    links, not yet open (the capture app's serial links, or the offline tests' fakes)."""
+    links, not yet open (the capture app's serial links, or the offline tests' fakes).
+    ``resend=False`` leaves base.resend out, reported ``not_covered``: its retries take real time."""
 
     def __init__(self, command_link: Callable[[], object], uart_link: Callable[[], object],
-                 report: Report, settle_s: float = SETTLE_S, write: bool = False):
+                 report: Report, settle_s: float = SETTLE_S, write: bool = False, resend: bool = True):
         self.command_link, self.uart_link = command_link, uart_link
-        self.report, self.settle_s, self.write = report, settle_s, write
+        self.report, self.settle_s, self.write, self.resend_on = report, settle_s, write, resend
         self.base: Optional[Port] = None
         self.uart = None
         self.occupancy: tuple = ()
@@ -245,7 +276,7 @@ class BaseHil:
         r = self.report
         steps = (("base.connect", self.connect), ("base.active_slot", self.active_slot),
                  ("base.select", self.select), ("base.select_sd", self.select_sd),
-                 ("base.release", self.release))
+                 ("base.resend", self.resend), ("base.release", self.release))
         self.base = Port("command port", SmartDockProtocol(), self.command_link(), r.say)
         blocked = None
         try:
@@ -298,8 +329,7 @@ class BaseHil:
 
     async def active_slot(self) -> str:
         result, events = await self.base.request(self.base.p.read_active_slot(), "BASE_RESULT", REQUEST_S)
-        active = self._active(result, events)
-        return "no slot routed" if active is None else f"slot {active.slot} routed, {active.access.name.lower()}"
+        return describe(self._active(result, events))
 
     async def release(self) -> str:
         await self._release()
@@ -399,6 +429,97 @@ class BaseHil:
         if error:
             raise BaseHilError(f"slot {slot} {how}: {error}")
         return note + "; released"
+
+    # --- base.resend -------------------------------------------------------------------------
+
+    async def resend(self) -> Optional[str]:
+        """Each kind of command with its first try cut, as the base loses a byte: SDQ$, SDP,NN$
+        (the first held slot, without its SD card) and SDD$ short their first byte, which the base
+        refuses, and SDP$ short its $, which it leaves unanswered. Each must be sent again, whole,
+        and taken on its second try with the answer a whole command gets. One run per command.
+        Ends with every slot released, whatever happened."""
+        from shimmer_logandstream import ActiveSlot, SlotAccess
+
+        r, p = self.report, self.base.p
+        if not self.resend_on:
+            r.record("base.resend", "not_covered", "left out of this run")
+            return None
+        held = held_slots(self.occupancy)
+        released = True
+        try:
+            await self._cut_first_try("SDQ$ short its first byte", without_first_byte, p.read_occupancy,
+                                      REQUEST_S, self._occupancy_as_at_connect)
+            routed = None
+            if held:
+                slot, access = held[0], SlotAccess.WITHOUT_SD_CARD
+                await asyncio.sleep(self.settle_s)
+                released = False
+                if await self._cut_first_try(f"SDP,{slot:02d}$ short its first byte", without_first_byte,
+                                             lambda: p.select_slot(slot, access), SELECT_S,
+                                             self._routed(ActiveSlot(slot, access))):
+                    routed = ActiveSlot(slot, access)
+                else:
+                    await self._release()  # whatever the base did, SDP$ next reads none routed
+                    released = True
+            else:
+                r.record("base.resend", "not_covered", "SDP,NN$ not sent: no slot holds a Shimmer")
+            await self._cut_first_try("SDP$ short its $", without_dollar, p.read_active_slot, REQUEST_S,
+                                      self._routed(routed))
+            if await self._cut_first_try("SDD$ short its first byte", without_first_byte, p.disconnect_all_slots,
+                                         SLOT_CHANGE_S, self._routed(None)):
+                released = True
+        finally:
+            if not released:
+                try:
+                    await self._release()
+                except BaseHilError as e:
+                    r.record("base.resend", "fail", f"not released: {e}")
+        return None
+
+    async def _cut_first_try(self, what: str, cut: Callable[[bytes], bytes], call, seconds: float,
+                             check: Callable[[object, list], None]) -> bool:
+        """Sends ``call`` with its first try cut by ``cut``, and records one base.resend run: a pass
+        if it was sent again whole and taken on its second try with an answer ``check`` accepts.
+        Whether it passed."""
+        b = self.base
+        sent = len(b.written)
+        b.cut = cut
+        try:
+            result, events = await b.request(call(), "BASE_RESULT", seconds)
+            tries = b.written[sent:]
+            discarded = [e.message for e in events if e.type.name == "DISCARDED"]
+            if not tries:
+                raise BaseHilError("nothing was sent")
+            if not result.base.complete:
+                raise BaseHilError(f"{result.base.outcome.name} after {len(tries)} tries: {result.base.message}")
+            if len(tries) == 1:
+                raise BaseHilError(f"taken on its first try, though sent as {cut(tries[0])!r}")
+            if len(tries) != 2 or len(discarded) != 1 or tries[1] != tries[0]:
+                raise BaseHilError(f"taken after {len(tries)} tries: {'; '.join(discarded)}")
+            check(result, events)
+        except BaseHilError as e:
+            if b.lost or b.p.state.name == "FAILED":
+                raise
+            self.report.record("base.resend", "fail", f"{what}: {e}")
+            return False
+        finally:
+            b.cut = None
+        self.report.record("base.resend", "pass", f"{what}: {discarded[0]}; {result.base.message}")
+        return True
+
+    def _routed(self, expected) -> Callable[[object, list], None]:
+        """A check that the base's answer routes ``expected`` (None: no slot)."""
+        def check(result, events) -> None:
+            active = self._active(result, events)
+            if active != expected:
+                raise BaseHilError(f"the base answered {describe(active)}, not {describe(expected)}")
+        return check
+
+    def _occupancy_as_at_connect(self, result, events) -> None:
+        got = [e.occupancy for e in events if e.type.name == "OCCUPANCY"]
+        if not got or list(got[-1]) != list(self.occupancy):
+            raise BaseHilError(f"occupancy {list(got[-1]) if got else 'none'}, not {list(self.occupancy)} "
+                               "as at base.connect")
 
     async def _dock_session(self) -> Port:
         """A new DockProtocol on the Shimmer's UART, for the slot just selected: the UART opened if

@@ -1,7 +1,7 @@
 # A base's commands sent again (DEV-1548): the bench Base6, through the Python binding
 
-- **When:** 2026-11-24, 18:27 to 18:33
-- **Commit:** `8a65fdb`, the `DEV-1548_smart_dock_retry` branch. The library is 0.1.0, ABI 25, built with Rust 1.99.0 and the GNU host.
+- **When:** 2026-11-24, 18:27 to 18:33, then 20:28 to 20:33 for `base.resend`
+- **Commit:** `8a65fdb`, the `DEV-1548_smart_dock_retry` branch. The `base.resend` runs were at `225c23e` with that item added, the change committed straight after them. The library is 0.1.0, ABI 25, built with Rust 1.99.0 and the GNU host.
 - **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
 - **Toolchains:** Python 3.10.11, pyserial
 - **Base:** a Base6 on firmware 0.1.0 (`SDV$`: `V,2,1,0,1,0`). The command port was channel B and the Shimmer's UART channel D.
@@ -13,6 +13,8 @@
   | 2 | A615, a Bridge Amplifier+ (SR49-3-1) |
   | 3 | 67A0, an IMU (SR31-9-1) |
   | 4 | D1E8, a GSR+ (SR48-3-0) |
+
+  For the `base.resend` runs these four were out in the long log, and Mark docked one other unit: 2C16, a Bridge Amplifier+ (SR8-4-0) on LogAndStream v1.01.009, in slot 6.
 
 ## `hil/base_hil.py`, four runs
 
@@ -36,7 +38,7 @@ So these runs show the normal path working on real firmware. They do not exercis
 
 ## The resend, against the base's firmware
 
-A script, not kept in the repository, drove the Python binding's `SmartDockProtocol` on the command port. It mangled only the first try of each command below, in the two ways the base's UART loses a byte while its main loop is busy (`smartdock-firmware`, `CBase6/main.c`, `USCI_A0_ISR`):
+A script, not kept in the repository (since made `base_hil.py`'s `base.resend`, below), drove the Python binding's `SmartDockProtocol` on the command port. It mangled only the first try of each command below, in the two ways the base's UART loses a byte while its main loop is busy (`smartdock-firmware`, `CBase6/main.c`, `USCI_A0_ISR`):
 - **First byte lost:** the base answers `E` at the `$`.
 - **`$` lost:** the base gives no answer.
 
@@ -52,6 +54,25 @@ Every later try was written whole.
 - **Each failed try was one `DISCARDED` event,** for example `SDQ$: refused (E), try 1 of 8; sent again in 2000 ms`. The next try went 2000 ms later.
 - **The `$`-less fragment did no harm.** The base answered the whole `SDP$` that followed it 3 s later.
 - **The base was left as found.** `SDQ$` and `SDP$`, sent whole afterwards, read `Q,111100` and no slot routed.
+
+## `base.resend`, three runs
+
+`hil/base_hil.py` with its new `base.resend` item, which does what that script did on every run: the first try of `SDQ$`, `SDP,NN$` and `SDD$` short its first byte, and of `SDP$` short its `$`. It ran three times in a row with 2C16 in slot 6, about 45 s each.
+
+| Item | Result |
+|---|---|
+| `base.connect`, `base.active_slot`, `base.release` | passed, 3 of 3: slot 6 holding a Shimmer, none routed |
+| `base.select` | passed, 3 of 3: slot 6 settled in 1.9 s; battery 4.19 V, a 384-byte configuration |
+| `base.select_sd` | passed, 3 of 3: slot 6 settled in 7.5 s |
+| `base.resend` | passed, 12 of 12 (4 commands in each run). As in the script's run: `E` for each command short its first byte, and no answer within 1000 ms for `SDP$` short its `$`, each sent again 2000 ms later and taken on try 2 of 8 with a whole command's answer (`slot(s) 6 hold a Shimmer`, slot 6 routed and settled 1500 ms, slot 6 routed, then none) |
+
+Each run's log has exactly four `DISCARDED` events, the four cut tries: the base refused nothing else.
+
+A run just before, at 20:28, found the base empty. `base.resend` sent `SDQ$`, `SDP$` and `SDD$` cut, and each was taken on its second try; it left `SDP,NN$` unsent and so reported `not_covered`, as did `base.select` and `base.select_sd`.
+
+The base was left with no slot routed (`SDP$`: `C`) and 2C16 still docked (`SDQ$`: `Q,000001`).
+
+The offline tests (`hil/test_base_offline.py`) cover the item too: 11 of 11, and the whole offline HIL 67 passed, 8 skipped.
 
 ## Not run
 
