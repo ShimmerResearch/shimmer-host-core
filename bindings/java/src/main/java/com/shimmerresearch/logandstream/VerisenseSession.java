@@ -390,8 +390,7 @@ public final class VerisenseSession implements AutoCloseable {
 	 * from READY: in chunks of 128 bytes, each once the device has ACKed the one before, each waited for
 	 * 3 s. A NACK or a chunk unanswered ends it, the device then holding a part-written blob until it is
 	 * written again or restarts. Not sent, the result saying why: unless the device reports firmware
-	 * v2.00.006 or later (before it, a chunk overran the firmware's receive buffer and corrupted the
-	 * blob); and a blob that does not read as one, is in a format other than version 2, or is over the
+	 * v2.00.006 or later, the first that supports it; and a blob that does not read as one, is in a format other than version 2, or is over the
 	 * firmware's 1280 bytes.
 	 */
 	public Output writeCalibration(byte[] blob, long monotonicMs) {

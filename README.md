@@ -1000,8 +1000,8 @@ state left as it was.
   CMD_AR_CFG_CALIB with the chunk's offset (u16, LSB first) before it, the next only once the device
   has ACKed the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the result
   saying the device holds a part-written blob until it is written again or restarts. Refused unsent:
-  a write unless the device reports v2.00.006 or later (before it, a 128-byte chunk overran the
-  firmware's receive buffer and corrupted the blob; firmware not known is refused too); a blob that
+  a write unless the device reports v2.00.006 or later, the first firmware that supports it
+  (firmware not known is refused too); a blob that
   does not read as one; one in a format other than version 2, which the firmware ACKs but drops for
   its defaults at its next start; and one over the firmware's 1280 bytes.
 - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): debug mode 0x0E with 1 to light the PPG's
