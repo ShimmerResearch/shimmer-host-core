@@ -65,7 +65,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // The desktop JNA, with its own native dispatch library, for the check against the recorded
     // sensor on the JVM (CaptureCheckJvmTest), which runs only when given -PnativeDir.
-    testRuntimeOnly 'net.java.dev.jna:jna:5.17.0'
+    testRuntimeOnly 'net.java.dev.jna:jna:5.19.1'
 }
 
 // -PnativeDir=<the folder of a desktop build of the library>: the check against the recorded sensor
