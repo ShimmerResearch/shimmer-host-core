@@ -9,6 +9,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <!-- Its tests set a download to resume (SdCard.Run). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShimmerCapture.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../../src/ShimmerResearch.LogAndStream/ShimmerResearch.LogAndStream.csproj" />
     <ProjectReference Include="../../../src/ShimmerResearch.LogAndStream.Ble/ShimmerResearch.LogAndStream.Ble.csproj" />

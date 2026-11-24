@@ -1322,7 +1322,15 @@ async function sdDownloadRun(s) {
         sdTransfer.done += f.size;
         continue;
       }
-      const target = run.consensys ? s.protocol.sdBackupPath(f.path, run.stamp) : f.path;
+      // The library's backup path is empty for a card path that would leave the folder: it is asked
+      // in both layouts, as the library's word on the path, before anything is made (the browser's
+      // file API refuses `..`, a `/` and a `\` in a name as well).
+      const accepted = s.protocol.sdBackupPath(f.path, run.stamp);
+      if (!accepted) {
+        log.warn(`SD card: ${f.path}: not downloaded: it would be written outside the folder`);
+        return false;
+      }
+      const target = run.consensys ? accepted : f.path;
       let handle = null;
       let offset = 0;
       if (run.root) {
