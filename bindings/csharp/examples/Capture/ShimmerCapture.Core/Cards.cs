@@ -75,7 +75,7 @@ namespace ShimmerCapture
         public string At { get; private set; } = "/";
         /// <summary>The paths ticked in it.</summary>
         public HashSet<string> Selected { get; } = new HashSet<string>();
-        public SdRun? Run { get; private set; }
+        public SdRun? Run { get; internal set; }
         public SdProgress? Progress { get; private set; }
         public bool Busy { get; private set; }
         /// <summary>Consensys' backup layout: &lt;stamp&gt;/&lt;MAC&gt;/&lt;the card's path&gt;.</summary>
@@ -96,6 +96,30 @@ namespace ShimmerCapture
         }
 
         public static string Child(string dir, string name) => dir == "/" ? name : $"{dir}/{name}";
+
+        /// <summary>
+        /// The file <paramref name="relative"/> (a path on the card, or its backup path) names under
+        /// <paramref name="folder"/>, or null where it would lie anywhere else: <c>..</c>, a rooted
+        /// path or a drive taking it out (bindings/CAPTURE.md). A file is made only inside the folder
+        /// chosen.
+        /// </summary>
+        public static string? Inside(string folder, string relative)
+        {
+            if (relative.Length == 0) return null;
+            var root = Path.GetFullPath(folder);
+            if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+            string target;
+            try
+            {
+                target = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
+            {
+                return null;
+            }
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return target.Length > root.Length && target.StartsWith(root, comparison) ? target : null;
+        }
         public static string Parent(string path) { var i = path.LastIndexOf('/'); return i < 0 ? "/" : path.Substring(0, i); }
 
         /// <summary>This host's local time as Consensys names an import's folder: 2026-11-03_14.25.01.</summary>
@@ -321,8 +345,12 @@ namespace ShimmerCapture
                         p.Index = index;
                         p.Path = f.Path;
                         if (r.Done.Contains(f.Path)) { p.Done += f.Size; continue; }
-                        var target = r.Consensys ? s.SdBackupPath(f.Path, r.Stamp) : f.Path;
-                        var file = Path.Combine(r.Folder, target.Replace('/', Path.DirectorySeparatorChar));
+                        // The library's backup path is empty for a card path that would leave the
+                        // folder: it is asked in both layouts, as the library's word on the path. Then
+                        // the file itself must lie inside the folder. Both before anything is made.
+                        var accepted = s.SdBackupPath(f.Path, r.Stamp);
+                        var file = accepted.Length == 0 ? null : Inside(r.Folder, r.Consensys ? accepted : f.Path);
+                        if (file == null) return $"SD card: {f.Path}: not downloaded: it would be written outside {r.Folder}";
                         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                         long? held = File.Exists(file) ? new FileInfo(file).Length : (long?)null;
                         var offset = held != null && held.Value <= f.Size ? held.Value : 0;
@@ -348,7 +376,7 @@ namespace ShimmerCapture
                                 })).ConfigureAwait(false);
                             }
                             if (!result.Complete) return result.Message;
-                            if (failed) return $"{target}: a write to the file failed";
+                            if (failed) return $"{file}: a write to the file failed";
                         }
                         else
                         {

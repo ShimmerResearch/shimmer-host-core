@@ -592,6 +592,7 @@ version = "0.1.0"
 [[package]]
 name = "shimmerble"
 version = "0.1.0"
+source = "git+https://github.com/ShimmerResearch/Shimmer-Java-Android-API?branch=DEV-1132_native_ble#58f9765454f89b5cb38fc66be1c1d685ffef1d76"
 dependencies = [
  "btleplug",
  "futures",

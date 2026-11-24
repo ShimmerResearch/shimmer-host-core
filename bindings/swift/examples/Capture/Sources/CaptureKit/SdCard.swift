@@ -79,7 +79,8 @@ public final class SdCard: ObservableObject {
     @Published public private(set) var at = "/"
     /// The paths ticked in it.
     @Published public var selected: Set<String> = []
-    @Published public private(set) var run: SdRun?
+    /// Settable inside the module, for its tests.
+    @Published public internal(set) var run: SdRun?
     @Published public private(set) var progress: SdProgress?
     @Published public private(set) var busy = false
     /// Consensys' backup layout: `<stamp>/<MAC>/<the card's path>`.
@@ -310,8 +311,14 @@ public final class SdCard: ObservableObject {
                     counter.set(p.done)
                     continue
                 }
-                let target = r.consensys ? session.sdBackupPath(f.path, importStamp: r.stamp) : f.path
-                let url = r.folder.appendingPathComponent(target)
+                // The library's backup path is empty for a card path that would leave the folder: it
+                // is asked in both layouts, as the library's word on the path. Then the file itself
+                // must lie inside the folder. Both before anything is made on disk.
+                let accepted = session.sdBackupPath(f.path, importStamp: r.stamp)
+                let target = r.consensys ? accepted : f.path
+                guard !accepted.isEmpty, let url = sdFileInside(r.folder, target) else {
+                    return "SD card: \(f.path): not downloaded: it would be written outside \(r.folder.path)"
+                }
                 do {
                     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 } catch {
@@ -458,6 +465,16 @@ private struct SdProblem: Error {
 }
 
 /// Bytes as the app shows them: 512 B, 2.9 KB, 1.4 MB, 14.84 GB.
+/// The file `relative` (a path on the card, or its backup path) names under `folder`, or nil where
+/// it would lie anywhere else: `..`, or a link taking it out (bindings/CAPTURE.md). A file is made
+/// only inside the folder chosen.
+public func sdFileInside(_ folder: URL, _ relative: String) -> URL? {
+    guard !relative.isEmpty else { return nil }
+    let base = folder.standardizedFileURL.resolvingSymlinksInPath().path
+    let target = folder.appendingPathComponent(relative).standardizedFileURL.resolvingSymlinksInPath()
+    return target.path.hasPrefix(base + "/") ? target : nil
+}
+
 public func byteCount(_ n: UInt64) -> String {
     let d = Double(n)
     if n < 1024 { return "\(n) B" }

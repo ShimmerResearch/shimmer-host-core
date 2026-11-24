@@ -6,18 +6,25 @@ using System.Runtime.InteropServices;
 using System.Text;
 using ShimmerResearch.LogAndStream.Interop;
 
+// Where the library resolver below does not apply (.NET Framework), the system looks only beside
+// this assembly and in its own safe folders: never in the working folder or along PATH.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
+
 namespace ShimmerResearch.LogAndStream
 {
     /// <summary>
     /// The core library: where it is found, and its versions.
     /// </summary>
     /// <remarks>
-    /// <para>The library is looked for, in order: where the <c>SHIMMER_LOGANDSTREAM_LIBRARY</c>
-    /// environment variable says (the file, or a directory holding it); where .NET looks for a native
-    /// library (beside the application, or a NuGet package's <c>runtimes/&lt;rid&gt;/native</c>); and, in
-    /// a checkout of the repository, the core's release build (<c>target/release</c>), found from this
-    /// assembly's folder upwards. The first two need .NET (Core) 3.0 or later to apply the variable;
-    /// on .NET Framework, the library goes beside the application.</para>
+    /// <para>The library is loaded by its full path, never by name, so that the system's search (the
+    /// working folder, PATH) cannot supply another file of that name. It is looked for, in order: where
+    /// the <c>SHIMMER_LOGANDSTREAM_LIBRARY</c> environment variable says (the file, or a directory
+    /// holding it); the application's own native folders (those its <c>.deps.json</c> names, as for a
+    /// NuGet package's <c>runtimes/&lt;rid&gt;/native</c>), this assembly's folder and its
+    /// <c>runtimes/&lt;rid&gt;/native</c>, and the application's base folder; and, in a checkout of the
+    /// repository, the core's release build (<c>target/release</c>), found from this assembly's folder
+    /// upwards. This needs .NET (Core) 3.0 or later; on .NET Framework the library goes beside the
+    /// application, and the system looks there and in its own safe folders only.</para>
     /// <para>Every class here installs that search, and checks, on first use, that the library has the ABI version this binding
     /// declares (<see cref="Abi.Version"/>), since one of another version may lack functions it calls.</para>
     /// </remarks>
@@ -46,17 +53,52 @@ namespace ShimmerResearch.LogAndStream
                 var env = Environment.GetEnvironmentVariable("SHIMMER_LOGANDSTREAM_LIBRARY");
                 if (!string.IsNullOrEmpty(env))
                 {
-                    var path = Directory.Exists(env) ? Path.Combine(env, FileName) : env;
-                    return NativeLibrary.Load(path);
+                    var full = Path.GetFullPath(env);
+                    return NativeLibrary.Load(Directory.Exists(full) ? Path.Combine(full, FileName) : full);
                 }
-                if (NativeLibrary.TryLoad(name, assembly, searchPath, out var handle)) return handle;
-                var built = FindReleaseBuild();
-                return built != null && NativeLibrary.TryLoad(built, out handle) ? handle : IntPtr.Zero;
+                var tried = new System.Collections.Generic.List<string>();
+                foreach (var path in Candidates())
+                {
+                    if (!File.Exists(path)) continue;
+                    if (NativeLibrary.TryLoad(path, out var handle)) return handle;
+                    tried.Add(path);
+                }
+                // Not IntPtr.Zero, which would let .NET go on to the system's search by name.
+                throw new DllNotFoundException(
+                    $"the shimmer-logandstream library ({FileName}) was not found beside the application or in a checkout's " +
+                    (tried.Count == 0 ? "target/release" : "target/release; these would not load: " + string.Join(", ", tried)));
             });
 #endif
         }
 
 #if NET
+
+        /// <summary>
+        /// The full paths the library may be at, in order, after the environment variable: the
+        /// application's native folders, this assembly's folder and its <c>runtimes/&lt;rid&gt;/native</c>,
+        /// the application's base folder, then a checkout's release build.
+        /// </summary>
+        private static System.Collections.Generic.IEnumerable<string> Candidates()
+        {
+            var dirs = new System.Collections.Generic.List<string>();
+            if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string native)
+            {
+                foreach (var dir in native.Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (Path.IsPathRooted(dir)) dirs.Add(dir);
+                }
+            }
+            var assemblyDir = Path.GetDirectoryName(typeof(Library).Assembly.Location);
+            if (!string.IsNullOrEmpty(assemblyDir))
+            {
+                dirs.Add(assemblyDir);
+                dirs.Add(Path.Combine(assemblyDir, "runtimes", RuntimeInformation.RuntimeIdentifier, "native"));
+            }
+            dirs.Add(AppContext.BaseDirectory);
+            foreach (var dir in dirs) yield return Path.GetFullPath(Path.Combine(dir, FileName));
+            var built = FindReleaseBuild();
+            if (built != null) yield return built;
+        }
 
         /// <summary>The core's release build in the checkout this assembly was built in, if any.</summary>
         private static string? FindReleaseBuild()

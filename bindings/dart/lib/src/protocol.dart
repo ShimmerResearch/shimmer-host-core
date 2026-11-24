@@ -410,7 +410,8 @@ final class LogAndStreamProtocol implements Finalizable {
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_sd_abort(p, m, w));
 
   /// Where the file at [cardPath] goes for Consensys to import it; [importStamp] is the host's
-  /// local time as yyyy-MM-dd_HH.mm.ss.
+  /// local time as yyyy-MM-dd_HH.mm.ss. Empty for a card path that would leave the folder a host
+  /// chose (`..`, an empty name, a `\` or a `:` in one, and the like): write no file for it.
   String sdBackupPath(String cardPath, {required String importStamp}) => using(
     (a) => string(shimmer_logandstream_sd_backup_path(_handle, stringIn(a, cardPath), stringIn(a, importStamp))) ?? '',
   );

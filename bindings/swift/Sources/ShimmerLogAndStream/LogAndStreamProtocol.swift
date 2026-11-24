@@ -456,7 +456,8 @@ public final class LogAndStreamProtocol {
     /// Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
     /// Backup Directory"): `<importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>`,
     /// `importStamp` this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
-    /// folder's device name, else Unknown_Shimmer.
+    /// folder's device name, else Unknown_Shimmer. Empty for a card path that would leave the folder
+    /// a host chose (`..`, an empty name, a `\` or a `:` in one, and the like): write no file for it.
     public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
         cardPath.withCString { card in
             importStamp.withCString { string(shimmer_logandstream_sd_backup_path(p, card, $0)) }

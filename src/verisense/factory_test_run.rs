@@ -18,6 +18,8 @@
 //! - **A report is given up when the link has been quiet too long**, counted from the last bytes
 //!   received (`REPORT_QUIET_MS` unless the host gives another), not from the start: a long report
 //!   that keeps printing is never cut off, and one that stops is not waited for for ever.
+//! - **A report is also given up past `REPORT_MAX_BYTES`** of text with no `TEST END` line, so
+//!   that a device that never stops printing is not kept for ever either.
 //! - **A report given up is stopped**: TEST_EXIT is written, so that the device does not run a
 //!   suite on for a host no longer reading it. So is one whose start is never ACKed, since the
 //!   ACK may be what was lost. What the device prints after it is swallowed, until its `TEST END`
@@ -40,6 +42,12 @@ pub const REPORT_QUIET_MIN_MS: u64 = 1000;
 /// How long the link must be quiet, after a report given up was stopped, before its result is
 /// given and the link is handed back.
 pub const REPORT_DRAIN_MS: u64 = 3000;
+
+/// The most of a report's text kept, in bytes. A report is given up only once the link has been
+/// quiet, so one that kept printing and never printed its `TEST END` line would be kept for ever.
+/// A real report is a few kilobytes; one that passes this is given up as a quiet one is, with the
+/// text up to it.
+pub const REPORT_MAX_BYTES: usize = 1 << 20;
 
 /// The report's closing banner (`Test/shimmer_test.c`, ShimFactoryTest_run).
 const TEST_END: &[u8] = b"TEST END";
@@ -66,6 +74,9 @@ pub(crate) struct Taken {
     /// How many of the bytes were the run's, if it ended among them (the end of the `TEST END`
     /// line): the bytes after are not its own.
     pub(crate) ended: Option<usize>,
+    /// The text reached `REPORT_MAX_BYTES` with more to come: the report is to be given up, and
+    /// the rest of these bytes were not looked at.
+    pub(crate) too_long: bool,
 }
 
 /// A factory test report, from its start until the link is handed back.
@@ -78,6 +89,8 @@ pub(crate) struct ReportRun {
     /// The line so far, to look for the banner in.
     line: Vec<u8>,
     text: String,
+    /// How many of the report's bytes its text holds (a byte above 0x7F is two in the `String`).
+    kept: usize,
     /// The result held while what still comes is swallowed.
     held: Option<(FactoryTestOutcome, String)>,
 }
@@ -91,6 +104,7 @@ impl ReportRun {
             last_rx_at: 0,
             line: Vec::new(),
             text: String::new(),
+            kept: 0,
             held: None,
         }
     }
@@ -133,7 +147,12 @@ impl ReportRun {
                 continue;
             }
             if !draining {
+                if self.kept == REPORT_MAX_BYTES {
+                    taken.too_long = true;
+                    break;
+                }
                 taken.text.push(b as char);
+                self.kept += 1;
             }
             self.line.push(b);
             if self.line.len() > MAX_LINE {

@@ -748,15 +748,23 @@ _SIGNATURES = {
 
 
 def _candidates() -> list[Path]:
+    """Where the library may be, in order, each a full path: the library is always loaded by its
+    path, never by name, so that the system's search (the working folder, PATH) cannot supply
+    another file of that name. SHIMMER_LOGANDSTREAM_LIBRARY (the file, or a folder holding it); the
+    copy this package carries (``lib/``); and, only when the package runs from a checkout's
+    ``bindings/python/src`` (not once installed), that checkout's release build."""
     paths = []
     env = os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")
     if env:
-        p = Path(env)
+        p = Path(env).resolve()
         paths.append(p / LIBRARY if p.is_dir() else p)
     here = Path(__file__).resolve().parent
     paths.append(here / "lib" / LIBRARY)
-    # bindings/python/src/shimmer_logandstream/ -> the repository root
-    paths.append(here.parents[3] / "target" / "release" / LIBRARY)
+    # bindings/python/src/shimmer_logandstream/ -> the repository root, which holds the core's Cargo.toml
+    root = here.parents[3]
+    in_checkout = [here.parents[i].name for i in range(3)] == ["src", "python", "bindings"]
+    if in_checkout and (root / "Cargo.toml").is_file():
+        paths.append(root / "target" / "release" / LIBRARY)
     return paths
 
 

@@ -394,7 +394,8 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>
         /// Where a file downloaded from <paramref name="cardPath"/> goes for Consensys to import it:
         /// &lt;importStamp&gt;/&lt;MAC, lower-case&gt;/&lt;cardPath&gt;, the stamp this host's local time as
-        /// yyyy-MM-dd_HH.mm.ss.
+        /// yyyy-MM-dd_HH.mm.ss. Empty for a card path that would leave the folder a host chose (.., an
+        /// empty name, a \ or a : in one, and the like): write no file for it.
         /// </summary>
         public string SdBackupPath(string cardPath, string importStamp) =>
             Utf8.Read(Native.shimmer_logandstream_sd_backup_path(Handle, Utf8.Z(cardPath), Utf8.Z(importStamp))) ?? "";

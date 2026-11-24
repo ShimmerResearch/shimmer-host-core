@@ -273,7 +273,7 @@ export class VerisenseSession {
 
   /** Writes a calibration blob (`VerisenseCalibration.bytes`, or a "calibration" event's) in chunks
    * of 128 bytes, each once the device has ACKed the one before. Refused unsent, the result saying
-   * why, before firmware v2.00.006 (a chunk overran its receive buffer and corrupted the blob), and
+   * why, before firmware v2.00.006, which is the first that supports it, and
    * for bytes that are not a version 2 blob of at most 1280 bytes. A NACK or a chunk unanswered
    * leaves the device holding a part-written blob until it is written again or restarts. */
   writeCalibration(blob: Uint8Array, t = monotonicMs()): VerisenseSessionOutput {

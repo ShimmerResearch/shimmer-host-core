@@ -304,10 +304,17 @@ class SdCard:
                 if f.path in r.done:
                     p.done += f.size
                     continue
-                relative = self.session.sd_backup_path(f.path, r.stamp) if r.consensys else f.path
-                if not relative:
-                    return "SD card: the device is not connected"
-                target = r.folder / relative
+                # The library's backup path is empty for a card path that would leave the folder (and
+                # once the session has ended): it is asked in both layouts, as the library's word on
+                # the path. Then the file itself must lie inside the folder. Both before anything is
+                # made on disk.
+                accepted = self.session.sd_backup_path(f.path, r.stamp)
+                if not accepted:
+                    return (f"SD card: {f.path}: not downloaded: the device is not connected, or the "
+                            f"path leads outside the folder")
+                target = inside(r.folder, accepted if r.consensys else f.path)
+                if target is None:
+                    return f"SD card: {f.path}: not downloaded: it would be written outside {r.folder}"
                 try:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     held = target.stat().st_size if target.is_file() else None
@@ -436,6 +443,15 @@ class SdCard:
         finally:
             self.busy = False
             self.changes += 1
+
+
+def inside(folder: Path, relative: str) -> Optional[Path]:
+    """The file ``relative`` (a path on the card, or its backup path) names under ``folder``, or None
+    where it would lie anywhere else: ``..``, a rooted path or a drive taking it out
+    (bindings/CAPTURE.md). A file is made only inside the folder chosen."""
+    base = folder.resolve()
+    target = (base / relative).resolve()
+    return target if base in target.parents else None
 
 
 def child(folder: str, name: str) -> str:

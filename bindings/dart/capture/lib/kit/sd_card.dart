@@ -338,8 +338,14 @@ final class SdCard {
             p.done += f.size;
             continue;
           }
-          final target = r.consensys ? s.protocol.sdBackupPath(f.path, importStamp: r.stamp) : f.path;
-          final file = File('${r.folder.path}/$target');
+          // The library's backup path is empty for a card path that would leave the folder: it is
+          // asked in both layouts, as the library's word on the path. Then the file itself must
+          // lie inside the folder. Both before anything is made on disk.
+          final accepted = s.protocol.sdBackupPath(f.path, importStamp: r.stamp);
+          final file = accepted.isEmpty ? null : sdFileInside(r.folder, r.consensys ? accepted : f.path);
+          if (file == null) {
+            return 'SD card: ${f.path}: not downloaded: it would be written outside ${r.folder.path}';
+          }
           await file.parent.create(recursive: true);
           final held = await file.exists() ? await file.length() : null;
           final offset = held != null && held <= f.size ? held : 0;
@@ -371,7 +377,7 @@ final class SdCard {
             await writing;
             await raf.close();
             if (!result.complete) return result.message;
-            if (failed) return '$target: a write to the file failed';
+            if (failed) return '${file.path}: a write to the file failed';
           } else {
             device.say(LogLevel.info, '${f.path}: already whole in the folder');
           }
@@ -502,4 +508,15 @@ List<SdFile> sdTicked(List<SdFile> files, {required bool consensys, required boo
     }
   }
   return out;
+}
+
+/// The file [relative] (a path on the card, or its backup path) names under [folder], or null where
+/// it would lie anywhere else: `..`, a rooted path or a `\` taking it out (bindings/CAPTURE.md). A
+/// file is made only inside the folder chosen.
+File? sdFileInside(Directory folder, String relative) {
+  if (relative.isEmpty) return null;
+  final base = Uri.directory(folder.absolute.path, windows: Platform.isWindows).normalizePath();
+  final target = base.resolveUri(Uri(path: relative.replaceAll(r'\', '/')));
+  final inside = target.path.startsWith(base.path) && target.path.length > base.path.length;
+  return inside ? File.fromUri(target) : null;
 }

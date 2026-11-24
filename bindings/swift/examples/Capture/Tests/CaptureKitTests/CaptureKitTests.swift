@@ -258,6 +258,38 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         await session.disconnect()
     }
 
+    /// bindings/CAPTURE.md: a file is made only inside the folder chosen. A path from a device that
+    /// is not what it says, which would leave it, is refused and nothing is made: by the library's
+    /// word on the path, and by the app's own check of where the file would lie.
+    @MainActor @Test func aCardPathThatWouldLeaveTheChosenFolderMakesNothing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
+        let chosen = root.appendingPathComponent("chosen")
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = DeviceSession(target: .recorded)
+        session.testLink = try RecordedSensor.standard()
+        try await session.connect()
+        for consensys in [false, true] {
+            for hostile in ["../escaped", "data/../../escaped", "data//000"] {
+                let card = SdCard(session: session)
+                card.run = SdRun(mac: nil, folder: chosen, stamp: "stamp", consensys: consensys,
+                                 files: [SdFile(path: hostile, size: 4)])
+                let problem = await card.resume()
+                #expect(problem?.contains("outside") == true, "\(hostile): \(problem ?? "nil")")
+            }
+        }
+        await session.disconnect()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["chosen"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: chosen.path).isEmpty)
+
+        // The app's own check, whatever the library says.
+        for hostile in ["../escaped", "a/../../escaped", "", ".."] {
+            #expect(sdFileInside(chosen, hostile) == nil, "\(hostile)")
+        }
+        #expect(sdFileInside(chosen, "data/000")?.lastPathComponent == "000")
+        #expect(sdFileInside(chosen, "data/../000")?.deletingLastPathComponent().lastPathComponent == "chosen")
+    }
+
     @MainActor @Test func theSdCardsCompanionFilesStayOnTheCardWithTheLayoutOn() async throws {
         // The recorded sensor said yes to both probes: its sessions' event files and audio go with them.
         let session = DeviceSession(target: .recorded)

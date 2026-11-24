@@ -33,8 +33,8 @@
 //!   after it not sent, and the device holds a part-written blob until it is written again or the
 //!   device restarts (asm_calibration.c, AsmCalib_ramWrite). The read checks no version first:
 //!   firmware before v2.00.004 NACKs it, and the result says so. The write is refused unsent unless
-//!   the device reports v2.00.006 or later (`calibration::FIRMWARE_BLOB_WRITABLE`): before it a
-//!   chunk overran the firmware's receive buffer and corrupted the blob.
+//!   the device reports v2.00.006 or later (`calibration::FIRMWARE_BLOB_WRITABLE`), the first
+//!   firmware that supports it.
 //! - **The MAX86xxx PPG LED test** (`max86xxx_led_test`): started or stopped, its ACK waited for
 //!   `REQUEST_TIMEOUT_MS`. A NACK, no reply or the link lost ends it with a `PpgLedTestFailure`,
 //!   the board the production configuration gives deciding what a NACK means (`ppg_led_test`).
@@ -75,7 +75,7 @@ use super::payloads::{
 };
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
-use super::factory_test_run::{Phase, ReportRun};
+use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
 use crate::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
@@ -825,8 +825,8 @@ impl VerisenseSession {
                 None => "the device's firmware version is not known".to_string(),
             };
             let why = format!(
-                "not sent: {}, and before v2.00.006 a chunk overruns the firmware's receive \
-                 buffer, corrupting its RAM and the calibration blob",
+                "not sent: {}; firmware before v2.00.006 does not support writing the \
+                 calibration blob",
                 version
             );
             operation_result(Operation::WriteCalibration, false, why, &mut out);
@@ -1164,6 +1164,17 @@ impl VerisenseSession {
         self.deadline = run.deadline();
         if !taken.text.is_empty() {
             out.operations.push(OperationEvent::FactoryTestReportText(taken.text));
+        }
+        if taken.too_long {
+            // Given up as a quiet report is; the rest of these bytes are swallowed with what
+            // still comes.
+            let why = format!(
+                "not finished: the report passed {} bytes with no TEST END line; the device was \
+                 told to stop",
+                REPORT_MAX_BYTES
+            );
+            self.stop_report(FactoryTestOutcome::Incomplete, why, now, out);
+            return bytes.len();
         }
         let Some(n) = taken.ended else { return bytes.len() };
         let end = if draining {

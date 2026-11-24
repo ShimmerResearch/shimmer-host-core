@@ -283,7 +283,7 @@ namespace ShimmerResearch.LogAndStream
 
     /// <summary>A file or directory on the card: a listing's entry, or a file's details.</summary>
     /// <param name="Name">Its name in a listing; its path for a file's details.</param>
-    /// <param name="NameTruncated">Its name was longer than 64 characters and was cut: it cannot be opened by it.</param>
+    /// <param name="NameTruncated">It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on a host can have (.., a /, a \ or a : in it, and the like), which only a device that is not what it says sends.</param>
     /// <param name="ModifiedMs">When it was last written, ms since the Unix epoch (FAT time read as UTC); 0 for none.</param>
     public sealed record SdEntry(string Name, bool Directory, bool NameTruncated, long Size, long ModifiedMs)
     {

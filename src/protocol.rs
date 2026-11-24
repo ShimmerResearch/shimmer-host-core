@@ -1671,6 +1671,21 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("ExG registers", Feature::ConfigurationMemory, &mut out) {
             return out;
         }
+        // The registers are written into the configuration held, which a device whose
+        // configuration could not be read whole does not give.
+        let held = self.model.config.len();
+        if held < EXG_CHIP_1_REGISTERS + 2 * EXG_REGISTERS {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!(
+                    "ExG registers: not sent; the device's configuration was not read whole ({} \
+                     byte(s) held)",
+                    held
+                ),
+            });
+            return out;
+        }
         let mut bytes = self.model.config.clone();
         let mut written = Vec::new();
         for (chip, new) in registers.chunks(EXG_REGISTERS).enumerate() {
@@ -3121,7 +3136,14 @@ impl LogAndStreamProtocol {
         let what = sd_transfer::command_name(opcode, path.unwrap_or(""));
         let refusal = self
             .sd_refusal()
-            .or_else(|| path.and_then(sd_transfer::path_problem));
+            .or_else(|| path.and_then(sd_transfer::path_problem))
+            .or_else(|| {
+                // A delete names what a host downloaded: a path that would leave the host's folder
+                // was never downloaded, and is not sent.
+                (opcode == sd_transfer::SD_DELETE_COMMAND)
+                    .then(|| path.and_then(sd_transfer::local_path_problem))
+                    .flatten()
+            });
         if let Some(why) = refusal {
             out.events.push(Event::SdResult(SdResult::without_answer(
                 opcode,
@@ -3213,6 +3235,7 @@ impl LogAndStreamProtocol {
         let refusal = self
             .sd_refusal()
             .or_else(|| sd_transfer::path_problem(path))
+            .or_else(|| sd_transfer::local_path_problem(path))
             .or_else(|| {
                 (offset > u64::from(u32::MAX))
                     .then(|| format!("offset {} is past the 4 GiB a FAT file can hold", offset))
@@ -4811,8 +4834,19 @@ impl LogAndStreamProtocol {
                 }
             }
             Reply::ExpansionBoard => {
-                // [length, id, revision, special revision]
-                self.model.apply_expansion_board(&payload[1..4]);
+                // [length, id, revision, special revision]. One whose length leaves any of the
+                // three out names no board, and the board decides the sensors: the handshake
+                // cannot go on.
+                let Some(board) = payload.get(1..4) else {
+                    let why = format!(
+                        "the expansion board reply holds {} byte(s); a board is 3 (ID, revision, \
+                         special revision)",
+                        payload.len() - 1
+                    );
+                    self.fail_in_place(out, why);
+                    return;
+                };
+                self.model.apply_expansion_board(board);
                 self.queue_rest_of_handshake();
             }
             Reply::ExpansionBoardReadBack => self.on_board_read_back(&payload[1..], out),
@@ -4830,7 +4864,7 @@ impl LogAndStreamProtocol {
                     )));
                 }
             }
-            Reply::CalibDump => self.on_calib_dump(payload),
+            Reply::CalibDump => self.on_calib_dump(payload, out),
             Reply::Inquiry => self.model.apply_inquiry(payload),
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
@@ -5121,10 +5155,20 @@ impl LogAndStreamProtocol {
         )
     }
 
-    fn on_calib_dump(&mut self, payload: &[u8]) {
+    fn on_calib_dump(&mut self, payload: &[u8], out: &mut Output) {
         // [length, address LSB, address MSB, data...]
         let data = &payload[3..];
         let first = self.calib_dump_length.is_none();
+        if first && data.len() < 2 {
+            // It cannot say how long the dump is: left unapplied, as one whose length reads 0xFFFF
+            // is, and no other page asked for.
+            out.events.push(Event::Discarded(format!(
+                "the calibration dump's first reply holds {} byte(s), too few for the dump's \
+                 length; the dump is not applied",
+                data.len()
+            )));
+            return;
+        }
         self.calib_dump.extend_from_slice(data);
         if first {
             // The dump starts with its own length, which does not count those two bytes.

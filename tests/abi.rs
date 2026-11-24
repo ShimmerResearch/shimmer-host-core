@@ -531,7 +531,10 @@ fn replay(name: &str, trace: &str) {
         if call[1] == "sdbackuppath" {
             let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
             let path = unsafe { shimmer_logandstream_sd_backup_path(p, card.as_ptr(), stamp.as_ptr()) };
-            got.push(format!("sdbackuppath\t{}", text(path)));
+            // Null for a path that would leave the host's folder: an empty line, as every binding
+            // gives it.
+            let path = if path.is_null() { String::new() } else { text(path) };
+            got.push(format!("sdbackuppath\t{}", path));
         }
         if call[1] == "calibrations" {
             for i in 0..shimmer_logandstream_calibration_count(p) {

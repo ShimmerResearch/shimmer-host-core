@@ -541,4 +541,35 @@ public class DeviceJvmTest {
 		assertEquals(2, on.left);
 		assertTrue(SdCard.plan(Arrays.asList(event), true, companion, of).files.isEmpty());
 	}
+
+	/**
+	 * bindings/CAPTURE.md: a file is made only inside the folder chosen. A path from a device that
+	 * is not what it says, which would leave it, is refused and nothing is made: by the library's
+	 * word on the path, and by the app's own check of where the file would lie.
+	 */
+	@Test
+	public void aCardPathThatWouldLeaveTheChosenFolderMakesNothing() throws Exception {
+		File root = mFolder.newFolder("root");
+		File chosen = new File(root, "chosen");
+		assertTrue(chosen.mkdir());
+		for (boolean consensys : new boolean[] { false, true }) {
+			for (String hostile : Arrays.asList("../escaped", "data/../../escaped", "data//000")) {
+				SdCard card = new SdCard(mDevice);
+				card.run = new SdCard.Run(null, chosen, "stamp", consensys,
+						Collections.singletonList(new SdCard.SdFile(hostile, 4)));
+				String problem = card.resume();
+				assertNotNull(hostile, problem);
+				assertTrue(problem, problem.contains("outside"));
+			}
+		}
+		assertEquals(Collections.singletonList("chosen"), Arrays.asList(root.list()));
+		assertEquals(0, chosen.list().length);
+
+		// The app's own check, whatever the library says.
+		for (String hostile : Arrays.asList("../escaped", "a/../../escaped", "", "..")) {
+			assertNull(hostile, SdCard.inside(chosen, hostile));
+		}
+		assertEquals(new File(chosen, "data" + File.separator + "000").getCanonicalFile(), SdCard.inside(chosen, "data/000"));
+		assertEquals(new File(chosen, "000").getCanonicalFile(), SdCard.inside(chosen, "data/../000"));
+	}
 }
