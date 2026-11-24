@@ -1,8 +1,8 @@
 package com.shimmerresearch.logandstream.capture;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
@@ -15,11 +15,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.CRC32;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 /**
- * The recorded sensor answering from the conformance traces bindings/CAPTURE.md names, with no
- * library: what it sends back for each write, in turn, and its update channel.
+ * The recorded sensor answering from the conformance traces bindings/CAPTURE.md names: what it sends
+ * back for each write, in turn, and its update channel. It is the library's (C ABI 25), so this runs
+ * on the JVM only when given a desktop build of it ({@code -PnativeDir=<folder>}); otherwise it is
+ * skipped.
  */
 public class RecordedSensorTest {
 
@@ -29,6 +32,11 @@ public class RecordedSensorTest {
 	private final LinkedBlockingQueue<String> mLost = new LinkedBlockingQueue<String>();
 	private RecordedSensor mSensor;
 
+	@Before
+	public void needsTheLibrary() {
+		assumeTrue("needs -PnativeDir", System.getProperty("shimmer.nativeDir") != null);
+	}
+
 	private RecordedSensor sensor() throws IOException {
 		List<String> traces = new ArrayList<String>();
 		for (String name : RecordedSensor.CAPTURE_TRACES) {
@@ -37,6 +45,16 @@ public class RecordedSensorTest {
 		mSensor = new RecordedSensor(traces);
 		mSensor.attach(bytes -> mReplies.add(RecordedSensor.hex(bytes)), mLost::add);
 		return mSensor;
+	}
+
+	/**
+	 * Turns the link's 1-byte checksum on, as the handshake does. The recordings were made with it on;
+	 * a new link starts with none, and the device frames every reply for the link's mode, so the
+	 * replies below are the recorded bytes only once it is on.
+	 */
+	private void checksumOn(RecordedSensor s) throws Exception {
+		s.write(RecordedSensor.unhex("8b01"));
+		assertEquals("fff4", reply());
 	}
 
 	@After
@@ -72,6 +90,7 @@ public class RecordedSensorTest {
 		assertTrue(browsed >= 0);
 		assertEquals("sd_card_companions", RecordedSensor.CAPTURE_TRACES.get(browsed + 1));
 		RecordedSensor s = sensor();
+		checksumOn(s);
 		s.write(RecordedSensor.unhex("cc0000102f6576656e74732f44656661756c74547269616c5f313739303932373030302f5368696d6d65725f324633312d303030"));
 		assertEquals("ffc10000001a0002000050010000425d0f40033030300050010000425d0f40033030313e", reply());
 		s.write(RecordedSensor.unhex("cc0000102e617564696f2f44656661756c74547269616c5f313739303932373030302f5368696d6d65725f324633312d303030"));
@@ -81,6 +100,7 @@ public class RecordedSensorTest {
 	@Test
 	public void theEventMarkersArriveAtThePaceRecordedOnceTurnedOn() throws Exception {
 		RecordedSensor s = sensor();
+		checksumOn(s);
 		// The probe: the stream off, acknowledged.
 		s.write(RecordedSensor.unhex("b70300"));
 		assertEquals("fff4", reply());
@@ -106,6 +126,7 @@ public class RecordedSensorTest {
 	@Test
 	public void aWriteRecordedMoreThanOnceIsAnsweredInTurnThenTheLastAgain() throws Exception {
 		RecordedSensor s = sensor();
+		checksumOn(s);
 		List<String> answers = new ArrayList<String>();
 		for (int i = 0; i < 4; i++) {
 			s.write(RecordedSensor.unhex("69509007"));
@@ -119,18 +140,21 @@ public class RecordedSensorTest {
 	}
 
 	@Test
-	public void aWriteWithTheTimeInItIsMatchedByItsOpcodeAndAnUnknownOneGoesUnanswered() throws Exception {
+	public void aWriteTheDeviceKeepsIsAcknowledgedAndAnUnknownOneGoesUnanswered() throws Exception {
 		RecordedSensor s = sensor();
+		checksumOn(s);
+		// SET_RWC, with a time no recording has: the device sets its clock and acknowledges it.
 		s.write(RecordedSensor.unhex("8f0102030405060708"));
 		assertEquals("fff4", reply());
 		s.write(RecordedSensor.unhex("fe"));
 		assertEquals(null, mReplies.poll(300, TimeUnit.MILLISECONDS));
-		assertEquals(2, s.writes().size());
+		assertEquals(3, s.writes().size());
 	}
 
 	@Test
 	public void aStopEndsTheStreamAfterThePacketInFlightThenIsAcknowledged() throws Exception {
 		RecordedSensor s = sensor();
+		checksumOn(s);
 		s.write(RecordedSensor.unhex("07"));
 		assertEquals("fff4", reply());
 		StringBuilder stream = new StringBuilder();
@@ -211,19 +235,26 @@ public class RecordedSensorTest {
 		assertEquals(null, mLost.poll(300, TimeUnit.MILLISECONDS));
 	}
 
+	/**
+	 * A trace written for a test, with no first line, is a protocol trace's writes and receives: each
+	 * write answered with what the device sent after it, at the pace it was sent, and one with nothing
+	 * after it left unanswered. (This was the app's own parser's test; the parser is the library's now.)
+	 */
 	@Test
-	public void everyWriteInATraceIsTakenWithWhatTheDeviceSentAfterItAndWhen() {
+	public void everyWriteInATraceIsAnsweredWithWhatTheDeviceSentAfterItAndWhen() throws Exception {
 		String trace = "call\tconnect\t1000\t0\nwrite\t3f\ncall\treceive\t1031\t0\tff25\n"
 				+ "call\treceive\t1040\t0\t0a\ncall\ttick\t1300\t0\nwrite\t2e\n";
-		List<java.util.Map.Entry<String, RecordedSensor.Exchange>> exchanges = RecordedSensor.exchangesOf(trace);
-		assertEquals(2, exchanges.size());
-		assertEquals("3f", exchanges.get(0).getKey());
-		List<RecordedSensor.Reply> replies = exchanges.get(0).getValue().replies;
-		assertEquals(2, replies.size());
-		assertArrayEquals(new byte[] { (byte) 0xFF, 0x25 }, replies.get(0).bytes);
-		assertEquals(31, replies.get(0).afterMs);
-		assertEquals(40, replies.get(1).afterMs);
-		assertEquals("2e", exchanges.get(1).getKey());
-		assertEquals(Collections.emptyList(), exchanges.get(1).getValue().replies);
+		mSensor = new RecordedSensor(Collections.singletonList(trace));
+		mSensor.attach(bytes -> mReplies.add(RecordedSensor.hex(bytes)), mLost::add);
+		long sent = System.nanoTime();
+		mSensor.write(RecordedSensor.unhex("3f"));
+		assertEquals("ff25", reply());
+		long firstMs = (System.nanoTime() - sent) / 1000000;
+		assertEquals("0a", reply());
+		long secondMs = (System.nanoTime() - sent) / 1000000;
+		assertTrue("the first after " + firstMs + " ms", firstMs >= 25);
+		assertTrue("the second after " + secondMs + " ms", secondMs >= 35 && secondMs >= firstMs);
+		mSensor.write(RecordedSensor.unhex("2e"));
+		assertEquals(null, mReplies.poll(300, TimeUnit.MILLISECONDS));
 	}
 }

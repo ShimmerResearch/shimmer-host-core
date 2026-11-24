@@ -84,6 +84,14 @@ export interface Exports {
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_expansion_board(
+    p: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    mono: Time,
+    wall: Time,
+  ): number;
   shimmer_logandstream_read_configuration_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
   shimmer_logandstream_write_configuration_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_read_expansion_board_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
@@ -182,6 +190,10 @@ export interface Exports {
   shimmer_logandstream_button_logging_option_count(): number;
   shimmer_logandstream_button_logging_option_value(i: number): number;
   shimmer_logandstream_button_logging_option_label(i: number): Ptr;
+  shimmer_logandstream_sr_board_count(hardware: number): number;
+  shimmer_logandstream_sr_board_id(hardware: number, i: number): number;
+  shimmer_logandstream_sr_board_name(hardware: number, i: number): Ptr;
+  shimmer_logandstream_sr_board_label(hardware: number, i: number): Ptr;
 
   shimmer_logandstream_verisense_new(): Handle;
   shimmer_logandstream_verisense_free(m: Handle): void;
@@ -335,6 +347,14 @@ export interface Exports {
   shimmer_logandstream_dock_clock_set_time(d: Handle): number;
   shimmer_logandstream_dock_write_expansion_board_id(d: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_enter_bootloader(d: Handle, seconds: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_write_expansion_board(
+    d: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    mono: Time,
+    wall: Time,
+  ): number;
   shimmer_logandstream_dock_state(d: Handle): number;
   shimmer_logandstream_dock_next_deadline(d: Handle): bigint;
   shimmer_logandstream_dock_mac_address(d: Handle): Ptr;
@@ -574,6 +594,34 @@ export interface Exports {
     statusValue: number,
   ): Ptr;
   shimmer_logandstream_verisense_firmware_version_text(m: Handle, major: number, minor: number, internal: number): Ptr;
+
+  shimmer_logandstream_recorded_new(): Handle;
+  shimmer_logandstream_recorded_free(r: Handle): void;
+  shimmer_logandstream_recorded_add_trace(r: Handle, text: Ptr): number;
+  shimmer_logandstream_recorded_answers(r: Handle): number;
+  shimmer_logandstream_recorded_set_option(r: Handle, option: number, value: Time): number;
+  shimmer_logandstream_recorded_set_version_after_update(r: Handle, text: Ptr): number;
+  shimmer_logandstream_recorded_open(r: Handle, mono: Time): number;
+  shimmer_logandstream_recorded_is_open(r: Handle): number;
+  shimmer_logandstream_recorded_write(r: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_logandstream_recorded_sent(r: Handle, id: number): number;
+  shimmer_logandstream_recorded_close(r: Handle): number;
+  shimmer_logandstream_recorded_drop(r: Handle, reason: Ptr): number;
+  shimmer_logandstream_recorded_hold(r: Handle, prefix: Ptr, len: number): number;
+  shimmer_logandstream_recorded_held(r: Handle, hold: number): number;
+  shimmer_logandstream_recorded_release(r: Handle, hold: number, mono: Time): number;
+  shimmer_logandstream_recorded_fail_next(r: Handle, prefix: Ptr, prefixLen: number, reply: Ptr, replyLen: number): number;
+  shimmer_logandstream_recorded_push(r: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_logandstream_recorded_update_open(r: Handle, mono: Time): number;
+  shimmer_logandstream_recorded_update_reconnect(r: Handle, mono: Time): number;
+  shimmer_logandstream_recorded_update_write(r: Handle, toData: number, data: Ptr, len: number, mono: Time): number;
+  shimmer_logandstream_recorded_update_close(r: Handle): number;
+  shimmer_logandstream_recorded_next_action(r: Handle): number;
+  shimmer_logandstream_recorded_action_id(r: Handle): number;
+  shimmer_logandstream_recorded_action_after_ms(r: Handle): bigint;
+  shimmer_logandstream_recorded_action_bytes(r: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_recorded_action_text(r: Handle): Ptr;
+  shimmer_logandstream_recorded_action_status(r: Handle): number;
 }
 
 /** Where the module comes from: its bytes, a compiled module, or a fetch of the .wasm file. */
@@ -763,6 +811,24 @@ export class WasmCore implements Core {
 
   crcMode(p: Handle): number {
     return this.x.shimmer_logandstream_crc_mode(p);
+  }
+
+  writeExpansionBoard(
+    p: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_logandstream_write_expansion_board(
+      p,
+      boardId,
+      revision,
+      specialRevision,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
   }
 
   crcFailures(p: Handle): number {
@@ -1243,6 +1309,22 @@ export class WasmCore implements Core {
 
   buttonLoggingOptionLabel(i: number): string | null {
     return this.text(this.x.shimmer_logandstream_button_logging_option_label(i));
+  }
+
+  srBoardCount(hardware: number): number {
+    return this.x.shimmer_logandstream_sr_board_count(hardware >>> 0);
+  }
+
+  srBoardId(hardware: number, i: number): number {
+    return this.x.shimmer_logandstream_sr_board_id(hardware >>> 0, i);
+  }
+
+  srBoardName(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sr_board_name(hardware >>> 0, i));
+  }
+
+  srBoardLabel(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sr_board_label(hardware >>> 0, i));
   }
 
   // --- A Verisense's messages ------------------------------------------------------------------
@@ -1794,6 +1876,24 @@ export class WasmCore implements Core {
 
   dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_dock_enter_bootloader(d, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockWriteExpansionBoard(
+    d: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_logandstream_dock_write_expansion_board(
+      d,
+      boardId,
+      revision,
+      specialRevision,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
   }
 
   dockState(d: Handle): number {
@@ -2611,6 +2711,124 @@ export class WasmCore implements Core {
 
   verisenseFirmwareVersionText(m: Handle, major: number, minor: number, internal: number): string | null {
     return this.text(this.x.shimmer_logandstream_verisense_firmware_version_text(m, major, minor, internal));
+  }
+
+  // --- The recorded sensor (ABI 25) --------------------------------------------------------------
+
+  recordedNew(): Handle {
+    return this.x.shimmer_logandstream_recorded_new();
+  }
+
+  recordedFree(r: Handle): void {
+    this.x.shimmer_logandstream_recorded_free(r);
+  }
+
+  recordedAddTrace(r: Handle, text: string): number {
+    return this.withText(text, (t) => this.x.shimmer_logandstream_recorded_add_trace(r, t));
+  }
+
+  recordedAnswers(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_answers(r);
+  }
+
+  recordedSetOption(r: Handle, option: number, value: number): number {
+    return this.x.shimmer_logandstream_recorded_set_option(r, option, BigInt(value));
+  }
+
+  recordedSetVersionAfterUpdate(r: Handle, text: string): number {
+    return this.withText(text, (t) => this.x.shimmer_logandstream_recorded_set_version_after_update(r, t));
+  }
+
+  recordedOpen(r: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_recorded_open(r, BigInt(monotonicMs));
+  }
+
+  recordedIsOpen(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_is_open(r);
+  }
+
+  recordedWrite(r: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_recorded_write(r, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  recordedSent(r: Handle, id: number): number {
+    return this.x.shimmer_logandstream_recorded_sent(r, id);
+  }
+
+  recordedClose(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_close(r);
+  }
+
+  recordedDrop(r: Handle, reason: string): number {
+    return this.withText(reason, (t) => this.x.shimmer_logandstream_recorded_drop(r, t));
+  }
+
+  recordedHold(r: Handle, prefix: Uint8Array): number {
+    return this.withBytes(prefix, (ptr, len) => this.x.shimmer_logandstream_recorded_hold(r, ptr, len)) >>> 0;
+  }
+
+  recordedHeld(r: Handle, hold: number): number {
+    return this.x.shimmer_logandstream_recorded_held(r, hold) >>> 0;
+  }
+
+  recordedRelease(r: Handle, hold: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_recorded_release(r, hold, BigInt(monotonicMs));
+  }
+
+  recordedFailNext(r: Handle, prefix: Uint8Array, reply: Uint8Array): number {
+    return this.withBytes(prefix, (p, pl) =>
+      this.withBytes(reply, (q, ql) => this.x.shimmer_logandstream_recorded_fail_next(r, p, pl, q, ql)),
+    );
+  }
+
+  recordedPush(r: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_recorded_push(r, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  recordedUpdateOpen(r: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_recorded_update_open(r, BigInt(monotonicMs));
+  }
+
+  recordedUpdateReconnect(r: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_recorded_update_reconnect(r, BigInt(monotonicMs));
+  }
+
+  recordedUpdateWrite(r: Handle, toData: number, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_recorded_update_write(r, toData, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  recordedUpdateClose(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_update_close(r);
+  }
+
+  recordedNextAction(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_next_action(r);
+  }
+
+  recordedActionId(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_action_id(r) >>> 0;
+  }
+
+  recordedActionAfterMs(r: Handle): number {
+    return Number(this.x.shimmer_logandstream_recorded_action_after_ms(r));
+  }
+
+  recordedActionBytes(r: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_recorded_action_bytes(r, this.scratch));
+  }
+
+  recordedActionText(r: Handle): string | null {
+    return this.text(this.x.shimmer_logandstream_recorded_action_text(r));
+  }
+
+  recordedActionStatus(r: Handle): number {
+    return this.x.shimmer_logandstream_recorded_action_status(r);
   }
 
   // --- Memory. Views are made afresh each time: the memory can grow during a call. ------------

@@ -217,6 +217,10 @@ public class TraceReplayTest {
 				case "configure":
 					out = p.configure(unhex(call[4]), mono, wall);
 					break;
+				case "writeboard":
+					out = p.writeExpansionBoard(Integer.parseInt(call[4]), Integer.parseInt(call[5]),
+							Integer.parseInt(call[6]), mono, wall);
+					break;
 				case "probeevents":
 					out = p.probeEventChannel(mono, wall);
 					break;
@@ -550,6 +554,10 @@ public class TraceReplayTest {
 			break;
 		case "enterbootloader":
 			out = d.enterBootloader(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "writeboard":
+			out = d.writeExpansionBoard(Integer.parseInt(call[4]), Integer.parseInt(call[5]),
+					Integer.parseInt(call[6]), mono, wall);
 			break;
 		case "clocksettime": {
 			Long ms = d.getClockSetTime();

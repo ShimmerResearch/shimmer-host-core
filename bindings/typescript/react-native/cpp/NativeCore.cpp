@@ -82,6 +82,8 @@ const char* kindName(Kind kind) {
       return "Verisense calibration blob";
     case Kind::FileRecords:
       return "file's records";
+    case Kind::RecordedSensor:
+      return "recorded sensor";
   }
   return "handle";
 }

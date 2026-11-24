@@ -50,7 +50,7 @@ const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const view = await trace("events_and_audio_view");
 /** The recorded sensor, the view's trace first, then the unit as it was recorded. */
-const recorded = async () => new TraceSensor([view, await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
+const recorded = async () => new TraceSensor(lib, [view, await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -466,7 +466,7 @@ async function download(s: ShimmerSession, files: readonly SdFile[]): Promise<Ui
 }
 
 test("the SD card's companion files against the recorded sensor: left on the card with the backup layout on; downloaded, verified and deleted with their session with it off", async () => {
-  const link = new TraceSensor([view, await trace("shimmer3r_session"), await trace("sd_card_browsed"), await trace("sd_card_companions")]);
+  const link = new TraceSensor(lib, [view, await trace("shimmer3r_session"), await trace("sd_card_browsed"), await trace("sd_card_companions")]);
   const s = new ShimmerSession(lib, link);
   const folders = new Map<string, SdEntry[]>();
   const list = async (path: string): Promise<SdEntry[]> => {

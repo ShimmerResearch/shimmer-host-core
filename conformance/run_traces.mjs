@@ -175,6 +175,8 @@ function call(p, op, mono, wall, arg, more) {
       );
     case "configure":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_configure(p, ptr, len, mono, wall));
+    case "writeboard":
+      return x.shimmer_logandstream_write_expansion_board(p, Number(arg), Number(more[0]), Number(more[1]), mono, wall);
     case "probeevents":
       return x.shimmer_logandstream_probe_event_channel(p, mono, wall);
     case "eventstream":
@@ -880,6 +882,8 @@ function dockCall(d, op, mono, wall, args) {
       );
     case "enterbootloader":
       return x.shimmer_logandstream_dock_enter_bootloader(d, Number(args[0]), mono, wall);
+    case "writeboard":
+      return x.shimmer_logandstream_dock_write_expansion_board(d, Number(args[0]), Number(args[1]), Number(args[2]), mono, wall);
     case "clocksettime":
     case "identity":
     case "namesunsupported":

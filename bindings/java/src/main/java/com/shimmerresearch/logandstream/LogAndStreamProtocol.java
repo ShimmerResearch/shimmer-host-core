@@ -362,6 +362,25 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
+	/**
+	 * Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's factory build
+	 * does: the whole 16-byte identity page, {@code [boardId, revision, specialRevision, 0xFF x 13]}
+	 * (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID (0x64),
+	 * then read back and taken into the device. It ends with one {@link Event.Type#COMMAND_RESULT}
+	 * (0x64), complete only if the board read back is the one written. An ID of 0 or 255 ends with
+	 * one at once, not complete, and nothing is sent; so does a firmware before LogAndStream v0.3.0.
+	 * The device keeps what it decided from its old board at boot until it restarts. See
+	 * {@link SrBoard#listFor} for the boards to offer.
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public Output writeExpansionBoard(int boardId, int revision, int specialRevision, long monotonicMs,
+			long wallMs) {
+		check(mLib.shimmer_logandstream_write_expansion_board(protocol(), boardId, revision, specialRevision,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
 	/** What the last complete read by address read; null before one. */
 	public MemoryRead getMemoryRead() {
 		Pointer p = protocol();

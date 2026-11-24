@@ -107,3 +107,11 @@ int? channelIndexIn(List<Channel> channels, String name, Format format) {
   final i = channels.indexWhere((c) => c.name == name && c.format == format);
   return i < 0 ? null : i;
 }
+
+/// A board's three values for the SR number's writes; [InvalidArgument] for one that is not a byte,
+/// which the C ABI would refuse as an argument. Not exported.
+void checkBoardValues(int boardId, int revision, int specialRevision) {
+  for (final (name, value) in [('ID', boardId), ('revision', revision), ('special revision', specialRevision)]) {
+    if (value < 0 || value > 255) throw InvalidArgument("an SR board's $name is a byte, not $value");
+  }
+}

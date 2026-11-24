@@ -88,10 +88,12 @@ export {
   type SessionHandlers,
 } from "./session.ts";
 export {
-  RecordedSensorHooks,
+  RecordedSensor,
   TraceSensor,
   type HeldReplies,
-  type TraceSensorOptions,
+  type RecordedProtocol,
+  type RecordedSensorOptions,
+  type RecordedUpdateOptions,
   type WriteMatch,
 } from "./traceSensor.ts";
 export {
@@ -177,6 +179,7 @@ export {
   type Battery,
   type ButtonLoggingOption,
   type ButtonModeParts,
+  type SrBoard,
   type Calibration,
   type CalibrationValues,
   type Channel,

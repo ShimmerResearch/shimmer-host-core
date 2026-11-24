@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 
 import com.shimmerresearch.logandstream.Channel;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol.State;
+import com.shimmerresearch.logandstream.RecordedDevice;
 import com.shimmerresearch.logandstream.ShimmerNames;
 
 import android.Manifest;
@@ -131,6 +132,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private volatile byte[] mImage;
 	private volatile String mImageName;
 	private TextView mModuleText;
+	/** The recorded sensor: one device, kept across connections (bindings/CAPTURE.md). Made at the first, on the worker. */
+	private RecordedDevice mRecorded;
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -232,6 +235,11 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		if (device != null) {
 			mWorker.execute(device::disconnect);
 		}
+		mWorker.execute(() -> {
+			if (mRecorded != null) {
+				mRecorded.close();
+			}
+		});
 		mWorker.shutdown();
 		super.onDestroy();
 	}
@@ -394,15 +402,16 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		stopScan();
 		connecting(RecordedSensor.NAME);
 		mWorker.execute(() -> {
-			List<String> traces;
-			try {
-				traces = recordedTraces(this);
-			} catch (IOException e) {
-				say("The recorded sensor's traces are missing: " + e.getMessage());
-				runOnUiThread(this::connected);
-				return;
+			if (mRecorded == null) {
+				try {
+					mRecorded = new RecordedDevice(recordedTraces(this));
+				} catch (IOException e) {
+					say("The recorded sensor's traces are missing: " + e.getMessage());
+					runOnUiThread(this::connected);
+					return;
+				}
 			}
-			handshake(new Device(RecordedSensor.NAME, new RecordedSensor(traces), this));
+			handshake(new Device(RecordedSensor.NAME, new RecordedSensor(mRecorded), this));
 		});
 	}
 

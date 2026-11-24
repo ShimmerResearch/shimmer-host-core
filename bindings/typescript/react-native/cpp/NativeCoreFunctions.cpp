@@ -240,6 +240,13 @@ jsi::Value writeExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Va
   return number(shimmer_logandstream_write_expansion_board_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
+// int32_t shimmer_logandstream_write_expansion_board(ShimmerLogAndStream *protocol, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeExpansionBoard", a, n, 6);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_write_expansion_board(protocol_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
 // int32_t shimmer_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value configure(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configure", a, n, 4);
@@ -1930,6 +1937,13 @@ jsi::Value dockEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   return number(shimmer_logandstream_dock_enter_bootloader(dock_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_logandstream_dock_write_expansion_board(ShimmerDock *dock, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value dockWriteExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockWriteExpansionBoard", a, n, 6);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_write_expansion_board(dock_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
 // int32_t shimmer_logandstream_dock_state(ShimmerDock *dock)
 jsi::Value dockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockState", a, n, 1);
@@ -3087,6 +3101,34 @@ jsi::Value buttonLoggingOptionLabel(jsi::Runtime& rt, Handles& h, const jsi::Val
   return text(rt, shimmer_logandstream_button_logging_option_label(args.u32(0)));
 }
 
+// uint32_t shimmer_logandstream_sr_board_count(uint32_t hardware)
+jsi::Value srBoardCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardCount", a, n, 1);
+  (void)h;
+  return number(shimmer_logandstream_sr_board_count(args.u32(0)));
+}
+
+// int32_t shimmer_logandstream_sr_board_id(uint32_t hardware, uint32_t i)
+jsi::Value srBoardId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardId", a, n, 2);
+  (void)h;
+  return number(shimmer_logandstream_sr_board_id(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sr_board_name(uint32_t hardware, uint32_t i)
+jsi::Value srBoardName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardName", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_logandstream_sr_board_name(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sr_board_label(uint32_t hardware, uint32_t i)
+jsi::Value srBoardLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "srBoardLabel", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_logandstream_sr_board_label(args.u32(0), args.u32(1)));
+}
+
 // const char *shimmer_logandstream_verisense_pairing_pin(ShimmerVerisenseMessages *messages, const char *unique_id)
 jsi::Value verisensePairingPin(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisensePairingPin", a, n, 2);
@@ -3200,6 +3242,207 @@ jsi::Value verisenseFirmwareVersionText(jsi::Runtime& rt, Handles& h, const jsi:
   return text(rt, shimmer_logandstream_verisense_firmware_version_text(messages_, args.u32(1), args.u32(2), args.u32(3)));
 }
 
+// ShimmerRecordedSensor *shimmer_logandstream_recorded_new(void)
+jsi::Value recordedNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedNew", a, n, 0);
+  return h.own(Kind::RecordedSensor, shimmer_logandstream_recorded_new());
+}
+
+// void shimmer_logandstream_recorded_free(ShimmerRecordedSensor *sensor)
+jsi::Value recordedFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedFree", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  shimmer_logandstream_recorded_free(sensor_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_recorded_add_trace(ShimmerRecordedSensor *sensor, const char *text)
+jsi::Value recordedAddTrace(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedAddTrace", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  std::string text_ = args.text(1);
+  return number(shimmer_logandstream_recorded_add_trace(sensor_, text_.c_str()));
+}
+
+// int32_t shimmer_logandstream_recorded_answers(ShimmerRecordedSensor *sensor)
+jsi::Value recordedAnswers(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedAnswers", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_answers(sensor_));
+}
+
+// int32_t shimmer_logandstream_recorded_set_option(ShimmerRecordedSensor *sensor, int32_t option, uint64_t value)
+jsi::Value recordedSetOption(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedSetOption", a, n, 3);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_set_option(sensor_, args.i32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_recorded_set_version_after_update(ShimmerRecordedSensor *sensor, const char *text)
+jsi::Value recordedSetVersionAfterUpdate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedSetVersionAfterUpdate", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  std::string text_ = args.text(1);
+  return number(shimmer_logandstream_recorded_set_version_after_update(sensor_, text_.c_str()));
+}
+
+// int32_t shimmer_logandstream_recorded_open(ShimmerRecordedSensor *sensor, uint64_t monotonic_ms)
+jsi::Value recordedOpen(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedOpen", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_open(sensor_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_recorded_is_open(ShimmerRecordedSensor *sensor)
+jsi::Value recordedIsOpen(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedIsOpen", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_is_open(sensor_));
+}
+
+// int32_t shimmer_logandstream_recorded_write(ShimmerRecordedSensor *sensor, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value recordedWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedWrite", a, n, 3);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_recorded_write(sensor_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_recorded_sent(ShimmerRecordedSensor *sensor, uint32_t id)
+jsi::Value recordedSent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedSent", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_sent(sensor_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_recorded_close(ShimmerRecordedSensor *sensor)
+jsi::Value recordedClose(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedClose", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_close(sensor_));
+}
+
+// int32_t shimmer_logandstream_recorded_drop(ShimmerRecordedSensor *sensor, const char *reason)
+jsi::Value recordedDrop(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedDrop", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  std::string reason_ = args.text(1);
+  return number(shimmer_logandstream_recorded_drop(sensor_, reason_.c_str()));
+}
+
+// uint32_t shimmer_logandstream_recorded_hold(ShimmerRecordedSensor *sensor, const uint8_t *prefix, uint32_t len)
+jsi::Value recordedHold(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedHold", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  Bytes prefix_(args, 1);
+  return number(shimmer_logandstream_recorded_hold(sensor_, prefix_.data(), prefix_.size()));
+}
+
+// uint32_t shimmer_logandstream_recorded_held(ShimmerRecordedSensor *sensor, uint32_t hold)
+jsi::Value recordedHeld(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedHeld", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_held(sensor_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_recorded_release(ShimmerRecordedSensor *sensor, uint32_t hold, uint64_t monotonic_ms)
+jsi::Value recordedRelease(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedRelease", a, n, 3);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_release(sensor_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_recorded_fail_next(ShimmerRecordedSensor *sensor, const uint8_t *prefix, uint32_t prefix_len, const uint8_t *reply, uint32_t reply_len)
+jsi::Value recordedFailNext(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedFailNext", a, n, 3);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  Bytes prefix_(args, 1);
+  Bytes reply_(args, 2);
+  return number(shimmer_logandstream_recorded_fail_next(sensor_, prefix_.data(), prefix_.size(), reply_.data(), reply_.size()));
+}
+
+// int32_t shimmer_logandstream_recorded_push(ShimmerRecordedSensor *sensor, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value recordedPush(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedPush", a, n, 3);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_recorded_push(sensor_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_recorded_update_open(ShimmerRecordedSensor *sensor, uint64_t monotonic_ms)
+jsi::Value recordedUpdateOpen(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedUpdateOpen", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_update_open(sensor_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_recorded_update_reconnect(ShimmerRecordedSensor *sensor, uint64_t monotonic_ms)
+jsi::Value recordedUpdateReconnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedUpdateReconnect", a, n, 2);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_update_reconnect(sensor_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_recorded_update_write(ShimmerRecordedSensor *sensor, int32_t to_data, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value recordedUpdateWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedUpdateWrite", a, n, 4);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  Bytes data_(args, 2);
+  return number(shimmer_logandstream_recorded_update_write(sensor_, args.i32(1), data_.data(), data_.size(), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_recorded_update_close(ShimmerRecordedSensor *sensor)
+jsi::Value recordedUpdateClose(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedUpdateClose", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_update_close(sensor_));
+}
+
+// int32_t shimmer_logandstream_recorded_next_action(ShimmerRecordedSensor *sensor)
+jsi::Value recordedNextAction(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedNextAction", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_next_action(sensor_));
+}
+
+// uint32_t shimmer_logandstream_recorded_action_id(ShimmerRecordedSensor *sensor)
+jsi::Value recordedActionId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedActionId", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_action_id(sensor_));
+}
+
+// uint64_t shimmer_logandstream_recorded_action_after_ms(ShimmerRecordedSensor *sensor)
+jsi::Value recordedActionAfterMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedActionAfterMs", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_action_after_ms(sensor_));
+}
+
+// const uint8_t *shimmer_logandstream_recorded_action_bytes(ShimmerRecordedSensor *sensor, uint32_t *len)
+jsi::Value recordedActionBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedActionBytes", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_recorded_action_bytes(sensor_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const char *shimmer_logandstream_recorded_action_text(ShimmerRecordedSensor *sensor)
+jsi::Value recordedActionText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedActionText", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return text(rt, shimmer_logandstream_recorded_action_text(sensor_));
+}
+
+// int32_t shimmer_logandstream_recorded_action_status(ShimmerRecordedSensor *sensor)
+jsi::Value recordedActionStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "recordedActionStatus", a, n, 1);
+  auto* sensor_ = static_cast<ShimmerRecordedSensor*>(h.get(args, 0, Kind::RecordedSensor));
+  return number(shimmer_logandstream_recorded_action_status(sensor_));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -3235,6 +3478,7 @@ const CoreFunction kCoreFunctions[] = {
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
     {"writeExpansionBoardMemory", 5, writeExpansionBoardMemory},
+    {"writeExpansionBoard", 6, writeExpansionBoard},
     {"configure", 4, configure},
     {"sdFreeSpace", 3, sdFreeSpace},
     {"sdListDirectory", 5, sdListDirectory},
@@ -3461,6 +3705,7 @@ const CoreFunction kCoreFunctions[] = {
     {"dockReadClockSetTime", 3, dockReadClockSetTime},
     {"dockWriteExpansionBoardId", 5, dockWriteExpansionBoardId},
     {"dockEnterBootloader", 4, dockEnterBootloader},
+    {"dockWriteExpansionBoard", 6, dockWriteExpansionBoard},
     {"dockState", 1, dockState},
     {"dockNextDeadline", 1, dockNextDeadline},
     {"dockMacAddress", 1, dockMacAddress},
@@ -3617,6 +3862,10 @@ const CoreFunction kCoreFunctions[] = {
     {"buttonLoggingOptionCount", 0, buttonLoggingOptionCount},
     {"buttonLoggingOptionValue", 1, buttonLoggingOptionValue},
     {"buttonLoggingOptionLabel", 1, buttonLoggingOptionLabel},
+    {"srBoardCount", 1, srBoardCount},
+    {"srBoardId", 2, srBoardId},
+    {"srBoardName", 2, srBoardName},
+    {"srBoardLabel", 2, srBoardLabel},
     {"verisensePairingPin", 2, verisensePairingPin},
     {"verisenseDefaultPasskey", 1, verisenseDefaultPasskey},
     {"verisenseAdvertisedNamePart", 3, verisenseAdvertisedNamePart},
@@ -3631,9 +3880,36 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseNextAvailableFileName", 3, verisenseNextAvailableFileName},
     {"verisenseChargerStatusText", 4, verisenseChargerStatusText},
     {"verisenseFirmwareVersionText", 4, verisenseFirmwareVersionText},
+    {"recordedNew", 0, recordedNew},
+    {"recordedFree", 1, recordedFree},
+    {"recordedAddTrace", 2, recordedAddTrace},
+    {"recordedAnswers", 1, recordedAnswers},
+    {"recordedSetOption", 3, recordedSetOption},
+    {"recordedSetVersionAfterUpdate", 2, recordedSetVersionAfterUpdate},
+    {"recordedOpen", 2, recordedOpen},
+    {"recordedIsOpen", 1, recordedIsOpen},
+    {"recordedWrite", 3, recordedWrite},
+    {"recordedSent", 2, recordedSent},
+    {"recordedClose", 1, recordedClose},
+    {"recordedDrop", 2, recordedDrop},
+    {"recordedHold", 2, recordedHold},
+    {"recordedHeld", 2, recordedHeld},
+    {"recordedRelease", 3, recordedRelease},
+    {"recordedFailNext", 3, recordedFailNext},
+    {"recordedPush", 3, recordedPush},
+    {"recordedUpdateOpen", 2, recordedUpdateOpen},
+    {"recordedUpdateReconnect", 2, recordedUpdateReconnect},
+    {"recordedUpdateWrite", 4, recordedUpdateWrite},
+    {"recordedUpdateClose", 1, recordedUpdateClose},
+    {"recordedNextAction", 1, recordedNextAction},
+    {"recordedActionId", 1, recordedActionId},
+    {"recordedActionAfterMs", 1, recordedActionAfterMs},
+    {"recordedActionBytes", 1, recordedActionBytes},
+    {"recordedActionText", 1, recordedActionText},
+    {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 428;
+const size_t kCoreFunctionCount = 461;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -3692,6 +3968,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::FileRecords:
       shimmer_logandstream_file_records_free(static_cast<ShimmerFileRecords*>(ptr));
+      return;
+    case Kind::RecordedSensor:
+      shimmer_logandstream_recorded_free(static_cast<ShimmerRecordedSensor*>(ptr));
       return;
   }
 }

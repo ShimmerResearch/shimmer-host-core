@@ -340,6 +340,12 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                     wall,
                 )
             }
+            "writeboard" => {
+                let board: Vec<u32> = call[4..7].iter().map(|v| v.parse().unwrap()).collect();
+                shimmer_logandstream_write_expansion_board(
+                    p, board[0], board[1], board[2], mono, wall,
+                )
+            }
             "configure" => {
                 let data = unhex(call[4]);
                 shimmer_logandstream_configure(p, data.as_ptr(), data.len() as u32, mono, wall)
@@ -839,7 +845,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 23);
+    assert_eq!(shimmer_logandstream_abi_version(), 25);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3386,6 +3392,64 @@ fn the_button_mode_calls_refuse_what_they_cannot_take() {
     assert!(shimmer_logandstream_button_logging_option_label(4).is_null());
 }
 
+/// The boards a host offers when it programs the SR number (C ABI 24), as the library lists them
+/// (`expansion_board::boards_for`): a Shimmer3R's five, the Shimmer3's twelve for any other
+/// hardware, each with its name and label; -1 and null out of range.
+#[test]
+fn the_sr_boards_are_listed_as_the_library_lists_them() {
+    for (hardware, of) in [(10u32, Some(10u8)), (3, Some(3)), (0, None), (1000, None)] {
+        let boards = shimmer_logandstream::expansion_board::boards_for(of);
+        let n = shimmer_logandstream_sr_board_count(hardware);
+        assert_eq!(n as usize, boards.len(), "hardware {}", hardware);
+        for (i, board) in boards.iter().enumerate() {
+            let i = i as u32;
+            assert_eq!(shimmer_logandstream_sr_board_id(hardware, i), i32::from(board.id));
+            assert_eq!(text(shimmer_logandstream_sr_board_name(hardware, i)), board.name);
+            assert_eq!(text(shimmer_logandstream_sr_board_label(hardware, i)), board.label);
+        }
+        assert_eq!(shimmer_logandstream_sr_board_id(hardware, n), -1);
+        assert!(shimmer_logandstream_sr_board_name(hardware, n).is_null());
+        assert!(shimmer_logandstream_sr_board_label(hardware, n).is_null());
+    }
+    assert_eq!(shimmer_logandstream_sr_board_count(10), 5);
+    assert_eq!(shimmer_logandstream_sr_board_count(3), 12);
+    assert_eq!(text(shimmer_logandstream_sr_board_label(10, 2)), "ECG/EMG/Resp (SR47)");
+}
+
+/// The SR number's writes (C ABI 24) refuse a null handle and a value that is not a byte, and send
+/// nothing; an ID of 0 or 255 is the core's to refuse, with a result.
+#[test]
+fn the_sr_number_writes_refuse_what_is_not_a_byte() {
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_write_expansion_board(null, 47, 8, 1, 1000, 2000),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_logandstream_dock_write_expansion_board(std::ptr::null_mut(), 47, 8, 1, 1000, 2000),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    let p = shimmer_logandstream_new();
+    let d = shimmer_logandstream_dock_new();
+    for (id, rev, special) in [(256, 8, 1), (47, 256, 1), (47, 8, 256)] {
+        assert_eq!(
+            shimmer_logandstream_write_expansion_board(p, id, rev, special, 1000, 2000),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_dock_write_expansion_board(d, id, rev, special, 1000, 2000),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+    assert_eq!(shimmer_logandstream_state(p), 0, "still DISCONNECTED");
+    let mut len = 0;
+    assert!(unsafe { shimmer_logandstream_next_write(p, &mut len) }.is_null());
+    unsafe {
+        shimmer_logandstream_free(p);
+        shimmer_logandstream_dock_free(d);
+    }
+}
+
 /// A session's operations refuse a null handle and a null pointer with a length, a debug command
 /// that is not one or an argument out of its range, and a hardware version or suite out of
 /// theirs; each leaves the session as it was. Out of place, they fail it.
@@ -3746,6 +3810,12 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
         }
         "enterbootloader" => {
             shimmer_logandstream_dock_enter_bootloader(d, call[4].parse().unwrap(), mono, wall)
+        }
+        "writeboard" => {
+            let board: Vec<u32> = call[4..7].iter().map(|v| v.parse().unwrap()).collect();
+            shimmer_logandstream_dock_write_expansion_board(
+                d, board[0], board[1], board[2], mono, wall,
+            )
         }
         "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck"
         | "clocksettime" => SHIMMER_OK,
