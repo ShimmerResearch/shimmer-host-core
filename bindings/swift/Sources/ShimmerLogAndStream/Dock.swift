@@ -213,6 +213,19 @@ public final class DockProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_dock_enter_bootloader($0, seconds, $1, $2) }
     }
 
+    /// Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
+    /// (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0, written and
+    /// read back as `writeExpansionBoardId` does, its result that request's. A page that reads back
+    /// other than written ends `.malformedReply`; an ID of 0 or 255 is not sent, `.badArgument` at
+    /// once. Throws for a value past 255.
+    public func writeExpansionBoard(
+        boardId: UInt32, revision: UInt32, specialRevision: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) {
+            shimmer_logandstream_dock_write_expansion_board($0, boardId, revision, specialRevision, $1, $2)
+        }
+    }
+
     // MARK: Queries
 
     /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.

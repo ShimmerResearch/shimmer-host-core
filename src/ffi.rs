@@ -70,6 +70,7 @@ use crate::calibration::CalibrationView;
 use crate::configure::Configuration;
 use crate::dock::{DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest};
 use crate::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile, BUTTON_LOGGING_OPTIONS};
+use crate::expansion_board::{self, BoardChoice};
 use crate::factory_test_report::FactoryTestReport;
 use crate::model::{Channel, Format};
 use crate::if820_update::{self, If820Update, Service, Step as UpdateStep, UpdateResult};
@@ -148,8 +149,14 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// read into records of named fields (event_file_parse, audio_wav_header_parse,
 /// audio_fingerprint_file_parse, file_records_*), their paths (sd_companion_*,
 /// sd_data_path_for_companion), and an SD header's two bytes (sd_data_file_button_log_mode,
-/// sd_data_file_audio_mode, sd_session_button_log_mode, sd_session_audio_mode).
-pub const ABI_VERSION: u32 = 23;
+/// sd_data_file_audio_mode, sd_session_button_log_mode, sd_session_audio_mode). 23: the Verisense
+/// session's operations and factory test report run, the button mode in two parts
+/// (button_mode_records_presses, button_mode_logging, join_button_mode, can_record_presses_with,
+/// with_press_recording, button_logging_option_*) and a Verisense host's utilities. 24: the SR
+/// number, the board's identity, programmed over Bluetooth (write_expansion_board, its
+/// COMMAND_RESULT 0x64) and over the dock (dock_write_expansion_board), and the boards a host
+/// offers (sr_board_count, sr_board_id, sr_board_name, sr_board_label).
+pub const ABI_VERSION: u32 = 24;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1258,6 +1265,97 @@ pub unsafe extern "C" fn shimmer_logandstream_write_expansion_board_memory(
         let now = Time::new(monotonic_ms, wall_ms);
         p.write_expansion_board_memory(offset as usize, bytes, now)
     })
+}
+
+// --- The SR number (ABI 24) -------------------------------------------------------------------
+
+/// Programs the board's identity, its SR number, from READY (`write_expansion_board`): the whole
+/// 16-byte identity page, `[board_id, revision, special_revision, 0xFF × 13]`, as Consensys writes
+/// it (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID
+/// (0x64), then read back by GET_DAUGHTER_CARD_ID and taken into the device. A COMMAND_RESULT
+/// (0x64), complete only if the board read back is the one written; an ID of 0 or 255 ends with one
+/// at once, not complete, saying why, and nothing is sent. A value that is not a byte is
+/// SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_write_expansion_board(
+    p: *mut ShimmerLogAndStream,
+    board_id: u32,
+    revision: u32,
+    special_revision: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(board) = board_bytes(board_id, revision, special_revision) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_expansion_board(board, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// The three values of a board, each a byte; None if one is not.
+fn board_bytes(board_id: u32, revision: u32, special_revision: u32) -> Option<[u8; 3]> {
+    Some([
+        u8::try_from(board_id).ok()?,
+        u8::try_from(revision).ok()?,
+        u8::try_from(special_revision).ok()?,
+    ])
+}
+
+/// The boards a host offers for a hardware version (`expansion_board::boards_for`), each with its
+/// name and label NUL-terminated, made once per list. 10 is a Shimmer3R; any other value, a
+/// Shimmer3 or a hardware not known, gets the Shimmer3's list.
+fn sr_boards(hardware: u32) -> &'static [(BoardChoice, CString, CString)] {
+    static SHIMMER3R: OnceLock<Vec<(BoardChoice, CString, CString)>> = OnceLock::new();
+    static SHIMMER3: OnceLock<Vec<(BoardChoice, CString, CString)>> = OnceLock::new();
+    let shimmer3r = hardware == u32::from(crate::model::SHIMMER_3R);
+    let list = if shimmer3r { &SHIMMER3R } else { &SHIMMER3 };
+    list.get_or_init(|| {
+        let of = if shimmer3r { Some(crate::model::SHIMMER_3R) } else { None };
+        expansion_board::boards_for(of)
+            .into_iter()
+            .map(|c| {
+                let name = c_string(c.name);
+                let label = c_string(&c.label);
+                (c, name, label)
+            })
+            .collect()
+    })
+}
+
+/// How many boards a host offers for programming a device of `hardware` (10 a Shimmer3R; any
+/// other, the Shimmer3's): the five fourth-generation boards for a Shimmer3R, the Shimmer3's
+/// sensor boards otherwise, never a dock or the Span (log-and-stream-common
+/// `docs/SHIMMER3_BOARD_REVISIONS.md`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sr_board_count(hardware: u32) -> u32 {
+    sr_boards(hardware).len() as u32
+}
+
+/// Board `i`'s SR number (its ID), in SR order; -1 out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sr_board_id(hardware: u32, i: u32) -> i32 {
+    sr_boards(hardware)
+        .get(i as usize)
+        .map_or(-1, |(c, _, _)| i32::from(c.id))
+}
+
+/// Board `i`'s name, e.g. "ECG/EMG/Resp" (ShimmerVerDetails.mMapOfShimmerHardware); null out of
+/// range. It lasts as long as the library.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sr_board_name(hardware: u32, i: u32) -> *const c_char {
+    sr_boards(hardware)
+        .get(i as usize)
+        .map_or(ptr::null(), |(_, name, _)| name.as_ptr())
+}
+
+/// Board `i`'s label, e.g. "ECG/EMG/Resp (SR47)", as Consensys lists the boards; null out of
+/// range. It lasts as long as the library.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sr_board_label(hardware: u32, i: u32) -> *const c_char {
+    sr_boards(hardware)
+        .get(i as usize)
+        .map_or(ptr::null(), |(_, _, label)| label.as_ptr())
 }
 
 /// The bytes the last complete read by address read (`read_configuration_memory`,
@@ -5114,6 +5212,29 @@ pub extern "C" fn shimmer_logandstream_dock_enter_bootloader(
     };
     dock_input(d, |d| {
         d.enter_bootloader(seconds, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Programs the board's identity, its SR number (ABI 24), as Consensys's factory build does over
+/// the dock: the whole 16-byte identity page at offset 0, `[board_id, revision, special_revision,
+/// 0xFF × 13]`, written and read back as dock_write_expansion_board_id writes and reads it. Its
+/// DOCK_RESULT is SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID's: SHIMMER_DOCK_MALFORMED_REPLY if
+/// the page read back is not the one written, and SHIMMER_DOCK_BAD_ARGUMENT at once, nothing sent,
+/// for an ID of 0 or 255. A value that is not a byte is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_write_expansion_board(
+    d: *mut ShimmerDock,
+    board_id: u32,
+    revision: u32,
+    special_revision: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(board) = board_bytes(board_id, revision, special_revision) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    dock_input(d, |d| {
+        d.write_expansion_board(board, Time::new(monotonic_ms, wall_ms))
     })
 }
 

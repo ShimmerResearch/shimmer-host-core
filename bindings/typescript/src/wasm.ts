@@ -84,6 +84,14 @@ export interface Exports {
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_expansion_board(
+    p: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    mono: Time,
+    wall: Time,
+  ): number;
   shimmer_logandstream_read_configuration_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
   shimmer_logandstream_write_configuration_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_read_expansion_board_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
@@ -182,6 +190,10 @@ export interface Exports {
   shimmer_logandstream_button_logging_option_count(): number;
   shimmer_logandstream_button_logging_option_value(i: number): number;
   shimmer_logandstream_button_logging_option_label(i: number): Ptr;
+  shimmer_logandstream_sr_board_count(hardware: number): number;
+  shimmer_logandstream_sr_board_id(hardware: number, i: number): number;
+  shimmer_logandstream_sr_board_name(hardware: number, i: number): Ptr;
+  shimmer_logandstream_sr_board_label(hardware: number, i: number): Ptr;
 
   shimmer_logandstream_verisense_new(): Handle;
   shimmer_logandstream_verisense_free(m: Handle): void;
@@ -335,6 +347,14 @@ export interface Exports {
   shimmer_logandstream_dock_clock_set_time(d: Handle): number;
   shimmer_logandstream_dock_write_expansion_board_id(d: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_enter_bootloader(d: Handle, seconds: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_write_expansion_board(
+    d: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    mono: Time,
+    wall: Time,
+  ): number;
   shimmer_logandstream_dock_state(d: Handle): number;
   shimmer_logandstream_dock_next_deadline(d: Handle): bigint;
   shimmer_logandstream_dock_mac_address(d: Handle): Ptr;
@@ -763,6 +783,24 @@ export class WasmCore implements Core {
 
   crcMode(p: Handle): number {
     return this.x.shimmer_logandstream_crc_mode(p);
+  }
+
+  writeExpansionBoard(
+    p: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_logandstream_write_expansion_board(
+      p,
+      boardId,
+      revision,
+      specialRevision,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
   }
 
   crcFailures(p: Handle): number {
@@ -1243,6 +1281,22 @@ export class WasmCore implements Core {
 
   buttonLoggingOptionLabel(i: number): string | null {
     return this.text(this.x.shimmer_logandstream_button_logging_option_label(i));
+  }
+
+  srBoardCount(hardware: number): number {
+    return this.x.shimmer_logandstream_sr_board_count(hardware >>> 0);
+  }
+
+  srBoardId(hardware: number, i: number): number {
+    return this.x.shimmer_logandstream_sr_board_id(hardware >>> 0, i);
+  }
+
+  srBoardName(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sr_board_name(hardware >>> 0, i));
+  }
+
+  srBoardLabel(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sr_board_label(hardware >>> 0, i));
   }
 
   // --- A Verisense's messages ------------------------------------------------------------------
@@ -1794,6 +1848,24 @@ export class WasmCore implements Core {
 
   dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_dock_enter_bootloader(d, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  dockWriteExpansionBoard(
+    d: Handle,
+    boardId: number,
+    revision: number,
+    specialRevision: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_logandstream_dock_write_expansion_board(
+      d,
+      boardId,
+      revision,
+      specialRevision,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
   }
 
   dockState(d: Handle): number {

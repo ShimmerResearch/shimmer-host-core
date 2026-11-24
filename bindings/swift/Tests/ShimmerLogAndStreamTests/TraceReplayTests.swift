@@ -212,6 +212,10 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "writecardmem":
         return try p.writeExpansionBoardMemory(offset: UInt32(arg)!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
     case "configure": return try p.configure(bytes(hex: arg), monotonicMs: m, wallMs: w)
+    case "writeboard":
+        return try p.writeExpansionBoard(
+            boardId: UInt32(arg)!, revision: UInt32(args[1])!, specialRevision: UInt32(args[2])!,
+            monotonicMs: m, wallMs: w)
     case "probeevents": return try p.probeEventChannel(monotonicMs: m, wallMs: w)
     case "eventstream": return try p.setEventStream(UInt32(arg)! != 0, monotonicMs: m, wallMs: w)
     case "readeventstatus": return try p.readEventChannelStatus(monotonicMs: m, wallMs: w)
@@ -390,6 +394,10 @@ func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args:
     case "writeboardid":
         return try d.writeExpansionBoardId(offset: UInt32(args[0])!, bytes(hex: args[1]), monotonicMs: m, wallMs: w)
     case "enterbootloader": return try d.enterBootloader(seconds: UInt32(args[0])!, monotonicMs: m, wallMs: w)
+    case "writeboard":
+        return try d.writeExpansionBoard(
+            boardId: UInt32(args[0])!, revision: UInt32(args[1])!, specialRevision: UInt32(args[2])!,
+            monotonicMs: m, wallMs: w)
     default: return nil
     }
 }

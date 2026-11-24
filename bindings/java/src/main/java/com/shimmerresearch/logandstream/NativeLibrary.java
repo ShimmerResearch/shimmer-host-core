@@ -133,6 +133,22 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The SR number (ABI 24)
+
+	int shimmer_logandstream_write_expansion_board(Pointer protocol, int boardId, int revision, int specialRevision,
+			long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_dock_write_expansion_board(Pointer dock, int boardId, int revision,
+			int specialRevision, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_sr_board_count(int hardware);
+
+	int shimmer_logandstream_sr_board_id(int hardware, int i);
+
+	Pointer shimmer_logandstream_sr_board_name(int hardware, int i);
+
+	Pointer shimmer_logandstream_sr_board_label(int hardware, int i);
+
 	int shimmer_logandstream_read_configuration_memory(Pointer protocol, int offset, int length, long monotonicMs,
 			long wallMs);
 
@@ -972,7 +988,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_firmware_version_text(Pointer messages, int major, int minor, int internal);
 
-	int ABI_VERSION = 23;
+	int ABI_VERSION = 24;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

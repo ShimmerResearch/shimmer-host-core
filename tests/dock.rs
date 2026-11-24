@@ -109,6 +109,8 @@ struct Device {
     corrects: Vec<(usize, u8)>,
     /// Where the replies are cut (each piece's size, repeated); whole if 0.
     cut: usize,
+    /// Identity page writes acknowledged but not made, as when the EEPROM write fails.
+    card_id_kept: bool,
     /// Every frame received.
     requests: Vec<Vec<u8>>,
 }
@@ -148,6 +150,7 @@ impl Device {
             damaged: Vec::new(),
             corrects: Vec::new(),
             cut: 0,
+            card_id_kept: false,
             requests: Vec::new(),
         }
     }
@@ -267,7 +270,9 @@ impl Device {
                 if n > 16 || at >= 16 {
                     return short_reply(BAD_ARG_RESPONSE);
                 }
-                self.card_id[at..at + n].copy_from_slice(&data[2..2 + n]);
+                if !self.card_id_kept {
+                    self.card_id[at..at + n].copy_from_slice(&data[2..2 + n]);
+                }
                 short_reply(ACK_RESPONSE)
             }
             // A Shimmer3R's only (#if defined(SHIMMER3R)); the length is not checked.
@@ -2559,6 +2564,113 @@ fn an_identity_write_outside_the_page_fails_and_sends_nothing() {
         assert!(out.writes.is_empty());
         assert_eq!(errors(&out.events), [why.to_string()]);
         assert_eq!(p.state(), State::Failed);
+    }
+}
+
+/// The board programmed as Consensys's factory build programs it (DockManager.writeExpansionBoardId,
+/// then CommsProtocolWiredShimmerViaDock.writeDaughterCardId): the whole 16-byte page at offset 0,
+/// `[id, revision, special revision, 0xFF × 13]` (ExpansionBoardDetails.generateExpBrdIdArray),
+/// then read back and taken into the model.
+#[test]
+fn a_board_is_programmed_as_consensys_programs_it() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let mut page = vec![47, 8, 1];
+    page.extend_from_slice(&[0xFF; 13]);
+    let mut payload = vec![16, 0];
+    payload.extend_from_slice(&page);
+    let write = request_frame(WRITE, COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID, &payload);
+    let out = p.write_expansion_board([47, 8, 1], time(now));
+    assert_eq!(out.writes, vec![write.clone()]);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.requests, vec![write, unhex("24 03 04 03 02 10 00 F9 D4")]);
+    assert_eq!(dev.card_id, page);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteExpansionBoardId,
+            DockOutcome::Complete,
+            "16 byte(s) written at offset 0; the board reads back as SR47-8.1".to_string()
+        )
+    );
+    assert_eq!(p.model().expansion_board, [47, 8, 1]);
+}
+
+/// A write acknowledged but not made (the EEPROM write failed): the read-back says so, its outcome
+/// is not Complete, and the model holds what the device holds.
+#[test]
+fn an_identity_write_that_does_not_read_back_is_not_complete() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let board = p.model().expansion_board;
+    dev.card_id_kept = true;
+    let out = p.write_expansion_board([47, 8, 1], time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(dev.requests.len(), 2);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteExpansionBoardId,
+            DockOutcome::MalformedReply,
+            format!(
+                "expansion board identity write: did not read back: wrote SR47-8-1, read SR{}-{}-{}",
+                board[0], board[1], board[2]
+            )
+        )
+    );
+    assert_eq!(p.model().expansion_board, board);
+    // So does a write of bytes at an offset, which names no board.
+    let out = p.write_expansion_board_id(1, &[9, 9], time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        one_result(&events).2,
+        "expansion board identity write: did not read back: 2 byte(s) written at offset 1 read \
+         back as others"
+    );
+}
+
+/// Traced: the board programmed and read back; a write that does not read back
+/// (MALFORMED_REPLY); and an ID of 0 refused unsent (BAD_ARG).
+#[test]
+fn the_board_programmed_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_expansion_board_written", &mut dev);
+    let out = p.write_expansion_board([47, 8, 1], now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+    dev.card_id_kept = true;
+    let out = p.write_expansion_board([48, 8, 3], now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::MalformedReply);
+    let out = p.write_expansion_board([0, 0, 0], now);
+    assert!(out.writes.is_empty());
+    assert_eq!(one_result(&out.events).1, DockOutcome::BadArgument);
+    p.identity(now);
+    assert_eq!(p.model().expansion_board, [47, 8, 1]);
+}
+
+/// An ID of 0 or 255, the "no board" patterns, is refused at once with BAD_ARG's outcome, and
+/// nothing is sent.
+#[test]
+fn a_no_board_id_is_refused_and_nothing_is_sent() {
+    for board in [[0, 0, 0], [255, 1, 0]] {
+        let mut dev = Device::shimmer3r();
+        let (mut p, now, _) = connected(&mut dev);
+        let out = p.write_expansion_board(board, time(now));
+        assert!(out.writes.is_empty());
+        assert_eq!(
+            one_result(&out.events),
+            (
+                DockRequest::WriteExpansionBoardId,
+                DockOutcome::BadArgument,
+                format!(
+                    "expansion board identity write: not sent; SR board id must be an integer \
+                     1..254 (got {}); 0 and 255 mean \"no board\".",
+                    board[0]
+                )
+            )
+        );
+        assert_eq!(p.state(), State::Ready);
     }
 }
 

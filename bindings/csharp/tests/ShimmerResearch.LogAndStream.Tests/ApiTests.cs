@@ -548,6 +548,37 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Throws<ShimmerLibraryException>(() => q.SetCrcMode(256, 1000, 0));
         }
 
+        // --- ABI 24 ------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheSrBoardsAreListedForEachHardware()
+        {
+            var shimmer3r = SrBoard.ListFor(10);
+            Assert.Equal(new[] { 31, 38, 47, 48, 49 }, shimmer3r.Select(b => b.Id));
+            Assert.Equal(new SrBoard(47, "ECG/EMG/Resp", "ECG/EMG/Resp (SR47)"), shimmer3r[2]);
+            var shimmer3 = SrBoard.ListFor(3);
+            Assert.Equal(new[] { 8, 14, 31, 36, 37, 38, 44, 46, 47, 48, 49, 55 }, shimmer3.Select(b => b.Id));
+            Assert.Equal("High-g Accel (SR55)", shimmer3[11].Label);
+            Assert.Equal(shimmer3, SrBoard.ListFor(0));
+        }
+
+        [Fact]
+        public void TheSrNumberWriteFailsTheProtocolBeforeTheHandshakeAndRefusesWhatIsNotAByte()
+        {
+            using (var p = new LogAndStreamProtocol())
+            {
+                p.Connect(1000, 2000);
+                var output = p.WriteExpansionBoard(47, 8, 1, 1010, 2010);
+                Assert.Empty(output.Writes);
+                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "write_expansion_board() called in state Connecting");
+                Assert.Equal(State.Failed, p.State);
+            }
+            using var q = new LogAndStreamProtocol();
+            Assert.Throws<ShimmerLibraryException>(() => q.WriteExpansionBoard(256, 8, 1, 1000, 0));
+            using var d = new DockProtocol();
+            Assert.Throws<ShimmerLibraryException>(() => d.WriteExpansionBoard(47, 8, 256, 1000, 0));
+        }
+
         [Fact]
         public void TheDocksLastPropertiesRefuseWhatTheirFramesCannotCarry()
         {

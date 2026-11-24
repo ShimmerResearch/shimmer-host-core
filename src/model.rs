@@ -189,26 +189,6 @@ const SR_EXG_UNIFIED: u8 = 47;
 const SR_GSR_UNIFIED: u8 = 48;
 const SR_BR_AMP_UNIFIED: u8 = 49;
 
-/// The boards' names (ShimmerVerDetails.mMapOfShimmerHardware), for the Shimmer3 family's SR
-/// numbers only.
-const SR_BOARD_NAMES: [(u8, &str); 15] = [
-    (8, "Bridge Amplifier+"),
-    (9, "Span"),
-    (14, "GSR+"),
-    (31, "IMU"),
-    (36, "PROTO3 Mini"),
-    (37, "ECG/EMG"),
-    (38, "PROTO3 Deluxe"),
-    (41, "Base15U"),
-    (42, "Base6U"),
-    (44, "200g Accel"),
-    (46, "GPS"),
-    (47, "ECG/EMG/Resp"),
-    (48, "GSR+"),
-    (49, "Bridge Amplifier+"),
-    (55, "High-g Accel"),
-];
-
 // Calibration sensor IDs (Configuration.Shimmer3.SENSOR_ID), as the calibration dump names them.
 pub const SENSOR_ANALOG_ACCEL: u16 = 2; // Shimmer3: KXRB5-2042 or KXTC9-2050
 pub const SENSOR_MPU9X50_GYRO: u16 = 30;
@@ -1262,9 +1242,10 @@ impl DeviceModel {
         if [id, rev, special] == [0x00; 3] || [id, rev, special] == [0xFF; 3] {
             return platform.to_string();
         }
-        match SR_BOARD_NAMES.iter().find(|(code, _)| *code == id) {
-            Some((_, name)) => format!("{} {} (SR{}-{}-{})", platform, name, id, rev, special),
-            None => format!("{} (SR{}-{}-{})", platform, id, rev, special),
+        let code = crate::expansion_board::sr_code([id, rev, special]);
+        match crate::expansion_board::board_name(id) {
+            Some(name) => format!("{} {} ({})", platform, name, code),
+            None => format!("{} ({})", platform, code),
         }
     }
 

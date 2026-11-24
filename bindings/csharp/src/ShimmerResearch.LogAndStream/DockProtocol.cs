@@ -197,6 +197,17 @@ namespace ShimmerResearch.LogAndStream
         public Output EnterBootloader(uint seconds, long? monotonicMs = null, long? wallMs = null) =>
             Call((d, m, w) => Native.shimmer_logandstream_dock_enter_bootloader(d, seconds, m, w), monotonicMs, wallMs);
 
+        /// <summary>
+        /// Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build
+        /// does (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0,
+        /// written and read back as <see cref="WriteExpansionBoardId"/> does, its result that
+        /// request's. A page that reads back other than written ends MalformedReply; an ID of 0 or
+        /// 255 is not sent, BadArgument at once.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value past 255.</exception>
+        public Output WriteExpansionBoard(uint boardId, uint revision, uint specialRevision, long? monotonicMs = null, long? wallMs = null) =>
+            Call((d, m, w) => Native.shimmer_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w), monotonicMs, wallMs);
+
         // --- Queries ---------------------------------------------------------------------------
 
         /// <summary>

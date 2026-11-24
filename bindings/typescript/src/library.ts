@@ -25,6 +25,7 @@ import type {
   ButtonModeParts,
   DeviceIdentity,
   SdCompanionKind,
+  SrBoard,
 } from "./types.ts";
 import { VerisenseUtilities } from "./verisenseUtilities.ts";
 import {
@@ -251,6 +252,20 @@ export class LogAndStream {
     return Array.from({ length: core.buttonLoggingOptionCount() }, (_, i) => ({
       value: core.buttonLoggingOptionValue(i) as ButtonLogging,
       label: core.buttonLoggingOptionLabel(i) ?? "",
+    }));
+  }
+
+  /** The boards to offer when a host programs a sensor's SR number (C ABI 24), in SR order: for a
+   * Shimmer3R (hardware version 10) its five fourth-generation boards (SR31, SR38, SR47, SR48,
+   * SR49); for any other, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards, never
+   * a dock or the Span. `LogAndStreamProtocol.writeExpansionBoard` and
+   * `DockProtocol.writeExpansionBoard` program one. */
+  srBoards(hardwareVersion: number): SrBoard[] {
+    const core = this.core;
+    return Array.from({ length: core.srBoardCount(hardwareVersion) }, (_, i) => ({
+      id: core.srBoardId(hardwareVersion, i),
+      name: core.srBoardName(hardwareVersion, i) ?? "",
+      label: core.srBoardLabel(hardwareVersion, i) ?? "",
     }));
   }
 

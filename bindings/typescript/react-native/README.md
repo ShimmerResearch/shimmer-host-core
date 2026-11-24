@@ -112,10 +112,12 @@ dock's last properties and an older Shimmer3's configuration (no new Kind): 370 
 the event channel, audio recording, the firmware's checks on a configuration and the files written
 beside a data file (`file_records_*`, Kind::FileRecords): 401 functions; C ABI 23 a Verisense
 session's operations, the button mode in two parts and a host's Verisense utilities (no new Kind):
-428 functions, likewise called on the WebAssembly core only, not yet on a device.
+428 functions; C ABI 24 the SR number (`write_expansion_board`, `dock_write_expansion_board` and
+`sr_board_*`, no new Kind): 434 functions, likewise called on the WebAssembly core only, not yet on a
+device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
-2026-11-05); ABI 18's to 23's functions have not run there yet. It does not run in CI, which is off for now.
+2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.
 
 ## Building and running the example
 

@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 22).
+ * (ABI version 24).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -32,6 +32,7 @@
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
+ *   write_expansion_board
  *   probe_event_channel / set_event_stream / read_event_channel_status
  *   probe_audio / read_audio_status
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
@@ -255,6 +256,30 @@
  *     The configuration memory's calls are refused on a Shimmer3 before LogAndStream v0.5.4, the
  *     expansion board's before v1.00.003: a COMMAND_RESULT (a CONFIGURATION_RESULT for
  *     write_configuration_memory) at once, not complete, saying why.
+ *
+ * The SR number (ABI 24): the board's identity, the expansion board's 16-byte identity page (the
+ * EEPROM's first bytes, before the memory above), whose ID, revision and special revision the
+ * firmware keys its hardware on (log-and-stream-common docs/SHIMMER3_BOARD_REVISIONS.md). A
+ * Shimmer3R has no separate expansion board: its page names the main board itself.
+ *   write_expansion_board, from READY, programs it as Consensys's factory build does: the whole
+ *     page, [board_id, revision, special_revision, 0xFF x 13] (the Java driver's
+ *     ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID (0x64,
+ *     [0x64][16][0][page], which the Java driver does not name), then read back by
+ *     GET_DAUGHTER_CARD_ID and taken into the device (device: SHIMMER_DEVICE_EXPANSION_BOARD_*).
+ *     It ends with a COMMAND_RESULT (0x64), complete only if the board read back is the one
+ *     written, since the firmware acknowledges a write outside the page without making it; its
+ *     text says what was written and what read back. The device refuses it (NACK) while it logs,
+ *     and nothing is read back. An ID of 0 or 255 (the "no board" patterns) ends with one at once,
+ *     not complete, saying why, and nothing is sent; so does a firmware before LogAndStream v0.3.0,
+ *     which cannot read the board back. A value that is not a byte is SHIMMER_ERROR_ARGUMENT. The
+ *     device keeps what it decided from its old board at boot (its sensors, its pressure sensor,
+ *     whether ExG is fitted) until it restarts.
+ *   dock_write_expansion_board writes the same page over the dock (below).
+ *   sr_board_count, sr_board_id, sr_board_name and sr_board_label list the boards a host offers
+ *     for a device of a hardware version, in SR order, as Consensys lists them ("ECG/EMG/Resp
+ *     (SR47)"): for a Shimmer3R (10) its five fourth-generation boards (SR31, SR38, SR47, SR48,
+ *     SR49); for any other value, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards,
+ *     never a dock or the Span. They need no handle.
  *
  * A Shimmer3 before LogAndStream v0.5.4 (ABI 21) has no configuration memory: configuration and
  * config_new_from_device give nothing. Its settings, as the handshake read them by their own
@@ -567,6 +592,16 @@
  *         writeJumpToBootloaderMode; the device goes on until then. A Shimmer3, and a Shimmer3R
  *         before LogAndStream v1.00.027, are not sent it: SHIMMER_DOCK_BAD_COMMAND at once, saying
  *         why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
+ *       dock_write_expansion_board (ABI 24): the SR number, the board's ID, revision and special
+ *         revision, as Consensys's factory build programs it (DockManager.writeExpansionBoardId):
+ *         the whole page at offset 0, [board_id, revision, special_revision, 0xFF x 13], written
+ *         and read back as dock_write_expansion_board_id does, its result that request's
+ *         (SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID). An ID of 0 or 255 is not sent:
+ *         SHIMMER_DOCK_BAD_ARGUMENT at once, saying why. A value that is not a byte is
+ *         SHIMMER_ERROR_ARGUMENT.
+ *       Either identity write whose page reads back other than written (an EEPROM write that
+ *         failed) ends SHIMMER_DOCK_MALFORMED_REPLY (ABI 24), event_text saying what was written
+ *         and what read back; the device still takes the board it read.
  *   dock_start_factory_test, from READY, runs the factory self-test's suite, as start_factory_test
  *     does over Bluetooth, with the same report and the same times: FACTORY_TESTING, then exactly
  *     one FACTORY_TEST_RESULT (refused for an error reply, unanswered without an ACK within
@@ -1022,7 +1057,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 23
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 24
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1263,6 +1298,11 @@ int32_t shimmer_logandstream_write_expansion_board_memory(ShimmerLogAndStream *p
                                                           uint32_t offset, const uint8_t *data,
                                                           uint32_t len, uint64_t monotonic_ms,
                                                           uint64_t wall_ms);
+/* ABI 24: the SR number (see above). Each value 0 to 255; an ID of 0 or 255 is refused unsent */
+int32_t shimmer_logandstream_write_expansion_board(ShimmerLogAndStream *protocol,
+                                                   uint32_t board_id, uint32_t revision,
+                                                   uint32_t special_revision,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 /* The settings config_new_from_older_device edits, or on v0.5.4 and later the whole configuration */
 int32_t shimmer_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data,
                                        uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms);
@@ -1820,6 +1860,11 @@ int32_t shimmer_logandstream_dock_write_expansion_board_id(ShimmerDock *dock, ui
 /* seconds: 0 to 255, 0 cancels */
 int32_t shimmer_logandstream_dock_enter_bootloader(ShimmerDock *dock, uint32_t seconds,
                                                    uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 24: the SR number, each value 0 to 255; its result is _WRITE_EXPANSION_BOARD_ID's */
+int32_t shimmer_logandstream_dock_write_expansion_board(ShimmerDock *dock, uint32_t board_id,
+                                                        uint32_t revision,
+                                                        uint32_t special_revision,
+                                                        uint64_t monotonic_ms, uint64_t wall_ms);
 /* Queries */
 int32_t shimmer_logandstream_dock_state(ShimmerDock *dock);
 /* Monotonic ms, or -1: none */
@@ -2369,6 +2414,15 @@ int32_t shimmer_logandstream_with_press_recording(uint32_t raw, uint32_t user_bu
 uint32_t shimmer_logandstream_button_logging_option_count(void);
 int32_t shimmer_logandstream_button_logging_option_value(uint32_t i);
 const char *shimmer_logandstream_button_logging_option_label(uint32_t i);
+
+/* ABI 24: the boards a host offers when it programs the SR number (above). hardware: 10 a
+   Shimmer3R, any other value the Shimmer3's list. Each board's SR number (-1 out of range), name
+   ("ECG/EMG/Resp") and label ("ECG/EMG/Resp (SR47)"), NULL out of range; the texts last as long as
+   the library */
+uint32_t shimmer_logandstream_sr_board_count(uint32_t hardware);
+int32_t shimmer_logandstream_sr_board_id(uint32_t hardware, uint32_t i);
+const char *shimmer_logandstream_sr_board_name(uint32_t hardware, uint32_t i);
+const char *shimmer_logandstream_sr_board_label(uint32_t hardware, uint32_t i);
 
 /* A Verisense host's utilities (ABI 23, above) */
 #define SHIMMER_VERISENSE_BINARY_FILES_FOLDER "BinaryFiles"
