@@ -539,9 +539,15 @@ fn default_calibrations(
         }
         Imu::Shimmer3NewImu | Imu::Shimmer3 => {
             let new = imu == Imu::Shimmer3NewImu;
-            // KXTC9-2050: 1.65 V zero-g offset, 660 mV/g; KXRB5-2042: 1.5 V, 600 mV/g. ±2 g.
-            let (offset, s) = if new { (2253.0, 92.0) } else { (2047.0, 83.0) };
-            let k = KinematicCalibration::new(same(offset), same(s), KIONIX_ALIGNMENT, 1.0);
+            // The low-noise accel, ±2 g: a KXRB5-2042 on the older boards, a KXTC9-2050 on the newer.
+            // Both read 2047 at zero g and 83 counts per m/s². The KXTC9-2050's output is
+            // ratiometric to its supply: its datasheet gives 1.65 V and 660 mV/g at 3.3 V, with an
+            // offset and a sensitivity ratiometric error. Every Shimmer3 board that carries it runs
+            // it from the 3.0 V rail that is also the ADC's reference, where it gives 1.5 V and
+            // 600 mV/g, the KXRB5-2042's figures. So the Java driver's defaults (DEV-1521) and the
+            // firmware's own default calibration record (log-and-stream-common
+            // ShimCalib_setDefaultKionixCalib) are 2047 and 83 for both.
+            let k = KinematicCalibration::new(same(2047.0), same(83.0), KIONIX_ALIGNMENT, 1.0);
             c.push(((SENSOR_ANALOG_ACCEL, 0), k));
             for (r, s) in [131.0, 65.5, 32.8, 16.4].into_iter().enumerate() {
                 let k = KinematicCalibration::new(zero, same(s), MPU9X50_ALIGNMENT, 100.0);
