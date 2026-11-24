@@ -99,6 +99,14 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
 
+And C ABI 24's, shared with the Java binding: the SR number, the board's identity, programmed as
+Consensys's factory build does. `LogAndStreamProtocol.writeExpansionBoard(boardId, revision,
+specialRevision)` writes the whole 16-byte page over Bluetooth and reads it back (one
+`COMMAND_RESULT`, command 0x64, complete only if the board reads back as written);
+`DockProtocol.writeExpansionBoard` does it over the dock (`MALFORMED_REPLY` where the page reads
+back otherwise). An ID of 0 or 255 is refused unsent. `SrBoard.listFor(hardwareVersion)` lists the
+boards to offer, "ECG/EMG/Resp (SR47)".
+
 And C ABI 23's, shared with the Java binding:
 
 - **A Verisense session's operations:** from READY, one at a time, `VerisenseSession.readCalibration`,

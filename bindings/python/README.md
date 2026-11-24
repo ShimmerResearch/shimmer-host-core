@@ -211,6 +211,15 @@ result (a status that is not sent raises `SessionError`), `event_channel`, `audi
 `apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
 them (below).
 
+**The SR number** (C ABI 24): the board's identity, programmed as Consensys's factory build does.
+`LogAndStreamProtocol.write_expansion_board(board_id, revision, special_revision)` writes the whole
+16-byte page over Bluetooth and reads it back (one COMMAND_RESULT, command 0x64, complete only if
+the board reads back as written); `DockProtocol.write_expansion_board` does it over the dock (the
+WRITE_EXPANSION_BOARD_ID request's result, MALFORMED_REPLY where the page reads back otherwise). An
+ID of 0 or 255 is refused unsent, and a value that is not a byte raises ValueError.
+`sr_boards(hardware_version)` lists the boards to offer (`SrBoard`: `id`, `name` and `label`,
+"ECG/EMG/Resp (SR47)"): a Shimmer3R's five, or the Shimmer3's sensor boards.
+
 **A Verisense session's operations, the button mode in two parts, and a host's Verisense
 utilities** (C ABI 23). From READY a `VerisenseSession` runs one operation at a time, each ending
 with an OPERATION_RESULT (`operation`, a `VerisenseOperation`, and for a debug command its
@@ -425,7 +434,8 @@ while the device streams, logs, or is docked or on USB):
 - **Read the card:** its free space, then its root. A folder opens by its name, listed 16 entries at
   a time until no more follow, and is kept; each part of the path shown opens its folder.
 - **Each entry** has a tick box, its size, and when it was last written, in this computer's local
-  time. One whose name the card cut at 64 characters cannot be opened or ticked.
+  time. One that cannot be opened by its name (the card cut it at 64 characters, or no file on a
+  host can have it) cannot be opened or ticked.
 - **Download selected** takes the files under the entries ticked, folders walked, into `SD card/` in
   the working folder. With **Consensys backup layout** (on unless unticked) each goes under
   `<yyyy-MM-dd_HH.mm.ss>/<MAC>/`, which Consensys' "Import Data From Backup Directory" takes; without
@@ -562,9 +572,11 @@ Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 
 ## Develop and test
 
-The package looks for the library in `SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its
-directory), then inside the package (`lib/`, where a wheel carries it), then in this checkout's
-`target/release`.
+The package loads the library by its full path, never by name, so that the system's search (the
+working folder, PATH) cannot supply another file of that name. It looks in
+`SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its directory), then inside the package (`lib/`, where a
+wheel carries it), then, only when the package runs from this checkout's `bindings/python/src` (not
+once installed), in the checkout's `target/release`.
 
 ```
 cargo build --release                  # at the repository root

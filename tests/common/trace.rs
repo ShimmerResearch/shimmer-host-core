@@ -608,7 +608,10 @@ impl Traced {
     /// the trace keeps before the deadline.
     pub fn sd_backup_path(&mut self, card_path: &str, stamp: &str, t: u64) -> String {
         let mac = self.p.model().mac_address();
-        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp);
+        // None (a path that would leave the host's folder) is an empty line, as every binding
+        // gives it.
+        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
+            .unwrap_or_default();
         self.lines.push(format!(
             "{}\t{}\t{}",
             Self::call_line("sdbackuppath", time(t)),
@@ -876,6 +879,18 @@ impl Traced {
     pub fn write_expansion_board_memory(&mut self, offset: usize, bytes: &[u8], t: u64) -> Output {
         let out = self.p.write_expansion_board_memory(offset, bytes, time(t));
         let call = format!("{}\t{}\t{}", Self::call_line("writecardmem", time(t)), offset, hex(bytes));
+        self.record(call, out)
+    }
+
+    pub fn write_expansion_board(&mut self, board: [u8; 3], t: u64) -> Output {
+        let out = self.p.write_expansion_board(board, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writeboard", time(t)),
+            board[0],
+            board[1],
+            board[2]
+        );
         self.record(call, out)
     }
 
@@ -1566,6 +1581,18 @@ impl TracedDock {
             Self::call_line("writeboardid", t),
             offset,
             hex(bytes)
+        );
+        self.record(call, out)
+    }
+
+    pub fn write_expansion_board(&mut self, board: [u8; 3], t: u64) -> DockOutput {
+        let out = self.p.write_expansion_board(board, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("writeboard", t),
+            board[0],
+            board[1],
+            board[2]
         );
         self.record(call, out)
     }

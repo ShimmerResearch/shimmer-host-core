@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 23 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 24 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -16,7 +16,8 @@ clock set time, board identity and bootloader entry, and a Shimmer3 before LogAn
 configured by its setting commands (C ABI 21), and the event channel and audio recording, the
 firmware's checks on a configuration, and the event, WAV and fingerprint files written beside a
 data file (C ABI 22, `FileRecords`), and a Verisense session's operations, the button mode in two
-parts and a Verisense host's utilities (C ABI 23, `VerisenseUtilities`). It also has the link and
+parts and a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), and the SR number (C ABI
+24, `srBoards`). It also has the link and
 session `bindings/HOST.md` defines: `Link`, `TraceSensor` (the recorded sensor) and
 `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -142,7 +143,7 @@ for trying a host with no hardware. The BLE link for Flutter is `ble/`.
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it.
 
-The binding is at C ABI 23 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 24 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -205,6 +206,11 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   writes for what it syncs (the binary, calibration and parsed CSV files, the sensor's folders and
   the folders under it, a duplicate's " (n)", the device's file tag), a charger status's text and a
   firmware version's. A refusal throws `Refused` with the library's reason.
+
+- the SR number, the board's identity (C ABI 24): `LogAndStreamProtocol.writeExpansionBoard` and
+  `DockProtocol.writeExpansionBoard` program it as Consensys's factory build does, the whole page
+  written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
+  boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.

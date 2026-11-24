@@ -288,7 +288,9 @@ export interface SdEntry {
   /** Its name in a listing; its path for a file's details. */
   readonly name: string;
   readonly directory: boolean;
-  /** Its name was longer than 64 characters and was cut: it cannot be opened by it. */
+  /** It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on
+   * a host can have (`..`, a `/`, a `\` or a `:` in it, and the like), which only a device that is
+   * not what it says sends. */
   readonly nameTruncated: boolean;
   readonly size: number;
   /** When it was last written, in milliseconds since the Unix epoch (the card's FAT date and time
@@ -690,6 +692,17 @@ export interface ButtonModeParts {
  * `LogAndStream.buttonLoggingOptions`. */
 export interface ButtonLoggingOption {
   readonly value: ButtonLogging;
+  readonly label: string;
+}
+
+/** A board a host offers when it programs a sensor's SR number (C ABI 24):
+ * `LogAndStream.srBoards`. */
+export interface SrBoard {
+  /** The SR number, e.g. 47. */
+  readonly id: number;
+  /** "ECG/EMG/Resp" (the Java driver's ShimmerVerDetails.mMapOfShimmerHardware). */
+  readonly name: string;
+  /** "ECG/EMG/Resp (SR47)", as Consensys lists the boards. */
   readonly label: string;
 }
 

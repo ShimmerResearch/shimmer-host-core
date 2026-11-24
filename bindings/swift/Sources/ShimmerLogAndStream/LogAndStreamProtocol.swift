@@ -289,6 +289,22 @@ public final class LogAndStreamProtocol {
         }
     }
 
+    /// Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's factory
+    /// build does: the whole 16-byte identity page, `[boardId, revision, specialRevision, 0xFF x 13]`
+    /// (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray), by SET_DAUGHTER_CARD_ID
+    /// (0x64), then read back and taken into the device. One COMMAND_RESULT (0x64), complete only if
+    /// the board read back is the one written; an ID of 0 or 255 ends with one at once, not complete,
+    /// and nothing is sent. The device keeps what it decided from its old board at boot until it
+    /// restarts. Throws for a value past 255; `SrBoard.list(forHardwareVersion:)` lists the boards to
+    /// offer.
+    public func writeExpansionBoard(
+        boardId: UInt32, revision: UInt32, specialRevision: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        try call(monotonicMs, wallMs) {
+            shimmer_logandstream_write_expansion_board($0, boardId, revision, specialRevision, $1, $2)
+        }
+    }
+
     /// What the last complete read by address read; nil before one.
     public var memoryRead: MemoryRead? {
         var count: UInt32 = 0
@@ -440,7 +456,8 @@ public final class LogAndStreamProtocol {
     /// Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
     /// Backup Directory"): `<importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>`,
     /// `importStamp` this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
-    /// folder's device name, else Unknown_Shimmer.
+    /// folder's device name, else Unknown_Shimmer. Empty for a card path that would leave the folder
+    /// a host chose (`..`, an empty name, a `\` or a `:` in one, and the like): write no file for it.
     public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
         cardPath.withCString { card in
             importStamp.withCString { string(shimmer_logandstream_sd_backup_path(p, card, $0)) }

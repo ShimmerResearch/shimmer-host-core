@@ -340,8 +340,7 @@ final class VerisenseSession implements Finalizable {
   /// READY (C ABI 23): in chunks of 128 bytes, each once the device has ACKed the one before, each
   /// waited for 3 s. A NACK or a chunk unanswered ends it, the device then holding a part-written
   /// blob until it is written again or restarts. Not sent, the result saying why, unless the device
-  /// reports firmware v2.00.006 or later (before it a chunk overran the firmware's receive buffer and
-  /// corrupted the blob), nor for bytes that do not read as a blob, a format other than version 2,
+  /// reports firmware v2.00.006 or later, the first that supports it, nor for bytes that do not read as a blob, a format other than version 2,
   /// or a blob over the firmware's 1280 bytes.
   VerisenseOutput writeCalibration(List<int> blob, {int? monotonicMs}) => _call(
     monotonicMs,

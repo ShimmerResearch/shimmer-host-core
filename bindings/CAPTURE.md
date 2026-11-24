@@ -233,7 +233,11 @@ on USB.
   path is shown, each part of it opening its folder. **Read the card** again lists afresh.
 - **Each entry:** a tick box, its name (a folder's opens it), its size, and when it was last written,
   in this host's local time (the card's FAT time is the device's clock, which keeps UTC). An entry
-  whose name the card cut at 64 characters cannot be opened by it, and cannot be ticked.
+  that cannot be opened by its name (`name_truncated`) cannot be ticked, and a folder walk passes
+  it over: the card cut its name at 64 characters, or it is a name no file on a host can have
+  (`..`, a `/`, a `\` or a `:` in it, and the like), which no FAT card holds and only a device that
+  is not what it says would send. The library keeps such an entry in the listing, flagged, so that
+  the listing pages as the card does.
 - **Download selected** asks for a folder where the platform has a folder picker (the browser's File
   System Access API) or uses the app's own (the recordings', `SD card/` under it), then takes the
   files under the ticked entries, folders walked (listing what was not listed), in listing order, and
@@ -242,6 +246,12 @@ on USB.
     `sd_backup_path(<its path>, <the import stamp>)`, `<yyyy-MM-dd_HH.mm.ss>/<MAC>/<its path>`, the
     stamp this host's local time when the download started, which Consensys' "Import Data From
     Backup Directory" takes; without it, to its path on the card.
+  - **Inside the folder only.** Before anything is made on disk for a file, its path is checked
+    twice: `sd_backup_path` of it is not empty (the library's word: empty for a card path that
+    would leave the folder, whichever the layout), and the file it names, with every `..` resolved,
+    lies inside the folder chosen (the app's own check, in its platform's terms). Otherwise the
+    download stops there, saying the file would be written outside the folder, and nothing is made
+    for it. The library also refuses to send a download or a delete of such a path.
   - **Progress:** the file, which of how many, the bytes done of all, the rate, and the time left.
   - **Abort** (`sd_abort`) stops it; so does a link that drops. **Resume** carries on into the same
     folder and stamp, with the same device (by its MAC), also after a reconnection: a file whole in
@@ -679,4 +689,6 @@ its firmware update, its calibration blob and its factory test report (`Verisens
 commands: the link's checksum mode and its failed frames (`set_crc_mode`, `crc_failures`), the
 calibration dump applied again (`update_calibration_dump`), memory read and written by address, the
 dock's clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream
-v0.5.4 configured by its settings' own commands (`configure`).
+v0.5.4 configured by its settings' own commands (`configure`); and C ABI 24's SR number, the board's
+identity programmed over Bluetooth or the dock (`write_expansion_board`, `dock_write_expansion_board`)
+from the boards a host offers (`sr_board_*`).

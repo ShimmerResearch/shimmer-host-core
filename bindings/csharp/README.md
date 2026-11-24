@@ -5,7 +5,7 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 23), by
+(`include/shimmer_logandstream.h`, ABI 24), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -39,7 +39,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedSensor` | The recorded sensor: answers from the conformance traces, with a healthy IF820's update channel; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`) |
-| `Interop.Native` | Every function of ABI 23 declared, Verisense's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 24 declared, Verisense's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -112,6 +112,14 @@ C ABI 22 adds the event channel and audio recording:
   its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
   `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
   read the library does not send fails with the library's reason.
+
+C ABI 24 adds the SR number, the board's identity, programmed as Consensys's factory build does:
+`LogAndStreamProtocol.WriteExpansionBoard(boardId, revision, specialRevision)` over Bluetooth (a
+`CommandResult` with command 0x64, complete only if the board reads back as written) and
+`DockProtocol.WriteExpansionBoard` over the dock (the `WriteExpansionBoardId` request's result,
+`MalformedReply` where the page reads back otherwise), each refusing an ID of 0 or 255 unsent; and
+`SrBoard.ListFor(hardwareVersion)`, the boards to offer, "ECG/EMG/Resp (SR47)", a Shimmer3R's five
+or the Shimmer3's sensor boards.
 
 C ABI 23 adds a Verisense session's operations, the button mode in two parts, and a host's Verisense
 utilities:
@@ -197,16 +205,20 @@ object is not thread-safe: call it from one thread at a time, and dispose of it 
 ## The native library
 
 `shimmer_logandstream.dll`, `libshimmer_logandstream.dylib` or `libshimmer_logandstream.so`, built
-with `cargo build --release` at the repository's root. The binding looks for it:
+with `cargo build --release` at the repository's root. The binding loads it by its full path, never
+by name, so that the system's search (the working folder, PATH) cannot supply another file of that
+name. It looks:
 
 1. where `SHIMMER_LOGANDSTREAM_LIBRARY` says (the file, or its folder);
-2. where .NET looks for a native library: beside the application, or a package's
-   `runtimes/<rid>/native/`;
-3. in a checkout of this repository, `target/release`, found from the assembly's folder upwards, which
-   is how the tests find it.
+2. in the application's own native folders: those its `.deps.json` names (as for a package's
+   `runtimes/<rid>/native/`), the assembly's folder and its `runtimes/<rid>/native/`, and the
+   application's base folder;
+3. in a checkout of this repository, `target/release`, found from the assembly's folder upwards to
+   the folder holding the core's `Cargo.toml`, which is how the tests find it.
 
-The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 23.
+If none has it, the library is not found: .NET is not let go on to the system's search. This needs
+.NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 23.
 
 ## Build and test
 

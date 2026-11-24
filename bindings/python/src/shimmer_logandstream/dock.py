@@ -23,6 +23,7 @@ from .protocol import (
     State,
     monotonic_ms,
     wall_ms,
+    _board_values,
 )
 
 EXPANSION_BOARD_MEMORY_SIZE = 2032
@@ -191,6 +192,26 @@ class DockProtocol:
             lambda d, m, w: self._lib.shimmer_logandstream_dock_write_expansion_board_id(
                 d, offset, data, len(data), m, w
             ),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_expansion_board(
+        self,
+        board_id: int,
+        revision: int,
+        special_revision: int,
+        monotonic_ms: Optional[int] = None,
+        wall_ms: Optional[int] = None,
+    ) -> Output:
+        """Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
+        (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0, written and
+        read back as ``write_expansion_board_id`` does, its result that request's. A page that reads
+        back other than written ends MALFORMED_REPLY; an ID of 0 or 255 is not sent, BAD_ARGUMENT at
+        once. ValueError for a value that is not a byte."""
+        values = _board_values(board_id, revision, special_revision)
+        return self._call(
+            lambda d, m, w: self._lib.shimmer_logandstream_dock_write_expansion_board(d, *values, m, w),
             monotonic_ms,
             wall_ms,
         )

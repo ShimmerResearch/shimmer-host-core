@@ -55,6 +55,7 @@ use crate::event_channel::{
     FEATURE_EVENT_STREAM, GET_EVENT_CHANNEL_STATUS_COMMAND, EVENT_CHANNEL_STATUS_RESPONSE,
 };
 use crate::dock::EXPANSION_BOARD_MEMORY_SIZE;
+use crate::expansion_board;
 use crate::factory_test::{Due, FactoryTest, FactoryTestOutcome, FactoryTestReport};
 use crate::model::SHIMMER_3R;
 use crate::names::{self, NameField, NameRecord, Names};
@@ -83,6 +84,11 @@ pub const GET_FW_VERSION_COMMAND: u8 = 0x2E;
 pub const FW_VERSION_RESPONSE: u8 = 0x2F;
 pub const GET_SHIMMER_VERSION_COMMAND_NEW: u8 = 0x3F;
 pub const DAUGHTER_CARD_ID_RESPONSE: u8 = 0x65;
+/// `[0x64][length][offset][bytes]`, acknowledged: writes the expansion board's identity page, the
+/// EEPROM's first 16 bytes, and the firmware's cached copy of it, which GET_DAUGHTER_CARD_ID reads
+/// (`Comms/shimmer_bt_uart.c`, `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` 7.10). The Java driver
+/// has no constant for it.
+pub const SET_DAUGHTER_CARD_ID_COMMAND: u8 = 0x64;
 /// `[0x2C]`, answered `[0x2D][84 bytes]`: the low-noise accel's, gyro's, mag's and wide-range
 /// accel's calibrations, which firmware without the configuration memory is read for.
 pub const GET_ALL_CALIBRATION_COMMAND: u8 = 0x2C;
@@ -257,9 +263,9 @@ pub enum Event {
     /// exactly one.
     FactoryTestResult(FactoryTestReport),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
-    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with exactly one. `command`
-    /// is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND, UPD_SDLOG_CFG_COMMAND or
-    /// SET_CRC_COMMAND), and `complete`
+    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`, `write_expansion_board`); each ends
+    /// with exactly one. `command` is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND,
+    /// UPD_SDLOG_CFG_COMMAND, SET_CRC_COMMAND or SET_DAUGHTER_CARD_ID_COMMAND), and `complete`
     /// says whether the device answered it. The text is the module's version for a version read
     /// that is complete, and otherwise says what happened, or why not.
     CommandResult {
@@ -386,6 +392,9 @@ enum Reply {
     HardwareVersion,
     FirmwareVersion,
     ExpansionBoard,
+    /// GET_DAUGHTER_CARD_ID's after `write_expansion_board`, `[0x65][3][id, revision, special
+    /// revision]`: the write's read-back, not the handshake's.
+    ExpansionBoardReadBack,
     ConfigBytes,
     PressureCoefficients,
     CalibDump,
@@ -695,6 +704,7 @@ fn command_result_name(opcode: u8) -> Option<&'static str> {
         UPD_SDLOG_CFG_COMMAND => Some("SD configuration file update"),
         names::SET_FEATURE_COMMAND => Some("reboot on disconnect"),
         SET_CRC_COMMAND => Some("checksum mode"),
+        SET_DAUGHTER_CARD_ID_COMMAND => Some("SR number"),
         _ => None,
     }
 }
@@ -785,6 +795,8 @@ pub struct LogAndStreamProtocol {
     names_record: Option<NameRecord>,
     /// The record being written, until its read-back.
     names_write: Option<Vec<u8>>,
+    /// The board `write_expansion_board` is writing, until its read-back.
+    board_write: Option<[u8; 3]>,
     /// The commands sent while streaming whose bare ACK comes among the packets, oldest first,
     /// until it arrives or is given up.
     stream_commands: Vec<StreamCommand>,
@@ -942,6 +954,7 @@ impl LogAndStreamProtocol {
             sd_session: None,
             names_record: None,
             names_write: None,
+            board_write: None,
             stream_commands: Vec::new(),
             event_frames: false,
             memory_ops: VecDeque::new(),
@@ -1658,6 +1671,21 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("ExG registers", Feature::ConfigurationMemory, &mut out) {
             return out;
         }
+        // The registers are written into the configuration held, which a device whose
+        // configuration could not be read whole does not give.
+        let held = self.model.config.len();
+        if held < EXG_CHIP_1_REGISTERS + 2 * EXG_REGISTERS {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!(
+                    "ExG registers: not sent; the device's configuration was not read whole ({} \
+                     byte(s) held)",
+                    held
+                ),
+            });
+            return out;
+        }
         let mut bytes = self.model.config.clone();
         let mut written = Vec::new();
         for (chip, new) in registers.chunks(EXG_REGISTERS).enumerate() {
@@ -2120,6 +2148,109 @@ impl LogAndStreamProtocol {
             .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
         self.send_next(now, &mut out);
         out
+    }
+
+    // --- The SR number ---------------------------------------------------------------------------
+
+    /// Programs the board's identity, its SR number, from READY: `board` is the ID, revision and
+    /// special revision, written as the whole 16-byte identity page Consensys writes
+    /// (`expansion_board::id_page`, `[id, revision, special revision, 0xFF × 13]`) by
+    /// SET_DAUGHTER_CARD_ID, `[0x64][16][0][page]`, then read back by GET_DAUGHTER_CARD_ID,
+    /// `[0x66][3][0]`, and the board read taken into the model as the handshake takes it. It ends
+    /// with a `CommandResult` (SET_DAUGHTER_CARD_ID_COMMAND), complete if the board read back is the
+    /// one written. The firmware acknowledges a write it does not make (one outside the page), so the
+    /// read-back is the proof.
+    ///
+    /// The firmware writes its cached page with the EEPROM, so the read-back sees the new board at
+    /// once (`Comms/shimmer_bt_uart.c`, SET_DAUGHTER_CARD_ID_COMMAND). What it decided from the old
+    /// board at boot (its sensors, its pressure sensor, whether ExG is fitted) stays until it
+    /// restarts, so a host has the device rebooted before using it as the new board.
+    ///
+    /// An ID of 0 or 255, the "no board" patterns, is refused at once and nothing is sent, as is a
+    /// firmware before version code 5, which has no GET_DAUGHTER_CARD_ID to read it back
+    /// (`Feature::ExpansionBoardRead`). The device refuses the write (NACK) while it is sensing,
+    /// which from READY means logging to its SD card. Unanswered, the protocol fails, as for any
+    /// command from READY.
+    pub fn write_expansion_board(&mut self, board: [u8; 3], now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_expansion_board() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let command = SET_DAUGHTER_CARD_ID_COMMAND;
+        if self.command_refused(command, Feature::ExpansionBoardRead, &mut out) {
+            return out;
+        }
+        let page = match expansion_board::id_page_of(board) {
+            Ok(page) => page,
+            Err(why) => {
+                Self::command_result(command, false, &format!("not sent; {}", why), &mut out);
+                return out;
+            }
+        };
+        let mut data = vec![command, page.len() as u8, 0];
+        data.extend_from_slice(&page);
+        self.board_write = Some(board);
+        self.queue.push_back(Command::ack("SET_DAUGHTER_CARD_ID", data));
+        self.queue.push_back(Command::reply(
+            "GET_DAUGHTER_CARD_ID",
+            vec![GET_DAUGHTER_CARD_ID_COMMAND, 0x03, 0x00],
+            DAUGHTER_CARD_ID_RESPONSE,
+            Reply::ExpansionBoardReadBack,
+        ));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// The board read back after `write_expansion_board`: taken into the model, and the write's
+    /// result.
+    fn on_board_read_back(&mut self, payload: &[u8], out: &mut Output) {
+        let read = [payload[0], payload[1], payload[2]];
+        self.model.apply_expansion_board(&read);
+        let Some(written) = self.board_write.take() else {
+            return;
+        };
+        let (complete, how) = match expansion_board::read_back_mismatch(written, read) {
+            None => (
+                true,
+                format!(
+                    "{} written and read back; the device keeps what it decided from its board at \
+                     boot until it restarts",
+                    expansion_board::sr_code(written)
+                ),
+            ),
+            Some(why) => (false, why),
+        };
+        Self::command_result(SET_DAUGHTER_CARD_ID_COMMAND, complete, &how, out);
+    }
+
+    /// SET_DAUGHTER_CARD_ID refused (NACK): its read-back is not asked for, and the write's result
+    /// says why.
+    fn board_write_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        if self.board_write.take().is_some()
+            && self
+                .queue
+                .front()
+                .is_some_and(|c| c.reply == Reply::ExpansionBoardReadBack)
+        {
+            self.queue.pop_front();
+        }
+        let how = "refused (NACK); the device does not write its EEPROM while it is sensing \
+                   (logging to its SD card), or the write failed";
+        Self::command_result(SET_DAUGHTER_CARD_ID_COMMAND, false, how, out);
+        self.send_next(now, out);
+        true
     }
 
     // --- Memory by address ------------------------------------------------------------------------
@@ -3005,7 +3136,14 @@ impl LogAndStreamProtocol {
         let what = sd_transfer::command_name(opcode, path.unwrap_or(""));
         let refusal = self
             .sd_refusal()
-            .or_else(|| path.and_then(sd_transfer::path_problem));
+            .or_else(|| path.and_then(sd_transfer::path_problem))
+            .or_else(|| {
+                // A delete names what a host downloaded: a path that would leave the host's folder
+                // was never downloaded, and is not sent.
+                (opcode == sd_transfer::SD_DELETE_COMMAND)
+                    .then(|| path.and_then(sd_transfer::local_path_problem))
+                    .flatten()
+            });
         if let Some(why) = refusal {
             out.events.push(Event::SdResult(SdResult::without_answer(
                 opcode,
@@ -3097,6 +3235,7 @@ impl LogAndStreamProtocol {
         let refusal = self
             .sd_refusal()
             .or_else(|| sd_transfer::path_problem(path))
+            .or_else(|| sd_transfer::local_path_problem(path))
             .or_else(|| {
                 (offset > u64::from(u32::MAX))
                     .then(|| format!("offset {} is past the 4 GiB a FAT file can hold", offset))
@@ -3280,11 +3419,17 @@ impl LogAndStreamProtocol {
                     .chain(&self.queue)
                     .filter(|c| !is_event_stream(c))
                     .map(|c| c.data[0])
+                    .filter(|&c| c != SET_DAUGHTER_CARD_ID_COMMAND)
                     .filter(|&c| command_result_name(c).is_some()),
             )
             .collect();
         for command in commands {
             Self::command_result(command, false, &format!("not finished; {}", why), out);
+        }
+        // An SR number write ends with one result, whether its write or its read-back is pending.
+        if self.board_write.take().is_some() {
+            let how = format!("not finished; {}", why);
+            Self::command_result(SET_DAUGHTER_CARD_ID_COMMAND, false, &how, out);
         }
     }
 
@@ -3974,9 +4119,10 @@ impl LogAndStreamProtocol {
             Reply::Ack => Some(0),
             Reply::HardwareVersion => Some(1),
             Reply::FirmwareVersion => Some(6),
-            Reply::ExpansionBoard | Reply::ConfigBytes | Reply::PressureCoefficients => {
-                length_prefixed(1)
-            }
+            Reply::ExpansionBoard
+            | Reply::ExpansionBoardReadBack
+            | Reply::ConfigBytes
+            | Reply::PressureCoefficients => length_prefixed(1),
             Reply::CalibDump => length_prefixed(3),
             Reply::Battery => Some(4),
             Reply::Status => Some(1 + self.model.status_byte_count()),
@@ -4027,6 +4173,7 @@ impl LogAndStreamProtocol {
                     | UPD_SDLOG_CFG_COMMAND
                     | UPD_CALIB_DUMP_COMMAND
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
+                    | SET_DAUGHTER_CARD_ID_COMMAND
                     | names::SET_FEATURE_COMMAND
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
@@ -4083,6 +4230,7 @@ impl LogAndStreamProtocol {
                     UPD_SDLOG_CFG_COMMAND => self.sd_log_config_refused(now, out),
                     _ if cmd.reply == Reply::RawWrite => self.memory_write_refused(now, out),
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
+                    SET_DAUGHTER_CARD_ID_COMMAND => self.board_write_refused(now, out),
                     names::SET_FEATURE_COMMAND => self.set_feature_refused(now, out),
                     _ => self.config_write_refused(now, out),
                 };
@@ -4686,10 +4834,22 @@ impl LogAndStreamProtocol {
                 }
             }
             Reply::ExpansionBoard => {
-                // [length, id, revision, special revision]
-                self.model.apply_expansion_board(&payload[1..4]);
+                // [length, id, revision, special revision]. One whose length leaves any of the
+                // three out names no board, and the board decides the sensors: the handshake
+                // cannot go on.
+                let Some(board) = payload.get(1..4) else {
+                    let why = format!(
+                        "the expansion board reply holds {} byte(s); a board is 3 (ID, revision, \
+                         special revision)",
+                        payload.len() - 1
+                    );
+                    self.fail_in_place(out, why);
+                    return;
+                };
+                self.model.apply_expansion_board(board);
                 self.queue_rest_of_handshake();
             }
+            Reply::ExpansionBoardReadBack => self.on_board_read_back(&payload[1..], out),
             Reply::ConfigBytes => {
                 self.config.extend_from_slice(&payload[1..]);
                 if self.config.len() >= self.config_length {
@@ -4704,7 +4864,7 @@ impl LogAndStreamProtocol {
                     )));
                 }
             }
-            Reply::CalibDump => self.on_calib_dump(payload),
+            Reply::CalibDump => self.on_calib_dump(payload, out),
             Reply::Inquiry => self.model.apply_inquiry(payload),
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
@@ -4995,10 +5155,20 @@ impl LogAndStreamProtocol {
         )
     }
 
-    fn on_calib_dump(&mut self, payload: &[u8]) {
+    fn on_calib_dump(&mut self, payload: &[u8], out: &mut Output) {
         // [length, address LSB, address MSB, data...]
         let data = &payload[3..];
         let first = self.calib_dump_length.is_none();
+        if first && data.len() < 2 {
+            // It cannot say how long the dump is: left unapplied, as one whose length reads 0xFFFF
+            // is, and no other page asked for.
+            out.events.push(Event::Discarded(format!(
+                "the calibration dump's first reply holds {} byte(s), too few for the dump's \
+                 length; the dump is not applied",
+                data.len()
+            )));
+            return;
+        }
         self.calib_dump.extend_from_slice(data);
         if first {
             // The dump starts with its own length, which does not count those two bytes.

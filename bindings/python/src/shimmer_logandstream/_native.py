@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 23
+ABI_VERSION = 24
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -242,6 +242,12 @@ _SIGNATURES = {
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    # The SR number (ABI 24)
+    "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),
+    "shimmer_logandstream_sr_board_id": (c_int32, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_name": (c_char_p, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_label": (c_char_p, [c_uint32, c_uint32]),
     "shimmer_logandstream_read_configuration_memory": (c_int32, [_PROTOCOL, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_write_configuration_memory": (
         c_int32,
@@ -623,6 +629,7 @@ _SIGNATURES = {
         [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
     ),
     "shimmer_logandstream_dock_enter_bootloader": (c_int32, [_DOCK, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_write_expansion_board": (c_int32, [_DOCK, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_state": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
     "shimmer_logandstream_dock_mac_address": (c_char_p, [_DOCK]),
@@ -692,15 +699,23 @@ _SIGNATURES = {
 
 
 def _candidates() -> list[Path]:
+    """Where the library may be, in order, each a full path: the library is always loaded by its
+    path, never by name, so that the system's search (the working folder, PATH) cannot supply
+    another file of that name. SHIMMER_LOGANDSTREAM_LIBRARY (the file, or a folder holding it); the
+    copy this package carries (``lib/``); and, only when the package runs from a checkout's
+    ``bindings/python/src`` (not once installed), that checkout's release build."""
     paths = []
     env = os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY")
     if env:
-        p = Path(env)
+        p = Path(env).resolve()
         paths.append(p / LIBRARY if p.is_dir() else p)
     here = Path(__file__).resolve().parent
     paths.append(here / "lib" / LIBRARY)
-    # bindings/python/src/shimmer_logandstream/ -> the repository root
-    paths.append(here.parents[3] / "target" / "release" / LIBRARY)
+    # bindings/python/src/shimmer_logandstream/ -> the repository root, which holds the core's Cargo.toml
+    root = here.parents[3]
+    in_checkout = [here.parents[i].name for i in range(3)] == ["src", "python", "bindings"]
+    if in_checkout and (root / "Cargo.toml").is_file():
+        paths.append(root / "target" / "release" / LIBRARY)
     return paths
 
 

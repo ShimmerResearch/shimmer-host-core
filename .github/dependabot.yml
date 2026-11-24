@@ -4,8 +4,9 @@
 # repository, including the parts left out here.
 #
 # Left out of version updates:
-# - Cargo. The core has no dependencies, deliberately. tools/ble-device-test depends on a checkout
-#   outside this repository, which Dependabot cannot see. The Rust toolchain is pinned to the Java
+# - Cargo. The core has no dependencies, deliberately. tools/ble-device-test takes its one dependency
+#   from the public Java driver's repository by git, at the commit its Cargo.lock pins, and moves
+#   with that branch rather than with releases. The Rust toolchain is pinned to the Java
 #   driver's BLE library's (rust-toolchain.toml), so it is not bumped here either.
 # - Python. The package declares lower bounds only (bleak>=0.22 and so on). Newer releases already
 #   satisfy them, and raising them would only narrow what users can install.

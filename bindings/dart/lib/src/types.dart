@@ -527,6 +527,30 @@ final class ButtonLoggingOption {
   final String label;
 }
 
+/// A board a host offers when it programs a sensor's SR number, its identity (C ABI 24; `srBoards`):
+/// [LogAndStreamProtocol.writeExpansionBoard] and [DockProtocol.writeExpansionBoard] program one.
+final class SrBoard {
+  const SrBoard(this.id, this.name, this.label);
+
+  /// The SR number, e.g. 47.
+  final int id;
+
+  /// "ECG/EMG/Resp" (the Java driver's ShimmerVerDetails.mMapOfShimmerHardware).
+  final String name;
+
+  /// "ECG/EMG/Resp (SR47)", as Consensys lists the boards.
+  final String label;
+
+  @override
+  bool operator ==(Object other) => other is SrBoard && other.id == id && other.name == name && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(id, name, label);
+
+  @override
+  String toString() => label;
+}
+
 /// What the handshake read of the device: its hardware, firmware and expansion board.
 final class DeviceIdentity {
   const DeviceIdentity({
@@ -629,7 +653,9 @@ final class SdEntry {
   final String name;
   final bool directory;
 
-  /// Its name was cut at 64 characters: it cannot be opened by it.
+  /// It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on
+  /// a host can have (`..`, a `/`, a `\` or a `:` in it, and the like), which only a device that
+  /// is not what it says sends.
   final bool nameTruncated;
 
   /// Its size in bytes.

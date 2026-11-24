@@ -235,6 +235,20 @@ namespace ShimmerResearch.LogAndStream
         public Output WriteExpansionBoardMemory(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
             Call((p, m, w) => Native.shimmer_logandstream_write_expansion_board_memory(p, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
+        /// <summary>
+        /// Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's
+        /// factory build does: the whole 16-byte identity page, [boardId, revision,
+        /// specialRevision, 0xFF x 13] (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray),
+        /// by SET_DAUGHTER_CARD_ID (0x64), then read back and taken into the device. One
+        /// COMMAND_RESULT (0x64), complete only if the board read back is the one written; an ID of
+        /// 0 or 255 ends with one at once, not complete, and nothing is sent. The device keeps what
+        /// it decided from its old board at boot until it restarts. <see cref="SrBoard.ListFor"/>
+        /// lists the boards to offer.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A value past 255.</exception>
+        public Output WriteExpansionBoard(uint boardId, uint revision, uint specialRevision, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_expansion_board(p, boardId, revision, specialRevision, m, w), monotonicMs, wallMs);
+
         /// <summary>What the last complete read by address read; null before one.</summary>
         public unsafe MemoryRead? MemoryRead
         {
@@ -380,7 +394,8 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>
         /// Where a file downloaded from <paramref name="cardPath"/> goes for Consensys to import it:
         /// &lt;importStamp&gt;/&lt;MAC, lower-case&gt;/&lt;cardPath&gt;, the stamp this host's local time as
-        /// yyyy-MM-dd_HH.mm.ss.
+        /// yyyy-MM-dd_HH.mm.ss. Empty for a card path that would leave the folder a host chose (.., an
+        /// empty name, a \ or a : in one, and the like): write no file for it.
         /// </summary>
         public string SdBackupPath(string cardPath, string importStamp) =>
             Utf8.Read(Native.shimmer_logandstream_sd_backup_path(Handle, Utf8.Z(cardPath), Utf8.Z(importStamp))) ?? "";
