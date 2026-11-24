@@ -283,6 +283,8 @@ const CALLS: Record<string, Call> = {
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
   writecardmem: (p, m, w, offset, data = "") => p.writeExpansionBoardMemory(Number(offset), unhex(data), m, w),
   configure: (p, m, w, data) => p.configure(unhex(data), m, w),
+  writeboard: (p, m, w, id = "", rev = "", special = "") =>
+    p.writeExpansionBoard(Number(id), Number(rev), Number(special), m, w),
   probeevents: (p, m, w) => p.probeEventChannel(m, w),
   eventstream: (p, m, w, enabled) => p.setEventStream(enabled === "1", m, w),
   readeventstatus: (p, m, w) => p.readEventChannelStatus(m, w),
@@ -494,6 +496,7 @@ const DOCK_CALLS: Record<string, DockCall> = {
   readclocksettime: (d, m, w) => d.readClockSetTime(m, w),
   writeboardid: (d, m, w, a) => d.writeExpansionBoardId(Number(a[0]), unhex(a[1]!), m, w),
   enterbootloader: (d, m, w, a) => d.enterBootloader(Number(a[0]), m, w),
+  writeboard: (d, m, w, a) => d.writeExpansionBoard(Number(a[0]), Number(a[1]), Number(a[2]), m, w),
 };
 
 /** A dock query's answer, the trace's lines before the deadline. */

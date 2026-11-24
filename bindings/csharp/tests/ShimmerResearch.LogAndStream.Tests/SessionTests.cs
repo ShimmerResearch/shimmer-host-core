@@ -1,6 +1,7 @@
 // ShimmerSession, the host over a link, against RecordedSensor answering from recorded sessions
 // (conformance/traces): the handshake, a stream, a stop, every command, a dropped link, a link that
-// does not open, bytes a byte at a time, the Bluetooth module's update; SerialLink over a stream
+// does not open, bytes a byte at a time, the Bluetooth module's update; the recorded device (the
+// core's, C ABI 25) keeping its state across links, and its test hooks; SerialLink over a stream
 // carrying the recorded sensor's bytes; each link to bindings/HOST.md's rules.
 
 using System;
@@ -68,8 +69,10 @@ namespace ShimmerResearch.LogAndStream.Tests
             using var link = Sensor("shimmer3r_session", "clock_read_and_set");
             await using var s = new ShimmerSession(link);
             await Within(s.OpenAsync());
-            // As recorded: the device's clock read as 2026-10-02 12:00:00 UTC.
-            Assert.Equal(new DateTimeOffset(2026, 10, 2, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(), await Within(s.ReadRealTimeClockAsync()));
+            // The device keeps its clock, which the handshake set and which runs: read as now, not as
+            // recorded (2026-10-02 12:00:00 UTC), as the old replay read it.
+            var read = await Within(s.ReadRealTimeClockAsync());
+            Assert.InRange(read - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), -3000, 1000);
             await Within(s.SetRealTimeClockAsync());
             Assert.Equal(0x8F, link.Writes.Last()[0]); // SET_RWC
             await Task.Delay(50);
@@ -95,7 +98,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         public async Task TheRecordedSensorSendsAStreamInWholePacketsSoAStopAfterAllOfItIsAcknowledged()
         {
             // A start answered with an ACK and 20 five-byte packets, then 3 bytes of a 21st, as a
-            // recording cut inside a packet ends.
+            // recording cut inside a packet ends. A trace with no header line is a protocol trace.
             string Packet(int n) => $"00{n:x2}aabbcc";
             var stream = string.Concat(Enumerable.Range(0, 20).Select(Packet)) + "00ffaa";
             var recorded = string.Join("\n", "write\t07", "call\treceive\t10\t0\tff", $"call\treceive\t20\t0\t{stream}");
@@ -107,7 +110,10 @@ namespace ShimmerResearch.LogAndStream.Tests
             lock (received) Assert.Equal(1 + 20 * 5, received.Count); // the ACK and 20 whole packets
             await sensor.WriteAsync(new byte[] { 0x20 });
             await Task.Delay(60);
-            lock (received) Assert.Equal(new byte[] { 0xFF, 0xF4 }, received.Skip(received.Count - 2)); // the STOP's ACK, not the rest of a packet
+            // The STOP's ACK, not the rest of a packet. A bare ff: this link never turned the link checksum
+            // on, where the old replay sent ff f4, the ACK under the recorded handshake's 1-byte checksum.
+            lock (received) Assert.Equal(new byte[] { 0xCC, 0xFF }, received.Skip(received.Count - 2));
+            lock (received) Assert.Equal(1 + 20 * 5 + 1, received.Count);
         }
 
         [Fact]
@@ -470,6 +476,195 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.False(r.Complete);
             // And afterwards, the session goes on.
             await Within(s.ReadBatteryAsync());
+        }
+
+        [Fact]
+        public async Task AfterTheUpdateANewLinkReadsTheVersionItInstalledAndLateOneLinkLaterWithLateRestart()
+        {
+            const string updated = "CYW20820 app=v01.04.18.18, stack=0x00000000, protocol=0x0104, hardware=0xf1";
+            foreach (var late in new[] { false, true })
+            {
+                using var link = Sensor(RecordedSensor.CaptureTraces.ToArray());
+                link.SetVersionAfterUpdate(updated);
+                link.SetUpdateOptions(new RecordedUpdateOptions { LateRestart = late });
+                string before;
+                await using (var s = new ShimmerSession(link))
+                {
+                    await Within(s.OpenAsync());
+                    before = await Within(s.ReadBluetoothModuleVersionAsync());
+                    Assert.NotEqual(updated, before);
+                    var r = await Within(s.UpdateModuleAsync(Image(1300)));
+                    Assert.True(r.Complete, r.Message);
+                    for (var waited = 0; waited < 2000 && s.EndReason == null; waited += 20) await Task.Delay(20);
+                    Assert.Equal("the Bluetooth module restarted on its new firmware", s.EndReason);
+                }
+                // The module's restart dropped the link: connect again to the same device.
+                if (late)
+                {
+                    await using var first = new ShimmerSession(link.Reconnect());
+                    await Within(first.OpenAsync());
+                    Assert.Equal(before, await Within(first.ReadBluetoothModuleVersionAsync()));
+                }
+                await using var again = new ShimmerSession(link.Reconnect());
+                await Within(again.OpenAsync());
+                Assert.Equal(updated, await Within(again.ReadBluetoothModuleVersionAsync()));
+            }
+        }
+
+        [Fact]
+        public async Task AModuleThatRefusesVerifyKeepsItsFirmwareAndAStalledWriteIsDroppedAndTheUpdateFinishesAt63Bytes()
+        {
+            using (var link = Sensor(RecordedSensor.CaptureTraces.ToArray()))
+            {
+                link.SetUpdateOptions(new RecordedUpdateOptions { RefuseVerify = true });
+                await using var s = new ShimmerSession(link);
+                await Within(s.OpenAsync());
+                var r = await Within(s.UpdateModuleAsync(Image(300)));
+                Assert.False(r.Complete, r.Message);
+                Assert.Null(s.EndReason);
+            }
+
+            using (var link = Sensor(RecordedSensor.CaptureTraces.ToArray()))
+            {
+                link.SetUpdateOptions(new RecordedUpdateOptions { StallAbove = 63 });
+                await using var s = new ShimmerSession(link);
+                await Within(s.OpenAsync());
+                var r = await Within(s.UpdateModuleAsync(Image(300)), 40000);
+                Assert.True(r.Complete, r.Message);
+                Assert.Equal(63, r.Chunk);
+            }
+        }
+
+        // --- The recorded device: what it keeps across links, and its test hooks ---------------------
+
+        [Fact]
+        public async Task TheDeviceKeepsItsRedLedAndItsConfigurationAcrossLinks()
+        {
+            using var link = Sensor("shimmer3r_session", "status_read_on_demand_while_ready", "red_led_toggled", "config_bytes_written");
+            byte written;
+            await using (var s = new ShimmerSession(link))
+            {
+                await Within(s.OpenAsync());
+                Assert.False((await Within(s.ReadStatusAsync())).RedLedOn);
+                Assert.True((await Within(s.ToggleLedAsync())).Complete);
+                Assert.True((await Within(s.ReadStatusAsync())).RedLedOn, "the toggled LED, in the status");
+                // A configuration written reads back as written: a byte the recordings never wrote.
+                var config = s.ConfigurationBytes;
+                config[3] ^= 0x04;
+                var result = await Within(s.WriteConfigurationAsync(config));
+                Assert.True(result.Complete, result.Message);
+                Assert.Equal(config[3], s.ConfigurationBytes[3]);
+                written = config[3];
+            }
+            // A new link to the same device: its LED still on, its configuration as written.
+            using var second = link.Reconnect();
+            Assert.Same(link.Device, second.Device);
+            await using var again = new ShimmerSession(second);
+            await Within(again.OpenAsync());
+            Assert.True((await Within(again.ReadStatusAsync())).RedLedOn);
+            Assert.Equal(written, again.ConfigurationBytes[3]);
+        }
+
+        [Fact]
+        public async Task AHeldBatteryReadWaitsForItsReleaseAndADropEndsTheSession()
+        {
+            using var link = Sensor();
+            var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            var hold = link.HoldReplies(0x95); // GET_VBATT
+            var battery = s.ReadBatteryAsync();
+            await Task.Delay(200);
+            Assert.Equal(1, hold.Held);
+            Assert.False(battery.IsCompleted, "held");
+            hold.Release();
+            Assert.Equal(0, hold.Held);
+            Assert.InRange((await Within(battery)).Volts, 3, 4.5);
+
+            Assert.True(link.Device.Drop("switched off"));
+            for (var waited = 0; waited < 2000 && s.EndReason == null; waited += 20) await Task.Delay(20);
+            Assert.Equal("switched off", s.EndReason);
+            Assert.False(link.Device.Drop(), "none open");
+            await Assert.ThrowsAsync<IOException>(() => link.WriteAsync(new byte[] { 0x95 }));
+            await s.CloseAsync();
+        }
+
+        [Fact]
+        public void WhatTheDeviceAnswersIsWhatItsTracesAreAndAVerisensesCannotBeMixedWithAShimmers()
+        {
+            using (var dock = new RecordedDevice(new[] { Trace("dock_capture_view") }))
+                Assert.Equal(RecordedProtocol.Dock, dock.Protocol);
+            using (var smartDock = new RecordedDevice(new[] { Trace("smart_dock_capture_view") }))
+                Assert.Equal(RecordedProtocol.SmartDock, smartDock.Protocol);
+            using (var verisense = new RecordedDevice(new[] { Trace("verisense_session_bootstrap") }))
+                Assert.Equal((RecordedProtocol.Verisense, "Verisense (recorded)"), (verisense.Protocol, verisense.Name));
+            Assert.Throws<ArgumentException>(() => new RecordedDevice(new[] { Trace("verisense_session_bootstrap"), Trace("shimmer3r_session") }));
+            Assert.Throws<ArgumentException>(() => new RecordedSensor(new[] { "not a trace" }));
+        }
+
+        [Fact]
+        public async Task AHoldSetBeforeAConnectionHoldsItsWritesAndOneOnALinkSinceClosedIsNotAnswered()
+        {
+            using var device = new RecordedDevice(new[] { Trace("shimmer3r_session") });
+            Assert.Equal((RecordedProtocol.LogAndStream, "Shimmer3R (recorded)"), (device.Protocol, device.Name));
+            var hold = device.HoldReplies(0x95);
+            var first = device.Link();
+            var firstReceived = new List<byte>();
+            await first.OpenAsync(b => { lock (firstReceived) firstReceived.AddRange(b); }, _ => { });
+            await first.WriteAsync(new byte[] { 0x95 });
+            await first.CloseAsync();
+            var second = device.Link();
+            var received = new List<byte>();
+            await second.OpenAsync(b => { lock (received) received.AddRange(b); }, _ => { });
+            await second.WriteAsync(new byte[] { 0x95 });
+            Assert.Equal(2, hold.Held);
+            hold.Release();
+            for (var waited = 0; waited < 2000; waited += 20)
+            {
+                lock (received) if (received.Count >= 6) break;
+                await Task.Delay(20);
+            }
+            await Task.Delay(50);
+            lock (firstReceived) Assert.Empty(firstReceived);
+            // The battery as recorded, framed for this link: no link checksum, since it never asked for one.
+            lock (received) Assert.Equal(new byte[] { 0xFF, 0x8A, 0x94, 0x30, 0x0B, 0x40 }, received);
+            Assert.Equal(new[] { 0x95, 0x95 }, device.Writes.Select(w => (int)w[0]));
+            Assert.Single(second.Writes);
+            await second.CloseAsync();
+            Assert.Contains("opened once", (await Assert.ThrowsAsync<InvalidOperationException>(() => first.OpenAsync(_ => { }, _ => { }))).Message);
+        }
+
+        [Fact]
+        public async Task FailNextAnswersTheNextWriteOnceWithItsReplyThenTheRecordingAnswers()
+        {
+            using var link = Sensor("shimmer3r_session", "logging_started", "logging_stopped");
+            await using var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            // START_LOGGING_ONLY refused (NACK): the reply given without the link's checksum, which the
+            // device adds for the handshake's 1-byte mode.
+            link.FailNext(0x92, new byte[] { 0xFE });
+            var refused = await Within(s.StartLoggingAsync());
+            Assert.False(refused.Complete, refused.Message);
+            Assert.Contains("refused (NACK)", refused.Message);
+            Assert.Equal(State.Ready, s.State);
+            // Once: the next start is answered as recorded.
+            var started = await Within(s.StartLoggingAsync());
+            Assert.True(started.Complete, started.Message);
+            Assert.Equal(new LoggingResult(true, "SD logging stop: acknowledged"), await Within(s.StopLoggingAsync()));
+            Assert.Equal(State.Ready, s.State);
+        }
+
+        [Fact]
+        public async Task AStatusTheDevicePushesUnaskedReachesTheSession()
+        {
+            using var link = Sensor();
+            await using var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            Assert.False(s.Status?.RedLedOn);
+            // An in-stream status with the red LED on, framed for the link's checksum by the device.
+            link.Push(0x8A, 0x71, 0x25 | 0x80, 0x00);
+            for (var waited = 0; waited < 2000 && s.Status?.RedLedOn != true; waited += 20) await Task.Delay(20);
+            Assert.True(s.Status?.RedLedOn);
+            Assert.Equal(State.Ready, s.State);
         }
 
         // --- SerialLink ----------------------------------------------------------------------------

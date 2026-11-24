@@ -222,6 +222,55 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
+	 * The boards to offer for the SR number (C ABI 24): a Shimmer3R's five, the Shimmer3's twelve for
+	 * any other hardware, with their names and labels.
+	 */
+	@Test
+	public void theSrBoardsAreListedForEachHardware() {
+		List<SrBoard> shimmer3r = SrBoard.listFor(10);
+		assertEquals(5, shimmer3r.size());
+		int[] ids = new int[5];
+		for (int i = 0; i < 5; i++) {
+			ids[i] = shimmer3r.get(i).id;
+		}
+		assertArrayEquals(new int[] { 31, 38, 47, 48, 49 }, ids);
+		assertEquals("ECG/EMG/Resp", shimmer3r.get(2).name);
+		assertEquals("ECG/EMG/Resp (SR47)", shimmer3r.get(2).label);
+		List<SrBoard> shimmer3 = SrBoard.listFor(3);
+		assertEquals(12, shimmer3.size());
+		assertEquals("Bridge Amplifier+ (SR8)", shimmer3.get(0).label);
+		assertEquals("High-g Accel (SR55)", shimmer3.get(11).label);
+		assertEquals(shimmer3.size(), SrBoard.listFor(0).size());
+	}
+
+	/**
+	 * Before the handshake the SR number's write fails the protocol, as any call from the wrong state
+	 * does, and a value that is not a byte is refused as an argument, on the dock too (C ABI 24).
+	 */
+	@Test
+	public void theSrNumberWriteBeforeTheHandshake() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.connect(MONO, WALL);
+			Output out = p.writeExpansionBoard(47, 8, 1, MONO + 10, WALL + 10);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals("write_expansion_board() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			p.writeExpansionBoard(256, 8, 1, MONO, WALL);
+			fail("an ID that is not a byte");
+		} catch (IllegalArgumentException expected) {
+			// refused as an argument
+		}
+		try (DockProtocol d = new DockProtocol()) {
+			d.writeExpansionBoard(47, 8, 256, MONO, WALL);
+			fail("a special revision that is not a byte");
+		} catch (IllegalArgumentException expected) {
+			// refused as an argument
+		}
+	}
+
+	/**
 	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
 	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
 	 */
@@ -258,7 +307,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(23, NativeLibrary.ABI_VERSION);
+		assertEquals(25, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

@@ -853,6 +853,45 @@ def _doubles(values: Sequence[float], count: int, what: str):
     return (ctypes.c_double * count)(*values)
 
 
+@dataclass(frozen=True)
+class SrBoard:
+    """A board a host offers when it programs a sensor's SR number, its identity (C ABI 24):
+    ``LogAndStreamProtocol.write_expansion_board`` and ``DockProtocol.write_expansion_board``
+    program one."""
+
+    id: int
+    """The SR number, e.g. 47."""
+    name: str
+    """"ECG/EMG/Resp" (the Java driver's ShimmerVerDetails.mMapOfShimmerHardware)."""
+    label: str
+    """"ECG/EMG/Resp (SR47)", as Consensys lists the boards."""
+
+
+def sr_boards(hardware_version: int) -> tuple:
+    """The boards (``SrBoard``s) to offer for a device of ``hardware_version``, in SR order: for a
+    Shimmer3R (10) its five fourth-generation boards (SR31, SR38, SR47, SR48, SR49); for any other
+    value, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards, never a dock or the
+    Span."""
+    lib = _native.lib()
+    hardware = hardware_version & 0xFFFFFFFF
+    return tuple(
+        SrBoard(
+            lib.shimmer_logandstream_sr_board_id(hardware, i),
+            lib.shimmer_logandstream_sr_board_name(hardware, i).decode("utf-8"),
+            lib.shimmer_logandstream_sr_board_label(hardware, i).decode("utf-8"),
+        )
+        for i in range(lib.shimmer_logandstream_sr_board_count(hardware))
+    )
+
+
+def _board_values(board_id: int, revision: int, special_revision: int) -> tuple:
+    """The three values of a board as the C ABI takes them; ValueError for one that is not a byte."""
+    for name, value in (("ID", board_id), ("revision", revision), ("special revision", special_revision)):
+        if not 0 <= value <= 0xFF:
+            raise ValueError(f"an SR board's {name} is a byte, not {value}")
+    return board_id, revision, special_revision
+
+
 def library_version() -> str:
     """The core library's version, e.g. "0.1.0"."""
     return _native.lib().shimmer_logandstream_version().decode()
@@ -1178,6 +1217,29 @@ class LogAndStreamProtocol:
         not sent; a Shimmer3 before LogAndStream v1.00.003 is not sent it."""
         return self._call(
             lambda p, m, w: self._lib.shimmer_logandstream_read_expansion_board_memory(p, offset, length, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_expansion_board(
+        self,
+        board_id: int,
+        revision: int,
+        special_revision: int,
+        monotonic_ms: Optional[int] = None,
+        wall_ms: Optional[int] = None,
+    ) -> Output:
+        """Programs the board's identity, its SR number (C ABI 24), from READY, as Consensys's
+        factory build does: the whole 16-byte identity page, ``[board_id, revision,
+        special_revision, 0xFF x 13]`` (the Java driver's ExpansionBoardDetails.generateExpBrdIdArray),
+        by SET_DAUGHTER_CARD_ID (0x64), then read back and taken into the device. One
+        COMMAND_RESULT (0x64), complete only if the board read back is the one written; an ID of 0
+        or 255 ends with one at once, not complete, and nothing is sent. The device keeps what it
+        decided from its old board at boot until it restarts. ValueError for a value that is not a
+        byte; ``sr_boards`` lists the boards to offer."""
+        values = _board_values(board_id, revision, special_revision)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_expansion_board(p, *values, m, w),
             monotonic_ms,
             wall_ms,
         )

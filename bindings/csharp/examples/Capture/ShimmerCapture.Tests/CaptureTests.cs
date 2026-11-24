@@ -66,7 +66,8 @@ namespace ShimmerCapture.Tests
         [Fact]
         public async Task TheRecordingReadsBackItsOwnRate()
         {
-            // The recording answers what was recorded: a write completes and reads back 51.2 Hz.
+            // The inquiry stays as recorded: a write completes, and reads back in the configuration, but
+            // the rate stays 51.2 Hz.
             var device = new Device(Target.Recorded);
             await device.ConnectAsync();
             Assert.True(await device.SetSamplingRateAsync(256));
@@ -97,6 +98,24 @@ namespace ShimmerCapture.Tests
             Assert.Empty(model.Devices);
             Assert.Equal(Target.Recorded.Id, model.Chosen);
             Assert.Null(model.Selected);
+        }
+
+        [Fact]
+        public async Task TheAppKeepsTheRecordedSensorAsOneDeviceAcrossItsConnections()
+        {
+            // CAPTURE.md: the red LED toggled on one connection is still on at the next.
+            var model = new CaptureModel(Path.GetTempPath());
+            var first = model.Connect(Target.Recorded);
+            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.ReadStatusAsync());
+            Assert.False(first.Figures().Status?.RedLedOn);
+            Assert.True(await first.ToggleLedAsync());
+            await first.DisconnectAsync();
+            var again = model.Connect(Target.Recorded);
+            Assert.True(await again.WaitAsync(30, f => f.Ready));
+            Assert.True(await again.ReadStatusAsync());
+            Assert.True(again.Figures().Status?.RedLedOn);
+            await again.DisconnectAsync();
         }
 
         [Fact]

@@ -96,8 +96,9 @@ public class DeviceCommandsTest {
 		device.stopDrift();
 		Figures f = device.figures();
 		assertFalse(f.measuringDrift);
-		// The recorded sensor's clock reads the recorded time every time: -1,000,000 ppm.
-		assertEquals(-1.0, f.drift.slope(), 0.01);
+		// The recorded sensor's clock runs from when it was set (it no longer reads the recorded time
+		// every time, -1,000,000 ppm), so it keeps this host's time: no drift.
+		assertEquals(0.0, f.drift.slope(), 0.01);
 		File saved = device.saveDrift(folder.getRoot());
 		List<String> lines = Files.readAllLines(saved.toPath(), StandardCharsets.UTF_8);
 		assertEquals("host_ms,device_ms,round_trip_ms,offset_ms,fit", lines.get(0));

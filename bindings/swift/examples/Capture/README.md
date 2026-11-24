@@ -44,9 +44,15 @@ Bluetooth Classic. Recordings go to the app's Documents folder, which the Files 
 Recordings go to `Shimmer Capture` in Documents. A **recorded sensor** is always in the list: a real
 Shimmer3R's side of a session, answered from the conformance traces (`Sources/CaptureKit/Traces`,
 copies a test keeps equal to `conformance/traces`), answering as LogAndStream v1.01.026, the first
-release with the event markers and audio recording. **Module...**
+release with the event markers and audio recording. It is the core's recorded sensor (C ABI 25,
+`bindings/HOST.md`), the package's `RecordedSensor`, which CaptureKit's `RecordedSensor` is a link
+over: it answers as every binding's does, and keeps what a replay cannot give, so a configuration
+written reads back as written, the clock runs from when the handshake set it, the red LED shows in
+the status, and each connection starts with no link checksum. Each connection from the device list
+is a new one, as the recordings left it. **Module...**
 updates a Shimmer3R's Bluetooth module with an image you choose (over BLE, on v1.01.022 or later);
-the recorded sensor takes any image as a healthy module would, and restarts after it.
+the recorded sensor takes any image as a healthy module would, and restarts after it. The package's
+recorded sensor and this link over it were written on Windows and have not yet been compiled or run.
 
 ## The check
 
@@ -71,7 +77,7 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 
 | Path | What it is |
 |---|---|
-| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic, `RecordedSensor`), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `CaptureCheck.swift` |
+| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic), `RecordedSensor.swift` (the link over the package's recorded sensor), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `CaptureCheck.swift` |
 | `Sources/CaptureUI` | The SwiftUI window: the devices, the chosen device and its commands (chosen in the list or by its row), the device table, the plot, the Reception chart and the log |
 | `App` | The app: the window, or `--check` |
 | `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view, the files it opens, the SD card's companion files with the layout on and off, and the editor's Write against it; the figures, files, panels and event markers (where each is drawn, its CSV) as the spec defines them |

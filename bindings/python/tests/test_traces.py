@@ -188,6 +188,9 @@ CALLS = {
         int(offset), bytes.fromhex(data), m, w
     ),
     "configure": lambda p, m, w, data: p.configure(bytes.fromhex(data), m, w),
+    "writeboard": lambda p, m, w, board_id, revision, special: p.write_expansion_board(
+        int(board_id), int(revision), int(special), m, w
+    ),
     "probeevents": lambda p, m, w, arg: p.probe_event_channel(m, w),
     "eventstream": lambda p, m, w, enabled: p.set_event_stream(enabled == "1", m, w),
     "readeventstatus": lambda p, m, w, arg: p.read_event_channel_status(m, w),
@@ -801,6 +804,7 @@ DOCK_CALLS = {
     "readclocksettime": lambda d, m, w, args: d.read_clock_set_time(m, w),
     "writeboardid": lambda d, m, w, args: d.write_expansion_board_id(int(args[0]), bytes.fromhex(args[1]), m, w),
     "enterbootloader": lambda d, m, w, args: d.enter_bootloader(int(args[0]), m, w),
+    "writeboard": lambda d, m, w, args: d.write_expansion_board(int(args[0]), int(args[1]), int(args[2]), m, w),
 }
 
 

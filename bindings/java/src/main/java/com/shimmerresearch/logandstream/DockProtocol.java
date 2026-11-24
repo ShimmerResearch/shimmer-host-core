@@ -171,6 +171,23 @@ public final class DockProtocol implements AutoCloseable {
 		return drain();
 	}
 
+	/**
+	 * Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
+	 * (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0,
+	 * {@code [boardId, revision, specialRevision, 0xFF x 13]}, written and read back as
+	 * {@link #writeExpansionBoardId} does, its result that request's. A page that reads back other
+	 * than written ends {@link DockResult.Outcome#MALFORMED_REPLY}; an ID of 0 or 255 is not sent,
+	 * {@link DockResult.Outcome#BAD_ARGUMENT} at once.
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public Output writeExpansionBoard(int boardId, int revision, int specialRevision, long monotonicMs,
+			long wallMs) {
+		check(mLib.shimmer_logandstream_dock_write_expansion_board(dock(), boardId, revision, specialRevision,
+				monotonicMs, wallMs));
+		return drain();
+	}
+
 	// --- Queries -----------------------------------------------------------------------------------
 
 	/**

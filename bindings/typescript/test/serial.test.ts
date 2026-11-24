@@ -68,7 +68,7 @@ function fakePort(device?: TraceSensor, options: { openMs?: number; failOpen?: b
 }
 
 test("the handshake and a stream over a serial port, against the recorded Shimmer3R", async () => {
-  const sensor = new TraceSensor([await trace("shimmer3r_session")]);
+  const sensor = new TraceSensor(lib, [await trace("shimmer3r_session")]);
   const fake = fakePort(sensor);
   let samples = 0;
   const s = new ShimmerSession(lib, new SerialLink(fake.port), { onSample: () => samples++ });

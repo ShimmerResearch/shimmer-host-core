@@ -48,7 +48,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 23)
+        #expect(libraryAbiVersion() == 25)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -167,6 +167,33 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         }
         #expect(DockProtocol().clockSetTime == nil)
         #expect(DockRequest.enterBootloader.rawValue == 10)
+    }
+
+    @Test func theSrBoardsAreListedForEachHardware() {
+        let shimmer3r = SrBoard.list(forHardwareVersion: 10)
+        #expect(shimmer3r.map(\.id) == [31, 38, 47, 48, 49])
+        #expect(shimmer3r[2] == SrBoard(id: 47, name: "ECG/EMG/Resp", label: "ECG/EMG/Resp (SR47)"))
+        let shimmer3 = SrBoard.list(forHardwareVersion: 3)
+        #expect(shimmer3.map(\.id) == [8, 14, 31, 36, 37, 38, 44, 46, 47, 48, 49, 55])
+        #expect(shimmer3.last?.label == "High-g Accel (SR55)")
+        #expect(SrBoard.list(forHardwareVersion: 0) == shimmer3)
+    }
+
+    @Test func theSrNumberWriteIsFromReadyOnlyAndRefusesWhatIsNotAByte() throws {
+        let p = LogAndStreamProtocol()
+        _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
+        let out = try p.writeExpansionBoard(boardId: 47, revision: 8, specialRevision: 1, monotonicMs: 1010, wallMs: 2010)
+        #expect(out.writes.isEmpty)
+        #expect(out.events.first?.message == "write_expansion_board() called in state Connecting")
+        #expect(try p.state == .failed)
+        #expect(throws: LogAndStreamError.self) {
+            try LogAndStreamProtocol().writeExpansionBoard(
+                boardId: 256, revision: 8, specialRevision: 1, monotonicMs: 1000, wallMs: 2000)
+        }
+        #expect(throws: LogAndStreamError.self) {
+            try DockProtocol().writeExpansionBoard(
+                boardId: 47, revision: 8, specialRevision: 256, monotonicMs: 1000, wallMs: 2000)
+        }
     }
 
     @Test func theEventChannelAndAudioCallsAreFromReadyOnly() throws {

@@ -14,7 +14,7 @@ List<String> traceLines(String name) => File('../../conformance/traces/$name').r
 
 void main() {
   test('the library is the C ABI version this binding was built for', () {
-    expect(bindingAbiVersion, 23);
+    expect(bindingAbiVersion, 25);
     expect(libraryAbiVersion(), bindingAbiVersion);
   });
 

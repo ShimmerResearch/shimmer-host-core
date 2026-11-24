@@ -47,28 +47,65 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 | Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
 | Base | Two USB serial ports of a multi-slot base (Base6, Base15): its command port, and the Shimmer's UART, a USB link to the slot it selects (below). Where the platform has USB serial ports |
-| Recorded | The recorded sensor: answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces (`library-traces/` among them), it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks are below |
+| Recorded | The recorded sensor, the core's (C ABI 25, `recorded_*`; below): answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces (`library-traces/` among them), it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks, and the state it keeps, are below |
 
-**The recorded sensor's test hooks.** A recorded sensor offers three hooks, so that an app's own
-checks can catch it part-way through what a device does, with no hardware. They act on writes, so
-the same hooks serve every protocol it answers: a Shimmer3, a Shimmer3R, a dock and a Verisense.
+**The recorded sensor.** It is the core's: a `ShimmerRecordedSensor` (C ABI 25) answers each write,
+and a binding's recorded sensor only keeps time and moves bytes. After each call the binding carries
+out the actions the core returns, in order: a SEND after its delay (reporting it sent as it goes,
+which is how a STOP finds where the stream it ends had got to), a CANCEL of every SEND still to come,
+a LOST (the link has ended, with its reason), a DROP_AFTER (drop the link after a delay, as a module
+restarting does), and the module update channel's three.
+
+It is one device, which lasts across the links a host opens to it. Each link starts its answers
+afresh, with no link checksum. What a replay cannot give, the device keeps, across links, as a
+LogAndStream device does:
+
+| State | What it does |
+|---|---|
+| The link's checksum mode | Set by SET_CRC, from its ACK, which comes in the new mode. Every reply is framed for the mode in force, whatever mode it was recorded in: the recordings are at one byte, and a host may ask for two, or none |
+| Its memory | The configuration, the calibration dump, the expansion board's memory and its ID page: each what the recordings read of it, with what the host has written over it. A read is answered from it at any address and length (the MAC, six bytes of the configuration at 0xE0, say), and a write reads back as written |
+| Its clock | Runs from when it was set (SET_RWC), or from the first value a recording read. A set while it is streaming or logging is acknowledged but waits until both have stopped, and the clock reads on unchanged until then; it then reads the time the host asked for, as if set on arrival, and a later set while still sensing replaces an earlier one. That is the firmware's rule (log-and-stream-common `docs/SHIMMER3_TIMEKEEPING.md` §3), so a session keeps one timeline |
+| Streaming and logging | Started by an acknowledged START_STREAMING, START_SDBT or START_LOGGING_ONLY, and ended by their stops. Streaming also ends with its link, as the firmware's does when the host disconnects; logging carries on |
+| The red LED | Toggled by TOGGLE_LED; the status carries it, as bit 7 of its first byte |
+| The Bluetooth module's version | What the host says the update installs, once a VERIFY has passed and the module has restarted |
+
+A write the device's state takes (memory by address, the clock, the LED) and no recording makes is
+acknowledged. The inquiry and the stream stay as recorded: a sensor turned on in the configuration
+reads back on, but the stream does not grow a channel.
+
+**Its test hooks,** so that an app's own checks can catch it part-way through what a device does, with
+no hardware. They act on writes, so the same hooks serve every protocol it answers: a Shimmer3, a
+Shimmer3R, a dock and a Verisense.
 
 | Hook | What it does |
 |---|---|
 | Hold (`holdReplies(match)`) | Every write matching `match` from then on is taken and not answered until released. It returns how many it holds (`held`) and `release()`, which answers each held write in order as if it had just been made, unless its link has since ended, and holds no more |
 | Fail next (`failNext(match, reply)`) | The next write matching `match` is answered with `reply` instead of its recording: a NACK, a reply cut short, another property's. Once; the recording is left for the write after it |
+| Push (`push(bytes)`) | The device sends the bytes now, unasked: a status it pushes, an event record |
 | Drop (`drop(reason)`) | The open link ends, as a device out of range would: the link's `onLost` gets the reason, and writes fail |
 
 A `match` is a byte, the write's first (a LogAndStream opcode, a Verisense request's header), or
-the bytes a write starts with. The hooks are an object of their own, which a host can share between
-the sensors it makes. A page that opens a new link at each connection then keeps the hooks across
-its reconnects: a hold set before a connection holds that connection's writes, and the drop hook
-drops whichever link is open.
+the bytes a write starts with. On LogAndStream, a fail-next reply and a push are frames, given
+without the link's checksum, which the device adds for the mode in force. The hooks are the
+device's, so a page that opens a new link at each connection keeps them across its reconnects: a
+hold set before a connection holds that connection's writes, and the drop hook drops whichever link
+is open.
 
-The TypeScript binding's `TraceSensor` has them (`RecordedSensorHooks`). The other bindings'
-recorded sensors are to follow: Java's and Android's Capture, Python's Capture and its test link,
-C#'s `RecordedSensor`, Dart's `TraceSensor` and Swift's Capture. None of the others answers a
-Verisense yet.
+Its module update channel answers as a healthy IF820 by default; it can be set to stall on a write
+over a given length, to write slowly, to report the old version for one more connection after its
+restart, or to refuse every VERIFY.
+
+Every binding's recorded sensor is the core's, a device and its links:
+
+- **TypeScript and React Native:** `RecordedSensor` and `link()`, and `TraceSensor` for one link.
+- **Python:** `RecordedSensor` and `TraceSensor`, in the package; the tests' `TraceLink` on it.
+- **Java:** `RecordedDevice`, which Java's and Android's Captures wrap.
+- **C#:** `RecordedDevice`, which `RecordedSensor` (the `ILink`) wraps.
+- **Dart:** `RecordedSensor`, which `TraceSensor` wraps.
+- **Swift:** the package's `RecordedSensor`, which the Capture's wraps.
+
+Each has the hooks, keeps the state, and answers a Verisense where it is given a Verisense's
+traces. Dart's and Swift's have not been compiled or run yet (`TESTED.md`).
 
 **Finding a Shimmer over BLE.** A device has two names, and a platform may report either, or both.
 One is the local name in its advertisement. The other is its device name, which the platform reads
@@ -342,6 +379,26 @@ end, with why: the link lost or the protocol failed, not a `close()`.
 bytes the device holds, the device's identity (hardware, firmware, expansion board), its MAC address,
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
+
+### Reconnecting after a lost link (no session does it yet)
+
+A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
+means a new link to the same device, and a new session on it. The core says when and what
+(`src/reconnect.rs`, DEV-1484). It is not yet in the C ABI, so no binding offers it. When a
+session does, it does this:
+
+- **It is optional, and off unless asked for.** Only a loss counts, never `close()`: the device out
+  of range, switched off, the port gone. A host that needs the device to drop the link (a reboot,
+  the Bluetooth module's update) leaves it off for that loss.
+- **A new link to the same device, with no picker:** over BLE the platform's id for it, over
+  Classic the same serial port, reopened.
+- **The tries follow the core's `Reconnector`:** the first 1 s after the loss, then 2, 4, 8 and at
+  most 15 s apart, each allowed 30 s, until one opens or the application cancels. A try that
+  overruns is abandoned and its link closed, and so is one that opens after being abandoned.
+- **Once open, the session puts back what was running,** as `plan_stream_resume` says. The firmware
+  stops the stream on a lost link and leaves an SD log running, so the session reads the status
+  and starts the stream, and starts the log too only if the status says it ended.
+- **Samples the device sent while the link was down are lost;** only an SD log has them.
 
 ## Where each binding stands
 

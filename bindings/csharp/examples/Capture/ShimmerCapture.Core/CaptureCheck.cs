@@ -90,6 +90,8 @@ namespace ShimmerCapture
         {
             say ??= _ => { };
             var problems = new List<string>();
+            // The recorded sensor is one device across the check's connections, as the app keeps it.
+            using var recorded = target.Transport == Transport.Recorded ? Target.CreateRecordedDevice(target.Name) : null;
             var device = new Device(target);
             device.Log += e => say("  " + e.Line);
             void Step(string what, bool ok)
@@ -107,7 +109,7 @@ namespace ShimmerCapture
 
             try
             {
-                await device.ConnectAsync().ConfigureAwait(false);
+                await device.ConnectAsync(recorded?.Link()).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -434,7 +436,7 @@ namespace ShimmerCapture
             again.Log += e => say("  " + e.Line);
             try
             {
-                await again.ConnectAsync().ConfigureAwait(false);
+                await again.ConnectAsync(recorded?.Link()).ConfigureAwait(false);
                 Step("connect again", again.Figures().Ready);
             }
             catch (Exception e)

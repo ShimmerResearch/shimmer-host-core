@@ -213,6 +213,13 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'readcardmem' => p.readExpansionBoardMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writecardmem' => p.writeExpansionBoardMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
     'configure' => p.configure(bytes(arg), monotonicMs: m, wallMs: w),
+    'writeboard' => p.writeExpansionBoard(
+      int.parse(arg),
+      int.parse(args[1]),
+      int.parse(args[2]),
+      monotonicMs: m,
+      wallMs: w,
+    ),
     'probeevents' => p.probeEventChannel(monotonicMs: m, wallMs: w),
     'eventstream' => p.setEventStream(arg == '1', monotonicMs: m, wallMs: w),
     'readeventstatus' => p.readEventChannelStatus(monotonicMs: m, wallMs: w),
@@ -316,6 +323,13 @@ Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => 
   'readclocksettime' => d.readClockSetTime(monotonicMs: m, wallMs: w),
   'writeboardid' => d.writeExpansionBoardId(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),
   'enterbootloader' => d.enterBootloader(int.parse(args[0]), monotonicMs: m, wallMs: w),
+  'writeboard' => d.writeExpansionBoard(
+    int.parse(args[0]),
+    int.parse(args[1]),
+    int.parse(args[2]),
+    monotonicMs: m,
+    wallMs: w,
+  ),
   _ => null,
 };
 
