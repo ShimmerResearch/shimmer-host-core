@@ -115,7 +115,8 @@ final class SdCard {
 	private volatile String at = "/";
 	/** The paths ticked in it. */
 	final Set<String> selected = Collections.synchronizedSet(new LinkedHashSet<String>());
-	private volatile Run run;
+	/** Package-private for its tests. */
+	volatile Run run;
 	private volatile Progress progress;
 	/** Consensys' backup layout: {@code <stamp>/<MAC>/<the card's path>}; on unless turned off. */
 	volatile boolean consensys = true;
@@ -167,6 +168,25 @@ final class SdCard {
 		Run r = run;
 		String mac = device == null ? null : device.figures().macAddress;
 		return r != null && !r.finished() && (r.mac == null ? mac == null : r.mac.equals(mac));
+	}
+
+	/**
+	 * The file {@code relative} (a path on the card, or its backup path) names under {@code folder},
+	 * or null where it would lie anywhere else: {@code ..}, a rooted path or a drive taking it out
+	 * (bindings/CAPTURE.md). A file is made only inside the folder chosen.
+	 */
+	static File inside(File folder, String relative) {
+		if (relative.isEmpty()) {
+			return null;
+		}
+		java.nio.file.Path base = folder.toPath().toAbsolutePath().normalize();
+		java.nio.file.Path target;
+		try {
+			target = base.resolve(relative.replace('/', File.separatorChar)).normalize();
+		} catch (java.nio.file.InvalidPathException e) {
+			return null;
+		}
+		return target.startsWith(base) && !target.equals(base) ? target.toFile() : null;
 	}
 
 	static String child(String dir, String name) {
@@ -465,8 +485,14 @@ final class SdCard {
 					p.done += f.size;
 					continue;
 				}
-				String target = r.consensys ? device.sdBackupPath(f.path, r.stamp) : f.path;
-				File file = new File(r.folder, target.replace('/', File.separatorChar));
+				// The library's backup path is empty for a card path that would leave the folder: it
+				// is asked in both layouts, as the library's word on the path. Then the file itself
+				// must lie inside the folder. Both before anything is made on disk.
+				String accepted = device.sdBackupPath(f.path, r.stamp);
+				File file = accepted.isEmpty() ? null : inside(r.folder, r.consensys ? accepted : f.path);
+				if (file == null) {
+					return "SD card: " + f.path + ": not downloaded: it would be written outside " + r.folder;
+				}
 				File dir = file.getParentFile();
 				if (!dir.isDirectory() && !dir.mkdirs()) {
 					return "cannot make " + dir;
@@ -491,13 +517,13 @@ final class SdCard {
 							p.done = start + at + bytes.length;
 						});
 					} catch (IOException e) {
-						return target + ": " + e.getMessage();
+						return file + ": " + e.getMessage();
 					}
 					if (!result.complete) {
 						return result.message;
 					}
 					if (failed[0]) {
-						return target + ": a write to the file failed";
+						return file + ": a write to the file failed";
 					}
 				} else {
 					device.note(f.path + ": already whole in the folder");

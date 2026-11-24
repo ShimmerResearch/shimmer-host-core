@@ -119,6 +119,10 @@ struct Card {
     roots: &'static [&'static str],
     /// SET_FEATURE acknowledged, as firmware with the event channel does; otherwise as recorded.
     event_channel: bool,
+    /// Names a listing of a folder gives after its own entries, as files of 10 bytes: names no
+    /// FAT card holds (`..`, a `/` or a `\` in one), as a device that is not what it says could
+    /// send them.
+    odd_names: Vec<(&'static str, &'static [u8])>,
 }
 
 impl Card {
@@ -164,6 +168,7 @@ impl Card {
             cut: None,
             roots: &["data"],
             event_channel: false,
+            odd_names: Vec::new(),
         };
         card.file("sdlog.cfg", 300);
         card.file(&format!("{}/000", SESSION_DIR), 4096);
@@ -265,17 +270,31 @@ impl Card {
                 let mut count = 0u8;
                 let mut more = false;
                 if status == 0 {
-                    let children = self.children(dir);
-                    for (i, (p, n)) in children.iter().enumerate().skip(usize::from(start)) {
+                    let mut children: Vec<(&[u8], bool, usize)> = self
+                        .children(dir)
+                        .into_iter()
+                        .map(|(p, n)| {
+                            let name = p.rsplit_once('/').map_or(p.as_str(), |(_, n)| n);
+                            (name.as_bytes(), n.directory, n.bytes.len())
+                        })
+                        .collect();
+                    children.extend(
+                        self.odd_names
+                            .iter()
+                            .filter(|(d, _)| *d == dir)
+                            .map(|(_, name)| (*name, false, 10)),
+                    );
+                    for (i, (name, directory, size)) in
+                        children.iter().enumerate().skip(usize::from(start))
+                    {
                         if usize::from(count) == max {
                             more = i < children.len();
                             break;
                         }
-                        let name = p.rsplit_once('/').map_or(p.as_str(), |(_, n)| n);
                         let cut = name.len() > 64;
-                        let name = &name.as_bytes()[..name.len().min(64)];
-                        entries.push(u8::from(n.directory) | if cut { 2 } else { 0 });
-                        entries.extend((n.bytes.len() as u32).to_le_bytes());
+                        let name = &name[..name.len().min(64)];
+                        entries.push(u8::from(*directory) | if cut { 2 } else { 0 });
+                        entries.extend((*size as u32).to_le_bytes());
                         entries.extend(FDATE.to_le_bytes());
                         entries.extend(FTIME.to_le_bytes());
                         entries.push(name.len() as u8);
@@ -1120,6 +1139,70 @@ fn a_backup_path_is_under_the_devices_mac() {
     );
 }
 
+/// A device that is not what it says can name entries no FAT card holds (`..`, a name with a `/`,
+/// a `\` or a `:`). The listing keeps them, so that it pages as the card does, but flags each as
+/// one that cannot be opened by its name, as a name cut at 64 characters is; a download or a delete
+/// of a path that would leave the host's folder is not sent; and it has no backup path. So a host
+/// never writes a file outside the folder it chose.
+#[test]
+fn a_path_that_would_leave_the_hosts_folder_is_refused() {
+    let (mut p, t, mut card) = ready("sd_host_paths_refused");
+    card.odd_names = vec![
+        (SESSION_DIR, b".."),
+        (SESSION_DIR, b"../../x"),
+        (SESSION_DIR, br"..\..\x"),
+        (SESSION_DIR, b"C:x"),
+    ];
+    let out = p.sd_list_directory(SESSION_DIR, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, is_result);
+    let listing = result(&r.events);
+    assert!(listing.complete);
+    let flagged: Vec<(&str, bool)> = listing
+        .entries
+        .iter()
+        .map(|e| (e.name.as_str(), e.name_truncated))
+        .collect();
+    assert_eq!(
+        flagged,
+        [
+            ("000", false),
+            ("001", false),
+            ("..", true),
+            ("../../x", true),
+            (r"..\..\x", true),
+            ("C:x", true),
+        ]
+    );
+    assert_eq!(listing.entries[2].values(), [0.0, 1.0, 10.0, MODIFIED_MS]);
+
+    let mut at = r.end;
+    for path in ["data/../../x", "../x", r"data/..\..\x", "C:/x", "data//000"] {
+        at += 10;
+        let out = p.sd_download(path, 0, at);
+        assert!(out.writes.is_empty(), "{}", path);
+        let res = result(&out.events);
+        assert!(!res.complete);
+        assert!(
+            res.message.starts_with(&format!("SD download of {}: not sent; not a path on the host: ", path)),
+            "{}",
+            res.message
+        );
+        at += 10;
+        let out = p.sd_delete(path, at);
+        assert!(out.writes.is_empty(), "{}", path);
+        assert!(result(&out.events)
+            .message
+            .contains("not sent; not a path on the host: "));
+        at += 10;
+        assert_eq!(p.sd_backup_path(path, "2026-11-03_14.25.01", at), "", "{}", path);
+    }
+    assert_eq!(
+        result(&p.sd_download("data/../x", 0, at + 10).events).message,
+        "SD download of data/../x: not sent; not a path on the host: `..` would leave the folder it is in"
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
 /// The card's replies cut anywhere, as a serial port delivers them (reads of 1 or 3 bytes) or a
 /// BLE link in 20-byte notifications: every call ends as it does when each frame comes whole. The
 /// free space, a listing over two pages, a refusal, a download with a block that fails its CRC,
@@ -1212,21 +1295,24 @@ fn the_codecs_give_their_known_answers() {
     for mac in ["E8EB1B9767A0", "e8:eb:1b:97:67:a0", "e8-eb-1b-97-67-a0"] {
         assert_eq!(
             backup_path(session, Some(mac), "2022-11-29_10.36.45"),
-            format!("2022-11-29_10.36.45/e8eb1b9767a0/{}", session)
+            Some(format!("2022-11-29_10.36.45/e8eb1b9767a0/{}", session))
         );
     }
     for mac in [Some("e8eb1b9767"), Some("(unavailable)"), None] {
         assert_eq!(
-            backup_path("data/sync_1750856068/Shimmer_5AA4-002", mac, "2025-06-25_15.30.36"),
-            "2025-06-25_15.30.36/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002"
+            backup_path("data/sync_1750856068/Shimmer_5AA4-002", mac, "2025-06-25_15.30.36").as_deref(),
+            Some("2025-06-25_15.30.36/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002")
         );
     }
     assert_eq!(
-        backup_path("data/sync_1750856068/Shimmer_5AA4-002/001", None, "S"),
-        "S/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002/001",
+        backup_path("data/sync_1750856068/Shimmer_5AA4-002/001", None, "S").as_deref(),
+        Some("S/Shimmer_5AA4/data/sync_1750856068/Shimmer_5AA4-002/001"),
         "a file's path names its session folder too"
     );
-    assert_eq!(backup_path("data/oddly_named", None, "S"), "S/Unknown_Shimmer/data/oddly_named");
+    assert_eq!(
+        backup_path("data/oddly_named", None, "S").as_deref(),
+        Some("S/Unknown_Shimmer/data/oddly_named")
+    );
 }
 
 // --- The Capture apps' SD card view ----------------------------------------------------------------

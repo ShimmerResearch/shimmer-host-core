@@ -16,6 +16,26 @@ export function appFolder(): string {
 
 export const join = (...parts: string[]): string => parts.filter((p) => p !== '').join('/');
 export const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/**
+ * The file `relative` (a path on the card, or its backup path) names under `folder`, or null where it
+ * would lie anywhere else: `..`, a rooted path or a `\` taking it out (bindings/CAPTURE.md). A file is
+ * made only inside the folder chosen.
+ */
+export function inside(folder: string, relative: string): string | null {
+  if (relative === '' || relative.startsWith('/') || relative.includes('\\')) return null;
+  const kept: string[] = [];
+  for (const part of relative.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      if (kept.length === 0) return null;
+      kept.pop();
+    } else {
+      kept.push(part);
+    }
+  }
+  return kept.length === 0 ? null : join(folder, ...kept);
+}
 const dirOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
 
 /** A copy of exactly these bytes, as the file module takes them. */

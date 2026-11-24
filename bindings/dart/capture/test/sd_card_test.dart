@@ -51,6 +51,37 @@ void main() {
     expect(sdTicked([event], consensys: true, companion: companion), isEmpty);
   });
 
+  test('a card path that would leave the chosen folder makes nothing', () async {
+    // bindings/CAPTURE.md: a file is made only inside the folder chosen. A path from a device that
+    // is not what it says, which would leave it, is refused and nothing is made: by the library's
+    // word on the path, and by the app's own check of where the file would lie.
+    final Directory root = Directory.systemTemp.createTempSync('shimmer-capture-sd');
+    final Directory chosen = Directory('${root.path}/chosen')..createSync();
+    final (Device d, TraceSensor _) = await connectRecorded();
+    try {
+      for (final bool consensys in [false, true]) {
+        for (final String hostile in ['../escaped', 'data/../../escaped', r'..\escaped', 'data//000']) {
+          final SdCard card = SdCard(d, onChange: () {})
+            ..run = SdRun(mac: null, folder: chosen, stamp: 'stamp', consensys: consensys, files: [SdFile(hostile, 4)]);
+          final String? problem = await card.resume();
+          expect(problem, contains('outside'), reason: hostile);
+        }
+      }
+      expect(root.listSync().map((FileSystemEntity e) => e.uri.pathSegments.where((s) => s.isNotEmpty).last), ['chosen']);
+      expect(chosen.listSync(), isEmpty);
+
+      // The app's own check, whatever the library says.
+      for (final String hostile in ['../escaped', 'a/../../escaped', '', r'..\x', '/']) {
+        expect(sdFileInside(chosen, hostile), isNull, reason: hostile);
+      }
+      expect(sdFileInside(chosen, 'data/000')!.uri.pathSegments.last, '000');
+      expect(sdFileInside(chosen, 'data/../000')!.parent.uri.pathSegments.where((s) => s.isNotEmpty).last, 'chosen');
+    } finally {
+      await d.disconnect();
+      root.deleteSync(recursive: true);
+    }
+  });
+
   test('with Consensys backup layout on, the session\'s companion files are listed and left on the card', () async {
     final (Device d, TraceSensor sensor) = await connectRecorded();
     final Directory into = Directory.systemTemp.createTempSync('shimmer-capture-sd');

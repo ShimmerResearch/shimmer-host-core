@@ -31,8 +31,8 @@ use shimmer_logandstream::verisense::fields::{self, Record, Value};
 use shimmer_logandstream::verisense::session::{
     AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
     Operation as VOperation,
-    OperationEvent as VOperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry,
-    State as VState, VerisenseSession,
+    OperationEvent as VOperationEvent, Output as VOutput, Query as VQuery, Request as VRequest,
+    Retry as VRetry, State as VState, VerisenseSession,
 };
 use shimmer_logandstream::verisense::HardwareVersion;
 
@@ -282,9 +282,15 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
 }
 
 pub fn trace_path(name: &str) -> PathBuf {
+    trace_path_in("traces", name)
+}
+
+/// A trace's file in `conformance/<dir>`: `traces`, which every binding replays, or
+/// `library-traces` for the library's calls the C ABI does not carry yet.
+pub fn trace_path_in(dir: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("conformance")
-        .join("traces")
+        .join(dir)
         .join(format!("{}.trace", name))
 }
 
@@ -602,7 +608,10 @@ impl Traced {
     /// the trace keeps before the deadline.
     pub fn sd_backup_path(&mut self, card_path: &str, stamp: &str, t: u64) -> String {
         let mac = self.p.model().mac_address();
-        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp);
+        // None (a path that would leave the host's folder) is an empty line, as every binding
+        // gives it.
+        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
+            .unwrap_or_default();
         self.lines.push(format!(
             "{}\t{}\t{}",
             Self::call_line("sdbackuppath", time(t)),
@@ -2149,6 +2158,16 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
             }
         }
     }
+    for q in &out.queries {
+        let payload = q.payload.as_deref().map_or("none".to_string(), hex);
+        lines.push(format!(
+            "event\tquery\t{}\t{}\t{}\t{}",
+            q.query.name(),
+            u8::from(q.complete),
+            payload,
+            q.message
+        ));
+    }
     let deadline = s
         .next_deadline()
         .map_or("none".to_string(), |d| d.to_string());
@@ -2163,6 +2182,8 @@ pub struct TracedVerisenseSession {
     session: VerisenseSession,
     retry: Option<ConnectRetry>,
     name: String,
+    /// The directory under `conformance/` the trace goes in.
+    dir: &'static str,
     lines: Vec<String>,
 }
 
@@ -2172,8 +2193,29 @@ impl TracedVerisenseSession {
             session: VerisenseSession::new(),
             retry: None,
             name: name.to_string(),
+            dir: "traces",
             lines: Vec::new(),
         }
+    }
+
+    /// A trace of calls the C ABI does not carry yet, in `conformance/library-traces/`, which no
+    /// binding replays.
+    pub fn library_only(name: &str) -> Self {
+        let mut s = Self::new(name);
+        s.dir = "library-traces";
+        s
+    }
+
+    /// `query`: `call query` with the query's name, and for the clock set, the time it sets.
+    pub fn query(&mut self, query: VQuery, now: u64) -> VOutput {
+        let out = self.session.query(query, now);
+        let call = match query {
+            VQuery::SetTime(time_ms) => {
+                format!("call\tquery\t{}\t{}\t{}", now, query.name(), time_ms)
+            }
+            _ => format!("call\tquery\t{}\t{}", now, query.name()),
+        };
+        self.record(call, out)
     }
 
     fn record(&mut self, call: String, out: VOutput) -> VOutput {
@@ -2314,7 +2356,7 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path(&self.name);
+            let path = trace_path_in(self.dir, &self.name);
             check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }

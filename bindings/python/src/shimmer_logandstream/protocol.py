@@ -333,7 +333,9 @@ class SdEntry:
     """Its name in a listing; its path for a file's details."""
     directory: bool
     name_truncated: bool
-    """Its name was longer than 64 characters and was cut: it cannot be opened by it."""
+    """It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file
+    on a host can have (``..``, a ``/``, a ``\\`` or a ``:`` in it, and the like), which only a
+    device that is not what it says sends."""
     size: int
     modified_ms: int
     """When it was last written, in milliseconds since the Unix epoch (the card's FAT date and time
@@ -1389,7 +1391,9 @@ class LogAndStreamProtocol:
         """Where a file downloaded from ``card_path`` goes for Consensys to import it ("Import Data
         From Backup Directory"): ``<import_stamp>/<the device's MAC, 12 lower-case hex
         digits>/<card_path>``, ``import_stamp`` this host's local time as yyyy-MM-dd_HH.mm.ss.
-        Without a MAC, the session folder's device name, else Unknown_Shimmer."""
+        Without a MAC, the session folder's device name, else Unknown_Shimmer. Empty for a card path
+        that would leave the folder a host chose (``..``, an empty name, a ``\\`` or a ``:`` in one,
+        and the like): write no file for it."""
         path = self._lib.shimmer_logandstream_sd_backup_path(
             self._protocol(), card_path.encode("utf-8"), import_stamp.encode("utf-8")
         )

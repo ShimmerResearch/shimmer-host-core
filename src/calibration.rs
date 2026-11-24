@@ -614,9 +614,15 @@ const OTF_THRESHOLD: f64 = 1.2;
 
 impl GyroOnTheFly {
     /// setBufferSizeFromSamplingRate: Java's Math.round, so halves round up. Values already in
-    /// the window are kept (oldest first to go if it shrinks), as DescriptiveStatistics does.
+    /// the window are kept (oldest first to go if it shrinks), as DescriptiveStatistics does. A
+    /// rate that is not a finite number above 0 (a sampling divider of 0 gives an infinite one)
+    /// gives a window of 0, which is no window: nothing is kept and no offset estimated.
     pub fn set_window(&mut self, sampling_rate: f64) {
-        self.window = (sampling_rate + 0.5).floor() as usize;
+        self.window = if sampling_rate.is_finite() && sampling_rate > 0.0 {
+            (sampling_rate + 0.5).floor() as usize
+        } else {
+            0
+        };
         for d in self.cal.iter_mut().chain(self.uncal.iter_mut()) {
             while d.len() > self.window {
                 d.pop_front();
@@ -630,15 +636,21 @@ impl GyroOnTheFly {
         cal: [f64; 3],
         uncal: [f64; 3],
     ) {
+        // A window of 0 is not a window: the Java builds no buffers for it. Filled, a window that
+        // can never be full would keep every value it is given.
+        if self.window == 0 {
+            return;
+        }
+        let window = self.window;
         for axis in 0..3 {
-            if self.cal[axis].len() == self.window {
+            if self.cal[axis].len() == window {
                 self.cal[axis].pop_front();
                 self.uncal[axis].pop_front();
             }
             self.cal[axis].push_back(cal[axis]);
             self.uncal[axis].push_back(uncal[axis]);
         }
-        if self.cal[1].len() == self.window
+        if self.cal[1].len() == window
             && self
                 .cal
                 .iter()

@@ -315,10 +315,15 @@ of an earlier window passed over by their session; `sd_abort` stops it. The firs
 command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
-`<import stamp>/<MAC>/<the card's path>`. `tests/sd_transfer.rs`
+`<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose
+(`..`, an empty name, a `\` or a `:` in one, and the like: `sd_transfer::local_path_problem`) has
+no backup path, and a download or a delete of it is not sent; a listing keeps an entry with a name
+no host file can have, so that it pages as the card does, but flags it as one that cannot be
+opened by its name, as it does a name the card cut at 64 characters. A FAT card holds no such
+name: only a device that is not what it says sends one. `tests/sd_transfer.rs`
 drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
 one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
-listing, its dates, the layout); 24 traces carry it to every binding.
+listing, its dates, the layout); 26 traces carry it to every binding.
 Not yet run on a device.
 
 **The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in every binding):
@@ -721,7 +726,9 @@ At C ABI 23 there are 329 traces (210 of the protocol, 11 of SD data files, 3 of
 the Bluetooth module's update, 26 of the dock, 21 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 23:
+binding below replay, each at C ABI 23. Five more, of the Verisense session's queries, are in
+`conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
+replays them.
 
 | Binding | Where it runs in CI |
 |---|---|
@@ -962,6 +969,22 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   at every byte, and writes three session traces (`verisense_session_factory_test_report*`) every
   binding replays. Through the C ABI, `verisense_session_run_factory_test_report` and three events,
   the text as it comes, the report whole with its outcome, and the result. Not yet run on a device.
+- **The queries** (`query`, a `Query`; the library only, not yet in the C ABI): a request the
+  device answers at once, from READY, its reply waited for 3 s, the firmware the reference
+  (asm_payload_parse.c, VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, 7.3 and 7.10).
+  - STATUS, the battery as measured once a connection, and STATUS2, measured afresh;
+  - the clock read, and set (ACKed; a time before 1970 not sent);
+  - the BLE link's parameters read, and its optimisation asked for (answered with the link as it
+    still is and what was asked), from firmware v1.04.023, not sent before it or with no firmware
+    known.
+
+  A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
+  apart from the operations, so the C ABI's matches are unchanged: complete when the reply reads as
+  what was asked (`payloads`' `StatusPayload`, `TimePayload` or `BleLinkParameters`), with the
+  reply's payload. `tests/verisense_session_queries.rs` drives them against the firmware's replies
+  and writes five traces into `conformance/library-traces/`, which no binding replays until the C
+  ABI carries the calls. One of them, `verisense_session_host_view`, is what a host does on
+  connecting, for the recorded sensor to answer.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
 and writes the session traces every binding replays. Not yet run on a device.
@@ -1105,6 +1128,21 @@ cd bindings/swift && swift test               # the Swift binding, against that 
 
 When the core's behaviour changes on purpose, regenerate the traces with
 `SHIMMER_UPDATE_TRACES=1 cargo test --release` and review the difference.
+
+### Where a binding finds the library
+
+The Java, C# and Python bindings load the shared library by its full path, never by name: a
+library loaded by name is looked for by the system, in the working folder and along PATH, where
+another file of that name could be put. Each looks, in order:
+
+| Binding | Where it looks |
+|---|---|
+| Java | `SHIMMER_LOGANDSTREAM_LIBRARY` (the file, or its folder); each folder in `jna.library.path`; the copy in its jar, in JNA's folder for the platform (e.g. `win32-x86-64/`), unpacked by JNA; and, only when its classes are a checkout's build output (an IDE), that checkout's `target/release`. On Android, the AAR's own copy, which Android's linker finds in the app's library folder |
+| C# | `SHIMMER_LOGANDSTREAM_LIBRARY`; the application's native folders (beside it, and a package's `runtimes/<rid>/native/`); and, in a checkout, `target/release` (`bindings/csharp/README.md`) |
+| Python | `SHIMMER_LOGANDSTREAM_LIBRARY`; the package's `lib/`; and, only when it runs from a checkout's `bindings/python/src`, that checkout's `target/release` (`bindings/python/README.md`) |
+
+The Swift package links the core statically; Dart's build hook bundles the library it built by its
+path; TypeScript and React Native are given the WebAssembly module, or carry the core in the app.
 
 ## Next
 

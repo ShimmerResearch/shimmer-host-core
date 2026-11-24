@@ -66,8 +66,12 @@ pub struct Gsr {
 
 /// ShimmerObject.buildMsg's GSR: the code and range from the 16-bit word, then
 /// calibrateGsrDataToKOhmsWithOpenCircuitLimit (DEV-1070: any code below the reference is open,
-/// decoded as range 3 at the limit), nudgeGsrResistance, and the conductance.
+/// decoded as range 3 at the limit), nudgeGsrResistance, and the conductance. The setting is three
+/// bits, and the firmware measures in auto range for any above 4 ("never larger than 4":
+/// log-and-stream-common `Configuration/shimmer_config.c`, ShimConfig_checkAndCorrectConfig), so
+/// 5, 6 and 7 are decoded as auto range.
 pub fn gsr(word: f64, range_setting: u8) -> Gsr {
+    let range_setting = range_setting.min(GSR_AUTO_RANGE);
     let word = word as i64;
     let code = (word & 4095) as f64;
     let range = if range_setting == GSR_AUTO_RANGE {

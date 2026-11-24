@@ -9,6 +9,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Read only: no job writes to the repository, its packages or its pull requests. Actions from outside
+# GitHub are pinned to a commit, with the release it was in beside it, so that a moved tag cannot
+# change what runs; GitHub's own actions (actions/*) are taken by their major version.
+permissions:
+  contents: read
+
 jobs:
   core-and-bindings:
     name: core, Java, C#, Python (${{ matrix.os }})
@@ -52,6 +58,9 @@ jobs:
         run: |
           dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release
           dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release
+      - name: C# - Shimmer Capture's Avalonia window, built and driven headless against the recorded sensor
+        working-directory: bindings/csharp
+        run: dotnet test examples/Capture/ShimmerCapture.UiTests --configuration Release
 
       - uses: actions/setup-python@v7
         with:
@@ -199,7 +208,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Replay the traces on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           arch: x86_64
@@ -253,7 +262,7 @@ jobs:
       - name: Install the pinned toolchain
         working-directory: .
         run: rustup toolchain install && rustc --version
-      - uses: dart-lang/setup-dart@v1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           sdk: 3.13.7
       - name: Dart - get the packages, and analyze
@@ -271,7 +280,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
         run: rustup toolchain install && rustc --version
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: 3.47.9
           channel: stable
@@ -299,7 +308,7 @@ jobs:
           cd bindings/typescript && npm ci && npm run build
       - name: Setup Chrome
         id: chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1.7.3
         with:
           chrome-version: stable
       - name: The page against the recorded sensor, with the binding served from this checkout's build
