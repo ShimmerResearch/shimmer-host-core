@@ -14,6 +14,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.shimmerresearch.logandstream.RecordedDevice;
+
 /**
  * bindings/CAPTURE.md's check with no hardware, on the JVM: the same {@link CaptureCheck} that
  * CaptureCheckTest runs on a phone, through the app's {@link Device} against the recorded sensor,
@@ -34,8 +36,11 @@ public class CaptureCheckJvmTest {
 			texts.add(new String(CsvFiles.readAll(new File(traces, name + ".trace")), StandardCharsets.UTF_8));
 		}
 		List<String> said = Collections.synchronizedList(new ArrayList<String>());
-		List<String> problems = CaptureCheck.run(() -> new RecordedSensor(texts), RecordedSensor.NAME, mFolder.getRoot(), 3,
-				said::add);
+		List<String> problems;
+		// One device, as the app keeps it: connected again, it is the device the check changed.
+		try (RecordedDevice device = new RecordedDevice(texts)) {
+			problems = CaptureCheck.run(() -> new RecordedSensor(device), RecordedSensor.NAME, mFolder.getRoot(), 3, said::add);
+		}
 		System.out.println(String.join("\n", said));
 		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
 		// The event markers and audio view's step ran, after the first stop and before the sampling-rate

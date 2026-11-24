@@ -78,20 +78,20 @@ disconnect, the event markers and audio) is greyed out, its tooltip saying why.
   8N1, RTS and DTR asserted).
 - **The recorded sensor:** a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream
   v1.01.016 and answering as v1.01.026, 51.2 Hz), answered from `conformance/traces`, which
-  `runCapture` points it at; on USB it answers the dock protocol from `dock_capture_view`. It
-  answers what was recorded: about 12 s of stream after a start, a sampling-rate write that reads
-  back 51.2 Hz, a clock that reads the recorded time every time. It is not a unit and keeps no
-  write: a configuration or calibration written to it is answered, then what was recorded is read
-  back, so the change is not there. The list marks it `no hardware`, the log says so when it
-  connects and after each write, and so does the Configure tab. It has the event markers and
-  records audio: with the markers on it sends the inputs' state, then a button press about 1.5 s
-  later and its release. Its first trace, `events_and_audio_view`, recorded the configuration
-  twice, as the handshake read it and as that view's write left it, and a write made more than
-  once is answered in turn. So from the first configuration write of any kind, it reads back
-  Button Mode recording presses only, Record TTL Input on and Audio Recording the fingerprint.
-  Its card has a session with two event files and no audio beside its data files
-  (`DefaultTrial_1790927000`), and one with an event file, a WAV and a fingerprint file beside each
-  (`Trial_00`), from `sd_card_companions`.
+  `runCapture` points it at; on USB it answers the dock protocol from `dock_capture_view`. It is
+  the library's (`RecordedDevice`, C ABI 25, `bindings/HOST.md`), and the app keeps one device
+  across its connections. It answers what was recorded, about 12 s of stream after a start, and
+  keeps what a device keeps: a configuration, calibration or names written to it read back as
+  written, its clock runs from when the handshake set it (so its drift is nought), its red LED
+  turns on and off in its status, and its link checksum is what the app asked for. The inquiry and
+  the stream stay as recorded: a sampling-rate write reads back in the configuration but the rate
+  stays 51.2 Hz, and a sensor turned on adds no channel. On USB it keeps no state yet: a
+  configuration written is answered, then what was recorded is read back. The list marks it
+  `no hardware`, the log says so when it connects and after each write, and so does the Configure
+  tab. It has the event markers and records audio: with the markers on it sends the inputs' state,
+  then a button press about 1.5 s later and its release. Its card has a session with two event
+  files and no audio beside its data files (`DefaultTrial_1790927000`), and one with an event file,
+  a WAV and a fingerprint file beside each (`Trial_00`), from `sd_card_companions`.
 
 Recordings, reports, clock drifts, the event markers' CSV and SD card downloads go to
 `Shimmer Capture` in Documents.
@@ -142,7 +142,7 @@ the check.
 | `DeviceTab`, `ConfigureTab`, `CalibrationTab`, `NamesTab`, `MarkersTab`, `SdCardTab` | The other tabs |
 | `Device`, `Figures` | One device: its commands, and what it shows; no Swing |
 | `Session` | A protocol on a link (LogAndStream or the dock's): bytes, ticks, and each command waiting for the event that ends it |
-| `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and the recorded sensor |
+| `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and a connection to the recorded sensor (the binding's `RecordedDevice`) |
 | `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
 | `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |

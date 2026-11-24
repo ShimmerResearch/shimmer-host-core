@@ -8,7 +8,7 @@
  * from what each app does over USB.
  */
 
-import { TraceSensor } from '@shimmerresearch/logandstream';
+import { TraceSensor, type LogAndStream } from '@shimmerresearch/logandstream';
 
 export const RECORDED_TRACES = [
   'events_and_audio_view',
@@ -43,11 +43,11 @@ function traced(traces: Readonly<Record<string, string>>, names: readonly string
 }
 
 /** A new recorded sensor, from the traces bundled by name. */
-export function recordedSensor(traces: Readonly<Record<string, string>>): TraceSensor {
-  return new TraceSensor(traced(traces, RECORDED_TRACES), { name: 'Shimmer3R (recorded)' });
+export function recordedSensor(lib: LogAndStream, traces: Readonly<Record<string, string>>): TraceSensor {
+  return new TraceSensor(lib, traced(traces, RECORDED_TRACES), { name: 'Shimmer3R (recorded)' });
 }
 
 /** The recorded sensor on USB: the dock protocol, answered from `dock_capture_view`. */
-export function recordedUsbSensor(traces: Readonly<Record<string, string>>): TraceSensor {
-  return new TraceSensor(traced(traces, RECORDED_USB_TRACES), { name: 'Shimmer3R (recorded, USB)' });
+export function recordedUsbSensor(lib: LogAndStream, traces: Readonly<Record<string, string>>): TraceSensor {
+  return new TraceSensor(lib, traced(traces, RECORDED_USB_TRACES), { name: 'Shimmer3R (recorded, USB)' });
 }

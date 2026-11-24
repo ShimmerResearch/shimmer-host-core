@@ -226,7 +226,7 @@ def drive_window(window, folder: Path) -> list:
         wait("Clear", lambda: window.ev_table.rowCount() == 0 and not s.markers.records)
         # Open a file: the conformance traces' event file, its header shown and its records in place of
         # the list; then cleared again.
-        from trace_link import TRACES
+        from links import TRACES
 
         trace = (TRACES / "file_records_event_files.trace").read_text(encoding="utf-8").splitlines()
         event_file = folder / "000"

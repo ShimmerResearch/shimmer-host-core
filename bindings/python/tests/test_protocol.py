@@ -9,13 +9,16 @@ from pathlib import Path
 import pytest
 
 from shimmer_logandstream import (
+    DockProtocol,
     EventType,
     FactoryTestOutcome,
     FactoryTestVerdict,
     LogAndStreamProtocol,
+    SrBoard,
     State,
     library_version,
     monotonic_ms,
+    sr_boards,
     wall_ms,
 )
 
@@ -297,6 +300,35 @@ def test_the_last_small_commands_before_the_handshake() -> None:
     with LogAndStreamProtocol() as p:
         with pytest.raises(ValueError):
             p.set_crc_mode(256, MONO, WALL)
+
+
+def test_the_sr_boards_are_listed_for_each_hardware() -> None:
+    """The boards to offer for the SR number (C ABI 24): a Shimmer3R's five, the Shimmer3's twelve
+    for any other hardware, with their names and labels."""
+    shimmer3r = sr_boards(10)
+    assert [b.id for b in shimmer3r] == [31, 38, 47, 48, 49]
+    assert shimmer3r[2] == SrBoard(47, "ECG/EMG/Resp", "ECG/EMG/Resp (SR47)")
+    shimmer3 = sr_boards(3)
+    assert [b.id for b in shimmer3] == [8, 14, 31, 36, 37, 38, 44, 46, 47, 48, 49, 55]
+    assert shimmer3[-1].label == "High-g Accel (SR55)"
+    assert sr_boards(0) == shimmer3
+
+
+def test_the_sr_number_write_before_the_handshake() -> None:
+    """Before the handshake the SR number's write fails the protocol, as any call from the wrong
+    state does; a value that is not a byte is refused as an argument, on the dock too."""
+    with LogAndStreamProtocol() as p:
+        p.connect(MONO, WALL)
+        out = p.write_expansion_board(47, 8, 1, MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].message == "write_expansion_board() called in state Connecting"
+        assert p.state is State.FAILED
+    with LogAndStreamProtocol() as p:
+        with pytest.raises(ValueError):
+            p.write_expansion_board(256, 8, 1, MONO, WALL)
+    with DockProtocol() as d:
+        with pytest.raises(ValueError):
+            d.write_expansion_board(47, 8, -1, MONO, WALL)
 
 
 def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:

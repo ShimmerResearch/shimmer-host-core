@@ -591,6 +591,38 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       },
     ],
     [
+      "the SR number's writes go from READY only and refuse a value that is not a byte, and the boards are offered per hardware",
+      () => {
+        const p = lib.protocol();
+        p.connect(1000, 2000);
+        const out = p.writeExpansionBoard(47, 8, 1, 1010, 2010);
+        assert.ok(
+          out.events.some(
+            (e) => e.type === EventType.ERROR && e.message === "write_expansion_board() called in state Connecting",
+          ),
+        );
+        assert.equal(p.state, State.FAILED);
+        p.close();
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        const q = lib.protocol();
+        assert.throws(() => q.writeExpansionBoard(256, 8, 1, 1000, 2000), range);
+        q.close();
+        const d = lib.dock();
+        assert.throws(() => d.writeExpansionBoard(47, 8, -1, 1000, 2000), range);
+        d.close();
+        assert.deepEqual(
+          lib.srBoards(10).map((b) => b.id),
+          [31, 38, 47, 48, 49],
+        );
+        assert.deepEqual(lib.srBoards(10)[2], { id: 47, name: "ECG/EMG/Resp", label: "ECG/EMG/Resp (SR47)" });
+        assert.deepEqual(
+          lib.srBoards(3).map((b) => b.id),
+          [8, 14, 31, 36, 37, 38, 44, 46, 47, 48, 49, 55],
+        );
+        assert.deepEqual(lib.srBoards(0), lib.srBoards(3));
+      },
+    ],
+    [
       "a docked device's configuration, as the dock read it, is edited as a connected device's",
       () => {
         const d = lib.dock();

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 23
+ABI_VERSION = 25
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -155,6 +155,26 @@ VERISENSE_DFU_RETRY_DELAY_MS = 2000
 # none (ABI 22).
 SD_COMPANION_NO_EXTENSION = -1
 
+# The recorded sensor (ABI 25): what it answers (recorded_answers), what it does
+# (recorded_next_action), and its settings (recorded_set_option).
+RECORDED_LOGANDSTREAM = 1
+RECORDED_DOCK = 2
+RECORDED_SMART_DOCK = 3
+RECORDED_VERISENSE = 4
+RECORDED_ACTION_NONE = 0
+RECORDED_ACTION_SEND = 1
+RECORDED_ACTION_CANCEL = 2
+RECORDED_ACTION_LOST = 3
+RECORDED_ACTION_DROP_AFTER = 4
+RECORDED_ACTION_UPDATE_OPENED = 5
+RECORDED_ACTION_UPDATE_WRITTEN = 6
+RECORDED_ACTION_UPDATE_STATUS = 7
+RECORDED_MIN_REPLY_MS = 1  # the least time before a reply; 2 by default
+RECORDED_UPDATE_STALL_ABOVE = 2  # a data write longer is never written; 0 none
+RECORDED_UPDATE_BYTE_DELAY_MS = 3  # each data byte takes this long to write
+RECORDED_UPDATE_LATE_RESTART = 4  # 1: the old version for one more link
+RECORDED_UPDATE_REFUSE_VERIFY = 5  # 1: every VERIFY refused
+
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
 elif sys.platform == "darwin":
@@ -181,6 +201,7 @@ _DFU = c_void_p  # a Verisense's firmware update, or its buttonless entry
 _ATTEMPTS = c_void_p  # the attempts at a Verisense's firmware update
 _CALIBRATION = c_void_p  # a Verisense's calibration blob
 _RECORDS = c_void_p  # a file written beside a data file, read
+_RECORDED = c_void_p  # the recorded sensor
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -242,6 +263,12 @@ _SIGNATURES = {
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    # The SR number (ABI 24)
+    "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
+    "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),
+    "shimmer_logandstream_sr_board_id": (c_int32, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_name": (c_char_p, [c_uint32, c_uint32]),
+    "shimmer_logandstream_sr_board_label": (c_char_p, [c_uint32, c_uint32]),
     "shimmer_logandstream_read_configuration_memory": (c_int32, [_PROTOCOL, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_write_configuration_memory": (
         c_int32,
@@ -623,6 +650,7 @@ _SIGNATURES = {
         [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
     ),
     "shimmer_logandstream_dock_enter_bootloader": (c_int32, [_DOCK, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_write_expansion_board": (c_int32, [_DOCK, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_state": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
     "shimmer_logandstream_dock_mac_address": (c_char_p, [_DOCK]),
@@ -688,6 +716,34 @@ _SIGNATURES = {
     ),
     "shimmer_logandstream_verisense_charger_status_text": (c_char_p, [c_uint32, c_uint32, c_uint32, c_uint32]),
     "shimmer_logandstream_verisense_firmware_version_text": (c_char_p, [_VERISENSE, c_uint32, c_uint32, c_uint32]),
+    # The recorded sensor (ABI 25)
+    "shimmer_logandstream_recorded_new": (_RECORDED, []),
+    "shimmer_logandstream_recorded_free": (None, [_RECORDED]),
+    "shimmer_logandstream_recorded_add_trace": (c_int32, [_RECORDED, c_char_p]),
+    "shimmer_logandstream_recorded_answers": (c_int32, [_RECORDED]),
+    "shimmer_logandstream_recorded_set_option": (c_int32, [_RECORDED, c_int32, c_uint64]),
+    "shimmer_logandstream_recorded_set_version_after_update": (c_int32, [_RECORDED, c_char_p]),
+    "shimmer_logandstream_recorded_open": (c_int32, [_RECORDED, c_uint64]),
+    "shimmer_logandstream_recorded_is_open": (c_int32, [_RECORDED]),
+    "shimmer_logandstream_recorded_write": (c_int32, [_RECORDED, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_recorded_sent": (c_int32, [_RECORDED, c_uint32]),
+    "shimmer_logandstream_recorded_close": (c_int32, [_RECORDED]),
+    "shimmer_logandstream_recorded_drop": (c_int32, [_RECORDED, c_char_p]),
+    "shimmer_logandstream_recorded_hold": (c_uint32, [_RECORDED, c_char_p, c_uint32]),
+    "shimmer_logandstream_recorded_held": (c_uint32, [_RECORDED, c_uint32]),
+    "shimmer_logandstream_recorded_release": (c_int32, [_RECORDED, c_uint32, c_uint64]),
+    "shimmer_logandstream_recorded_fail_next": (c_int32, [_RECORDED, c_char_p, c_uint32, c_char_p, c_uint32]),
+    "shimmer_logandstream_recorded_push": (c_int32, [_RECORDED, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_recorded_update_open": (c_int32, [_RECORDED, c_uint64]),
+    "shimmer_logandstream_recorded_update_reconnect": (c_int32, [_RECORDED, c_uint64]),
+    "shimmer_logandstream_recorded_update_write": (c_int32, [_RECORDED, c_int32, c_char_p, c_uint32, c_uint64]),
+    "shimmer_logandstream_recorded_update_close": (c_int32, [_RECORDED]),
+    "shimmer_logandstream_recorded_next_action": (c_int32, [_RECORDED]),
+    "shimmer_logandstream_recorded_action_id": (c_uint32, [_RECORDED]),
+    "shimmer_logandstream_recorded_action_after_ms": (c_uint64, [_RECORDED]),
+    "shimmer_logandstream_recorded_action_bytes": (c_void_p, [_RECORDED, POINTER(c_uint32)]),
+    "shimmer_logandstream_recorded_action_text": (c_char_p, [_RECORDED]),
+    "shimmer_logandstream_recorded_action_status": (c_int32, [_RECORDED]),
 }
 
 

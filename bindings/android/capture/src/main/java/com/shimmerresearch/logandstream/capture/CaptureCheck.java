@@ -156,10 +156,9 @@ final class CaptureCheck {
 		// The event markers and audio view: what the firmware said when asked at READY. Against the
 		// recorded sensor, the view as its trace holds it: Button Mode set to record presses only,
 		// Record TTL Input turned on and Audio Recording set to the fingerprint, checked as the firmware
-		// will and written; the markers on, the inputs' state, a press and a release arriving; both
-		// statuses read; the markers off. A real unit is left as it is: only its statuses are read.
-		// Before any other configuration write: the recorded sensor answers every read-back after this
-		// one with these settings in, so later the edit would change nothing and nothing would be written.
+		// will, written and read back; the markers on, the inputs' state, a press and a release
+		// arriving; both statuses read; the markers off. A real unit is left as it is: only its
+		// statuses are read.
 		f = device.figures();
 		boolean markersHad = Boolean.TRUE.equals(f.eventChannel);
 		boolean audioHad = Boolean.TRUE.equals(f.audio);

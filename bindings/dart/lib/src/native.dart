@@ -476,6 +476,16 @@ external int shimmer_logandstream_dock_write_configuration(
   int wall_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_dock_write_expansion_board(
+  ffi.Pointer<ShimmerDock> dock,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
@@ -844,6 +854,142 @@ external int shimmer_logandstream_receive(
   int len,
   int monotonic_ms,
   int wall_ms,
+);
+
+@ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_action_after_ms(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_recorded_action_bytes(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_action_id(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_action_status(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_recorded_action_text(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_logandstream_recorded_add_trace(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Char> text,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_answers(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_close(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_logandstream_recorded_drop(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Char> reason,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerRecordedSensor>,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+  )
+>()
+external int shimmer_logandstream_recorded_fail_next(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Uint8> prefix,
+  int prefix_len,
+  ffi.Pointer<ffi.Uint8> reply,
+  int reply_len,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external void shimmer_logandstream_recorded_free(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint32)>()
+external int shimmer_logandstream_recorded_held(ffi.Pointer<ShimmerRecordedSensor> sensor, int hold);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_logandstream_recorded_hold(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Uint8> prefix,
+  int len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_is_open(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Pointer<ShimmerRecordedSensor> Function()>()
+external ffi.Pointer<ShimmerRecordedSensor> shimmer_logandstream_recorded_new();
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_next_action(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_open(ffi.Pointer<ShimmerRecordedSensor> sensor, int monotonic_ms);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_push(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_release(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  int hold,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint32)>()
+external int shimmer_logandstream_recorded_sent(ffi.Pointer<ShimmerRecordedSensor> sensor, int id);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Int32, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_set_option(ffi.Pointer<ShimmerRecordedSensor> sensor, int option, int value);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_logandstream_recorded_set_version_after_update(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Char> text,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
+external int shimmer_logandstream_recorded_update_close(ffi.Pointer<ShimmerRecordedSensor> sensor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_update_open(ffi.Pointer<ShimmerRecordedSensor> sensor, int monotonic_ms);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_update_reconnect(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  int monotonic_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)
+>()
+external int shimmer_logandstream_recorded_update_write(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  int to_data,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerRecordedSensor>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_recorded_write(
+  ffi.Pointer<ShimmerRecordedSensor> sensor,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
@@ -1241,6 +1387,18 @@ external int shimmer_logandstream_smart_dock_state(ffi.Pointer<ShimmerSmartDock>
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_smart_dock_tick(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
+external int shimmer_logandstream_sr_board_count(int hardware);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_logandstream_sr_board_id(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sr_board_label(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sr_board_name(int hardware, int i);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_start_data_rate_test(
@@ -2344,6 +2502,18 @@ external int shimmer_logandstream_write_exg_registers(
 );
 
 @ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_logandstream_write_expansion_board(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<ShimmerLogAndStream>,
     ffi.Uint32,
@@ -2395,6 +2565,8 @@ final class ShimmerIf820Update extends ffi.Opaque {}
 
 final class ShimmerLogAndStream extends ffi.Opaque {}
 
+final class ShimmerRecordedSensor extends ffi.Opaque {}
+
 final class ShimmerSdDataFile extends ffi.Opaque {}
 
 final class ShimmerSdSession extends ffi.Opaque {}
@@ -2422,7 +2594,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 23;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 25;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -2663,3 +2835,20 @@ const int SHIMMER_BUTTON_LOGGING_AS_BEFORE = 0;
 const int SHIMMER_BUTTON_LOGGING_NONE = 1;
 const int SHIMMER_BUTTON_LOGGING_SINGLE_PRESS = 2;
 const int SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS = 3;
+const int SHIMMER_RECORDED_LOGANDSTREAM = 1;
+const int SHIMMER_RECORDED_DOCK = 2;
+const int SHIMMER_RECORDED_SMART_DOCK = 3;
+const int SHIMMER_RECORDED_VERISENSE = 4;
+const int SHIMMER_RECORDED_ACTION_NONE = 0;
+const int SHIMMER_RECORDED_ACTION_SEND = 1;
+const int SHIMMER_RECORDED_ACTION_CANCEL = 2;
+const int SHIMMER_RECORDED_ACTION_LOST = 3;
+const int SHIMMER_RECORDED_ACTION_DROP_AFTER = 4;
+const int SHIMMER_RECORDED_ACTION_UPDATE_OPENED = 5;
+const int SHIMMER_RECORDED_ACTION_UPDATE_WRITTEN = 6;
+const int SHIMMER_RECORDED_ACTION_UPDATE_STATUS = 7;
+const int SHIMMER_RECORDED_MIN_REPLY_MS = 1;
+const int SHIMMER_RECORDED_UPDATE_STALL_ABOVE = 2;
+const int SHIMMER_RECORDED_UPDATE_BYTE_DELAY_MS = 3;
+const int SHIMMER_RECORDED_UPDATE_LATE_RESTART = 4;
+const int SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY = 5;

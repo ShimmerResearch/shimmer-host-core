@@ -187,7 +187,7 @@ let self: FakeShimmer3R;
 class TestLink extends TraceSensor {
   readonly fake: FakeShimmer3R;
   constructor(recorded: string, fake: FakeShimmer3R) {
-    super([recorded]);
+    super(lib, [recorded]);
     this.fake = fake;
     fake.deviceListeners.add(() => this.drop("the device disconnected"));
   }
@@ -281,7 +281,7 @@ test("the session refuses the update before anything is sent", async () => {
   const idle = made(new ShimmerSession(lib, new TestLink(recorded, new FakeShimmer3R())));
   await assert.rejects(idle.updateModule(image(10)), /READY/);
   // A link without an update channel.
-  const plain: Link = new TraceSensor([recorded]);
+  const plain: Link = new TraceSensor(lib, [recorded]);
   (plain as { moduleUpdate?: unknown }).moduleUpdate = undefined;
   const s1 = made(new ShimmerSession(lib, plain));
   await s1.start();

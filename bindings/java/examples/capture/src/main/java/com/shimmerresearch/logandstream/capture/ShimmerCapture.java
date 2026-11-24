@@ -35,6 +35,7 @@ import javax.swing.table.DefaultTableModel;
 
 import com.shimmerresearch.logandstream.Channel;
 import com.shimmerresearch.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.logandstream.RecordedDevice;
 import com.shimmerresearch.logandstream.serial.SerialLink;
 
 /**
@@ -95,6 +96,9 @@ public final class ShimmerCapture extends JFrame {
 	private final SdCardTab sdCardTab;
 	private final JTextArea log = new JTextArea(7, 80);
 	private volatile Device device;
+	/** The recorded sensor, over Bluetooth and on USB: one device each, kept across connections. Made at the first. */
+	private RecordedDevice recorded;
+	private RecordedDevice recordedUsb;
 	/** A link being opened, off the Swing thread. */
 	private volatile boolean opening;
 	/** A command running, off the Swing thread: the others wait. */
@@ -275,8 +279,17 @@ public final class ShimmerCapture extends JFrame {
 			d = new Device(chosen.port, new SerialPortLink(chosen.port, chosen.usb), chosen.usb, this::say);
 		} else {
 			try {
-				d = chosen.usb ? new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(traces), true, this::say)
-						: new Device(RecordedSensor.NAME, RecordedSensor.forCapture(traces), false, this::say);
+				if (chosen.usb) {
+					if (recordedUsb == null) {
+						recordedUsb = RecordedSensor.device(traces, true);
+					}
+					d = new Device(RecordedSensor.USB_NAME, new RecordedSensor(recordedUsb, "Recorded USB"), true, this::say);
+				} else {
+					if (recorded == null) {
+						recorded = RecordedSensor.device(traces, false);
+					}
+					d = new Device(RecordedSensor.NAME, new RecordedSensor(recorded, "Recorded"), false, this::say);
+				}
 			} catch (IOException e) {
 				say("ERROR the recorded sensor needs the conformance traces (" + traces + "): " + e.getMessage());
 				return;
@@ -391,13 +404,14 @@ public final class ShimmerCapture extends JFrame {
 			say.line("--- " + name);
 			Device.Log log = line -> say.line("  " + line);
 			if (name.equals("recorded")) {
-				problems.put(name, CaptureCheck.bluetooth(() -> {
-					try {
-						return new Device(RecordedSensor.NAME, RecordedSensor.forCapture(traces), false, log);
-					} catch (IOException e) {
-						throw new IllegalStateException("the recorded sensor needs the conformance traces: " + e.getMessage(), e);
-					}
-				}, folder, 3, true, true, say));
+				// One device, as the app keeps it: connected again, it is the device the check changed.
+				try (RecordedDevice recorded = RecordedSensor.device(traces, false)) {
+					problems.put(name, CaptureCheck.bluetooth(
+							() -> new Device(RecordedSensor.NAME, new RecordedSensor(recorded, "Recorded"), false, log), folder, 3,
+							true, true, say));
+				} catch (IOException e) {
+					problems.put(name, Collections.singletonList("the recorded sensor needs the conformance traces: " + e.getMessage()));
+				}
 			} else if (name.equals("recorded-usb")) {
 				try {
 					problems.put(name, CaptureCheck.usb(

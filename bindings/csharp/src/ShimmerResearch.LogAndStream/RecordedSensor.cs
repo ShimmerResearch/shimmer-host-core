@@ -1,29 +1,480 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ShimmerResearch.LogAndStream.Interop;
 
 namespace ShimmerResearch.LogAndStream
 {
+    /// <summary>What a recorded device answers, from its traces (SHIMMER_RECORDED_*).</summary>
+    public enum RecordedProtocol
+    {
+        /// <summary>LogAndStream over Bluetooth: a Shimmer3 or Shimmer3R.</summary>
+        LogAndStream = Abi.RecordedLogAndStream,
+        /// <summary>The dock protocol, on a USB port (the dock traces).</summary>
+        Dock = Abi.RecordedDock,
+        /// <summary>A base's command port (the smart dock traces).</summary>
+        SmartDock = Abi.RecordedSmartDock,
+        /// <summary>A Verisense over BLE (the Verisense session traces).</summary>
+        Verisense = Abi.RecordedVerisense,
+    }
+
+    /// <summary>How the recorded Bluetooth module update channel behaves: a healthy IF820's by default. A setting left null stays as it is.</summary>
+    public sealed class RecordedUpdateOptions
+    {
+        /// <summary>A data write longer than this many bytes is never written, as on a link short of airtime; 0 for none.</summary>
+        public int? StallAbove { get; set; }
+
+        /// <summary>Each data byte takes this many milliseconds to write.</summary>
+        public int? ByteDelayMs { get; set; }
+
+        /// <summary>After the module restarts, the device reports its old version for one more connection.</summary>
+        public bool? LateRestart { get; set; }
+
+        /// <summary>The module refuses every VERIFY.</summary>
+        public bool? RefuseVerify { get; set; }
+    }
+
+    /// <summary>The writes a <see cref="RecordedDevice.HoldReplies"/> holds.</summary>
+    public sealed class HeldReplies
+    {
+        private readonly RecordedDevice _device;
+        private readonly uint _id;
+
+        internal HeldReplies(RecordedDevice device, uint id) { _device = device; _id = id; }
+
+        /// <summary>How many writes are held, not yet answered.</summary>
+        public int Held => _device.HeldCount(_id);
+
+        /// <summary>Answers each held write, in order, as if it had just been made, unless its link has since ended; and holds no more.</summary>
+        public void Release() => _device.Release(_id);
+    }
+
     /// <summary>
-    /// A Shimmer that answers from conformance traces (conformance/traces): an <see cref="ILink"/> for
-    /// trying a host, an app or a test with no hardware on the desk.
+    /// One device answering from conformance traces (conformance/traces), across the links a host opens
+    /// to it: a Shimmer3 or Shimmer3R, a dock, a base or a Verisense, for trying a host, an app or a test
+    /// with no hardware on the desk. It is the core's recorded sensor (C ABI 25, <c>recorded_*</c>,
+    /// bindings/HOST.md): what it answers, and how, is the library's. This class only keeps time and
+    /// moves bytes.
     /// </summary>
     /// <remarks>
-    /// <para>A trace records a real device's side of a session: after each write the protocol made, the
-    /// bytes the device sent back, with their times. When the host writes, the sensor finds that write
-    /// in the traces and sends back what the device sent after it, at the pace it was sent. A write
-    /// made more than once is answered as the first trace that recorded it answered it each time, in
-    /// turn, the last answer again after that. A write it has no record of goes unanswered, as a real
-    /// device would leave a command it did not understand; one with the time in it (SET_RWC) is matched
-    /// by its opcode.</para>
-    /// <para>It is not a simulation: it answers what was recorded. A STOP it has no record of is answered
-    /// with the ACK a Shimmer3R sends under the 1-byte link CRC the recorded handshake asks for, and a
-    /// stream is sent cut to whole packets, so that a STOP after all of it is acknowledged too.</para>
+    /// <para>It answers what was recorded: each write as the first trace that recorded it answered it,
+    /// in turn, the last answer again after that, else as the first recorded write of its kind, else not
+    /// at all. A stream is cut to whole packets, and a STOP ends it after the packet in flight. What a
+    /// replay cannot give, the device keeps, across its links, as a LogAndStream device does: the link's
+    /// checksum mode (each new link starts with none), its memory read back as written, its clock, its
+    /// red LED, and the Bluetooth module's version after an update. A write its state takes and no
+    /// recording makes is acknowledged.</para>
+    /// <para>Each link (<see cref="Link"/>, a <see cref="RecordedSensor"/>) is one connection, opened
+    /// once; opening another ends the one open, with no <c>onLost</c>. The test hooks
+    /// (<see cref="HoldReplies"/>, <see cref="FailNext(byte[], byte[])"/>, <see cref="Push"/>,
+    /// <see cref="Drop"/>) are the device's, so they last across reconnects.</para>
+    /// <para>Its replies come in order on one thread of its own. Dispose of it when done: that ends
+    /// every link to it.</para>
+    /// <code>
+    /// using var device = new RecordedDevice(traces);
+    /// await using (var s = new ShimmerSession(device.Link())) { await s.OpenAsync(); await s.ToggleLedAsync(); }
+    /// await using var again = new ShimmerSession(device.Link());
+    /// await again.OpenAsync();   // the same device: its red LED still on
+    /// </code>
+    /// </remarks>
+    public sealed class RecordedDevice : IDisposable
+    {
+        internal readonly object Gate = new object();
+        internal readonly OrderedScheduler Scheduler = new OrderedScheduler();
+        private readonly RecordedSensorHandle _handle;
+        private readonly List<byte[]> _writes = new List<byte[]>();
+        private RecordedSensor? _open;
+        private RecordedUpdateChannel? _update;
+        /// <summary>The update channel's open, reconnect or write being made: the UPDATE_ action that call returns is its.</summary>
+        private TaskCompletionSource<If820Service>? _opening;
+        private TaskCompletionSource<bool>? _writing;
+        /// <summary>One more at each CANCEL: a SEND scheduled before it, and already falling due, is not delivered.</summary>
+        private long _generation;
+        private bool _disposed;
+
+        /// <param name="traces">The text of each trace, the first taking precedence where two record a write.</param>
+        /// <param name="name">The device's name, for showing: "Verisense (recorded)" or "Shimmer3R (recorded)" by default.</param>
+        /// <param name="minReplyMs">The least time before a reply, so that none arrives inside the write that asked for it.</param>
+        /// <exception cref="ArgumentException">A text that is not a trace, or a Verisense's among a Shimmer's.</exception>
+        public RecordedDevice(IEnumerable<string> traces, string? name = null, int minReplyMs = 2)
+        {
+            if (traces == null) throw new ArgumentNullException(nameof(traces));
+            Library.EnsureLoaded();
+            _handle = Native.shimmer_logandstream_recorded_new();
+            if (_handle.IsInvalid) throw new ShimmerLibraryException("the shimmer-logandstream library could not make a recorded sensor");
+            try
+            {
+                foreach (var trace in traces)
+                {
+                    if (Native.shimmer_logandstream_recorded_add_trace(_handle, Utf8.Z(trace ?? "")) < 0)
+                        throw new ArgumentException(
+                            $"not a trace the recorded sensor answers from, or a Verisense's among a Shimmer's: \"{(trace ?? "").Split('\n')[0].TrimEnd('\r')}\"",
+                            nameof(traces));
+                }
+                Protocol = Native.shimmer_logandstream_recorded_answers(_handle) switch
+                {
+                    Abi.RecordedDock => RecordedProtocol.Dock,
+                    Abi.RecordedSmartDock => RecordedProtocol.SmartDock,
+                    Abi.RecordedVerisense => RecordedProtocol.Verisense,
+                    _ => RecordedProtocol.LogAndStream,
+                };
+                Library.Check(Native.shimmer_logandstream_recorded_set_option(_handle, Abi.RecordedMinReplyMs, (ulong)Math.Max(0, minReplyMs)), "recorded sensor");
+            }
+            catch
+            {
+                _handle.Dispose();
+                throw;
+            }
+            Name = name ?? (Protocol == RecordedProtocol.Verisense ? "Verisense (recorded)" : "Shimmer3R (recorded)");
+        }
+
+        /// <summary>The device's name, for showing.</summary>
+        public string Name { get; }
+
+        /// <summary>What it answers, from its traces.</summary>
+        public RecordedProtocol Protocol { get; }
+
+        /// <summary>Every write any of its links made, in order.</summary>
+        public IReadOnlyList<byte[]> Writes { get { lock (Gate) return _writes.ToArray(); } }
+
+        /// <summary>A link for one connection: answered afresh, with no link checksum, the device's state kept.</summary>
+        public RecordedSensor Link() => new RecordedSensor(this, ownsDevice: false);
+
+        /// <summary>
+        /// Holds the answers to every write that starts with <paramref name="match"/> (a byte, the write's
+        /// first: a LogAndStream opcode, a Verisense request's header; or the bytes it starts with) from now
+        /// until released, whichever link makes it: the write is taken, and answered only on
+        /// <see cref="HeldReplies.Release"/>, if its link is still open.
+        /// </summary>
+        public HeldReplies HoldReplies(params byte[] match)
+        {
+            if (match == null || match.Length == 0) throw new ArgumentException("a hold matches at least one byte", nameof(match));
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                return new HeldReplies(this, Native.shimmer_logandstream_recorded_hold(_handle, match, (uint)match.Length));
+            }
+        }
+
+        /// <summary>
+        /// Answers the next write that starts with <paramref name="match"/> with <paramref name="reply"/>
+        /// instead of its recording, which is left for the write after it: a NACK, a reply cut short,
+        /// another property's. Once. On LogAndStream the reply is a frame given without the link's
+        /// checksum, which the device adds.
+        /// </summary>
+        public void FailNext(byte[] match, byte[] reply)
+        {
+            if (match == null || match.Length == 0) throw new ArgumentException("a match is at least one byte", nameof(match));
+            if (reply == null) throw new ArgumentNullException(nameof(reply));
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                Library.Check(Native.shimmer_logandstream_recorded_fail_next(_handle, match, (uint)match.Length, reply, (uint)reply.Length), "recorded sensor");
+            }
+        }
+
+        /// <summary>Answers the next write whose first byte is <paramref name="opcode"/> with <paramref name="reply"/> (<see cref="FailNext(byte[], byte[])"/>).</summary>
+        public void FailNext(byte opcode, byte[] reply) => FailNext(new[] { opcode }, reply);
+
+        /// <summary>
+        /// The device sends these bytes now, unasked: a status push, an event record. On LogAndStream
+        /// they are a frame without the link's checksum, which the device adds. Nothing if no link is open.
+        /// </summary>
+        public void Push(params byte[] bytes)
+        {
+            if (bytes == null) throw new ArgumentNullException(nameof(bytes));
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                Library.Check(Native.shimmer_logandstream_recorded_push(_handle, bytes, (uint)bytes.Length, Now()), "recorded sensor");
+                CarryOut();
+            }
+        }
+
+        /// <summary>Drops the open link, as a device going out of range would: its <c>onLost</c> gets the reason, and writes fail. False if none is open.</summary>
+        public bool Drop(string reason = "the link dropped")
+        {
+            lock (Gate)
+            {
+                if (_disposed || _open == null) return false;
+                Library.Check(Native.shimmer_logandstream_recorded_drop(_handle, Utf8.Z(reason ?? "the link dropped")), "recorded sensor");
+                CarryOut();
+                return true;
+            }
+        }
+
+        /// <summary>What the Bluetooth module reports after an update has been verified and it has restarted.</summary>
+        public void SetVersionAfterUpdate(string text)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                Library.Check(Native.shimmer_logandstream_recorded_set_version_after_update(_handle, Utf8.Z(text)), "recorded sensor");
+            }
+        }
+
+        /// <summary>How the module update channel behaves: each setting given changes, the rest stay.</summary>
+        public void SetUpdateOptions(RecordedUpdateOptions options)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                Set(Abi.RecordedUpdateStallAbove, options.StallAbove);
+                Set(Abi.RecordedUpdateByteDelayMs, options.ByteDelayMs);
+                Set(Abi.RecordedUpdateLateRestart, options.LateRestart == null ? (int?)null : options.LateRestart.Value ? 1 : 0);
+                Set(Abi.RecordedUpdateRefuseVerify, options.RefuseVerify == null ? (int?)null : options.RefuseVerify.Value ? 1 : 0);
+            }
+
+            void Set(int option, int? value)
+            {
+                if (value != null)
+                    Library.Check(Native.shimmer_logandstream_recorded_set_option(_handle, option, (ulong)Math.Max(0, value.Value)), "recorded sensor");
+            }
+        }
+
+        /// <summary>Frees the core's device and stops its replies: every link to it is over.</summary>
+        public void Dispose()
+        {
+            lock (Gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _open?.Ended();
+                _open = null;
+                Scheduler.Dispose();
+                _handle.Dispose();
+            }
+        }
+
+        // --- What its links and update channels call --------------------------------------------------
+
+        /// <summary>A link opens: the one open before it is over. Under Gate.</summary>
+        internal void Opened(RecordedSensor link)
+        {
+            ThrowIfDisposed();
+            if (_open != null && _open != link)
+            {
+                _open.Ended();
+                _generation++;
+                Scheduler.CancelAll();
+            }
+            _open = link;
+            Library.Check(Native.shimmer_logandstream_recorded_open(_handle, Now()), "recorded sensor");
+            CarryOut();
+        }
+
+        /// <summary>A link writes. Under Gate.</summary>
+        internal void Written(RecordedSensor link, byte[] bytes)
+        {
+            if (_disposed || _open != link) throw new IOException("the link is closed");
+            _writes.Add((byte[])bytes.Clone());
+            var code = Native.shimmer_logandstream_recorded_write(_handle, bytes, (uint)bytes.Length, Now());
+            if (code == Abi.ErrorRefused) throw new IOException("the link is closed");
+            Library.Check(code, "recorded sensor");
+            CarryOut();
+        }
+
+        /// <summary>A link closes. Under Gate.</summary>
+        internal void Closed(RecordedSensor link)
+        {
+            if (_disposed || _open != link) return;
+            _open = null;
+            Library.Check(Native.shimmer_logandstream_recorded_close(_handle), "recorded sensor");
+            CarryOut();
+        }
+
+        /// <summary>Whether this link is the one open. Under Gate.</summary>
+        internal bool IsOpen(RecordedSensor link) => !_disposed && _open == link;
+
+        internal int HeldCount(uint hold)
+        {
+            lock (Gate) return _disposed ? 0 : (int)Native.shimmer_logandstream_recorded_held(_handle, hold);
+        }
+
+        internal void Release(uint hold)
+        {
+            lock (Gate)
+            {
+                if (_disposed) return;
+                Library.Check(Native.shimmer_logandstream_recorded_release(_handle, hold, Now()), "recorded sensor");
+                CarryOut();
+            }
+        }
+
+        /// <summary>The update channel opens, or opens again after a stall (<paramref name="reconnect"/>): completes once the device says so.</summary>
+        internal Task<If820Service> UpdateOpen(RecordedUpdateChannel channel, bool reconnect)
+        {
+            var opening = new TaskCompletionSource<If820Service>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                _update = channel;
+                _opening = opening;
+                try
+                {
+                    Library.Check(reconnect
+                        ? Native.shimmer_logandstream_recorded_update_reconnect(_handle, Now())
+                        : Native.shimmer_logandstream_recorded_update_open(_handle, Now()), "recorded sensor");
+                    CarryOut();
+                }
+                finally
+                {
+                    _opening = null;
+                }
+            }
+            return opening.Task;
+        }
+
+        /// <summary>A write to the update channel: completes once the device has written it; never, for one it stalls on.</summary>
+        internal Task UpdateWrite(bool toData, byte[] bytes)
+        {
+            var writing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (Gate)
+            {
+                ThrowIfDisposed();
+                _writing = writing;
+                try
+                {
+                    Library.Check(Native.shimmer_logandstream_recorded_update_write(_handle, toData ? 1 : 0, bytes, (uint)bytes.Length, Now()), "recorded sensor");
+                    CarryOut();
+                }
+                finally
+                {
+                    _writing = null;
+                }
+            }
+            return writing.Task;
+        }
+
+        internal void UpdateClose(RecordedUpdateChannel channel)
+        {
+            lock (Gate)
+            {
+                if (_disposed) return;
+                Library.Check(Native.shimmer_logandstream_recorded_update_close(_handle), "recorded sensor");
+                if (_update == channel) _update = null;
+            }
+        }
+
+        // --- The core's actions ----------------------------------------------------------------------
+
+        /// <summary>Carries out what the device does, in order: every action the last call returned. Under Gate.</summary>
+        private void CarryOut()
+        {
+            for (var kind = Native.shimmer_logandstream_recorded_next_action(_handle);
+                 kind != Abi.RecordedActionNone;
+                 kind = Native.shimmer_logandstream_recorded_next_action(_handle))
+            {
+                var after = (long)Math.Min(Native.shimmer_logandstream_recorded_action_after_ms(_handle), (ulong)int.MaxValue);
+                switch (kind)
+                {
+                    case Abi.RecordedActionSend:
+                    {
+                        var id = Native.shimmer_logandstream_recorded_action_id(_handle);
+                        byte[] bytes;
+                        unsafe
+                        {
+                            var p = Native.shimmer_logandstream_recorded_action_bytes(_handle, out var len);
+                            bytes = Utf8.Bytes(p, len);
+                        }
+                        var link = _open;
+                        var generation = _generation;
+                        if (link != null) Scheduler.Schedule(after, () => Deliver(link, generation, id, bytes));
+                        break;
+                    }
+                    case Abi.RecordedActionCancel:
+                        _generation++;
+                        Scheduler.CancelAll();
+                        break;
+                    case Abi.RecordedActionLost:
+                    {
+                        var reason = ReasonOf();
+                        var link = _open;
+                        _open = null;
+                        link?.Lost(reason);
+                        break;
+                    }
+                    case Abi.RecordedActionDropAfter:
+                    {
+                        var reason = ReasonOf();
+                        Scheduler.Schedule(after, () => Drop(reason), cancellable: false);
+                        break;
+                    }
+                    case Abi.RecordedActionUpdateOpened:
+                    {
+                        var opening = _opening;
+                        _opening = null;
+                        Scheduler.Schedule(after, () => opening?.TrySetResult(If820Service.Plain), cancellable: false);
+                        break;
+                    }
+                    case Abi.RecordedActionUpdateWritten:
+                    {
+                        var writing = _writing;
+                        _writing = null;
+                        Scheduler.Schedule(after, () => writing?.TrySetResult(true), cancellable: false);
+                        break;
+                    }
+                    case Abi.RecordedActionUpdateStatus:
+                    {
+                        var channel = _update;
+                        var status = Native.shimmer_logandstream_recorded_action_status(_handle);
+                        Scheduler.Schedule(after, () => channel?.Status(status), cancellable: false);
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>A SEND falls due: reported sent, then delivered; not if cancelled, or its link has ended, since.</summary>
+        private void Deliver(RecordedSensor link, long generation, uint id, byte[] bytes)
+        {
+            Action<byte[]>? onBytes;
+            lock (Gate)
+            {
+                if (_disposed || generation != _generation || _open != link) return;
+                // Reported sent as it goes, before the host has it: a STOP made in answer then finds the
+                // stream where it got to.
+                Library.Check(Native.shimmer_logandstream_recorded_sent(_handle, id), "recorded sensor");
+                CarryOut();
+                onBytes = link.OnBytes;
+            }
+            onBytes?.Invoke(bytes);
+        }
+
+        private string ReasonOf()
+        {
+            var text = Utf8.Read(Native.shimmer_logandstream_recorded_action_text(_handle));
+            return string.IsNullOrEmpty(text) ? "the link dropped" : text!;
+        }
+
+        private static ulong Now() => (ulong)Math.Max(0, Library.MonotonicMs());
+
+        private void ThrowIfDisposed()
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(RecordedDevice));
+        }
+    }
+
+    /// <summary>
+    /// A link to a recorded device (<see cref="RecordedDevice"/>) for one connection: an
+    /// <see cref="ILink"/> for trying a host, an app or a test with no hardware on the desk
+    /// (bindings/HOST.md, the Recorded link).
+    /// </summary>
+    /// <remarks>
+    /// <para><c>new RecordedSensor(traces)</c> is a device of its own and its first link, for a host that
+    /// connects once: disposing of the link disposes of the device. <see cref="Reconnect"/> (or
+    /// <see cref="RecordedDevice.Link"/>) makes a new link to the same device, which keeps its state across
+    /// them: what was written to its memory, its clock, its red LED and its test hooks.</para>
+    /// <para>It answers what was recorded, as the core's recorded sensor does (C ABI 25,
+    /// <see cref="RecordedDevice"/>): each write as the first trace that recorded it answered it, in
+    /// turn, the last answer again after that, else as the first recorded write of its kind, else not at
+    /// all.</para>
     /// <para>Its replies come in order on one thread of its own. Dispose of it (or close it) when done.</para>
     /// <code>
     /// var sensor = RecordedSensor.ForCapture(Path.Combine(repo, "conformance", "traces"));
@@ -50,134 +501,81 @@ namespace ShimmerResearch.LogAndStream
         public static RecordedSensor ForCapture(string tracesDirectory, string name = "Shimmer3R-2F31 (recorded)") =>
             new RecordedSensor(CaptureTraces.Select(t => File.ReadAllText(Path.Combine(tracesDirectory, t + ".trace"))), name);
 
-        private const byte StartStreaming = 0x07;
-        private const byte StopStreaming = 0x20;
-        private const byte Ack = 0xFF;
-        private const byte DataPacket = 0x00;
-        /// <summary>ACK, then the low byte of its CRC-16: the Shimmer3R's reply to a STOP under a 1-byte link CRC.</summary>
-        private static readonly byte[] StopReply = { 0xFF, 0xF4 };
-
-        private sealed class Reply
-        {
-            public Reply(byte[] bytes, long afterMs) { Bytes = bytes; AfterMs = afterMs; }
-            public byte[] Bytes { get; }
-            /// <summary>After the write, on the trace's clock.</summary>
-            public long AfterMs { get; }
-        }
-
-        private sealed class Exchange
-        {
-            public Exchange(string write) { Write = write; }
-            public string Write { get; }
-            public List<Reply> Replies { get; } = new List<Reply>();
-        }
-
-        /// <summary>A start's stream, while its replies are being sent.</summary>
-        private sealed class Stream
-        {
-            public List<Reply> Replies = new List<Reply>();
-            public int Lead;
-            public int? PacketBytes;
-            public int Next;
-            public long Sent;
-        }
-
-        private readonly Dictionary<string, List<Exchange>> _byWrite = new Dictionary<string, List<Exchange>>();
-        private readonly Dictionary<byte, List<Exchange>> _byOpcode = new Dictionary<byte, List<Exchange>>();
-        private readonly Dictionary<object, int> _answered = new Dictionary<object, int>();
+        private readonly bool _ownsDevice;
         private readonly List<byte[]> _writes = new List<byte[]>();
-        private readonly object _gate = new object();
-        private readonly int _minReplyMs;
-        internal readonly OrderedScheduler Scheduler = new OrderedScheduler();
-        private Action<byte[]>? _onBytes;
         private Action<string>? _onLost;
-        private Stream? _stream;
         private bool _opened;
         private bool _closed;
+        private bool _closedByHost;
 
+        /// <summary>A device of its own, answering from <paramref name="traces"/>, and its first link.</summary>
         /// <param name="traces">The text of each trace, the first taking precedence where two record a write.</param>
         /// <param name="name">The device's name, for showing.</param>
         /// <param name="minReplyMs">The least time before a reply, so that none arrives inside the write that asked for it.</param>
         public RecordedSensor(IEnumerable<string> traces, string name = "Shimmer3R (recorded)", int minReplyMs = 2)
+            : this(new RecordedDevice(traces, name, minReplyMs), ownsDevice: true)
         {
-            Name = name;
-            _minReplyMs = minReplyMs;
-            foreach (var trace in traces)
-            {
-                var own = new Dictionary<string, List<Exchange>>();
-                var ownByOpcode = new Dictionary<byte, List<Exchange>>();
-                foreach (var e in ExchangesOf(trace))
-                {
-                    Add(own, e.Write, e);
-                    Add(ownByOpcode, Convert.ToByte(e.Write.Substring(0, 2), 16), e);
-                }
-                foreach (var kv in own) if (!_byWrite.ContainsKey(kv.Key)) _byWrite[kv.Key] = kv.Value;
-                foreach (var kv in ownByOpcode) if (!_byOpcode.ContainsKey(kv.Key)) _byOpcode[kv.Key] = kv.Value;
-            }
-            if (!_byOpcode.ContainsKey(StopStreaming))
-            {
-                var stop = new Exchange("20");
-                stop.Replies.Add(new Reply(StopReply, 10));
-                _byOpcode[StopStreaming] = new List<Exchange> { stop };
-            }
         }
 
-        public string Name { get; }
+        internal RecordedSensor(RecordedDevice device, bool ownsDevice)
+        {
+            Device = device;
+            _ownsDevice = ownsDevice;
+        }
+
+        /// <summary>The device it is a link to.</summary>
+        public RecordedDevice Device { get; }
+
+        public string Name => Device.Name;
 
         public string Description => "Recorded";
 
-        /// <summary>Every write the host made, in order.</summary>
-        public IReadOnlyList<byte[]> Writes { get { lock (_gate) return _writes.ToArray(); } }
+        /// <summary>What it answers, from its traces.</summary>
+        public RecordedProtocol Protocol => Device.Protocol;
+
+        /// <summary>Every write the host made on this link, in order.</summary>
+        public IReadOnlyList<byte[]> Writes { get { lock (Device.Gate) return _writes.ToArray(); } }
+
+        /// <summary>Where the bytes the device sends go, while the link is open. Under the device's Gate.</summary>
+        internal Action<byte[]>? OnBytes { get; private set; }
 
         public Task OpenAsync(Action<byte[]> onBytes, Action<string> onLost, CancellationToken cancellationToken = default)
         {
-            lock (_gate)
+            lock (Device.Gate)
             {
                 if (_opened) return Task.FromException(new InvalidOperationException("a link is opened once"));
                 if (_closed) return Task.FromException(new InvalidOperationException("the link is closed"));
                 _opened = true;
-                _onBytes = onBytes;
+                OnBytes = onBytes;
                 _onLost = onLost;
+                try
+                {
+                    Device.Opened(this);
+                }
+                catch (Exception e)
+                {
+                    _closed = true;
+                    OnBytes = null;
+                    return Task.FromException(e);
+                }
             }
             return Task.CompletedTask;
         }
 
         public Task WriteAsync(byte[] bytes)
         {
-            lock (_gate)
+            if (bytes == null) return Task.FromException(new ArgumentNullException(nameof(bytes)));
+            lock (Device.Gate)
             {
-                if (_closed) return Task.FromException(new IOException("the link is closed"));
+                if (_closed || !_opened) return Task.FromException(new IOException("the link is closed"));
                 _writes.Add((byte[])bytes.Clone());
-                var hex = Hex(bytes);
-                // A write with the time in it (SET_RWC) never matches a recording exactly: then its opcode does.
-                var exchange = Next(_byWrite, hex, hex) ?? Next(_byOpcode, bytes[0], bytes[0]);
-                // A STOP ends the stream being sent, after the packet in flight, as the firmware does: a
-                // packet cut short would swallow the STOP's ACK.
-                var tail = bytes[0] == StopStreaming ? EndStream() : null;
-                if (tail != null) Send(tail, 0, null);
-                if (exchange == null) return Task.CompletedTask;
-                var replies = exchange.Replies;
-                Stream? stream = null;
-                if (bytes[0] == StartStreaming)
+                try
                 {
-                    var lead = replies.Count > 0 && replies[0].Bytes.Length > 0 && replies[0].Bytes[0] == Ack ? 1 : 0;
-                    var packetBytes = PacketLength(replies);
-                    replies = WholePackets(replies, lead, packetBytes);
-                    stream = new Stream { Replies = replies, Lead = lead, PacketBytes = packetBytes };
-                    _stream = stream;
+                    Device.Written(this, bytes);
                 }
-                for (var i = 0; i < replies.Count; i++)
+                catch (Exception e)
                 {
-                    var index = i;
-                    var reply = replies[i];
-                    Send(reply.Bytes, reply.AfterMs + (tail != null ? 1 : 0), () =>
-                    {
-                        if (stream != null && _stream == stream)
-                        {
-                            stream.Next = index + 1;
-                            if (index >= stream.Lead) stream.Sent += reply.Bytes.Length;
-                        }
-                    });
+                    return Task.FromException(e);
                 }
             }
             return Task.CompletedTask;
@@ -185,250 +583,165 @@ namespace ShimmerResearch.LogAndStream
 
         public Task CloseAsync()
         {
-            lock (_gate) _closed = true;
-            Scheduler.CancelAll();
+            lock (Device.Gate)
+            {
+                _closedByHost = true;
+                if (_closed) return Task.CompletedTask;
+                _closed = true;
+                OnBytes = null;
+                try
+                {
+                    Device.Closed(this);
+                }
+                catch (Exception e)
+                {
+                    return Task.FromException(e);
+                }
+            }
             return Task.CompletedTask;
         }
 
+        /// <summary>Closes the link; and, for a sensor made from traces, disposes of its device.</summary>
         public void Dispose()
         {
-            lock (_gate) _closed = true;
-            Scheduler.Dispose();
+            CloseAsync();
+            if (_ownsDevice) Device.Dispose();
         }
+
+        /// <summary>A new link to the same device, for the host's next connection: the device's state and hooks kept (<see cref="RecordedDevice.Link"/>).</summary>
+        public RecordedSensor Reconnect() => Device.Link();
 
         /// <summary>
         /// A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
         /// any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
-        /// which drops the link.
+        /// which drops the link. <see cref="SetUpdateOptions"/> makes it less healthy.
         /// </summary>
-        public IUpdateChannel? ModuleUpdate() => new RecordedUpdateChannel(this);
+        public IUpdateChannel? ModuleUpdate() => new RecordedUpdateChannel(Device);
 
-        /// <summary>The link drops, as a device going out of range would: <c>onLost</c>, once.</summary>
+        /// <summary>The link drops, as a device going out of range would: <c>onLost</c>, once, and writes fail.</summary>
         public void Drop(string reason = "the link dropped")
         {
-            Action<string>? onLost;
-            lock (_gate)
+            lock (Device.Gate)
+            {
+                if (Device.IsOpen(this)) Device.Drop(reason);
+                else if (!_opened) _closed = true; // never opened, and now never will be
+            }
+        }
+
+        /// <summary>Holds the answers to the writes matching <paramref name="match"/> until released (<see cref="RecordedDevice.HoldReplies"/>).</summary>
+        public HeldReplies HoldReplies(params byte[] match) => Device.HoldReplies(match);
+
+        /// <summary>Answers the next write matching <paramref name="match"/> with <paramref name="reply"/> (<see cref="RecordedDevice.FailNext(byte[], byte[])"/>).</summary>
+        public void FailNext(byte[] match, byte[] reply) => Device.FailNext(match, reply);
+
+        /// <summary>Answers the next write whose first byte is <paramref name="opcode"/> with <paramref name="reply"/> (<see cref="RecordedDevice.FailNext(byte[], byte[])"/>).</summary>
+        public void FailNext(byte opcode, byte[] reply) => Device.FailNext(opcode, reply);
+
+        /// <summary>The device sends these bytes now, unasked (<see cref="RecordedDevice.Push"/>).</summary>
+        public void Push(params byte[] bytes) => Device.Push(bytes);
+
+        /// <summary>What the Bluetooth module reports after an update (<see cref="RecordedDevice.SetVersionAfterUpdate"/>).</summary>
+        public void SetVersionAfterUpdate(string text) => Device.SetVersionAfterUpdate(text);
+
+        /// <summary>How the module update channel behaves (<see cref="RecordedDevice.SetUpdateOptions"/>).</summary>
+        public void SetUpdateOptions(RecordedUpdateOptions options) => Device.SetUpdateOptions(options);
+
+        /// <summary>The device dropped the link: <c>onLost</c> on the device's thread, after what it has sent, unless the host has closed the link by then. Under the device's Gate.</summary>
+        internal void Lost(string reason)
+        {
+            if (_closed) return;
+            _closed = true;
+            OnBytes = null;
+            var onLost = _onLost;
+            Device.Scheduler.Schedule(0, () =>
+            {
+                lock (Device.Gate)
+                {
+                    if (_closedByHost) return;
+                }
+                onLost?.Invoke(reason);
+            }, cancellable: false);
+        }
+
+        /// <summary>Another link to the device opened, or the device was disposed of: this one is over, with no <c>onLost</c>. Under the device's Gate.</summary>
+        internal void Ended()
+        {
+            _closed = true;
+            OnBytes = null;
+        }
+    }
+
+    /// <summary>The recorded device's Bluetooth module update channel: the core's module, on the device's thread.</summary>
+    internal sealed class RecordedUpdateChannel : IUpdateChannel
+    {
+        private readonly RecordedDevice _device;
+        private Action<int>? _onStatus;
+        private bool _closed;
+
+        public RecordedUpdateChannel(RecordedDevice device) { _device = device; }
+
+        public Task<If820Service> OpenAsync(Action<int> onStatus, Action onLost)
+        {
+            lock (_device.Gate)
+            {
+                _onStatus = onStatus;
+                _closed = false;
+            }
+            return Call(() => _device.UpdateOpen(this, reconnect: false));
+        }
+
+        public Task<If820Service> ReconnectAsync() => Call(() => _device.UpdateOpen(this, reconnect: true));
+
+        public Task WriteAsync(bool toData, byte[] bytes)
+        {
+            try
+            {
+                return _device.UpdateWrite(toData, bytes);
+            }
+            catch (Exception e)
+            {
+                return Task.FromException(e);
+            }
+        }
+
+        public void Drop() => _device.Drop("the link was dropped for the Bluetooth module's update");
+
+        public Task CloseAsync()
+        {
+            lock (_device.Gate) _closed = true;
+            try
+            {
+                _device.UpdateClose(this);
+            }
+            catch (Exception e)
+            {
+                return Task.FromException(e);
+            }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>A status from the module, on the device's thread; none once the channel is closed.</summary>
+        internal void Status(int status)
+        {
+            Action<int>? onStatus;
+            lock (_device.Gate)
             {
                 if (_closed) return;
-                _closed = true;
-                onLost = _onLost;
+                onStatus = _onStatus;
             }
-            Scheduler.CancelAll();
-            Scheduler.Schedule(0, () => onLost?.Invoke(reason), cancellable: false);
+            onStatus?.Invoke(status);
         }
 
-        // --- Internals -------------------------------------------------------------------------
-
-        private void Send(byte[] bytes, long afterMs, Action? then)
+        /// <summary>A call into the device, its failure a failed task rather than a throw.</summary>
+        private static Task<T> Call<T>(Func<Task<T>> call)
         {
-            Scheduler.Schedule(Math.Max(_minReplyMs, afterMs), () =>
+            try
             {
-                Action<byte[]>? onBytes;
-                lock (_gate)
-                {
-                    if (_closed) return;
-                    then?.Invoke();
-                    onBytes = _onBytes;
-                }
-                onBytes?.Invoke((byte[])bytes.Clone());
-            });
-        }
-
-        /// <summary>The next of a write's recorded answers, in turn, the last again after that.</summary>
-        private Exchange? Next<TKey>(Dictionary<TKey, List<Exchange>> map, TKey key, object counter) where TKey : notnull
-        {
-            if (!map.TryGetValue(key, out var answers) || answers.Count == 0) return null;
-            _answered.TryGetValue(counter, out var n);
-            _answered[counter] = n + 1;
-            return answers[Math.Min(n, answers.Count - 1)];
-        }
-
-        /// <summary>Stops the stream being sent; returns what is left of the packet in flight.</summary>
-        private byte[]? EndStream()
-        {
-            var s = _stream;
-            _stream = null;
-            Scheduler.CancelAll();
-            if (s?.PacketBytes == null) return null;
-            var p = s.PacketBytes.Value;
-            var remaining = (int)((p - s.Sent % p) % p);
-            var tail = new List<byte>();
-            for (var i = s.Next; i < s.Replies.Count && remaining > 0; i++)
-            {
-                var b = s.Replies[i].Bytes.Take(remaining).ToArray();
-                tail.AddRange(b);
-                remaining -= b.Length;
+                return call();
             }
-            return tail.Count > 0 ? tail.ToArray() : null;
-        }
-
-        /// <summary>Every write in a trace, with what the device sent after it until the next write.</summary>
-        private static List<Exchange> ExchangesOf(string trace)
-        {
-            var exchanges = new List<Exchange>();
-            Exchange? current = null;
-            long atMs = 0, callMs = 0;
-            foreach (var raw in trace.Split('\n'))
+            catch (Exception e)
             {
-                var fields = raw.TrimEnd('\r').Split('\t');
-                if (fields[0] == "call")
-                {
-                    callMs = fields.Length > 2 && long.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var t) ? t : callMs;
-                    if (fields[1] == "receive" && current != null && fields.Length > 4 && fields[4].Length > 0)
-                        current.Replies.Add(new Reply(Unhex(fields[4]), callMs - atMs));
-                }
-                else if (fields[0] == "write" && fields.Length > 1 && fields[1].Length > 0)
-                {
-                    current = new Exchange(fields[1]);
-                    atMs = callMs;
-                    exchanges.Add(current);
-                }
-            }
-            return exchanges;
-        }
-
-        /// <summary>The length on the wire of the data packets after a start: the period at which they begin with DATA_PACKET.</summary>
-        private static int? PacketLength(List<Reply> replies)
-        {
-            var lead = replies.Count > 0 && replies[0].Bytes.Length > 0 && replies[0].Bytes[0] == Ack ? 1 : 0;
-            var data = replies.Skip(lead).SelectMany(r => r.Bytes).ToArray();
-            for (var length = 4; length <= 256; length++)
-            {
-                var packets = data.Length / length;
-                if (packets < 20) break;
-                var aligned = true;
-                for (var k = 0; k < Math.Min(packets, 200) && aligned; k++) aligned = data[k * length] == DataPacket;
-                if (aligned) return length;
-            }
-            return null;
-        }
-
-        /// <summary>A stream's replies cut to a whole number of packets, so that a STOP after all of them has its ACK seen.</summary>
-        private static List<Reply> WholePackets(List<Reply> replies, int lead, int? packetBytes)
-        {
-            if (packetBytes == null) return replies;
-            var excess = (int)(replies.Skip(lead).Sum(r => (long)r.Bytes.Length) % packetBytes.Value);
-            var output = replies.ToList();
-            while (excess > 0 && output.Count > lead)
-            {
-                var last = output[output.Count - 1];
-                output.RemoveAt(output.Count - 1);
-                if (last.Bytes.Length > excess) output.Add(new Reply(last.Bytes.Take(last.Bytes.Length - excess).ToArray(), last.AfterMs));
-                excess -= Math.Min(excess, last.Bytes.Length);
-            }
-            return output;
-        }
-
-        private static void Add<TKey>(Dictionary<TKey, List<Exchange>> map, TKey key, Exchange e) where TKey : notnull
-        {
-            if (!map.TryGetValue(key, out var list)) map[key] = list = new List<Exchange>();
-            list.Add(e);
-        }
-
-        internal static string Hex(byte[] bytes) => string.Concat(bytes.Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
-
-        internal static byte[] Unhex(string hex)
-        {
-            var bytes = new byte[hex.Length / 2];
-            for (var i = 0; i < bytes.Length; i++) bytes[i] = Convert.ToByte(hex.Substring(2 * i, 2), 16);
-            return bytes;
-        }
-
-        /// <summary>The recorded sensor's update channel: a healthy module, answering after a few milliseconds.</summary>
-        private sealed class RecordedUpdateChannel : IUpdateChannel
-        {
-            private const byte Download = 2;
-            private const byte Verify = 3;
-            private const byte Abort = 7;
-
-            private readonly RecordedSensor _sensor;
-            private readonly object _gate = new object();
-            private Action<int>? _onStatus;
-            private List<byte> _received = new List<byte>();
-            private uint _size;
-            private bool _closed;
-
-            public RecordedUpdateChannel(RecordedSensor sensor) { _sensor = sensor; }
-
-            public Task<If820Service> OpenAsync(Action<int> onStatus, Action onLost)
-            {
-                lock (_gate) _onStatus = onStatus;
-                return After(30, () => If820Service.Plain);
-            }
-
-            public Task<If820Service> ReconnectAsync() => After(30, () => If820Service.Plain);
-
-            public Task WriteAsync(bool toData, byte[] bytes)
-            {
-                if (toData)
-                {
-                    lock (_gate) _received.AddRange(bytes);
-                    return After(5, () => true);
-                }
-                var command = bytes[0];
-                int? status = 0;
-                lock (_gate)
-                {
-                    if (command == Download)
-                    {
-                        _size = BitConverter.ToUInt32(bytes, 1);
-                        _received = new List<byte>();
-                    }
-                    else if (command == Verify)
-                    {
-                        var image = _received.ToArray();
-                        status = image.Length == _size && Crc32(image) == BitConverter.ToUInt32(bytes, 1) ? 0 : 3;
-                    }
-                    else if (command == Abort)
-                    {
-                        status = null;
-                    }
-                }
-                return After(5, () =>
-                {
-                    if (status == null) return true;
-                    _sensor.Scheduler.Schedule(10, cancellable: false, action: () =>
-                    {
-                        Action<int>? onStatus;
-                        lock (_gate)
-                        {
-                            if (_closed && command != Verify) return;
-                            onStatus = _onStatus;
-                        }
-                        onStatus?.Invoke(status.Value);
-                        // The module restarts on its new image, dropping the link.
-                        if (command == Verify && status == 0)
-                            _sensor.Scheduler.Schedule(50, () => _sensor.Drop("the Bluetooth module restarted on its new firmware"), cancellable: false);
-                    });
-                    return true;
-                });
-            }
-
-            public void Drop() => _sensor.Drop("the link was dropped for the Bluetooth module's update");
-
-            public Task CloseAsync()
-            {
-                lock (_gate) _closed = true;
-                return Task.CompletedTask;
-            }
-
-            private Task<T> After<T>(int ms, Func<T> value)
-            {
-                var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _sensor.Scheduler.Schedule(ms, () => done.TrySetResult(value()), cancellable: false);
-                return done.Task;
-            }
-
-            /// <summary>CRC-32/IEEE, which VERIFY carries.</summary>
-            private static uint Crc32(byte[] bytes)
-            {
-                var crc = 0xFFFFFFFFu;
-                foreach (var b in bytes)
-                {
-                    crc ^= b;
-                    for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-                }
-                return crc ^ 0xFFFFFFFFu;
+                return Task.FromException<T>(e);
             }
         }
     }
@@ -448,7 +761,7 @@ namespace ShimmerResearch.LogAndStream
         private bool _disposed;
         private Thread? _thread;
 
-        /// <param name="cancellable">Dropped by <see cref="CancelAll"/>: a link's replies are; an update channel's answers are not.</param>
+        /// <param name="cancellable">Dropped by <see cref="CancelAll"/>: a link's replies are; its loss, a delayed drop and an update channel's news are not.</param>
         public void Schedule(long delayMs, Action action, bool cancellable = true)
         {
             lock (_gate)
