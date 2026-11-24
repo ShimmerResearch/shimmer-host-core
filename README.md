@@ -46,6 +46,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
 | `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
 | `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
+| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; not yet in the C ABI) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -825,6 +826,24 @@ one to the optional SET_CRC_OFF before it. If the first sending's reply was only
 answers both: the first reply is taken, and the second, arriving where the next command's is
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
+
+**Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; not yet in the C ABI or any
+session). A device out of range or switched off ends the link; a host reconnects by the
+platform's id for the same device (BLE) or by reopening the same serial port (Classic), with no
+picker. The core gives the policy around it:
+- **The schedule:** the first try 1 s after the loss, then 2, 4, 8 and at most 15 s between tries,
+  until cancelled or an optional limit on tries or time runs out.
+- **`Reconnector`:** the tries as a state machine on the host's monotonic clock. Each try has 30 s,
+  because a BLE connect on Windows can stay pending forever. One that overruns is abandoned and the
+  host told to release it. One that connects after being abandoned is to be closed.
+- **`plan_stream_resume`:** what to send once back. The firmware stops the stream on a lost link
+  and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
+  `Sensing/shimmer_sensing.c`). So a stream with a log comes back as a plain stream while the log
+  runs, and as stream and log only when the status says the log ended too. With no status, it never
+  starts a second log.
+
+`tests/reconnect.rs` holds the cases. Still to come, on DEV-1484: the calls in the C ABI and every
+binding, an optional reconnect in each session, and the setting in each Capture app.
 
 ### Verisense
 
