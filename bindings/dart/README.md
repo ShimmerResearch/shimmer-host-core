@@ -242,11 +242,6 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
   boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
 
-- the SR number, the board's identity (C ABI 24): `LogAndStreamProtocol.writeExpansionBoard` and
-  `DockProtocol.writeExpansionBoard` program it as Consensys's factory build does, the whole page
-  written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
-  boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
-
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.
 
