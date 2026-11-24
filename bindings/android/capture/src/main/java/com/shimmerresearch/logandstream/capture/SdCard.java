@@ -166,6 +166,24 @@ final class SdCard {
 		selected.clear();
 	}
 
+	/**
+	 * The file {@code relative} (a path on the card, or its backup path) names under {@code folder},
+	 * or null where it would lie anywhere else: {@code ..} or a link taking it out
+	 * (bindings/CAPTURE.md). A file is made only inside the folder chosen.
+	 */
+	static File inside(File folder, String relative) {
+		if (relative.isEmpty()) {
+			return null;
+		}
+		try {
+			String base = folder.getCanonicalPath();
+			File target = new File(folder, relative).getCanonicalFile();
+			return target.getPath().startsWith(base + File.separator) ? target : null;
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
 	static String child(String dir, String name) {
 		return dir.equals("/") ? name : dir + "/" + name;
 	}
@@ -513,11 +531,17 @@ final class SdCard {
 					p.done += f.size;
 					continue;
 				}
-				String target = r.consensys ? backupPath(f.path, r.stamp) : f.path;
-				if (target == null) {
+				// The library's backup path is empty for a card path that would leave the folder: it
+				// is asked in both layouts, as the library's word on the path. Then the file itself
+				// must lie inside the folder. Both before anything is made on disk.
+				String accepted = backupPath(f.path, r.stamp);
+				if (accepted == null) {
 					return "not connected";
 				}
-				File file = new File(r.folder, target);
+				File file = accepted.isEmpty() ? null : inside(r.folder, r.consensys ? accepted : f.path);
+				if (file == null) {
+					return "SD card: " + f.path + ": not downloaded: it would be written outside " + r.folder;
+				}
 				File dir = file.getParentFile();
 				if (!dir.isDirectory() && !dir.mkdirs()) {
 					return "cannot make " + dir;

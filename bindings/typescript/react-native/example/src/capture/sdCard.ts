@@ -25,7 +25,7 @@ import {
 } from '@shimmerresearch/logandstream/capture';
 
 import { NOT_OVER_USB, type Device } from './device';
-import { ByteFile, join, readBytes, sizeOf } from './files';
+import { ByteFile, inside, join, readBytes, sizeOf } from './files';
 import { LogLevel } from './log';
 
 export type { SdFile };
@@ -259,7 +259,12 @@ export class SdCard {
             p.done += f.size;
             continue;
           }
-          const target = join(r.folder, r.consensys ? s.protocol.sdBackupPath(f.path, r.stamp) : f.path);
+          // The library's backup path is empty for a card path that would leave the folder: it is
+          // asked in both layouts, as the library's word on the path. Then the file itself must lie
+          // inside the folder. Both before anything is made.
+          const accepted = s.protocol.sdBackupPath(f.path, r.stamp);
+          const target = accepted ? inside(r.folder, r.consensys ? accepted : f.path) : null;
+          if (target === null) return `SD card: ${f.path}: not downloaded: it would be written outside ${r.folder}`;
           const held = await sizeOf(target);
           const offset = held !== null && held <= f.size ? held : 0;
           const base = p.done;

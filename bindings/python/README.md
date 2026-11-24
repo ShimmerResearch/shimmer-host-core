@@ -434,7 +434,8 @@ while the device streams, logs, or is docked or on USB):
 - **Read the card:** its free space, then its root. A folder opens by its name, listed 16 entries at
   a time until no more follow, and is kept; each part of the path shown opens its folder.
 - **Each entry** has a tick box, its size, and when it was last written, in this computer's local
-  time. One whose name the card cut at 64 characters cannot be opened or ticked.
+  time. One that cannot be opened by its name (the card cut it at 64 characters, or no file on a
+  host can have it) cannot be opened or ticked.
 - **Download selected** takes the files under the entries ticked, folders walked, into `SD card/` in
   the working folder. With **Consensys backup layout** (on unless unticked) each goes under
   `<yyyy-MM-dd_HH.mm.ss>/<MAC>/`, which Consensys' "Import Data From Backup Directory" takes; without
@@ -571,9 +572,11 @@ Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 
 ## Develop and test
 
-The package looks for the library in `SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its
-directory), then inside the package (`lib/`, where a wheel carries it), then in this checkout's
-`target/release`.
+The package loads the library by its full path, never by name, so that the system's search (the
+working folder, PATH) cannot supply another file of that name. It looks in
+`SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its directory), then inside the package (`lib/`, where a
+wheel carries it), then, only when the package runs from this checkout's `bindings/python/src` (not
+once installed), in the checkout's `target/release`.
 
 ```
 cargo build --release                  # at the repository root

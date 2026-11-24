@@ -653,7 +653,9 @@ final class SdEntry {
   final String name;
   final bool directory;
 
-  /// Its name was cut at 64 characters: it cannot be opened by it.
+  /// It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on
+  /// a host can have (`..`, a `/`, a `\` or a `:` in it, and the like), which only a device that
+  /// is not what it says sends.
   final bool nameTruncated;
 
   /// Its size in bytes.

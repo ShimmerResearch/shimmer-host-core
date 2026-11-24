@@ -26,7 +26,7 @@ from events import (CSV_NAMES, EVENT_FILE, FINGERPRINT_FILE, MARKERS_KEPT, PLOT_
                     markers_csv_name, markers_csv_row, open_bytes, open_path, placed_at, save_markers_csv, view_lines)
 from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES, RECORDED_USB_TARGET  # noqa: E402
 from panels import plot_panel  # noqa: E402
-from sdcard import SdCard, SdFile, child, companion_file, plan, resume_offset, unverified  # noqa: E402
+from sdcard import SdCard, SdFile, SdRun, child, companion_file, plan, resume_offset, unverified  # noqa: E402
 
 
 def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None:
@@ -713,3 +713,30 @@ def test_a_companion_ticked_with_its_data_file_comes_straight_after_it(tmp_path:
     assert problem is None
     assert [f.path for f in card.run.files] == [
         "data/T/S-000/000", "events/T/S-000/000", "audio/T/S-000/000.WAV", "audio/T/S-000/000.AFP"]
+
+
+def test_a_card_path_that_would_leave_the_chosen_folder_creates_nothing(tmp_path: Path) -> None:
+    """bindings/CAPTURE.md: a file is created only inside the chosen folder. A path from a device
+    that is not what it says, which would leave it, is refused and nothing is created."""
+    class Session:
+        logged: list = []
+
+        def log(self, line: str) -> None:
+            self.logged.append(line)
+
+        def sd_backup_path(self, card_path: str, stamp: str) -> str:
+            return f"{stamp}/e747aa7d2f31/{card_path}"
+
+        async def sd(self, call, write=None):
+            raise AssertionError("nothing is asked of the device for a path refused")
+
+    chosen = tmp_path / "chosen"
+    chosen.mkdir()
+    for consensys, hostile in ((False, "../escaped"), (False, "data/../../escaped"),
+                               (True, "../../../escaped"), (False, str(tmp_path / "rooted"))):
+        card = SdCard(Session())
+        card.run = SdRun(None, chosen, "stamp", consensys, (SdFile(hostile, 4),))
+        problem = asyncio.run(card.resume())
+        assert problem is not None and "outside" in problem, (hostile, problem)
+        assert not (tmp_path / "escaped").exists() and not (tmp_path / "rooted").exists(), hostile
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["chosen"]

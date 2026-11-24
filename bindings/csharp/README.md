@@ -205,16 +205,20 @@ object is not thread-safe: call it from one thread at a time, and dispose of it 
 ## The native library
 
 `shimmer_logandstream.dll`, `libshimmer_logandstream.dylib` or `libshimmer_logandstream.so`, built
-with `cargo build --release` at the repository's root. The binding looks for it:
+with `cargo build --release` at the repository's root. The binding loads it by its full path, never
+by name, so that the system's search (the working folder, PATH) cannot supply another file of that
+name. It looks:
 
 1. where `SHIMMER_LOGANDSTREAM_LIBRARY` says (the file, or its folder);
-2. where .NET looks for a native library: beside the application, or a package's
-   `runtimes/<rid>/native/`;
-3. in a checkout of this repository, `target/release`, found from the assembly's folder upwards, which
-   is how the tests find it.
+2. in the application's own native folders: those its `.deps.json` names (as for a package's
+   `runtimes/<rid>/native/`), the assembly's folder and its `runtimes/<rid>/native/`, and the
+   application's base folder;
+3. in a checkout of this repository, `target/release`, found from the assembly's folder upwards to
+   the folder holding the core's `Cargo.toml`, which is how the tests find it.
 
-The first and third need .NET (Core) 3.0 or later; on .NET Framework, put the library beside the
-application. On first use it checks that the library has ABI version 23.
+If none has it, the library is not found: .NET is not let go on to the system's search. This needs
+.NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 23.
 
 ## Build and test
 

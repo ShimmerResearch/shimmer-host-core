@@ -283,8 +283,7 @@ namespace ShimmerResearch.LogAndStream
         /// <see cref="VerisenseEventKind.Calibration"/> gives them, in chunks of 128 bytes, each once the
         /// device has ACKed the one before. A NACK or a chunk unanswered ends it, the device then holding a
         /// part-written blob until it is written again or restarts. Not sent, the result saying why, unless
-        /// the device reports v2.00.006 or later (before it, a chunk overran the firmware's buffer and
-        /// corrupted the blob), and for a blob that does not read as one, is not version 2, or is over the
+        /// the device reports v2.00.006 or later, the first firmware that supports it, and for a blob that does not read as one, is not version 2, or is over the
         /// firmware's 1280 bytes.
         /// </summary>
         public VerisenseOutput WriteCalibration(byte[] blob, long monotonicMs)

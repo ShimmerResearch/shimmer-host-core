@@ -566,7 +566,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * Where a file downloaded from {@code cardPath} goes for Consensys to import it ("Import Data From
 	 * Backup Directory"): {@code <importStamp>/<the device's MAC, 12 lower-case hex digits>/<cardPath>},
 	 * {@code importStamp} this host's local time as yyyy-MM-dd_HH.mm.ss. Without a MAC, the session
-	 * folder's device name, else Unknown_Shimmer.
+	 * folder's device name, else Unknown_Shimmer. Empty for a card path that would leave the folder a
+	 * host chose ({@code ..}, an empty name, a {@code \} or a {@code :} in one, and the like): write no
+	 * file for it.
 	 */
 	public String sdBackupPath(String cardPath, String importStamp) {
 		String path = text(mLib.shimmer_logandstream_sd_backup_path(protocol(), cardPath, importStamp));

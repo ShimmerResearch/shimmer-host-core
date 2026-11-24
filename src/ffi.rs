@@ -1578,7 +1578,9 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_entry_values(
 /// Where a file downloaded from `card_path` goes for Consensys to import it:
 /// `<import_stamp>/<this device's MAC, 12 lower-case hex digits>/<card_path>` (the session
 /// folder's device name, else Unknown_Shimmer, without a MAC). `import_stamp` is the host's local
-/// time as yyyy-MM-dd_HH.mm.ss. Null for a null string. Valid until the next call to this function.
+/// time as yyyy-MM-dd_HH.mm.ss. Null for a null string, and for a card path that would leave the
+/// host's folder (`sd_transfer::local_path_problem`: `..`, an empty name, a `\` or a `:` in one,
+/// and the like), for which a host writes no file. Valid until the next call to this function.
 ///
 /// # Safety
 /// `card_path` and `import_stamp` must be null or NUL-terminated strings.
@@ -1593,9 +1595,13 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_backup_path(
     };
     with(p, ptr::null(), |p| {
         let mac = p.protocol.model().mac_address();
-        p.current_backup_path =
-            c_string(&crate::sd_transfer::backup_path(card_path, mac.as_deref(), stamp));
-        p.current_backup_path.as_ptr()
+        match crate::sd_transfer::backup_path(card_path, mac.as_deref(), stamp) {
+            Some(path) => {
+                p.current_backup_path = c_string(&path);
+                p.current_backup_path.as_ptr()
+            }
+            None => ptr::null(),
+        }
     })
 }
 

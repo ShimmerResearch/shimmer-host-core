@@ -1062,10 +1062,13 @@ interface NativeLibrary extends Library {
 	int VERISENSE_RECEIVED_DROPPED = 2;
 
 	/**
-	 * The library, loaded once. Looked for, in order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file,
-	 * or a directory holding it); where JNA looks (jna.library.path, then this jar's platform
-	 * folder); and, when these classes are a checkout's build output rather than a jar (an IDE),
-	 * that checkout's release build (target/release), as the Python binding does.
+	 * The library, loaded once, and always by its full path: never by name, which would let the
+	 * system's search (the working folder, PATH) supply another file of that name. Looked for, in
+	 * order: where SHIMMER_LOGANDSTREAM_LIBRARY says (the file, or a directory holding it); each
+	 * folder jna.library.path names; the copy this jar carries in JNA's folder for this platform
+	 * (e.g. win32-x86-64); and, only when these classes are a checkout's build output rather than a
+	 * jar (an IDE), that checkout's release build (target/release). On Android the library is loaded
+	 * by name, which its linker looks for only in the app's own library folder and the system's.
 	 */
 	final class Holder {
 		// Before LIB: static fields are set in the order they are written.
@@ -1079,13 +1082,27 @@ interface NativeLibrary extends Library {
 			List<String> tried = new ArrayList<String>();
 			String override = System.getenv("SHIMMER_LOGANDSTREAM_LIBRARY");
 			if (override != null && !override.isEmpty()) {
-				File f = new File(override);
+				File f = new File(override).getAbsoluteFile();
 				lib = loadFrom(f.isDirectory() ? new File(f, fileName()) : f, tried);
-			} else {
+			} else if (com.sun.jna.Platform.isAndroid()) {
 				try {
 					lib = Native.load(LIBRARY, NativeLibrary.class, OPTIONS);
 				} catch (UnsatisfiedLinkError e) {
-					tried.add("jna.library.path and this jar (" + e.getMessage() + ")");
+					tried.add("the app's native libraries (" + e.getMessage() + ")");
+				}
+			} else {
+				String path = System.getProperty("jna.library.path");
+				if (path != null) {
+					for (String dir : path.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+						if (lib == null && !dir.isEmpty()) {
+							lib = loadFrom(new File(dir, fileName()).getAbsoluteFile(), tried);
+						}
+					}
+				}
+				if (lib == null) {
+					lib = loadBundled(tried);
+				}
+				if (lib == null) {
 					File checkout = checkoutBuild();
 					if (checkout != null) {
 						lib = loadFrom(checkout, tried);
@@ -1102,6 +1119,31 @@ interface NativeLibrary extends Library {
 			if (abi != ABI_VERSION) {
 				throw new UnsatisfiedLinkError("the shimmer-logandstream library has ABI version " + abi
 						+ ", this binding needs " + ABI_VERSION);
+			}
+			return lib;
+		}
+
+		/**
+		 * The copy this jar carries, in JNA's folder for this platform: unpacked by JNA when it is in a
+		 * jar (a temporary file in JNA's own folder) and loaded by its path. An unpacked copy is marked
+		 * as JNA marks its own (a file of its name and ".x"), so that JNA's start-up removes it on a
+		 * later run; Windows does not let a library in use be deleted.
+		 */
+		private static NativeLibrary loadBundled(List<String> tried) {
+			File file;
+			try {
+				file = Native.extractFromResourcePath(LIBRARY, NativeLibrary.class.getClassLoader());
+			} catch (java.io.IOException e) {
+				tried.add("this jar's " + com.sun.jna.Platform.RESOURCE_PREFIX + " folder (" + e.getMessage() + ")");
+				return null;
+			}
+			NativeLibrary lib = loadFrom(file.getAbsoluteFile(), tried);
+			if (file.getName().startsWith("jna") && !file.delete()) {
+				try {
+					new File(file.getPath() + ".x").createNewFile();
+				} catch (java.io.IOException e) {
+					// Left for the system's own clean-up of its temporary folder.
+				}
 			}
 			return lib;
 		}
@@ -1126,14 +1168,15 @@ interface NativeLibrary extends Library {
 
 		/**
 		 * The release build of the checkout these classes were compiled in (an IDE's output folder,
-		 * e.g. bindings/java/bin/main), found by walking up from it; null for a jar or if none.
+		 * e.g. bindings/java/bin/main), found by walking up from it to the folder holding the core's
+		 * Cargo.toml; null for a jar or if none.
 		 */
 		private static File checkoutBuild() {
 			try {
 				File dir = new File(NativeLibrary.class.getProtectionDomain().getCodeSource().getLocation().toURI());
 				for (int up = 0; dir != null && dir.isDirectory() && up < 8; up++, dir = dir.getParentFile()) {
 					File candidate = new File(dir, "target" + File.separator + "release" + File.separator + fileName());
-					if (candidate.isFile()) {
+					if (candidate.isFile() && new File(dir, "Cargo.toml").isFile()) {
 						return candidate;
 					}
 				}

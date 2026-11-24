@@ -82,7 +82,9 @@ pub struct SdEntry {
     /// Its name in a listing; its path for a file's details.
     pub name: String,
     pub directory: bool,
-    /// The name was longer than 64 characters and was cut: it cannot be opened by it.
+    /// It cannot be opened by its name: the name was longer than 64 characters and was cut, or it
+    /// is not a name a host's file can have (`name_problem`), which no FAT card holds and only a
+    /// device that is not what it says would send.
     pub name_truncated: bool,
     pub size: u64,
     /// When it was last written, as the card's FAT date and time give it, in milliseconds since
@@ -191,6 +193,49 @@ pub fn path_problem(path: &str) -> Option<String> {
         return Some("the path is not printable ASCII, which the device takes".into());
     }
     None
+}
+
+/// Why `name`, one entry's name on the card, is not a name a file or folder on the host can have,
+/// so that a host could be made to write outside the folder it chose: empty; `.` or `..`, or any
+/// other name ending in a dot or a space, which Windows drops; a `/`, a `\`, a `:`, a `*`, a `?`,
+/// a `"`, a `<`, a `>`, a `|` or a control character; or a name Windows keeps for a device (`CON`,
+/// `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, with any extension). A FAT card holds
+/// none of these (its long names exclude the same characters and drop a trailing dot or space), so
+/// only a device that is not what it says sends one. None for a name a host can use.
+pub fn name_problem(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return Some("an empty name".into());
+    }
+    if name == "." || name == ".." {
+        return Some(format!("`{}` would leave the folder it is in", name));
+    }
+    if name.ends_with(['.', ' ']) {
+        return Some(format!("`{}` ends in a dot or a space, which a host drops", name));
+    }
+    if let Some(c) = name.chars().find(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return Some(format!("`{}` holds {:?}, which a host's file name cannot", name, c));
+    }
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if device {
+        return Some(format!("`{}` is a name Windows keeps for a device", name));
+    }
+    None
+}
+
+/// Why `path`, a path on the card, cannot be a path under the folder a host chose for its files:
+/// a leading `/` aside, one of its `/`-separated names has a `name_problem` (so an empty one, as in
+/// `a//b`, and `..` and `\` too). None for a path that stays in the folder.
+pub fn local_path_problem(path: &str) -> Option<String> {
+    let rest = path.strip_prefix('/').unwrap_or(path);
+    rest.split('/')
+        .find_map(name_problem)
+        .map(|why| format!("not a path on the host: {}", why))
 }
 
 fn with_path(mut command: Vec<u8>, path: &str) -> Vec<u8> {
@@ -381,10 +426,15 @@ pub fn one_shot_result(command: &[u8], payload: &[u8]) -> SdResult {
                 let attr = payload[at];
                 let name_len = usize::from(payload[at + 9]);
                 let name_end = (at + 10 + name_len).min(end);
+                let name = String::from_utf8_lossy(&payload[at + 10..name_end]).into_owned();
+                // A name no host file can have is kept, so that the listing pages as the card
+                // does, but flagged as one that cannot be opened by it: nothing is downloaded or
+                // walked into through it.
+                let hostile = name_problem(&name).is_some();
                 r.entries.push(SdEntry {
-                    name: String::from_utf8_lossy(&payload[at + 10..name_end]).into_owned(),
+                    name,
                     directory: attr & 0x01 != 0,
-                    name_truncated: attr & 0x02 != 0,
+                    name_truncated: attr & 0x02 != 0 || hostile,
                     size: u64::from(u32_at(payload, at + 1)),
                     modified_ms: fat_time_ms(u16_at(payload, at + 5), u16_at(payload, at + 7)),
                 });
@@ -529,9 +579,14 @@ pub fn data_path_for_companion(path: &str, kinds: &[CompanionKind]) -> Option<St
 /// `<import stamp>/<MAC>/<the card's path>`, the MAC as twelve lower-case hex digits, never the
 /// device's name, which is editable and not unique. Without a MAC, the session folder's device name
 /// (the last segment of the path that is `<name>-<NNN>`, so a session folder's path or a file's in
-/// it), else `Unknown_Shimmer`. The import stamp is the host's local time, as
-/// `yyyy-MM-dd_HH.mm.ss`; a leading `/` on the card's path is dropped.
-pub fn backup_path(card_path: &str, mac: Option<&str>, import_stamp: &str) -> String {
+/// it, a name with no `name_problem`), else `Unknown_Shimmer`. The import stamp is the host's
+/// local time, as `yyyy-MM-dd_HH.mm.ss`; a leading `/` on the card's path is dropped. None for a
+/// card path with a `local_path_problem`, which would leave the host's folder: a host writes no
+/// file for it.
+pub fn backup_path(card_path: &str, mac: Option<&str>, import_stamp: &str) -> Option<String> {
+    if local_path_problem(card_path).is_some() {
+        return None;
+    }
     let card = card_path.trim_start_matches('/');
     let hex: String = mac
         .unwrap_or("")
@@ -545,12 +600,14 @@ pub fn backup_path(card_path: &str, mac: Option<&str>, import_stamp: &str) -> St
             .rev()
             .find_map(|s| {
                 let (name, number) = s.rsplit_once('-')?;
-                (!name.is_empty() && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-                    .then(|| name.to_string())
+                (name_problem(name).is_none()
+                    && !number.is_empty()
+                    && number.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| name.to_string())
             })
             .unwrap_or_else(|| "Unknown_Shimmer".into())
     };
-    format!("{}/{}/{}", import_stamp, device, card)
+    Some(format!("{}/{}/{}", import_stamp, device, card))
 }
 
 /// What a download did with the bytes it was given.
@@ -770,8 +827,19 @@ impl SdDownload {
 
     /// Takes what it can from `rx`; what it did. Once it returns a `Finished`, it is over.
     pub fn receive(&mut self, rx: &mut Vec<u8>, now: u64) -> Vec<Step> {
+        // Read from `at`, and what was read taken off once at the end: dropping a byte at a time
+        // from the front would move the rest each time.
+        let mut at = 0;
+        let steps = self.receive_from(rx, &mut at, now);
+        rx.drain(..at);
+        steps
+    }
+
+    /// `receive`, reading `buf` from `at` on and moving `at` past what it took.
+    fn receive_from(&mut self, buf: &[u8], at: &mut usize, now: u64) -> Vec<Step> {
         let mut steps = Vec::new();
         loop {
+            let rx = &buf[*at..];
             if rx.is_empty() {
                 break;
             }
@@ -781,7 +849,7 @@ impl SdDownload {
                     if rx.len() < 1 + self.crc_bytes {
                         break;
                     }
-                    rx.drain(..1 + self.crc_bytes);
+                    *at += 1 + self.crc_bytes;
                     self.last_activity = now;
                 }
                 INSTREAM_CMD_RESPONSE => {
@@ -793,7 +861,7 @@ impl SdDownload {
                             }
                             let len = usize::from(u16_at(rx, 5));
                             if len == 0 || len > BLOCK_BYTES_MAX {
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 continue;
                             }
                             if rx.len() < DATA_HEADER + len + 2 {
@@ -804,7 +872,7 @@ impl SdDownload {
                                 // Its length cannot be trusted either: resynchronise.
                                 let session = rx[2];
                                 let current = self.is_current(session);
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 if current {
                                     // The window's other frames are on their way: its session,
                                     // as the frame gives it, is an old one now.
@@ -817,7 +885,7 @@ impl SdDownload {
                             }
                             let (session, seq) = (rx[2], u16_at(rx, 3));
                             let payload = rx[DATA_HEADER..end].to_vec();
-                            rx.drain(..end + 2);
+                            *at += end + 2;
                             if !self.adopt(session) {
                                 continue;
                             }
@@ -845,7 +913,7 @@ impl SdDownload {
                             if crc(&rx[..8]) != [rx[8], rx[9]] {
                                 let session = rx[2];
                                 let current = self.is_current(session);
-                                self.drop(rx, 1);
+                                self.drop(at, 1);
                                 if current {
                                     self.remember(session);
                                     if self.reread("a status frame failed its CRC", now, &mut steps)
@@ -856,7 +924,7 @@ impl SdDownload {
                                 continue;
                             }
                             let (session, status, next) = (rx[2], rx[3], u64::from(u32_at(rx, 4)));
-                            rx.drain(..STATUS_FRAME);
+                            *at += STATUS_FRAME;
                             if status == XFER_SUPERSEDED {
                                 // Always an earlier window's: one asked for again replaced it.
                                 if self.session != Some(session) {
@@ -877,10 +945,11 @@ impl SdDownload {
                             match event_channel::frame_length(rx) {
                                 FrameLength::NeedMore => break,
                                 FrameLength::Frame(length) => {
-                                    let frame: Vec<u8> = rx.drain(..length).collect();
+                                    let frame = rx[..length].to_vec();
+                                    *at += length;
                                     steps.extend(event_channel::parse_frame(&frame).map(Step::EventRecord));
                                 }
-                                FrameLength::NotAFrame => self.drop(rx, 1),
+                                FrameLength::NotAFrame => self.drop(at, 1),
                             }
                         }
                         STATUS_RESPONSE => {
@@ -890,12 +959,12 @@ impl SdDownload {
                                 break;
                             }
                             steps.push(Step::Status(rx[2..2 + self.status_bytes].to_vec()));
-                            rx.drain(..n);
+                            *at += n;
                         }
-                        _ => self.drop(rx, 1),
+                        _ => self.drop(at, 1),
                     }
                 }
-                _ => self.drop(rx, 1),
+                _ => self.drop(at, 1),
             }
         }
         if self.dropped > 0 {
@@ -908,8 +977,8 @@ impl SdDownload {
         steps
     }
 
-    fn drop(&mut self, rx: &mut Vec<u8>, n: usize) {
-        rx.drain(..n);
+    fn drop(&mut self, at: &mut usize, n: usize) {
+        *at += n;
         self.dropped += n;
     }
 
@@ -1016,14 +1085,55 @@ mod tests {
     fn a_backup_path_is_named_for_the_mac() {
         let card = "data/DefaultTrial_1790000000/Shimmer_2F31-000/000";
         assert_eq!(
-            backup_path(card, Some("E747AA7D2F31"), "2026-11-03_14.25.01"),
-            "2026-11-03_14.25.01/e747aa7d2f31/data/DefaultTrial_1790000000/Shimmer_2F31-000/000"
+            backup_path(card, Some("E747AA7D2F31"), "2026-11-03_14.25.01").as_deref(),
+            Some("2026-11-03_14.25.01/e747aa7d2f31/data/DefaultTrial_1790000000/Shimmer_2F31-000/000")
         );
         assert_eq!(
-            backup_path(&format!("/{}", card), None, "s"),
-            "s/Shimmer_2F31/data/DefaultTrial_1790000000/Shimmer_2F31-000/000"
+            backup_path(&format!("/{}", card), None, "s").as_deref(),
+            Some("s/Shimmer_2F31/data/DefaultTrial_1790000000/Shimmer_2F31-000/000")
         );
-        assert_eq!(backup_path("data/x/000", Some("E747"), "s"), "s/Unknown_Shimmer/data/x/000");
+        assert_eq!(
+            backup_path("data/x/000", Some("E747"), "s").as_deref(),
+            Some("s/Unknown_Shimmer/data/x/000")
+        );
+    }
+
+    /// A card path that would leave the host's folder has no backup path, and a session folder's
+    /// device name is used only where it is a name a host can have.
+    #[test]
+    fn a_backup_path_never_leaves_the_hosts_folder() {
+        for card in ["data/../../x", "../x", r"data/..\..\x", "C:/x", "data//x", "data/x/", ""] {
+            assert_eq!(backup_path(card, Some("E747AA7D2F31"), "s"), None, "{:?}", card);
+        }
+        // `..-001` is a name a host can have; the device's folder it would give, `..`, is not.
+        assert_eq!(
+            backup_path("data/T/..-001/000", None, "s").as_deref(),
+            Some("s/Unknown_Shimmer/data/T/..-001/000")
+        );
+        assert_eq!(
+            backup_path("data/T/x -001/000", Some("E747"), "s").as_deref(),
+            Some("s/Unknown_Shimmer/data/T/x -001/000"),
+            "`x ` is not a name a host keeps, so the device's folder is Unknown_Shimmer"
+        );
+    }
+
+    #[test]
+    fn a_name_a_host_cannot_have_is_named() {
+        for name in ["000", "Shimmer_2F31-000", "000.WAV", "sdlog.cfg", "a b", ".hidden", "CONSOLE", "COMX"] {
+            assert_eq!(name_problem(name), None, "{:?}", name);
+        }
+        for name in [
+            "", ".", "..", "x.", "x ", "a/b", r"a\b", "C:x", "a*", "a?", "a\"b", "a<", "a>", "a|",
+            "a\0b", "a\u{7f}", "con", "CON.txt", "Nul", "aux.log", "COM1", "lpt9.x", "PRN",
+        ] {
+            assert!(name_problem(name).is_some(), "{:?}", name);
+        }
+        assert_eq!(local_path_problem("/data/T/S-000/000"), None);
+        assert_eq!(local_path_problem("data"), None);
+        assert_eq!(
+            local_path_problem("data/../x").as_deref(),
+            Some("not a path on the host: `..` would leave the folder it is in")
+        );
     }
 
     #[test]

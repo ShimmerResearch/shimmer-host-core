@@ -955,37 +955,41 @@ impl DockProtocol {
             return out;
         }
         self.rx.extend_from_slice(data);
-        while !self.rx.is_empty() && self.state != State::Failed {
+        // Read from `at`, and what was read taken off once at the end: dropping a byte at a time
+        // from the front would move the rest each time.
+        let mut at = 0;
+        while at < self.rx.len() && self.state != State::Failed {
             if let Some(test) = self.factory_test.as_mut().filter(|t| t.is_running()) {
                 // Every byte is the report's, up to the end of its TEST END line.
-                match test.receive(&self.rx, now.monotonic_ms) {
-                    None => self.rx.clear(),
+                match test.receive(&self.rx[at..], now.monotonic_ms) {
+                    None => at = self.rx.len(),
                     Some(end) => {
-                        self.rx.drain(..end);
+                        at += end;
                         self.finish_factory_test(FactoryTestOutcome::Complete, now, &mut out);
                     }
                 }
                 continue;
             }
-            match front(&self.rx) {
+            match front(&self.rx[at..]) {
                 Front::Partial => break,
                 Front::Junk => {
-                    self.rx.remove(0);
+                    at += 1;
                     self.dropped += 1;
                 }
                 Front::Damaged => {
-                    self.rx.remove(0);
+                    at += 1;
                     self.dropped += 1;
                     self.damaged |= self.deadline.is_some();
                 }
                 Front::Frame(frame, size) => {
-                    self.rx.drain(..size);
+                    at += size;
                     if !self.take_reply(frame, now, &mut out) {
                         self.dropped += size;
                     }
                 }
             }
         }
+        self.rx.drain(..at.min(self.rx.len()));
         if self.damaged && self.deadline.is_some() {
             self.exchange_failed(DockOutcome::DamagedReply, now, &mut out);
         }
