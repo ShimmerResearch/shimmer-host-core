@@ -48,7 +48,8 @@ own.
   serial ports, its command port and the Shimmer's UART, whose selected slot is then a docked
   device. In the TypeScript app; the other apps' are to come.
 - **The recorded sensor:** a device that answers from the conformance traces, for trying the app
-  with nothing on the desk. Its answers are those of `events_and_audio_view` (the handshake of
+  with nothing on the desk: the library's (C ABI 25, `HOST.md`, the recorded sensor), which each app
+  keeps as one device across its connections. Its answers are those of `events_and_audio_view` (the handshake of
   `shimmer3r_session` with the firmware version set to v1.01.026, the first with the event markers
   and audio recording, and what the event markers and audio view does, below), then
   `if820_shimmer3r_v1_01_022` (the module's update, offered from v1.01.022), then
@@ -61,14 +62,16 @@ own.
   that recorded a write answering it, and a write made more than once answered as that trace
   answered it each time, in turn, the last answer again after that: a real Shimmer3R's side of a session (GSR+, recorded on LogAndStream v1.01.016 and answering as v1.01.026, 51.2 Hz), with
   about 12 s of stream after a start, cut to whole packets so that a Stop after it is acknowledged.
-  It answers what was recorded and nothing more: a sampling-rate write completes but reads back
-  51.2 Hz; the factory test's chips pass and everything fails, and the LED operating states are
-  answered with the LEDs' report; its clock reads the recorded time every time, so its drift is
-  -1,000,000 ppm; its red LED stays off; a configuration write completes, then reads back the
-  configuration recorded, as a calibration write does the calibrations recorded; logging starts and
-  stops, but its status never says it logs. Its module update channel answers as a healthy IF820:
-  any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
-  which drops the link.
+  It answers what was recorded, and keeps what a device keeps: a configuration or a calibration
+  written reads back as written, and so do the names; its clock runs from when the handshake set
+  it, so its drift is nought; its red LED turns on and off with the toggle, in its status; and the
+  link's checksum is what the app asked for. The inquiry and the stream stay as recorded, so a
+  sampling-rate write reads back in the configuration but the rate stays 51.2 Hz, and a sensor
+  turned on adds no channel. The factory test's chips pass and everything fails, and the LED
+  operating states are answered with the LEDs' report; logging starts and stops, but its status
+  never says it logs, since the recorded unit is docked. Its module update channel answers as a
+  healthy IF820: any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the
+  module restarts, which drops the link.
 - **Link options, where the platform has them,** shown as the platform names them: a short
   connection interval (Windows), the connection priority and the PHY (Android). Each app shows what
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
@@ -339,8 +342,8 @@ saying why.
 
 **The recorded sensor** answers this view from `names_view`, which holds what each app does with it,
 in this order: read; type `Acme`, `AcmeBLE`, `Acme`, `Acme Health Ltd.` and write; arm the reboot on
-disconnect; restore the stock names. The record is read three times, answered in turn: the stock
-names, the Acme names, the stock names.
+disconnect; restore the stock names. The record is read three times: the stock names, then each
+time what was written, the Acme names and the stock names.
 
 ## Event markers and audio recording
 
@@ -453,7 +456,8 @@ card or sheet, beside its version:
 - **The result:** taken (the module restarts, which ends the session: connect again to read its new
   version), cancelled, or not updated and why, with the bytes, CRC-32, write size and time taken.
 
-**The recorded sensor** takes any image as a healthy module would, and restarts after it.
+**The recorded sensor** takes any image as a healthy module would, and restarts after it, reporting
+the version the app says the image holds (`HOST.md`) once it has, where the app gives one.
 
 ## A docked device (USB)
 
@@ -489,9 +493,9 @@ update (only over BLE).
 over USB, in this order: connect; read the battery; read the clock, set it, read it back; read the
 Bluetooth module's version; write a configuration edited (pressure on, the gyro's range); read the
 names, write the Acme names and read them back, restore the stock names and read them back; run the
-chips suite; close the port. Like the recorded sensor over Bluetooth, it answers what was recorded:
-a frame recorded with another clock or configuration is answered as the recorded one of its
-command, length, component and property, so a configuration write completes and reads back the
+chips suite; close the port. Unlike the recorded sensor over Bluetooth, it keeps no state yet: a
+frame recorded with another clock or configuration is answered as the recorded one of its command,
+length, component and property, so a configuration write completes and reads back the
 configuration recorded, and its clock reads the recorded time every time.
 
 ## A multi-slot base
@@ -595,9 +599,8 @@ version on the clipboard, for a bug report.
 Each app has a check that drives every command against the recorded sensor and fails on any error:
 connect and handshake, read battery and status, start, record and check the CSV (its names, units
 and rows), stop, run the event markers and audio view as the recorded sensor holds it (the probes'
-answers, the three settings written, the markers on, the records listed, both statuses read, the
-markers off; before any other configuration write, since the recorded sensor answers every
-read-back after this one with these settings in), write
+answers, the three settings written and read back, the markers on, the records listed, both
+statuses read, the markers off), write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
 update the SD configuration file, read the names, type the Acme names (each previewed with the

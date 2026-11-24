@@ -9,6 +9,9 @@ import Testing
 
 @testable import CaptureKit
 
+/// CaptureKit's link over the package's recorded sensor, which has the same name.
+typealias RecordedSensor = CaptureKit.RecordedSensor
+
 /// This package: Tests/CaptureKitTests/CaptureKitTests.swift is three folders down.
 let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent()
@@ -53,8 +56,9 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         #expect(files.contains { $0.hasPrefix("shimmer-clock-drift-Shimmer3R__recorded_-") && $0.hasSuffix(".csv") })
     }
 
-    @Test func theRecordingReadsBackItsOwnRate() async throws {
-        // The recording answers what was recorded: a write completes and reads back 51.2 Hz.
+    @Test func theRecordingKeepsItsOwnRate() async throws {
+        // The configuration reads back as written, but the rate comes from the inquiry, which the
+        // recorded sensor answers as recorded: 51.2 Hz (bindings/HOST.md).
         let session = DeviceSession(target: .recorded)
         try await session.connect()
         session.setSamplingRate(256)
@@ -114,8 +118,10 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         #expect(streamed && received.count == 1 + 20 * 5, "the ACK and 20 whole packets")
         let before = received.count
         sensor.write(Data([0x20]))
-        let answered = await eventually(5) { received.count >= before + 2 }
-        #expect(answered && received.last2 == [0xFF, 0xF4], "the STOP's ACK, not the rest of a packet")
+        let answered = await eventually(5) { received.count >= before + 1 }
+        try await Task.sleep(nanoseconds: 100_000_000)  // time for anything more to come
+        // With no checksum asked for on this link, the STOP's ACK is a bare ACK.
+        #expect(answered && received.count == before + 1 && received.last2.last == 0xFF, "the STOP's ACK, not the rest of a packet")
         await sensor.close()
     }
 

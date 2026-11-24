@@ -53,6 +53,10 @@ drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives 
 A multi-slot dock (a Base6 or a Base15) is driven through its command port by
 ``SmartDockProtocol``; the slot it selects is then a ``DockProtocol``'s, on the base's other port.
 
+A Shimmer, a dock, a base or a Verisense with no hardware: ``RecordedSensor``, the library's
+recorded sensor, answers from the conformance traces it is given, and keeps what a device keeps
+across the links (``TraceSensor``) a host opens to it; its test hooks hold, fail, push and drop.
+
 A Verisense speaks its own protocol over BLE: ``VerisenseMessages`` builds its requests, joins the
 messages it sends from its notifications, and reads their payloads as named fields
 (``VerisensePayload``); ``VerisenseOperationalConfig`` edits its operational configuration. Its data
@@ -129,6 +133,7 @@ from .smart_dock import SmartDockProtocol
 from .factory_test_report import FactoryTestReport, FailedTest, TestResult
 from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
+from .recorded_sensor import HeldReplies, RecordedSensor, RecordedUpdateChannel, TraceSensor
 from .sd_data_file import SdDataFile, SdDataFileError
 from .sd_session import SdSession
 from .session import (
@@ -227,6 +232,7 @@ __all__ = [
     "FileRecords",
     "Format",
     "GattProfile",
+    "HeldReplies",
     "If820Update",
     "LogAndStreamProtocol",
     "LoggingResult",
@@ -237,6 +243,8 @@ __all__ = [
     "Names",
     "NamesResult",
     "Output",
+    "RecordedSensor",
+    "RecordedUpdateChannel",
     "SdCommand",
     "SdCompanionKind",
     "SdDataFile",
@@ -253,6 +261,7 @@ __all__ = [
     "SrBoard",
     "State",
     "TestResult",
+    "TraceSensor",
     "UpdateStep",
     "VerisenseAdvertisedName",
     "VerisenseCalibration",

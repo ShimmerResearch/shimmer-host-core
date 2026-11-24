@@ -76,7 +76,7 @@ async function connected() {
   const log: string[] = [];
   const d = new Device(
     lib,
-    { id: "recorded", name: "Shimmer3R (recorded)", transport: "Recorded", makeLink: () => recordedSensor(traces) },
+    { id: "recorded", name: "Shimmer3R (recorded)", transport: "Recorded", makeLink: () => recordedSensor(lib, traces) },
     { onChange: () => undefined, onLog: (e: { text: string }) => log.push(e.text), folder: () => FOLDER },
   );
   await d.connect();

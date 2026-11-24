@@ -33,6 +33,7 @@ pub mod model;
 pub mod names;
 pub mod protocol;
 pub mod reconnect;
+pub mod recorded;
 pub mod sd_data_file;
 pub mod sd_session;
 pub mod sd_transfer;

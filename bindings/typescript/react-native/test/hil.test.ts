@@ -257,7 +257,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
   const lines: string[] = [];
   const hil = new Hil(parseHilLink("logandstream://hil?unit=Shimmer3R&items=smoke.quick,classic.idle_start&settle=0"), {
     lib,
-    link: () => new TraceSensor(traces),
+    link: () => new TraceSensor(lib, traces),
     log: (line) => lines.push(line),
     os: "Node",
   });
@@ -276,7 +276,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
 
   const none = new Hil(parseHilLink("logandstream://hil?unit=Shimmer3R&items=stream.rest"), {
     lib,
-    link: () => new TraceSensor(traces),
+    link: () => new TraceSensor(lib, traces),
     log: () => undefined,
     os: "Node",
   }).notCovered("not found over BLE");

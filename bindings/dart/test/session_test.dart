@@ -1,8 +1,9 @@
-// ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
-// session: the handshake, a stream, a stop, the battery and status, the device's clock, logging,
-// the factory test, the SD card, a dropped link, a link that does not open, and bytes a byte at a
-// time; the event markers and audio recording (C ABI 22); and the Bluetooth module's update over
-// the recorded sensor's update channel. As the TypeScript binding's session tests check it.
+// ShimmerSession, the host over a link, against TraceSensor (the core's recorded sensor, C ABI 25)
+// answering from the recorded Shimmer3R session: the handshake, a stream, a stop, the battery and
+// status, the device's clock, logging, the factory test, the SD card, a dropped link, a link that
+// does not open, and bytes a byte at a time; the event markers and audio recording (C ABI 22); and
+// the Bluetooth module's update over the recorded sensor's update channel. As the TypeScript
+// binding's session tests check it.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -94,10 +95,13 @@ void main() {
     final s = ShimmerSession(link);
     try {
       await s.start();
-      // As recorded: the device's clock read as 2026-10-02 12:00:00 UTC.
-      expect(await s.readRealTimeClock(), DateTime.utc(2026, 10, 2, 12).millisecondsSinceEpoch);
+      // The handshake set the device's clock from this host's, and it has run since: it reads this
+      // host's time, not the time the recording read.
+      final read = await s.readRealTimeClock();
+      expect((read - wallMs()).abs(), lessThan(2000), reason: 'read $read, this host ${wallMs()}');
       await s.setRealTimeClock();
       expect(link.writes.last[0], 0x8f, reason: 'SET_RWC');
+      expect(((await s.readRealTimeClock()) - wallMs()).abs(), lessThan(2000));
       await sleep(50);
       expect(s.state, State.ready);
     } finally {
@@ -138,7 +142,8 @@ void main() {
     expect(received.length, 1 + 20 * 5, reason: 'the ACK and 20 whole packets');
     await link.write(Uint8List.fromList([0x20]));
     await sleep(40);
-    expect(received.sublist(received.length - 2), [0xff, 0xf4], reason: "the STOP's ACK, not the rest of a packet");
+    // The STOP's ACK, not the rest of a packet; with no checksum asked for on this link, a bare ACK.
+    expect(received.sublist(1 + 20 * 5), [0xff], reason: "the STOP's ACK, not the rest of a packet");
     await link.close();
   });
 

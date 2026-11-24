@@ -434,7 +434,7 @@ test("the scan finds a Shimmer3 by its stock BLE name, a renamed Shimmer3R by it
 class TestLink extends TraceSensor {
   readonly fake: FakePlxShimmer;
   constructor(fake: FakePlxShimmer) {
-    super([recorded]);
+    super(lib, [recorded]);
     this.fake = fake;
     fake.onDisconnected(() => this.drop("the device disconnected"));
   }

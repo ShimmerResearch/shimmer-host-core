@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from shimmer_logandstream import TraceSensor
 from shimmer_logandstream import ble as shimmer_ble
 
 BLE = "BLE"
@@ -253,6 +254,8 @@ class UsbSerialLink(SerialLink):
 # --- The recorded sensor -----------------------------------------------------------------------
 
 RECORDED = "Recorded"
+# The conformance traces it answers from, in this repository.
+TRACES = Path(__file__).resolve().parents[4] / "conformance" / "traces"
 # The recorded sensor's answers (bindings/CAPTURE.md): the first trace that recorded a write answers it.
 # The factory test's are one suite each; the LED operating states are answered by the first, the LEDs'.
 # The SD card view's come from sd_card_browsed: a card down to a session of two logged files; and,
@@ -274,48 +277,39 @@ RECORDED_USB_TRACES = ("dock_capture_view",)
 RECORDED_USB_TARGET = Target("Shimmer3R (recorded, USB)", RECORDED_USB, "conformance traces", "no hardware")
 
 
-def recorded_link_class():
-    """The tests' TraceLink (tests/trace_link.py), which answers from the conformance traces: one
-    copy of the replay for the tests and the app, both of which run from this repository."""
-    tests = str(Path(__file__).resolve().parents[2] / "tests")
-    if tests not in sys.path:
-        sys.path.insert(0, tests)
-    from trace_link import TraceLink
+class RecordedLink(TraceSensor):
+    """A real Shimmer3R's side of a session, answered from the traces by the library's recorded
+    sensor (the package's TraceSensor, bindings/HOST.md), for trying the app with nothing on the
+    desk. It answers what was recorded, and keeps what a device keeps: a configuration or a
+    calibration written reads back as written; its clock runs from when the handshake set it, so its
+    drift is nought; its red LED turns on and off with the toggle, in its status; and the link's
+    checksum is what the app asked for. The inquiry and the stream stay as recorded: a sampling-rate
+    write reads back in the configuration but the rate stays 51.2 Hz, a sensor turned on adds no
+    channel, a stream runs for the 12 s or so that were recorded, and its status never says it logs.
+    Its SD card answers what every app does with it: read, down to
+    data/DefaultTrial_1790927000/Shimmer_2F31-000, its two files downloaded (the session's two event
+    files listed and left on the card, and its audio folder not found), then deleted with their
+    folders; then, with Consensys' backup layout off, data/Trial_00/Shimmer_2F31-000's two files
+    downloaded, each followed by its event file, WAV and fingerprint file, and the eight deleted with
+    their session's folders under data/, events/ and audio/ and their trial's under data/. Its root
+    lists no events/ or audio/, as sd_card_browsed recorded it. Its event markers and audio view
+    answers as events_and_audio_view recorded it: both probes yes; the inputs' state, a press and a
+    release once the markers are on; both statuses; and the configuration read back after its first
+    configuration write with that view's settings in (Button Mode recording every press, Record TTL
+    Input on, Audio Recording the fingerprint)."""
 
-    class RecordedLink(TraceLink):
-        """A real Shimmer3R's side of a session, answered from the traces, for trying the app with
-        nothing on the desk. It answers what was recorded, nothing more: a sampling-rate write
-        completes but reads back 51.2 Hz, a configuration write reads back the configuration
-        recorded and a calibration write the calibrations recorded, a stream runs for the 12 s or
-        so that were recorded, its clock reads the recorded time every time, its red LED stays off
-        and its status never says it logs. Its SD card answers what every app does with it: read,
-        down to data/DefaultTrial_1790927000/Shimmer_2F31-000, its two files downloaded (the
-        session's two event files listed and left on the card, and its audio folder not found), then
-        deleted with their folders; then, with Consensys' backup layout off,
-        data/Trial_00/Shimmer_2F31-000's two files downloaded, each followed by its event file, WAV
-        and fingerprint file, and the eight deleted with their session's folders under data/,
-        events/ and audio/ and their trial's under data/. Its root lists no events/ or audio/, as
-        sd_card_browsed recorded it. Its event markers and audio view answers as events_and_audio_view
-        recorded it: both probes yes; the inputs' state, a press and a release once the markers are
-        on; both statuses; and every configuration read back after its first configuration write
-        with that view's settings in (Button Mode recording every press, Record TTL Input on, Audio
-        Recording the fingerprint), whatever was written."""
-
-        transport = RECORDED
-        description = RECORDED
-
-        def __init__(self, target: Target, log: Callable[[str], None]):
-            usb = target.transport == RECORDED_USB
-            super().__init__(*(RECORDED_USB_TRACES if usb else RECORDED_TRACES))
-            self.transport = self.description = target.transport
-
-    return RecordedLink
+    def __init__(self, target: Target, log: Callable[[str], None]):
+        usb = target.transport == RECORDED_USB
+        names = RECORDED_USB_TRACES if usb else RECORDED_TRACES
+        super().__init__([(TRACES / f"{name}.trace").read_text(encoding="utf-8") for name in names],
+                         name=target.name)
+        self.transport = self.description = target.transport
 
 
 def make_link(target: Target, log: Callable[[str], None]):
     """The link for a target, not yet open."""
     if target.transport in (RECORDED, RECORDED_USB):
-        return recorded_link_class()(target, log)
+        return RecordedLink(target, log)
     if target.transport == USB:
         return UsbSerialLink(target, log)
     return BleLink(target, log) if target.transport == BLE else SerialLink(target, log)

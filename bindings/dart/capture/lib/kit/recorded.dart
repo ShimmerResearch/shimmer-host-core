@@ -1,6 +1,8 @@
 // The recorded sensor (bindings/CAPTURE.md): a device that answers from the conformance traces, for
-// trying the app with nothing on the desk. Its traces are copies in assets/traces, which a test
-// keeps equal to conformance/traces.
+// trying the app with nothing on the desk. It is the core's (C ABI 25, the binding's TraceSensor):
+// a new one at each connection, which keeps what the app writes to it for that connection, as a
+// device does. Its traces are copies in assets/traces, which a test keeps equal to
+// conformance/traces.
 
 import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 

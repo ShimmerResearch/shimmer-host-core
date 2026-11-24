@@ -49,7 +49,7 @@ function fakePort(device: TraceSensor) {
 }
 
 async function recordedUsb() {
-  return new TraceSensor([await trace("dock_capture_view")], { name: "Shimmer3R (recorded, USB)" });
+  return new TraceSensor(lib, [await trace("dock_capture_view")], { name: "Shimmer3R (recorded, USB)" });
 }
 
 test("the USB link opens the port at 115200 8N1 with no flow control, DTR and RTS asserted", async () => {

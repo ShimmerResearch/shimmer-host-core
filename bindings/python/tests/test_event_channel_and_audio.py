@@ -81,7 +81,7 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_LOGANDSTREAM_ABI_VERSION"] == _native.ABI_VERSION == 24
+    assert defined["SHIMMER_LOGANDSTREAM_ABI_VERSION"] == _native.ABI_VERSION == 25
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
         assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34
