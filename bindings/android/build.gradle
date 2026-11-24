@@ -53,7 +53,7 @@ android {
 
 dependencies {
     // JNA's Android build, with its own native dispatch library for each ABI. Apache-2.0.
-    api 'net.java.dev.jna:jna:5.17.0@aar'
+    api 'net.java.dev.jna:jna:5.19.1@aar'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'junit:junit:4.13.2'
