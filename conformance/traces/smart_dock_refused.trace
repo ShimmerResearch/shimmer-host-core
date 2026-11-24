@@ -15,18 +15,102 @@ call	readoccupancy	1000	1790960000000
 write	53445124
 deadline	2000
 call	receive	1000	1790960000000	450d0a
-event	baseresult	0000000000000000 3ff0000000000000	occupancy read: SDQ$: refused (E)
-deadline	none
-call	selectslot	1000	1790960000000	2	0
-write	5344502c303224
-deadline	11000
-call	receive	1000	1790960000000	450d0a
-event	baseresult	4000000000000000 3ff0000000000000	slot select: SDP,02$: refused (E)
-deadline	none
-call	readoccupancy	1000	1790960000000
+event	discarded	SDQ$: refused (E), try 1 of 8; sent again in 2000 ms
+deadline	3000
+call	tick	3000	1790960002000
 write	53445124
-deadline	2000
-call	receive	1000	1790960000000	512c3131303130300d0a
+deadline	4000
+call	receive	3000	1790960002000	450d0a
+event	discarded	SDQ$: refused (E), try 2 of 8; sent again in 2000 ms
+deadline	5000
+call	tick	5000	1790960004000
+write	53445124
+deadline	6000
+call	receive	5000	1790960004000	450d0a
+event	discarded	SDQ$: refused (E), try 3 of 8; sent again in 2000 ms
+deadline	7000
+call	tick	7000	1790960006000
+write	53445124
+deadline	8000
+call	receive	7000	1790960006000	450d0a
+event	discarded	SDQ$: refused (E), try 4 of 8; sent again in 2000 ms
+deadline	9000
+call	tick	9000	1790960008000
+write	53445124
+deadline	10000
+call	receive	9000	1790960008000	450d0a
+event	discarded	SDQ$: refused (E), try 5 of 8; sent again in 2000 ms
+deadline	11000
+call	tick	11000	1790960010000
+write	53445124
+deadline	12000
+call	receive	11000	1790960010000	450d0a
+event	discarded	SDQ$: refused (E), try 6 of 8; sent again in 2000 ms
+deadline	13000
+call	tick	13000	1790960012000
+write	53445124
+deadline	14000
+call	receive	13000	1790960012000	450d0a
+event	discarded	SDQ$: refused (E), try 7 of 8; sent again in 2000 ms
+deadline	15000
+call	tick	15000	1790960014000
+write	53445124
+deadline	16000
+call	receive	15000	1790960014000	450d0a
+event	baseresult	0000000000000000 3ff0000000000000	occupancy read: SDQ$: refused (E), try 8 of 8
+deadline	none
+call	selectslot	15000	1790960014000	2	0
+write	5344502c303224
+deadline	25000
+call	receive	15000	1790960014000	450d0a
+event	discarded	SDP,02$: refused (E), try 1 of 8; sent again in 2000 ms
+deadline	17000
+call	tick	17000	1790960016000
+write	5344502c303224
+deadline	27000
+call	receive	17000	1790960016000	450d0a
+event	discarded	SDP,02$: refused (E), try 2 of 8; sent again in 2000 ms
+deadline	19000
+call	tick	19000	1790960018000
+write	5344502c303224
+deadline	29000
+call	receive	19000	1790960018000	450d0a
+event	discarded	SDP,02$: refused (E), try 3 of 8; sent again in 2000 ms
+deadline	21000
+call	tick	21000	1790960020000
+write	5344502c303224
+deadline	31000
+call	receive	21000	1790960020000	450d0a
+event	discarded	SDP,02$: refused (E), try 4 of 8; sent again in 2000 ms
+deadline	23000
+call	tick	23000	1790960022000
+write	5344502c303224
+deadline	33000
+call	receive	23000	1790960022000	450d0a
+event	discarded	SDP,02$: refused (E), try 5 of 8; sent again in 2000 ms
+deadline	25000
+call	tick	25000	1790960024000
+write	5344502c303224
+deadline	35000
+call	receive	25000	1790960024000	450d0a
+event	discarded	SDP,02$: refused (E), try 6 of 8; sent again in 2000 ms
+deadline	27000
+call	tick	27000	1790960026000
+write	5344502c303224
+deadline	37000
+call	receive	27000	1790960026000	450d0a
+event	discarded	SDP,02$: refused (E), try 7 of 8; sent again in 2000 ms
+deadline	29000
+call	tick	29000	1790960028000
+write	5344502c303224
+deadline	39000
+call	receive	29000	1790960028000	450d0a
+event	baseresult	4000000000000000 3ff0000000000000	slot select: SDP,02$: refused (E), try 8 of 8
+deadline	none
+call	readoccupancy	29000	1790960028000
+write	53445124
+deadline	30000
+call	receive	29000	1790960028000	512c3131303130300d0a
 event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
 event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
 deadline	none

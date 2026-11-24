@@ -4,9 +4,51 @@ write	53445624
 event	state	CONNECTING
 deadline	2000
 call	receive	1000	1790960000000	450d0a
-event	error	connect: SDV$: refused (E)
+event	discarded	SDV$: refused (E), try 1 of 8; sent again in 2000 ms
+deadline	3000
+call	tick	3000	1790960002000
+write	53445624
+deadline	4000
+call	receive	3000	1790960002000	450d0a
+event	discarded	SDV$: refused (E), try 2 of 8; sent again in 2000 ms
+deadline	5000
+call	tick	5000	1790960004000
+write	53445624
+deadline	6000
+call	receive	5000	1790960004000	450d0a
+event	discarded	SDV$: refused (E), try 3 of 8; sent again in 2000 ms
+deadline	7000
+call	tick	7000	1790960006000
+write	53445624
+deadline	8000
+call	receive	7000	1790960006000	450d0a
+event	discarded	SDV$: refused (E), try 4 of 8; sent again in 2000 ms
+deadline	9000
+call	tick	9000	1790960008000
+write	53445624
+deadline	10000
+call	receive	9000	1790960008000	450d0a
+event	discarded	SDV$: refused (E), try 5 of 8; sent again in 2000 ms
+deadline	11000
+call	tick	11000	1790960010000
+write	53445624
+deadline	12000
+call	receive	11000	1790960010000	450d0a
+event	discarded	SDV$: refused (E), try 6 of 8; sent again in 2000 ms
+deadline	13000
+call	tick	13000	1790960012000
+write	53445624
+deadline	14000
+call	receive	13000	1790960012000	450d0a
+event	discarded	SDV$: refused (E), try 7 of 8; sent again in 2000 ms
+deadline	15000
+call	tick	15000	1790960014000
+write	53445624
+deadline	16000
+call	receive	15000	1790960014000	450d0a
+event	error	connect: SDV$: refused (E), try 8 of 8
 event	state	FAILED
 deadline	none
-call	base	1000	1790960000000
+call	base	15000	1790960014000
 base	none	0
 deadline	none

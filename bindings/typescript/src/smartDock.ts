@@ -63,7 +63,8 @@ export class SmartDockProtocol {
     return this.call((b, m, w) => this.core.smartDockReceive(b, data, m, w), t);
   }
 
-  /** Call when `nextDeadline` is due: a command unanswered, or a slot settled. */
+  /** Call when `nextDeadline` is due: a command unanswered, a command to send again, or a slot
+   * settled. */
   tick(...t: Times): Output {
     return this.call((b, m, w) => this.core.smartDockTick(b, m, w), t);
   }

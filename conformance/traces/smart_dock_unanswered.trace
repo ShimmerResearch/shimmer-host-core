@@ -15,28 +15,112 @@ call	readoccupancy	1000	1790960000000
 write	53445124
 deadline	2000
 call	tick	2000	1790960001000
-event	baseresult	0000000000000000 4000000000000000	occupancy read: no answer to SDQ$ within 1000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 1 of 8; sent again in 2000 ms
+deadline	4000
+call	tick	4000	1790960003000
+write	53445124
+deadline	5000
+call	tick	5000	1790960004000
+event	discarded	no answer to SDQ$ within 1000 ms, try 2 of 8; sent again in 2000 ms
+deadline	7000
+call	tick	7000	1790960006000
+write	53445124
+deadline	8000
+call	tick	8000	1790960007000
+event	discarded	no answer to SDQ$ within 1000 ms, try 3 of 8; sent again in 2000 ms
+deadline	10000
+call	tick	10000	1790960009000
+write	53445124
+deadline	11000
+call	tick	11000	1790960010000
+event	discarded	no answer to SDQ$ within 1000 ms, try 4 of 8; sent again in 2000 ms
+deadline	13000
+call	tick	13000	1790960012000
+write	53445124
+deadline	14000
+call	tick	14000	1790960013000
+event	discarded	no answer to SDQ$ within 1000 ms, try 5 of 8; sent again in 2000 ms
+deadline	16000
+call	tick	16000	1790960015000
+write	53445124
+deadline	17000
+call	tick	17000	1790960016000
+event	discarded	no answer to SDQ$ within 1000 ms, try 6 of 8; sent again in 2000 ms
+deadline	19000
+call	tick	19000	1790960018000
+write	53445124
+deadline	20000
+call	tick	20000	1790960019000
+event	discarded	no answer to SDQ$ within 1000 ms, try 7 of 8; sent again in 2000 ms
+deadline	22000
+call	tick	22000	1790960021000
+write	53445124
+deadline	23000
+call	tick	23000	1790960022000
+event	baseresult	0000000000000000 4000000000000000	occupancy read: no answer to SDQ$ within 1000 ms, try 8 of 8
 deadline	none
-call	readactiveslot	2000	1790960001000
+call	readactiveslot	23000	1790960022000
 write	53445024
-deadline	3000
-call	receive	2005	1790960001005	512c3131303130300d0a
+deadline	24000
+call	receive	23005	1790960022005	512c3131303130300d0a
 event	discarded	"Q,110100" dropped
-deadline	3000
-call	receive	2005	1790960001005	430d0a
+deadline	24000
+call	receive	23005	1790960022005	430d0a
 event	activeslot	0000000000000000 bff0000000000000
 event	baseresult	3ff0000000000000 0000000000000000	no slot routed
 deadline	none
-call	selectslot	2005	1790960001005	2	1
+call	selectslot	23005	1790960022005	2	1
 write	5344432c303224
-deadline	12005
-call	tick	12005	1790960011005
-event	baseresult	4000000000000000 4000000000000000	slot select: no answer to SDC,02$ within 10000 ms
+deadline	33005
+call	tick	33005	1790960032005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 1 of 8; sent again in 2000 ms
+deadline	35005
+call	tick	35005	1790960034005
+write	5344432c303224
+deadline	45005
+call	tick	45005	1790960044005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 2 of 8; sent again in 2000 ms
+deadline	47005
+call	tick	47005	1790960046005
+write	5344432c303224
+deadline	57005
+call	tick	57005	1790960056005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 3 of 8; sent again in 2000 ms
+deadline	59005
+call	tick	59005	1790960058005
+write	5344432c303224
+deadline	69005
+call	tick	69005	1790960068005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 4 of 8; sent again in 2000 ms
+deadline	71005
+call	tick	71005	1790960070005
+write	5344432c303224
+deadline	81005
+call	tick	81005	1790960080005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 5 of 8; sent again in 2000 ms
+deadline	83005
+call	tick	83005	1790960082005
+write	5344432c303224
+deadline	93005
+call	tick	93005	1790960092005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 6 of 8; sent again in 2000 ms
+deadline	95005
+call	tick	95005	1790960094005
+write	5344432c303224
+deadline	105005
+call	tick	105005	1790960104005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 7 of 8; sent again in 2000 ms
+deadline	107005
+call	tick	107005	1790960106005
+write	5344432c303224
+deadline	117005
+call	tick	117005	1790960116005
+event	baseresult	4000000000000000 4000000000000000	slot select: no answer to SDC,02$ within 10000 ms, try 8 of 8
 deadline	none
-call	readoccupancy	12005	1790960011005
+call	readoccupancy	117005	1790960116005
 write	53445124
-deadline	13005
-call	receive	12005	1790960011005	512c3131303130300d0a
+deadline	118005
+call	receive	117005	1790960116005	512c3131303130300d0a
 event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
 event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
 deadline	none

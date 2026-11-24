@@ -119,7 +119,7 @@ namespace ShimmerResearch.LogAndStream
         public Output Receive(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
             Call((b, m, w) => Native.shimmer_logandstream_smart_dock_receive(b, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
-        /// <summary>Call when <see cref="NextDeadline"/> is due: a command unanswered, or a slot settled.</summary>
+        /// <summary>Call when <see cref="NextDeadline"/> is due: a command unanswered, a command to send again, or a slot settled.</summary>
         public Output Tick(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_smart_dock_tick, monotonicMs, wallMs);
 

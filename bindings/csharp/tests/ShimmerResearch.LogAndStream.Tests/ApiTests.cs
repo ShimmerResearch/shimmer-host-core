@@ -302,20 +302,52 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal(new ActiveSlot(4, SlotAccess.WithSdCard), settled.Events.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
             Assert.Equal(new BaseResult(BaseRequest.SelectSlot, BaseOutcome.Complete, "slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"),
                 settled.Events.First(e => e.Type == EventType.BaseResult).Base);
-            b.ReadOccupancy(7000, 0);
-            var refused = b.Receive(Ascii("E\r\n"), 7000, 0).Events.Single().Base!;
-            Assert.Equal((BaseRequest.ReadOccupancy, BaseOutcome.Refused), (refused.Request, refused.Outcome));
-            b.ReadActiveSlot(7000, 0);
-            var unanswered = b.Tick(8000, 0).Events.Single().Base!;
+            // A command whose try fails is sent again 2000 ms later, 8 tries in all; each failed try
+            // but the last is a Discarded saying which, and the last try's failure is the result.
+            long now = 7000;
+            List<Event> EveryTry(string? line)
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    List<Event> events;
+                    if (line == null)
+                    {
+                        now = b.NextDeadline!.Value;
+                        events = b.Tick(now, 0).Events.ToList();
+                    }
+                    else
+                    {
+                        events = b.Receive(Ascii(line), now, 0).Events.ToList();
+                    }
+                    if (attempt == 8) return events;
+                    Assert.EndsWith($"try {attempt} of 8; sent again in 2000 ms", events.Single(e => e.Type == EventType.Discarded).Message);
+                    Assert.Equal(now + 2000, b.NextDeadline);
+                    now = b.NextDeadline!.Value;
+                    Assert.Single(b.Tick(now, 0).Writes);
+                }
+            }
+            b.ReadOccupancy(now, 0);
+            var refused = EveryTry("E\r\n").Single().Base!;
+            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Refused, "occupancy read: SDQ$: refused (E), try 8 of 8"), refused);
+            Assert.Equal(7000 + 7 * 2000, now);
+            b.ReadActiveSlot(now, 0);
+            var unanswered = EveryTry(null).Single().Base!;
             Assert.Equal((BaseRequest.ReadActiveSlot, BaseOutcome.Unanswered), (unanswered.Request, unanswered.Outcome));
-            b.DisconnectAllSlots(8000, 0);
-            var other = b.Receive(Ascii("P,05\r\n"), 8000, 0).Events;
+            b.DisconnectAllSlots(now, 0);
+            var other = EveryTry("P,05\r\n");
             Assert.Equal(new ActiveSlot(5, SlotAccess.WithoutSdCard), other.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
             Assert.Equal((BaseRequest.DisconnectAllSlots, BaseOutcome.OtherSlot), (other.Last().Base!.Request, other.Last().Base!.Outcome));
-            b.ReadOccupancy(8000, 0);
-            Assert.Equal(BaseOutcome.MalformedReply, b.Receive(Ascii("Q,1101\r\n"), 8000, 0).Events.Single().Base!.Outcome);
-            b.ReadOccupancy(8000, 0);
-            Assert.Equal(BaseOutcome.Unfinished, b.LinkLost("unplugged", 8000, 0).Events.First().Base!.Outcome);
+            // Refused once, then taken on the second try.
+            b.ReadOccupancy(now, 0);
+            Assert.EndsWith("try 1 of 8; sent again in 2000 ms", b.Receive(Ascii("E\r\n"), now, 0).Events.Single().Message);
+            Assert.Equal("SDQ$", System.Text.Encoding.ASCII.GetString(b.Tick(now + 2000, 0).Writes.Single()));
+            var taken = b.Receive(Ascii("Q,110100\r\n"), now + 2000, 0).Events.Last().Base!;
+            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Complete, "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 8"), taken);
+            now += 2000;
+            b.ReadOccupancy(now, 0);
+            Assert.Equal(BaseOutcome.MalformedReply, b.Receive(Ascii("Q,1101\r\n"), now, 0).Events.Single().Base!.Outcome);
+            b.ReadOccupancy(now, 0);
+            Assert.Equal(BaseOutcome.Unfinished, b.LinkLost("unplugged", now, 0).Events.First().Base!.Outcome);
         }
 
         [Fact]

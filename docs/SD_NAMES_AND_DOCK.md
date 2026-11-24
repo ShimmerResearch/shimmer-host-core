@@ -168,7 +168,8 @@ Shimmer3R's USB-C port speaks it; so does a docked Shimmer3, through a dock's UA
 **Done (C ABI 18).** The library (`src/smart_dock.rs`), the C ABI, every binding and the
 TypeScript Capture app's base view; the other apps' base views are to come. Held to
 Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDockUartListener`,
-`SmartDock`, `AbstractDock`); no firmware source for the bases is known.
+`SmartDock`, `AbstractDock`). The bases' firmware is `smartdock-firmware` (`CBase6/main.c`,
+`CBase15/main.c`).
 
 - **Two ports, two protocols.** A base is an FTDI FT4232 with four serial ports: the base's
   bootloader, the base's command port, a Shimmer's bootloader and the Shimmer's UART, which the
@@ -183,9 +184,25 @@ Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDo
   without or with its SD card (`SDP,NN$`, `SDC,NN$`) and none routed (`SDD$`, `D`). `connect`
   reads the version and the slots; then one command at a time, each ending with one result. A
   refused or unanswered command keeps the link; a call out of turn, or a slot the base does not
-  have, fails the protocol. Commands wait 1 s for their answer, a slot change 10 s, and each is
-  sent once, as Consensys sends it. A prototype Base15 (firmware identifier 1, v0.0.0 to v0.0.5)
-  numbers its slots otherwise on the wire, and the library maps them as the Java code does.
+  have, fails the protocol. Commands wait 1 s for their answer, a slot change 10 s. A prototype
+  Base15 (firmware identifier 1, v0.0.0 to v0.0.5) numbers its slots otherwise on the wire, and
+  the library maps them as the Java code does.
+- **Sending again** (DEV-1548). On 24 Nov 2026 the bench Base6 began refusing most slot changes
+  with an instant `E` and leaving others unanswered, and refused its queries now and then. A power
+  cycle did not clear it. Sent again every 2 s, each command got through within 6 tries.
+  - **How a base loses a command.** The firmware's UART interrupt keeps only the last byte
+    received, and its main loop decodes one byte per pass. So a byte that comes while the main
+    loop is busy is lost. A command short a byte is answered `E` at its `$`, and one that loses
+    its `$` is not answered. Why the main loop was busy on the bench is not known.
+  - **The rule.** A command whose try fails is sent again 2 s later, up to 8 tries in all, as the
+    HIL harness's Base6 driver does. A try fails on `E`, on no answer in time, or, for a slot
+    change, on an answer naming another slot. That answer may be a late one to an earlier
+    command, so it is not taken. The call still ends with one result: complete, or the last
+    try's failure.
+  - **Why here.** The retry lives in `SmartDockProtocol`, not in each host, because only it sees
+    each line and knows what was asked. So every binding has it.
+  - **Consensys** sends each command once: `SmartDockUart.waitForSmartDockResponse` throws on the
+    first `E` or timeout. It is exposed to such a base.
 - **The hand-over.** A slot select ends once the base has confirmed the slot and it has settled,
   1.5 s without its SD card and 6 s with it (the Java dock's 5 s on Windows, 6 s elsewhere; the
   library takes the longer). From then until the next slot change is sent, the Shimmer's UART is
@@ -195,7 +212,7 @@ Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDo
 - **Through the C ABI (18) and every binding.** A `ShimmerSmartDock` handle
   (`shimmer_logandstream_smart_dock_*`), fed and drained as the dock's is, with four events of its
   own (OCCUPANCY, ACTIVE_SLOT, BASE_RESTARTED, BASE_RESULT); `SmartDockProtocol` in Java (and
-  Android), Python, TypeScript, Swift and C#, each replaying the 21 smart dock traces
+  Android), Python, TypeScript, Swift and C#, each replaying the 22 smart dock traces
   (`conformance/README.md`, "Smart dock traces"), one of which holds both ports. Dart expects ABI 18
   but leaves the dock and the bases to come. `bindings/HOST.md` gives the base's link: its two
   ports, their settings as Consensys opens them, how a host tells them apart, and the hand-over.

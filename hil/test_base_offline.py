@@ -23,12 +23,14 @@ DOCK_MAC = "E747AA7D2F31"
 class ScriptedBase:
     """A base's command port, answering as the smart_dock traces record a base answering: SDV$ its
     version, SDQ$ its occupancy, SDP$ the routed slot (``C`` alone for none), SDP,NN$ and SDC,NN$
-    the slot routed, SDD$ none. ``silent``: it answers nothing."""
+    the slot routed, SDD$ none. ``silent``: it answers nothing. ``refuse``: commands starting with
+    each key are answered ``E`` that many times first, as a base that refuses at random does."""
 
-    def __init__(self, held=(1, 2), slots=6, silent=False):
+    def __init__(self, held=(1, 2), slots=6, silent=False, refuse=None):
         self.version = "V,2,3,0,5,0" if slots == 6 else "V,1,3,0,5,0"
         self.occupancy = "".join("1" if i + 1 in held else "0" for i in range(slots))
         self.silent = silent
+        self.refuse = dict(refuse or {})
         self.active = None
         self.writes: list[str] = []
         self.closed = False
@@ -44,6 +46,10 @@ class ScriptedBase:
             self._loop.call_later(0.002, self._on_bytes, (reply + "\r\n").encode("ascii"))
 
     def answer(self, command: str):
+        for start, left in self.refuse.items():
+            if command.startswith(start) and left:
+                self.refuse[start] = left - 1
+                return "E"
         if command == "SDV$":
             return self.version
         if command == "SDQ$":
@@ -142,12 +148,22 @@ def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
 
 
 def test_no_base_answering_fails_connect_and_covers_nothing_else():
+    # The library sends SDV$ 8 times, 1 s each and 2 s apart: 22 s before the connection fails.
     base = ScriptedBase(silent=True)
     report = run(base, DockedShimmer(DOCK_TRACE))
     s = statuses(report)
     assert s.pop("base.connect") == "fail"
     assert set(s.values()) == {"not_covered"} and set(s) == set(base_hil.ITEMS) - {"base.connect"}
-    assert base.writes == ["SDV$"] and base.closed
+    assert base.writes == ["SDV$"] * 8 and base.closed
+
+
+def test_commands_the_base_refuses_are_sent_again_until_taken():
+    # A base that refuses at random, as the bench Base6 did: each command is sent again 2 s later.
+    base = ScriptedBase(held=(1,), refuse={"SDQ$": 1, "SDC,": 2, "SDD$": 1})
+    report = run(base, DockedShimmer(DOCK_TRACE))
+    assert set(statuses(report).values()) == {"pass"}
+    assert base.writes.count("SDQ$") == 2 and base.writes.count("SDC,01$") == 3
+    assert not any(base.refuse.values())
 
 
 def test_an_empty_base_covers_no_select():

@@ -3,6 +3,7 @@ package com.shimmerresearch.logandstream;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.nio.charset.StandardCharsets;
@@ -78,31 +79,81 @@ public class SmartDockProtocolTest {
 		}
 	}
 
+	/**
+	 * The command in flight answered {@code line} at once on every try, or never if null. Each
+	 * failed try but the last is a DISCARDED saying which, and the command is sent again at
+	 * {@code nextDeadline()}, 2000 ms later: 8 tries in all. The last try's output, which holds the
+	 * result; {@code clock[0]} ends at its time.
+	 */
+	private static Output everyTry(SmartDockProtocol b, String line, long[] clock) {
+		for (int attempt = 1;; attempt++) {
+			Output out;
+			if (line == null) {
+				clock[0] = b.nextDeadline();
+				out = b.tick(clock[0], WALL + clock[0] - MONO);
+			} else {
+				out = b.receive(ascii(line), clock[0], WALL + clock[0] - MONO);
+			}
+			if (attempt == 8) {
+				return out;
+			}
+			String why = last(out, Event.Type.DISCARDED).message;
+			assertTrue(why, why.endsWith("try " + attempt + " of 8; sent again in 2000 ms"));
+			assertEquals(clock[0] + 2000, b.nextDeadline());
+			clock[0] = b.nextDeadline();
+			assertEquals(1, b.tick(clock[0], WALL + clock[0] - MONO).getWrites().size());
+		}
+	}
+
 	@Test
 	public void eachRequestAndOutcomeIsReadByItsCode() {
 		try (SmartDockProtocol b = base6()) {
+			long[] clock = { MONO };
 			b.readOccupancy(MONO, WALL);
-			BaseResult refused = last(b.receive(ascii("E\r\n"), MONO, WALL), Event.Type.BASE_RESULT).base;
+			BaseResult refused = last(everyTry(b, "E\r\n", clock), Event.Type.BASE_RESULT).base;
 			assertEquals(BaseResult.Request.READ_OCCUPANCY, refused.request);
 			assertEquals(BaseResult.Outcome.REFUSED, refused.outcome);
-			b.readActiveSlot(MONO, WALL);
-			BaseResult unanswered = last(b.tick(MONO + 1000, WALL + 1000), Event.Type.BASE_RESULT).base;
+			assertEquals("occupancy read: SDQ$: refused (E), try 8 of 8", refused.message);
+			assertEquals(MONO + 7 * 2000, clock[0]);
+			b.readActiveSlot(clock[0], WALL);
+			BaseResult unanswered = last(everyTry(b, null, clock), Event.Type.BASE_RESULT).base;
 			assertEquals(BaseResult.Request.READ_ACTIVE_SLOT, unanswered.request);
 			assertEquals(BaseResult.Outcome.UNANSWERED, unanswered.outcome);
-			b.selectSlot(3, SlotAccess.WITHOUT_SD_CARD, MONO + 1000, WALL + 1000);
-			Output out = b.receive(ascii("P,05\r\n"), MONO + 1000, WALL + 1000);
+			long t = clock[0];
+			b.selectSlot(3, SlotAccess.WITHOUT_SD_CARD, t, WALL);
+			Output out = everyTry(b, "P,05\r\n", clock);
 			assertEquals(new ActiveSlot(5, SlotAccess.WITHOUT_SD_CARD), last(out, Event.Type.ACTIVE_SLOT).activeSlot);
 			assertEquals(BaseResult.Outcome.OTHER_SLOT, last(out, Event.Type.BASE_RESULT).base.outcome);
-			b.disconnectAllSlots(MONO + 1000, WALL + 1000);
-			out = b.receive(ascii("D\r\n"), MONO + 1000, WALL + 1000);
+			t = clock[0];
+			b.disconnectAllSlots(t, WALL);
+			out = b.receive(ascii("D\r\n"), t, WALL);
 			assertNull(last(out, Event.Type.ACTIVE_SLOT).activeSlot);
 			assertEquals(BaseResult.Request.DISCONNECT_ALL_SLOTS, last(out, Event.Type.BASE_RESULT).base.request);
-			b.readOccupancy(MONO + 1000, WALL + 1000);
-			out = b.receive(ascii("Q,1101\r\n"), MONO + 1000, WALL + 1000);
+			b.readOccupancy(t, WALL);
+			out = b.receive(ascii("Q,1101\r\n"), t, WALL);
 			assertEquals(BaseResult.Outcome.MALFORMED_REPLY, last(out, Event.Type.BASE_RESULT).base.outcome);
-			b.readOccupancy(MONO + 1000, WALL + 1000);
-			List<Event> lost = b.linkLost("unplugged", MONO + 1000, WALL + 1000).getEvents();
+			b.readOccupancy(t, WALL);
+			List<Event> lost = b.linkLost("unplugged", t, WALL).getEvents();
 			assertEquals(BaseResult.Outcome.UNFINISHED, lost.get(0).base.outcome);
+		}
+	}
+
+	@Test
+	public void aRefusedCommandIsSentAgainAndTakenOnALaterTry() {
+		// A Base6 on the bench refused most slot changes at random; each was taken when sent again.
+		try (SmartDockProtocol b = base6()) {
+			assertEquals("SDC,02$", written(b.selectSlot(2, SlotAccess.WITH_SD_CARD, MONO, WALL)));
+			Output out = b.receive(ascii("E\r\n"), MONO + 15, WALL + 15);
+			assertEquals("SDC,02$: refused (E), try 1 of 8; sent again in 2000 ms", last(out, Event.Type.DISCARDED).message);
+			assertNull(last(out, Event.Type.BASE_RESULT));
+			assertEquals(MONO + 15 + 2000, b.nextDeadline());
+			assertEquals("SDC,02$", written(b.tick(MONO + 15 + 2000, WALL + 15 + 2000)));
+			b.receive(ascii("C,02\r\n"), MONO + 3500, WALL + 3500);
+			out = b.tick(MONO + 3500 + 6000, WALL + 3500 + 6000);
+			BaseResult result = last(out, Event.Type.BASE_RESULT).base;
+			assertEquals(BaseResult.Outcome.COMPLETE, result.outcome);
+			assertEquals("slot 2 with its SD card routed on try 2 of 8, settled 6000 ms; the Shimmer's UART is its Shimmer's",
+					result.message);
 		}
 	}
 
