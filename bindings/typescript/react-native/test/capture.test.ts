@@ -202,6 +202,31 @@ test("the SD card's files written beside a data file: left on the card with the 
   }
 });
 
+test("a card path that would leave the chosen folder makes nothing (bindings/CAPTURE.md)", async () => {
+  // A path from a device that is not what it says, which would leave the folder, is refused and
+  // nothing is made: by the library's word on the path, and by the app's own check.
+  const { d } = await connected();
+  const { inside } = await import("../example/src/capture/files.ts");
+  const chosen = `${FOLDER}/hostile`;
+  try {
+    for (const consensys of [false, true]) {
+      for (const hostile of ["../escaped", "data/../../escaped", "..\\escaped", "data//000"]) {
+        const card = new SdCard(lib, d, () => FOLDER, () => undefined);
+        card.run = { mac: null, folder: chosen, stamp: "stamp", consensys, files: [{ path: hostile, size: 4 }], done: new Set(), verified: [], left: null, roots: ["data"] };
+        const problem = await card.resume();
+        assert.match(problem ?? "", /outside/, hostile);
+      }
+    }
+    assert.deepEqual([...fs.files.keys(), ...fs.folders].filter((p) => p.includes("escaped") || p.startsWith(chosen)), []);
+  } finally {
+    await d.disconnect();
+  }
+  // The app's own check, whatever the library says.
+  for (const hostile of ["../escaped", "a/../../escaped", "", "..\\x", "/etc/x", ".."]) assert.equal(inside(chosen, hostile), null, hostile);
+  assert.equal(inside(chosen, "data/000"), `${chosen}/data/000`);
+  assert.equal(inside(chosen, "data/../000"), `${chosen}/000`);
+});
+
 test("the app's check on the recorded sensor, both SD passes among it: every step passes", { timeout: 240000 }, async () => {
   const { captureCheck } = await import("../example/src/capture/check.ts");
   const steps: { name: string; error: string | null }[] = await captureCheck(lib);

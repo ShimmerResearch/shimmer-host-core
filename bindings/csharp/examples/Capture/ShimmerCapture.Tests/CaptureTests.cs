@@ -552,6 +552,53 @@ namespace ShimmerCapture.Tests
             }).Where(c => c != null).Select(c => c!).ToList();
 
         /// <summary>
+        /// bindings/CAPTURE.md: a file is made only inside the folder chosen. A path from a device that
+        /// is not what it says, which would leave it, is refused and nothing is made: by the library's
+        /// word on the path, and by the app's own check of where the file would lie.
+        /// </summary>
+        [Fact]
+        public async Task ACardPathThatWouldLeaveTheChosenFolderMakesNothing()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "capture-" + Guid.NewGuid());
+            var chosen = Path.Combine(root, "chosen");
+            Directory.CreateDirectory(chosen);
+            try
+            {
+                using var sensor = Target.CreateRecorded();
+                var device = new Device(Target.Recorded);
+                await device.ConnectAsync(sensor);
+                foreach (var consensys in new[] { false, true })
+                {
+                    foreach (var hostile in new[] { "../escaped", "data/../../escaped", @"..\escaped", "data//000", Path.Combine(root, "rooted") })
+                    {
+                        var card = new SdCard(device)
+                        {
+                            Run = new SdRun(null, chosen, "stamp", consensys, new[] { new SdFile(hostile, 4) }),
+                        };
+                        var problem = await card.ResumeAsync();
+                        Assert.NotNull(problem);
+                        Assert.Contains("outside", problem);
+                    }
+                }
+                await device.DisconnectAsync();
+                Assert.Equal(new[] { chosen }, Directory.GetFileSystemEntries(root));
+                Assert.Empty(Directory.GetFileSystemEntries(chosen));
+
+                // The app's own check, whatever the library says.
+                foreach (var hostile in new[] { "../escaped", "a/../../escaped", "", @"..\x", Path.Combine(root, "rooted"), "/" })
+                {
+                    Assert.Null(SdCard.Inside(chosen, hostile));
+                }
+                Assert.Equal(Path.Combine(chosen, "data", "000"), SdCard.Inside(chosen, "data/000"));
+                Assert.Equal(Path.Combine(chosen, "000"), SdCard.Inside(chosen, "data/../000"));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        /// <summary>
         /// The recorded sensor's card with Consensys backup layout on, as sd_card_browsed and
         /// sd_card_companions hold it: down to a session, both its files downloaded, the session's
         /// folders under events/ and audio/ listed first; then the files and their folders deleted.

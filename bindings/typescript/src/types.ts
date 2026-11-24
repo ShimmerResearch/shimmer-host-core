@@ -288,7 +288,9 @@ export interface SdEntry {
   /** Its name in a listing; its path for a file's details. */
   readonly name: string;
   readonly directory: boolean;
-  /** Its name was longer than 64 characters and was cut: it cannot be opened by it. */
+  /** It cannot be opened by its name: the card cut it at 64 characters, or it is a name no file on
+   * a host can have (`..`, a `/`, a `\` or a `:` in it, and the like), which only a device that is
+   * not what it says sends. */
   readonly nameTruncated: boolean;
   readonly size: number;
   /** When it was last written, in milliseconds since the Unix epoch (the card's FAT date and time
