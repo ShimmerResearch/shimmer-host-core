@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 24;
+export const ABI_VERSION = 25;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -25,6 +25,29 @@ export const ERROR_REFUSED = -3;
 /** `sdCompanionPath`'s extension for none: a folder, or a kind whose files have none
  * (SHIMMER_SD_COMPANION_NO_EXTENSION). */
 export const SD_COMPANION_NO_EXTENSION = -1;
+
+/** What `recordedAnswers` returns: SHIMMER_RECORDED_LOGANDSTREAM to _VERISENSE; 0 before a trace. */
+export const RECORDED_LOGANDSTREAM = 1;
+export const RECORDED_DOCK = 2;
+export const RECORDED_SMART_DOCK = 3;
+export const RECORDED_VERISENSE = 4;
+
+/** What `recordedNextAction` returns: SHIMMER_RECORDED_ACTION_. */
+export const RECORDED_ACTION_NONE = 0;
+export const RECORDED_ACTION_SEND = 1;
+export const RECORDED_ACTION_CANCEL = 2;
+export const RECORDED_ACTION_LOST = 3;
+export const RECORDED_ACTION_DROP_AFTER = 4;
+export const RECORDED_ACTION_UPDATE_OPENED = 5;
+export const RECORDED_ACTION_UPDATE_WRITTEN = 6;
+export const RECORDED_ACTION_UPDATE_STATUS = 7;
+
+/** `recordedSetOption`'s settings: SHIMMER_RECORDED_MIN_REPLY_MS to _UPDATE_REFUSE_VERIFY. */
+export const RECORDED_MIN_REPLY_MS = 1;
+export const RECORDED_UPDATE_STALL_ABOVE = 2;
+export const RECORDED_UPDATE_BYTE_DELAY_MS = 3;
+export const RECORDED_UPDATE_LATE_RESTART = 4;
+export const RECORDED_UPDATE_REFUSE_VERIFY = 5;
 
 /** What `verisenseNextReceived` returns: SHIMMER_VERISENSE_RECEIVED_. */
 export const VERISENSE_RECEIVED_NONE = 0;
@@ -675,6 +698,46 @@ export interface Core {
     statusValue: number,
   ): string | null;
   verisenseFirmwareVersionText(m: Handle, major: number, minor: number, internal: number): string | null;
+
+  // --- The recorded sensor (ABI 25): `recorded_*` ------------------------------------------------
+  recordedNew(): Handle;
+  recordedFree(r: Handle): void;
+  recordedAddTrace(r: Handle, text: string): number;
+  recordedAnswers(r: Handle): number;
+  recordedSetOption(r: Handle, option: number, value: number): number;
+  recordedSetVersionAfterUpdate(r: Handle, text: string): number;
+  recordedOpen(r: Handle, monotonicMs: number): number;
+  recordedIsOpen(r: Handle): number;
+  recordedWrite(r: Handle, data: Uint8Array, monotonicMs: number): number;
+  recordedSent(r: Handle, id: number): number;
+  recordedClose(r: Handle): number;
+  recordedDrop(r: Handle, reason: string): number;
+  recordedHold(r: Handle, prefix: Uint8Array): number;
+  recordedHeld(r: Handle, hold: number): number;
+  recordedRelease(r: Handle, hold: number, monotonicMs: number): number;
+  recordedFailNext(r: Handle, prefix: Uint8Array, reply: Uint8Array): number;
+  recordedPush(r: Handle, data: Uint8Array, monotonicMs: number): number;
+  recordedUpdateOpen(r: Handle, monotonicMs: number): number;
+  recordedUpdateReconnect(r: Handle, monotonicMs: number): number;
+  recordedUpdateWrite(r: Handle, toData: number, data: Uint8Array, monotonicMs: number): number;
+  recordedUpdateClose(r: Handle): number;
+  recordedNextAction(r: Handle): number;
+  recordedActionId(r: Handle): number;
+  recordedActionAfterMs(r: Handle): number;
+  recordedActionBytes(r: Handle): Uint8Array<ArrayBuffer> | null;
+  recordedActionText(r: Handle): string | null;
+  recordedActionStatus(r: Handle): number;
+}
+
+/** A board's three values for the SR number's writes (C ABI 24); a RangeError for one that is not
+ * a byte, which the C ABI would refuse as an argument. */
+export function boardValues(boardId: number, revision: number, specialRevision: number): [number, number, number] {
+  const values: [number, number, number] = [boardId, revision, specialRevision];
+  const names = ["ID", "revision", "special revision"];
+  values.forEach((v, i) => {
+    if (!Number.isInteger(v) || v < 0 || v > 0xff) throw new RangeError(`an SR board's ${names[i]} is a byte, not ${v}`);
+  });
+  return values;
 }
 
 /** A board's three values for the SR number's writes (C ABI 24); a RangeError for one that is not

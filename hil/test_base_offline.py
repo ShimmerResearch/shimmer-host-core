@@ -14,7 +14,7 @@ import base_hil
 from base_hil import BaseHil, Report, battery_problem, held_slots, parse_args
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bindings" / "python" / "tests"))
-from trace_link import TraceLink  # noqa: E402
+from trace_link import TraceLink, trace_text  # noqa: E402
 
 DOCK_TRACE = "dock_capture_view"
 DOCK_MAC = "E747AA7D2F31"
@@ -67,15 +67,17 @@ class ScriptedBase:
 
 class DockedShimmer(TraceLink):
     """The Shimmer3R the dock traces recorded, on the Shimmer's UART. A new slot's Shimmer starts its
-    answers again: its first frame (connect's READ MAC) begins a new recording."""
+    answers again: its first frame (connect's READ MAC) begins a new recording, the device's side of
+    the UART reopened as on a new connection."""
 
     def __init__(self, *names: str):
         super().__init__(*names, pace=0.0)
-        self._first = next(iter(self._by_write), None)
+        lines = trace_text(names[0]).splitlines() if names else []
+        self._first = next((line.split("\t")[1] for line in lines if line.startswith("write\t")), None)
 
     async def write(self, data: bytes) -> None:
         if bytes(data).hex() == self._first:
-            self._answered.clear()
+            self.reopen()
         await super().write(data)
 
 

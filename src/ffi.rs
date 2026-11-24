@@ -105,6 +105,9 @@ use crate::verisense::session::{
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
+pub mod recorded;
+pub use recorded::*;
+
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
 /// after which the channels may change. 5: the battery and the device's status (read_battery,
@@ -155,8 +158,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// with_press_recording, button_logging_option_*) and a Verisense host's utilities. 24: the SR
 /// number, the board's identity, programmed over Bluetooth (write_expansion_board, its
 /// COMMAND_RESULT 0x64) and over the dock (dock_write_expansion_board), and the boards a host
-/// offers (sr_board_count, sr_board_id, sr_board_name, sr_board_label).
-pub const ABI_VERSION: u32 = 24;
+/// offers (sr_board_count, sr_board_id, sr_board_name, sr_board_label). 25: the recorded
+/// sensor, one for every binding (recorded_*, `ffi::recorded`): a device answering from the
+/// conformance traces, with its test hooks, its update channel and the state a replay cannot give.
+pub const ABI_VERSION: u32 = 25;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

@@ -30,6 +30,8 @@ namespace ShimmerCapture
         private readonly Dictionary<string, SdCard> _sdCards = new Dictionary<string, SdCard>();
         private List<Target> _found = new List<Target> { Target.Recorded };
         private readonly double _epoch = Device.Now();
+        /// <summary>The recorded sensor: one device across the app's connections to it, made at the first.</summary>
+        private RecordedDevice? _recorded;
 
         public CaptureModel(string? recordingFolder = null)
         {
@@ -137,11 +139,13 @@ namespace ShimmerCapture
         /// <summary>
         /// Connects a device found; it gets a row of its own, and is chosen. A device is connected once:
         /// one already connected, or connecting, is only chosen, since a second link to it would put two
-        /// protocols on one device; one whose session ended is connected again in its row's place.
+        /// protocols on one device; one whose session ended is connected again in its row's place. The
+        /// recorded sensor is one device across its connections: what was written to it stays.
         /// </summary>
         public Device Connect(Target target)
         {
             Device device;
+            ILink? link = null;
             lock (_gate)
             {
                 Chosen = target.Id;
@@ -155,10 +159,16 @@ namespace ShimmerCapture
                 device = new Device(target);
                 device.Log += Append;
                 _devices.Add(device);
+                if (target.Transport == Transport.Recorded)
+                {
+                    // Its traces unreadable: the connect, through the target's own link, says why.
+                    try { link = (_recorded ??= Target.CreateRecordedDevice(target.Name)).Link(); }
+                    catch (Exception) { link = null; }
+                }
             }
             _ = Task.Run(async () =>
             {
-                try { await device.ConnectAsync().ConfigureAwait(false); }
+                try { await device.ConnectAsync(link).ConfigureAwait(false); }
                 catch (Exception e) { Say(LogLevel.Error, $"{target.Name}: did not connect: {e.Message}"); }
             });
             return device;

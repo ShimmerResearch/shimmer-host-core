@@ -31,7 +31,7 @@ const wasm =
 const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const sensor = async () =>
-  new TraceSensor([await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
+  new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("the handshake against the recorded Shimmer3R, then a stream and a stop", async () => {
@@ -70,7 +70,7 @@ test("reads the battery and the status on request", async () => {
 test("the event markers and audio view against the recorded v1.01.026: the probes, the settings checked and written, the records, both statuses", async () => {
   const view = await trace("events_and_audio_view");
   const records: string[] = [];
-  const s = new ShimmerSession(lib, new TraceSensor([view]), {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [view]), {
     onEvent: (e) => {
       if (e.type === EventType.EVENT_RECORD) records.push(`${e.record.seq} ${e.record.message}`);
     },
@@ -147,14 +147,17 @@ test("a status read the device has not said it has is refused in the library's w
 });
 
 test("reads the device's clock, and sets it", async () => {
-  const link = new TraceSensor([await trace("shimmer3r_session"), await trace("clock_read_and_set")]);
+  const link = new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("clock_read_and_set")]);
   const s = new ShimmerSession(lib, link);
   try {
     await s.start();
-    // As recorded: the device's clock read as 2026-10-02 12:00:00 UTC.
-    assert.equal(await s.readRealTimeClock(), Date.UTC(2026, 9, 2, 12));
+    // The handshake set the device's clock from this host's, and it has run since: it reads this
+    // host's time, not the time the recording read.
+    const read = await s.readRealTimeClock();
+    assert.ok(Math.abs(read - Date.now()) < 2000, `${new Date(read).toISOString()}`);
     await s.setRealTimeClock();
     assert.equal(link.writes.at(-1)![0], 0x8f, "SET_RWC");
+    assert.ok(Math.abs((await s.readRealTimeClock()) - Date.now()) < 2000);
     await sleep(50);
     assert.equal(s.state, State.READY);
   } finally {
@@ -163,7 +166,7 @@ test("reads the device's clock, and sets it", async () => {
 });
 
 test("starts and stops SD logging, and stays READY", async () => {
-  const link = new TraceSensor([
+  const link = new TraceSensor(lib, [
     await trace("shimmer3r_session"),
     await trace("logging_started"),
     await trace("logging_stopped"),
@@ -194,7 +197,7 @@ test("the recorded sensor sends a stream in whole packets, so a stop after all o
   const packet = (n: number) => `00${n.toString(16).padStart(2, "0")}aabbcc`;
   const stream = Array.from({ length: 20 }, (_, n) => packet(n)).join("") + "00ffaa";
   const recorded = ["write\t07", "call\treceive\t10\t0\tff", `call\treceive\t20\t0\t${stream}`].join("\n");
-  const sensor = new TraceSensor([recorded]);
+  const sensor = new TraceSensor(lib, [recorded]);
   const received: number[] = [];
   await sensor.open((bytes) => received.push(...bytes), () => {});
   await sensor.write(new Uint8Array([0x07]));
@@ -202,13 +205,14 @@ test("the recorded sensor sends a stream in whole packets, so a stop after all o
   assert.equal(received.length, 1 + 20 * 5, "the ACK and 20 whole packets");
   await sensor.write(new Uint8Array([0x20]));
   await sleep(40);
-  assert.deepEqual(received.slice(-2), [0xff, 0xf4], "the STOP's ACK, not the rest of a packet");
+  // The STOP's ACK, not the rest of a packet; with no checksum asked for on this link, a bare ACK.
+  assert.deepEqual(received.slice(1 + 20 * 5), [0xff], "the STOP's ACK, not the rest of a packet");
   await sensor.close();
 });
 
 test("runs the factory test, resolves with its report, and is READY again", async () => {
   // The chips suite, its report in 20-byte reads, then a status the device pushed.
-  const link = new TraceSensor([await trace("factory_test_split_with_a_status_after_it")]);
+  const link = new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]);
   const states: number[] = [];
   const s = new ShimmerSession(lib, link, {
     onEvent: (e) => {
@@ -242,7 +246,7 @@ test("runs the factory test, resolves with its report, and is READY again", asyn
 });
 
 test("reads the Bluetooth module's version and the MAC address, and toggles the red LED", async () => {
-  const link = new TraceSensor([await trace("bt_version_read"), await trace("red_led_toggled")]);
+  const link = new TraceSensor(lib, [await trace("bt_version_read"), await trace("red_led_toggled")]);
   const s = new ShimmerSession(lib, link);
   try {
     await s.start();
@@ -262,7 +266,7 @@ test("reads the Bluetooth module's version and the MAC address, and toggles the 
 });
 
 test("reads the SD card's free space, lists a directory whole, and downloads a file in order", async () => {
-  const link = new TraceSensor([
+  const link = new TraceSensor(lib, [
     await trace("sd_free_space"),
     await trace("sd_list_directory_paged"),
     await trace("sd_download_two_windows"),

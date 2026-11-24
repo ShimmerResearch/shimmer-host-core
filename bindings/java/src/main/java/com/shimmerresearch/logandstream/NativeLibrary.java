@@ -16,8 +16,8 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report and a file's records are each an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders) are encoded as UTF-8 by JNA.
+ * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records and a recorded sensor are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders, a recorded sensor's traces, version and drop reason) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
 
@@ -988,7 +988,65 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_firmware_version_text(Pointer messages, int major, int minor, int internal);
 
-	int ABI_VERSION = 24;
+	// The recorded sensor (ABI 25): a device that answers from the conformance traces, across the
+	// links a host opens to it. Each call queues what the device does, as actions, drained with
+	// recorded_next_action and read with the recorded_action_ accessors (RecordedDevice).
+
+	Pointer shimmer_logandstream_recorded_new();
+
+	void shimmer_logandstream_recorded_free(Pointer sensor);
+
+	int shimmer_logandstream_recorded_add_trace(Pointer sensor, String text);
+
+	int shimmer_logandstream_recorded_answers(Pointer sensor);
+
+	int shimmer_logandstream_recorded_set_option(Pointer sensor, int option, long value);
+
+	int shimmer_logandstream_recorded_set_version_after_update(Pointer sensor, String text);
+
+	int shimmer_logandstream_recorded_open(Pointer sensor, long monotonicMs);
+
+	int shimmer_logandstream_recorded_is_open(Pointer sensor);
+
+	int shimmer_logandstream_recorded_write(Pointer sensor, byte[] data, int len, long monotonicMs);
+
+	int shimmer_logandstream_recorded_sent(Pointer sensor, int id);
+
+	int shimmer_logandstream_recorded_close(Pointer sensor);
+
+	int shimmer_logandstream_recorded_drop(Pointer sensor, String reason);
+
+	int shimmer_logandstream_recorded_hold(Pointer sensor, byte[] prefix, int len);
+
+	int shimmer_logandstream_recorded_held(Pointer sensor, int hold);
+
+	int shimmer_logandstream_recorded_release(Pointer sensor, int hold, long monotonicMs);
+
+	int shimmer_logandstream_recorded_fail_next(Pointer sensor, byte[] prefix, int prefixLen, byte[] reply, int replyLen);
+
+	int shimmer_logandstream_recorded_push(Pointer sensor, byte[] data, int len, long monotonicMs);
+
+	int shimmer_logandstream_recorded_update_open(Pointer sensor, long monotonicMs);
+
+	int shimmer_logandstream_recorded_update_reconnect(Pointer sensor, long monotonicMs);
+
+	int shimmer_logandstream_recorded_update_write(Pointer sensor, int toData, byte[] data, int len, long monotonicMs);
+
+	int shimmer_logandstream_recorded_update_close(Pointer sensor);
+
+	int shimmer_logandstream_recorded_next_action(Pointer sensor);
+
+	int shimmer_logandstream_recorded_action_id(Pointer sensor);
+
+	long shimmer_logandstream_recorded_action_after_ms(Pointer sensor);
+
+	Pointer shimmer_logandstream_recorded_action_bytes(Pointer sensor, IntByReference len);
+
+	Pointer shimmer_logandstream_recorded_action_text(Pointer sensor);
+
+	int shimmer_logandstream_recorded_action_status(Pointer sensor);
+
+	int ABI_VERSION = 25;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1060,6 +1118,29 @@ interface NativeLibrary extends Library {
 	int VERISENSE_RECEIVED_NONE = 0;
 	int VERISENSE_RECEIVED_MESSAGE = 1;
 	int VERISENSE_RECEIVED_DROPPED = 2;
+
+	/** recorded_answers: what a recorded sensor answers, from its traces; 0 before a trace. */
+	int RECORDED_LOGANDSTREAM = 1;
+	int RECORDED_DOCK = 2;
+	int RECORDED_SMART_DOCK = 3;
+	int RECORDED_VERISENSE = 4;
+
+	/** recorded_next_action. */
+	int RECORDED_ACTION_NONE = 0;
+	int RECORDED_ACTION_SEND = 1;
+	int RECORDED_ACTION_CANCEL = 2;
+	int RECORDED_ACTION_LOST = 3;
+	int RECORDED_ACTION_DROP_AFTER = 4;
+	int RECORDED_ACTION_UPDATE_OPENED = 5;
+	int RECORDED_ACTION_UPDATE_WRITTEN = 6;
+	int RECORDED_ACTION_UPDATE_STATUS = 7;
+
+	/** recorded_set_option. */
+	int RECORDED_MIN_REPLY_MS = 1;
+	int RECORDED_UPDATE_STALL_ABOVE = 2;
+	int RECORDED_UPDATE_BYTE_DELAY_MS = 3;
+	int RECORDED_UPDATE_LATE_RESTART = 4;
+	int RECORDED_UPDATE_REFUSE_VERIFY = 5;
 
 	/**
 	 * The library, loaded once, and always by its full path: never by name, which would let the
