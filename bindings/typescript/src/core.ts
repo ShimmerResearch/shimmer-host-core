@@ -740,17 +740,6 @@ export function boardValues(boardId: number, revision: number, specialRevision: 
   return values;
 }
 
-/** A board's three values for the SR number's writes (C ABI 24); a RangeError for one that is not
- * a byte, which the C ABI would refuse as an argument. */
-export function boardValues(boardId: number, revision: number, specialRevision: number): [number, number, number] {
-  const values: [number, number, number] = [boardId, revision, specialRevision];
-  const names = ["ID", "revision", "special revision"];
-  values.forEach((v, i) => {
-    if (!Number.isInteger(v) || v < 0 || v > 0xff) throw new RangeError(`an SR board's ${names[i]} is a byte, not ${v}`);
-  });
-  return values;
-}
-
 /** Throws for a negative return code. */
 export function check(code: number, what: string): void {
   if (code === ERROR_INTERNAL) {
