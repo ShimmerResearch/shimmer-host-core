@@ -34,4 +34,4 @@ What changed: `SmartDockProtocol`'s `TRIES` (`src/smart_dock.rs`) went from 8 to
 |---|---|
 | The Capture apps | no change reaches them: they drive no base |
 | Swift, Dart, Android | no Swift, Dart or Android toolchain on this machine; they replay the same traces, and none of their code names the count |
-| Any base, Base6 or Base15 | not in this run. The bench Base6 was run at 15 tries later the same day ([run](2026-11-25-windows11-laptop-hil-base6-15-tries.md)): every item passed in 4 runs, and every command was taken on its first or second try, as at 8 on 24 Nov ([run](2026-11-24-windows11-laptop-hil-base6.md)). The Base15 was not run |
+| Any base, Base6 or Base15 | not in this run. The bench Base6 was run at 15 tries later the same day ([run](2026-11-25-windows11-laptop-hil-base6-15-tries.md)): every item passed in 4 runs, and every command was taken on its first or second try, as at 8 on 24 Nov ([run](2026-11-24-windows11-laptop-hil-base6.md)). A Base15 was run that afternoon too ([run](2026-11-25-windows11-laptop-hil-base15-15-tries.md)) |

@@ -38,5 +38,5 @@ Nothing was written to any unit and none was reset: the dock reads were READY, t
 | What | Why |
 |---|---|
 | A base refusing one command more than 8 times in a row | not seen at the library's pace, at 8 tries or at 15 |
-| The Base15 | not connected to this laptop in this sitting |
+| The Base15 | run later the same afternoon ([run](2026-11-25-windows11-laptop-hil-base15-15-tries.md)) |
 | The other bindings' base links | only the Python binding has a base runner on Windows. The Web Serial runner (`hil-serial.mjs`) was not run |
