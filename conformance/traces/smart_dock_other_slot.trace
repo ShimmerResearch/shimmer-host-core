@@ -15,146 +15,272 @@ call	selectslot	1000	1790960000000	4	0
 write	5344502c303424
 deadline	11000
 call	receive	1000	1790960000000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 1 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 1 of 15; sent again in 2000 ms
 deadline	3000
 call	tick	3000	1790960002000
 write	5344502c303424
 deadline	13000
 call	receive	3000	1790960002000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 2 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 2 of 15; sent again in 2000 ms
 deadline	5000
 call	tick	5000	1790960004000
 write	5344502c303424
 deadline	15000
 call	receive	5000	1790960004000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 3 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 3 of 15; sent again in 2000 ms
 deadline	7000
 call	tick	7000	1790960006000
 write	5344502c303424
 deadline	17000
 call	receive	7000	1790960006000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 4 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 4 of 15; sent again in 2000 ms
 deadline	9000
 call	tick	9000	1790960008000
 write	5344502c303424
 deadline	19000
 call	receive	9000	1790960008000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 5 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 5 of 15; sent again in 2000 ms
 deadline	11000
 call	tick	11000	1790960010000
 write	5344502c303424
 deadline	21000
 call	receive	11000	1790960010000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 6 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 6 of 15; sent again in 2000 ms
 deadline	13000
 call	tick	13000	1790960012000
 write	5344502c303424
 deadline	23000
 call	receive	13000	1790960012000	502c30390d0a
-event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 7 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 7 of 15; sent again in 2000 ms
 deadline	15000
 call	tick	15000	1790960014000
 write	5344502c303424
 deadline	25000
 call	receive	15000	1790960014000	502c30390d0a
-event	activeslot	4022000000000000 0000000000000000
-event	baseresult	4000000000000000 4010000000000000	slot select: SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 8 of 8
-deadline	none
-call	selectslot	15000	1790960014000	4	0
-write	5344502c303424
-deadline	25000
-call	receive	15000	1790960014000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 1 of 8; sent again in 2000 ms
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 8 of 15; sent again in 2000 ms
 deadline	17000
 call	tick	17000	1790960016000
 write	5344502c303424
 deadline	27000
-call	receive	17000	1790960016000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 2 of 8; sent again in 2000 ms
+call	receive	17000	1790960016000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 9 of 15; sent again in 2000 ms
 deadline	19000
 call	tick	19000	1790960018000
 write	5344502c303424
 deadline	29000
-call	receive	19000	1790960018000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 3 of 8; sent again in 2000 ms
+call	receive	19000	1790960018000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 10 of 15; sent again in 2000 ms
 deadline	21000
 call	tick	21000	1790960020000
 write	5344502c303424
 deadline	31000
-call	receive	21000	1790960020000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 4 of 8; sent again in 2000 ms
+call	receive	21000	1790960020000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 11 of 15; sent again in 2000 ms
 deadline	23000
 call	tick	23000	1790960022000
 write	5344502c303424
 deadline	33000
-call	receive	23000	1790960022000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 5 of 8; sent again in 2000 ms
+call	receive	23000	1790960022000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 12 of 15; sent again in 2000 ms
 deadline	25000
 call	tick	25000	1790960024000
 write	5344502c303424
 deadline	35000
-call	receive	25000	1790960024000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 6 of 8; sent again in 2000 ms
+call	receive	25000	1790960024000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 13 of 15; sent again in 2000 ms
 deadline	27000
 call	tick	27000	1790960026000
 write	5344502c303424
 deadline	37000
-call	receive	27000	1790960026000	440d0a
-event	discarded	SDP,04$: the base routed no slot, not slot 4, try 7 of 8; sent again in 2000 ms
+call	receive	27000	1790960026000	502c30390d0a
+event	discarded	SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 14 of 15; sent again in 2000 ms
 deadline	29000
 call	tick	29000	1790960028000
 write	5344502c303424
 deadline	39000
-call	receive	29000	1790960028000	440d0a
-event	activeslot	0000000000000000 bff0000000000000
-event	baseresult	4000000000000000 4010000000000000	slot select: SDP,04$: the base routed no slot, not slot 4, try 8 of 8
+call	receive	29000	1790960028000	502c30390d0a
+event	activeslot	4022000000000000 0000000000000000
+event	baseresult	4000000000000000 4010000000000000	slot select: SDP,04$: the base routed slot 9 without its SD card, not slot 4, try 15 of 15
 deadline	none
-call	disconnectall	29000	1790960028000
-write	53444424
+call	selectslot	29000	1790960028000	4	0
+write	5344502c303424
 deadline	39000
-call	receive	29000	1790960028000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 1 of 8; sent again in 2000 ms
+call	receive	29000	1790960028000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 1 of 15; sent again in 2000 ms
 deadline	31000
 call	tick	31000	1790960030000
-write	53444424
+write	5344502c303424
 deadline	41000
-call	receive	31000	1790960030000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 2 of 8; sent again in 2000 ms
+call	receive	31000	1790960030000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 2 of 15; sent again in 2000 ms
 deadline	33000
 call	tick	33000	1790960032000
-write	53444424
+write	5344502c303424
 deadline	43000
-call	receive	33000	1790960032000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 3 of 8; sent again in 2000 ms
+call	receive	33000	1790960032000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 3 of 15; sent again in 2000 ms
 deadline	35000
 call	tick	35000	1790960034000
-write	53444424
+write	5344502c303424
 deadline	45000
-call	receive	35000	1790960034000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 4 of 8; sent again in 2000 ms
+call	receive	35000	1790960034000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 4 of 15; sent again in 2000 ms
 deadline	37000
 call	tick	37000	1790960036000
-write	53444424
+write	5344502c303424
 deadline	47000
-call	receive	37000	1790960036000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 5 of 8; sent again in 2000 ms
+call	receive	37000	1790960036000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 5 of 15; sent again in 2000 ms
 deadline	39000
 call	tick	39000	1790960038000
-write	53444424
+write	5344502c303424
 deadline	49000
-call	receive	39000	1790960038000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 6 of 8; sent again in 2000 ms
+call	receive	39000	1790960038000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 6 of 15; sent again in 2000 ms
 deadline	41000
 call	tick	41000	1790960040000
-write	53444424
+write	5344502c303424
 deadline	51000
-call	receive	41000	1790960040000	502c30330d0a
-event	discarded	SDD$: the base still routes slot 3 without its SD card, try 7 of 8; sent again in 2000 ms
+call	receive	41000	1790960040000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 7 of 15; sent again in 2000 ms
 deadline	43000
 call	tick	43000	1790960042000
-write	53444424
+write	5344502c303424
 deadline	53000
-call	receive	43000	1790960042000	502c30330d0a
+call	receive	43000	1790960042000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 8 of 15; sent again in 2000 ms
+deadline	45000
+call	tick	45000	1790960044000
+write	5344502c303424
+deadline	55000
+call	receive	45000	1790960044000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 9 of 15; sent again in 2000 ms
+deadline	47000
+call	tick	47000	1790960046000
+write	5344502c303424
+deadline	57000
+call	receive	47000	1790960046000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 10 of 15; sent again in 2000 ms
+deadline	49000
+call	tick	49000	1790960048000
+write	5344502c303424
+deadline	59000
+call	receive	49000	1790960048000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 11 of 15; sent again in 2000 ms
+deadline	51000
+call	tick	51000	1790960050000
+write	5344502c303424
+deadline	61000
+call	receive	51000	1790960050000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 12 of 15; sent again in 2000 ms
+deadline	53000
+call	tick	53000	1790960052000
+write	5344502c303424
+deadline	63000
+call	receive	53000	1790960052000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 13 of 15; sent again in 2000 ms
+deadline	55000
+call	tick	55000	1790960054000
+write	5344502c303424
+deadline	65000
+call	receive	55000	1790960054000	440d0a
+event	discarded	SDP,04$: the base routed no slot, not slot 4, try 14 of 15; sent again in 2000 ms
+deadline	57000
+call	tick	57000	1790960056000
+write	5344502c303424
+deadline	67000
+call	receive	57000	1790960056000	440d0a
+event	activeslot	0000000000000000 bff0000000000000
+event	baseresult	4000000000000000 4010000000000000	slot select: SDP,04$: the base routed no slot, not slot 4, try 15 of 15
+deadline	none
+call	disconnectall	57000	1790960056000
+write	53444424
+deadline	67000
+call	receive	57000	1790960056000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 1 of 15; sent again in 2000 ms
+deadline	59000
+call	tick	59000	1790960058000
+write	53444424
+deadline	69000
+call	receive	59000	1790960058000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 2 of 15; sent again in 2000 ms
+deadline	61000
+call	tick	61000	1790960060000
+write	53444424
+deadline	71000
+call	receive	61000	1790960060000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 3 of 15; sent again in 2000 ms
+deadline	63000
+call	tick	63000	1790960062000
+write	53444424
+deadline	73000
+call	receive	63000	1790960062000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 4 of 15; sent again in 2000 ms
+deadline	65000
+call	tick	65000	1790960064000
+write	53444424
+deadline	75000
+call	receive	65000	1790960064000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 5 of 15; sent again in 2000 ms
+deadline	67000
+call	tick	67000	1790960066000
+write	53444424
+deadline	77000
+call	receive	67000	1790960066000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 6 of 15; sent again in 2000 ms
+deadline	69000
+call	tick	69000	1790960068000
+write	53444424
+deadline	79000
+call	receive	69000	1790960068000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 7 of 15; sent again in 2000 ms
+deadline	71000
+call	tick	71000	1790960070000
+write	53444424
+deadline	81000
+call	receive	71000	1790960070000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 8 of 15; sent again in 2000 ms
+deadline	73000
+call	tick	73000	1790960072000
+write	53444424
+deadline	83000
+call	receive	73000	1790960072000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 9 of 15; sent again in 2000 ms
+deadline	75000
+call	tick	75000	1790960074000
+write	53444424
+deadline	85000
+call	receive	75000	1790960074000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 10 of 15; sent again in 2000 ms
+deadline	77000
+call	tick	77000	1790960076000
+write	53444424
+deadline	87000
+call	receive	77000	1790960076000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 11 of 15; sent again in 2000 ms
+deadline	79000
+call	tick	79000	1790960078000
+write	53444424
+deadline	89000
+call	receive	79000	1790960078000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 12 of 15; sent again in 2000 ms
+deadline	81000
+call	tick	81000	1790960080000
+write	53444424
+deadline	91000
+call	receive	81000	1790960080000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 13 of 15; sent again in 2000 ms
+deadline	83000
+call	tick	83000	1790960082000
+write	53444424
+deadline	93000
+call	receive	83000	1790960082000	502c30330d0a
+event	discarded	SDD$: the base still routes slot 3 without its SD card, try 14 of 15; sent again in 2000 ms
+deadline	85000
+call	tick	85000	1790960084000
+write	53444424
+deadline	95000
+call	receive	85000	1790960084000	502c30330d0a
 event	activeslot	4008000000000000 0000000000000000
-event	baseresult	4008000000000000 4010000000000000	disconnect of every slot: SDD$: the base still routes slot 3 without its SD card, try 8 of 8
+event	baseresult	4008000000000000 4010000000000000	disconnect of every slot: SDD$: the base still routes slot 3 without its SD card, try 15 of 15
 deadline	none

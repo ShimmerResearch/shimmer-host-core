@@ -268,7 +268,7 @@ if an item failed.
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `base.connect` | Opens the command port and connects: the base's version (`SDV$`), then its occupancy (`SDQ$`) | Not READY: nothing answers `SDV$` as a base does in any of its 8 tries, 1 s each and 2 s apart (22 s); no version; a slot count other than 6 or 15; no occupancy of every slot |
+| `base.connect` | Opens the command port and connects: the base's version (`SDV$`), then its occupancy (`SDQ$`) | Not READY: nothing answers `SDV$` as a base does in any of its 15 tries, 1 s each and 2 s apart (43 s); no version; a slot count other than 6 or 15; no occupancy of every slot |
 | `base.active_slot` | Reads the slot routed to the Shimmer's UART (`SDP$`) | The request does not complete, or completes with no slot reported |
 | `base.select` | For each slot holding a Shimmer: selects it without its SD card (`SDP,NN$`) and lets it settle (1.5 s); connects its Shimmer over the dock protocol on the Shimmer's UART; reads its battery and its configuration; then releases every slot (`SDD$`). One run per slot, the unit resting 8 s (`--settle`) between slots | The select does not complete or routes another slot; the Shimmer is not READY over the dock protocol; no battery, or one outside 3.0-4.5 V; the configuration read does not complete; the release does not complete or leaves a slot routed |
 | `base.select_sd` | The first held slot with its SD card (`SDC,NN$`), settled (6 s); its Shimmer connected over the dock protocol; released. The card shows up on the host as a USB drive while selected; nothing reads it | As `base.select`'s select, connect and release |
@@ -294,7 +294,7 @@ A and C are the bootloaders and are never opened.
 - **Linux:** four `/dev/ttyUSB*` ports; `udevadm info /dev/ttyUSBn | grep ID_USB_INTERFACE_NUM` gives
   `01` for B and `03` for D.
 
-A port given as the command port that is not one fails `base.connect` within 22 s: nothing answers
+A port given as the command port that is not one fails `base.connect` within 43 s: nothing answers
 `SDV$` as a base does.
 
 **Offline.** `hil/test_base_offline.py` runs every item against a scripted base and the dock traces'

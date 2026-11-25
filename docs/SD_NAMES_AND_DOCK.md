@@ -189,12 +189,13 @@ Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDo
   the library maps them as the Java code does.
 - **Sending again** (DEV-1548). On 24 Nov 2026 the bench Base6 began refusing most slot changes
   with an instant `E` and leaving others unanswered, and refused its queries now and then. A power
-  cycle did not clear it. Sent again every 2 s, each command got through within 6 tries.
+  cycle did not clear it. Sent again every 2 s, each command got through within 6 tries. Later
+  the HIL harness saw a select refused 8 times in a row, so the count went from 8 to 15.
   - **How a base loses a command.** The firmware's UART interrupt keeps only the last byte
     received, and its main loop decodes one byte per pass. So a byte that comes while the main
     loop is busy is lost. A command short a byte is answered `E` at its `$`, and one that loses
     its `$` is not answered. Why the main loop was busy on the bench is not known.
-  - **The rule.** A command whose try fails is sent again 2 s later, up to 8 tries in all, as the
+  - **The rule.** A command whose try fails is sent again 2 s later, up to 15 tries in all, as the
     HIL harness's Base6 driver does. A try fails on `E`, on no answer in time, or, for a slot
     change, on an answer naming another slot. That answer may be a late one to an earlier
     command, so it is not taken. The call still ends with one result: complete, or the last

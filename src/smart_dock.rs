@@ -32,7 +32,8 @@
 //! (`V,2,1,0,1,0`) began answering most `SDC,NN$`, `SDP,NN$` and `SDD$` with an `E` within 20 ms,
 //! so it never tried the switch, and others not at all; its queries were refused now and then
 //! too. A power cycle did not clear it. Sent again every 2 s, each command got through: a select
-//! with the SD card within 6 tries, the hand-back within 3.
+//! with the SD card within 6 tries, the hand-back within 3. Later the HIL harness saw a select
+//! refused 8 times in a row, so it and this object send a command up to 15 times.
 //!
 //! The firmware shows how a base loses a command:
 //! - **One byte at a time.** Its UART interrupt (`USCI_A0_ISR`) keeps only the last byte received
@@ -61,8 +62,8 @@
 //! which command is in flight and what it asked. A host sees only a call's result, so it could not
 //! tell another slot's late answer from the one asked for, nor send again without breaking the
 //! one-command-at-a-time order. Here, every binding gets it at once. The cost is time when the
-//! base will not answer: a query refused on every try ends after 14 s, and unanswered after 22 s;
-//! a slot change unanswered, after 94 s. A host that bounds its own wait for a result must allow
+//! base will not answer: a query refused on every try ends after 28 s, and unanswered after 43 s;
+//! a slot change unanswered, after 178 s. A host that bounds its own wait for a result must allow
 //! for that.
 //!
 //! What a base does besides (its LEDs, its bootloader masks, the Shimmers' reset and GPIO lines,
@@ -97,8 +98,10 @@ pub const SETTLE_WITHOUT_SD_CARD_MS: u64 = 1500;
 /// elsewhere; the library, which does not know the host's system, waits the longer.
 pub const SETTLE_WITH_SD_CARD_MS: u64 = 6000;
 /// How many times in all a command is sent, while each try fails (the module's documentation,
-/// "Refusals, and sending again"); the count the HIL harness's Base6 driver uses.
-pub const TRIES: u32 = 8;
+/// "Refusals, and sending again"); the count the HIL harness's Base6 driver uses. It was 8,
+/// until the bench Base6 refused one select 8 times in a row; 15 rides out about 30 s of
+/// refusals.
+pub const TRIES: u32 = 15;
 /// How long after a try fails the command is sent again; the 2 s that got every command through
 /// on the bench.
 pub const RETRY_INTERVAL_MS: u64 = 2000;
@@ -380,7 +383,7 @@ impl Exchange {
         }
     }
 
-    /// What a result after more than one try adds, e.g. " on try 3 of 8"; nothing after one.
+    /// What a result after more than one try adds, e.g. " on try 3 of 15"; nothing after one.
     fn on_try(&self) -> String {
         match self.tries {
             0 | 1 => String::new(),

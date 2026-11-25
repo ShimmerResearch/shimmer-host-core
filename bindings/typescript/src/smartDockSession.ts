@@ -42,8 +42,8 @@ export interface SmartDockSessionHandlers {
 }
 
 /** How long `start()` waits for the base to be identified and its slots read: SDV$ then SDQ$, each
- * sent up to 8 times by the protocol, 1 s each and 2 s apart, so up to 22 s each. */
-const CONNECT_MS = 50000;
+ * sent up to 15 times by the protocol, 1 s each and 2 s apart, so up to 43 s each. */
+const CONNECT_MS = 90000;
 
 /** A base on its command port, through its own protocol (`LogAndStream.smartDock()`). */
 export class SmartDockSession {

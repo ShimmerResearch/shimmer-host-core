@@ -4,51 +4,93 @@ write	53445624
 event	state	CONNECTING
 deadline	2000
 call	tick	2000	1790960001000
-event	discarded	no answer to SDV$ within 1000 ms, try 1 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 1 of 15; sent again in 2000 ms
 deadline	4000
 call	tick	4000	1790960003000
 write	53445624
 deadline	5000
 call	tick	5000	1790960004000
-event	discarded	no answer to SDV$ within 1000 ms, try 2 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 2 of 15; sent again in 2000 ms
 deadline	7000
 call	tick	7000	1790960006000
 write	53445624
 deadline	8000
 call	tick	8000	1790960007000
-event	discarded	no answer to SDV$ within 1000 ms, try 3 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 3 of 15; sent again in 2000 ms
 deadline	10000
 call	tick	10000	1790960009000
 write	53445624
 deadline	11000
 call	tick	11000	1790960010000
-event	discarded	no answer to SDV$ within 1000 ms, try 4 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 4 of 15; sent again in 2000 ms
 deadline	13000
 call	tick	13000	1790960012000
 write	53445624
 deadline	14000
 call	tick	14000	1790960013000
-event	discarded	no answer to SDV$ within 1000 ms, try 5 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 5 of 15; sent again in 2000 ms
 deadline	16000
 call	tick	16000	1790960015000
 write	53445624
 deadline	17000
 call	tick	17000	1790960016000
-event	discarded	no answer to SDV$ within 1000 ms, try 6 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 6 of 15; sent again in 2000 ms
 deadline	19000
 call	tick	19000	1790960018000
 write	53445624
 deadline	20000
 call	tick	20000	1790960019000
-event	discarded	no answer to SDV$ within 1000 ms, try 7 of 8; sent again in 2000 ms
+event	discarded	no answer to SDV$ within 1000 ms, try 7 of 15; sent again in 2000 ms
 deadline	22000
 call	tick	22000	1790960021000
 write	53445624
 deadline	23000
 call	tick	23000	1790960022000
-event	error	connect: no answer to SDV$ within 1000 ms, try 8 of 8
+event	discarded	no answer to SDV$ within 1000 ms, try 8 of 15; sent again in 2000 ms
+deadline	25000
+call	tick	25000	1790960024000
+write	53445624
+deadline	26000
+call	tick	26000	1790960025000
+event	discarded	no answer to SDV$ within 1000 ms, try 9 of 15; sent again in 2000 ms
+deadline	28000
+call	tick	28000	1790960027000
+write	53445624
+deadline	29000
+call	tick	29000	1790960028000
+event	discarded	no answer to SDV$ within 1000 ms, try 10 of 15; sent again in 2000 ms
+deadline	31000
+call	tick	31000	1790960030000
+write	53445624
+deadline	32000
+call	tick	32000	1790960031000
+event	discarded	no answer to SDV$ within 1000 ms, try 11 of 15; sent again in 2000 ms
+deadline	34000
+call	tick	34000	1790960033000
+write	53445624
+deadline	35000
+call	tick	35000	1790960034000
+event	discarded	no answer to SDV$ within 1000 ms, try 12 of 15; sent again in 2000 ms
+deadline	37000
+call	tick	37000	1790960036000
+write	53445624
+deadline	38000
+call	tick	38000	1790960037000
+event	discarded	no answer to SDV$ within 1000 ms, try 13 of 15; sent again in 2000 ms
+deadline	40000
+call	tick	40000	1790960039000
+write	53445624
+deadline	41000
+call	tick	41000	1790960040000
+event	discarded	no answer to SDV$ within 1000 ms, try 14 of 15; sent again in 2000 ms
+deadline	43000
+call	tick	43000	1790960042000
+write	53445624
+deadline	44000
+call	tick	44000	1790960043000
+event	error	connect: no answer to SDV$ within 1000 ms, try 15 of 15
 event	state	FAILED
 deadline	none
-call	base	23000	1790960022000
+call	base	44000	1790960043000
 base	none	0
 deadline	none

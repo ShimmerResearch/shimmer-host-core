@@ -302,7 +302,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal(new ActiveSlot(4, SlotAccess.WithSdCard), settled.Events.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
             Assert.Equal(new BaseResult(BaseRequest.SelectSlot, BaseOutcome.Complete, "slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"),
                 settled.Events.First(e => e.Type == EventType.BaseResult).Base);
-            // A command whose try fails is sent again 2000 ms later, 8 tries in all; each failed try
+            // A command whose try fails is sent again 2000 ms later, 15 tries in all; each failed try
             // but the last is a Discarded saying which, and the last try's failure is the result.
             long now = 7000;
             List<Event> EveryTry(string? line)
@@ -319,8 +319,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                     {
                         events = b.Receive(Ascii(line), now, 0).Events.ToList();
                     }
-                    if (attempt == 8) return events;
-                    Assert.EndsWith($"try {attempt} of 8; sent again in 2000 ms", events.Single(e => e.Type == EventType.Discarded).Message);
+                    if (attempt == 15) return events;
+                    Assert.EndsWith($"try {attempt} of 15; sent again in 2000 ms", events.Single(e => e.Type == EventType.Discarded).Message);
                     Assert.Equal(now + 2000, b.NextDeadline);
                     now = b.NextDeadline!.Value;
                     Assert.Single(b.Tick(now, 0).Writes);
@@ -328,8 +328,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             }
             b.ReadOccupancy(now, 0);
             var refused = EveryTry("E\r\n").Single().Base!;
-            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Refused, "occupancy read: SDQ$: refused (E), try 8 of 8"), refused);
-            Assert.Equal(7000 + 7 * 2000, now);
+            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Refused, "occupancy read: SDQ$: refused (E), try 15 of 15"), refused);
+            Assert.Equal(7000 + 14 * 2000, now);
             b.ReadActiveSlot(now, 0);
             var unanswered = EveryTry(null).Single().Base!;
             Assert.Equal((BaseRequest.ReadActiveSlot, BaseOutcome.Unanswered), (unanswered.Request, unanswered.Outcome));
@@ -339,10 +339,10 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal((BaseRequest.DisconnectAllSlots, BaseOutcome.OtherSlot), (other.Last().Base!.Request, other.Last().Base!.Outcome));
             // Refused once, then taken on the second try.
             b.ReadOccupancy(now, 0);
-            Assert.EndsWith("try 1 of 8; sent again in 2000 ms", b.Receive(Ascii("E\r\n"), now, 0).Events.Single().Message);
+            Assert.EndsWith("try 1 of 15; sent again in 2000 ms", b.Receive(Ascii("E\r\n"), now, 0).Events.Single().Message);
             Assert.Equal("SDQ$", System.Text.Encoding.ASCII.GetString(b.Tick(now + 2000, 0).Writes.Single()));
             var taken = b.Receive(Ascii("Q,110100\r\n"), now + 2000, 0).Events.Last().Base!;
-            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Complete, "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 8"), taken);
+            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Complete, "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 15"), taken);
             now += 2000;
             b.ReadOccupancy(now, 0);
             Assert.Equal(BaseOutcome.MalformedReply, b.Receive(Ascii("Q,1101\r\n"), now, 0).Events.Single().Base!.Outcome);

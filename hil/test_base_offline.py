@@ -144,11 +144,11 @@ def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
     # base.resend: each first try cut, as the base received it, then the same command whole.
     resend = report.items["base.resend"]
     assert resend["runs"] == 4
-    assert resend["notes"][0].startswith("SDQ$ short its first byte: SDQ$: refused (E), try 1 of 8")
+    assert resend["notes"][0].startswith("SDQ$ short its first byte: SDQ$: refused (E), try 1 of 15")
     assert resend["notes"][1].startswith("SDP,01$ short its first byte: SDP,01$: refused (E)")
-    assert resend["notes"][2].startswith("SDP$ short its $: no answer to SDP$ within 1000 ms, try 1 of 8")
+    assert resend["notes"][2].startswith("SDP$ short its $: no answer to SDP$ within 1000 ms, try 1 of 15")
     assert resend["notes"][3].startswith("SDD$ short its first byte: SDD$: refused (E)")
-    assert all("on try 2 of 8" in note for note in resend["notes"])
+    assert all("on try 2 of 15" in note for note in resend["notes"])
     # Each slot released before the next is selected, and at the end.
     assert base.writes == ["SDV$", "SDQ$", "SDP$", "SDP,01$", "SDD$", "SDP,02$", "SDD$", "SDC,01$", "SDD$",
                            "DQ$", "SDQ$", "DP,01$", "SDP,01$", "SDP", "SDP$", "DD$", "SDD$",
@@ -171,13 +171,13 @@ def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
 
 
 def test_no_base_answering_fails_connect_and_covers_nothing_else():
-    # The library sends SDV$ 8 times, 1 s each and 2 s apart: 22 s before the connection fails.
+    # The library sends SDV$ 15 times, 1 s each and 2 s apart: 43 s before the connection fails.
     base = ScriptedBase(silent=True)
     report = run(base, DockedShimmer(DOCK_TRACE))
     s = statuses(report)
     assert s.pop("base.connect") == "fail"
     assert set(s.values()) == {"not_covered"} and set(s) == set(base_hil.ITEMS) - {"base.connect"}
-    assert base.writes == ["SDV$"] * 8 and base.closed
+    assert base.writes == ["SDV$"] * 15 and base.closed
 
 
 def test_commands_the_base_refuses_are_sent_again_until_taken():

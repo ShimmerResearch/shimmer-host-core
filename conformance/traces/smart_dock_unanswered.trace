@@ -15,112 +15,196 @@ call	readoccupancy	1000	1790960000000
 write	53445124
 deadline	2000
 call	tick	2000	1790960001000
-event	discarded	no answer to SDQ$ within 1000 ms, try 1 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 1 of 15; sent again in 2000 ms
 deadline	4000
 call	tick	4000	1790960003000
 write	53445124
 deadline	5000
 call	tick	5000	1790960004000
-event	discarded	no answer to SDQ$ within 1000 ms, try 2 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 2 of 15; sent again in 2000 ms
 deadline	7000
 call	tick	7000	1790960006000
 write	53445124
 deadline	8000
 call	tick	8000	1790960007000
-event	discarded	no answer to SDQ$ within 1000 ms, try 3 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 3 of 15; sent again in 2000 ms
 deadline	10000
 call	tick	10000	1790960009000
 write	53445124
 deadline	11000
 call	tick	11000	1790960010000
-event	discarded	no answer to SDQ$ within 1000 ms, try 4 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 4 of 15; sent again in 2000 ms
 deadline	13000
 call	tick	13000	1790960012000
 write	53445124
 deadline	14000
 call	tick	14000	1790960013000
-event	discarded	no answer to SDQ$ within 1000 ms, try 5 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 5 of 15; sent again in 2000 ms
 deadline	16000
 call	tick	16000	1790960015000
 write	53445124
 deadline	17000
 call	tick	17000	1790960016000
-event	discarded	no answer to SDQ$ within 1000 ms, try 6 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 6 of 15; sent again in 2000 ms
 deadline	19000
 call	tick	19000	1790960018000
 write	53445124
 deadline	20000
 call	tick	20000	1790960019000
-event	discarded	no answer to SDQ$ within 1000 ms, try 7 of 8; sent again in 2000 ms
+event	discarded	no answer to SDQ$ within 1000 ms, try 7 of 15; sent again in 2000 ms
 deadline	22000
 call	tick	22000	1790960021000
 write	53445124
 deadline	23000
 call	tick	23000	1790960022000
-event	baseresult	0000000000000000 4000000000000000	occupancy read: no answer to SDQ$ within 1000 ms, try 8 of 8
+event	discarded	no answer to SDQ$ within 1000 ms, try 8 of 15; sent again in 2000 ms
+deadline	25000
+call	tick	25000	1790960024000
+write	53445124
+deadline	26000
+call	tick	26000	1790960025000
+event	discarded	no answer to SDQ$ within 1000 ms, try 9 of 15; sent again in 2000 ms
+deadline	28000
+call	tick	28000	1790960027000
+write	53445124
+deadline	29000
+call	tick	29000	1790960028000
+event	discarded	no answer to SDQ$ within 1000 ms, try 10 of 15; sent again in 2000 ms
+deadline	31000
+call	tick	31000	1790960030000
+write	53445124
+deadline	32000
+call	tick	32000	1790960031000
+event	discarded	no answer to SDQ$ within 1000 ms, try 11 of 15; sent again in 2000 ms
+deadline	34000
+call	tick	34000	1790960033000
+write	53445124
+deadline	35000
+call	tick	35000	1790960034000
+event	discarded	no answer to SDQ$ within 1000 ms, try 12 of 15; sent again in 2000 ms
+deadline	37000
+call	tick	37000	1790960036000
+write	53445124
+deadline	38000
+call	tick	38000	1790960037000
+event	discarded	no answer to SDQ$ within 1000 ms, try 13 of 15; sent again in 2000 ms
+deadline	40000
+call	tick	40000	1790960039000
+write	53445124
+deadline	41000
+call	tick	41000	1790960040000
+event	discarded	no answer to SDQ$ within 1000 ms, try 14 of 15; sent again in 2000 ms
+deadline	43000
+call	tick	43000	1790960042000
+write	53445124
+deadline	44000
+call	tick	44000	1790960043000
+event	baseresult	0000000000000000 4000000000000000	occupancy read: no answer to SDQ$ within 1000 ms, try 15 of 15
 deadline	none
-call	readactiveslot	23000	1790960022000
+call	readactiveslot	44000	1790960043000
 write	53445024
-deadline	24000
-call	receive	23005	1790960022005	512c3131303130300d0a
+deadline	45000
+call	receive	44005	1790960043005	512c3131303130300d0a
 event	discarded	"Q,110100" dropped
-deadline	24000
-call	receive	23005	1790960022005	430d0a
+deadline	45000
+call	receive	44005	1790960043005	430d0a
 event	activeslot	0000000000000000 bff0000000000000
 event	baseresult	3ff0000000000000 0000000000000000	no slot routed
 deadline	none
-call	selectslot	23005	1790960022005	2	1
+call	selectslot	44005	1790960043005	2	1
 write	5344432c303224
-deadline	33005
-call	tick	33005	1790960032005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 1 of 8; sent again in 2000 ms
-deadline	35005
-call	tick	35005	1790960034005
+deadline	54005
+call	tick	54005	1790960053005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 1 of 15; sent again in 2000 ms
+deadline	56005
+call	tick	56005	1790960055005
 write	5344432c303224
-deadline	45005
-call	tick	45005	1790960044005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 2 of 8; sent again in 2000 ms
-deadline	47005
-call	tick	47005	1790960046005
+deadline	66005
+call	tick	66005	1790960065005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 2 of 15; sent again in 2000 ms
+deadline	68005
+call	tick	68005	1790960067005
 write	5344432c303224
-deadline	57005
-call	tick	57005	1790960056005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 3 of 8; sent again in 2000 ms
-deadline	59005
-call	tick	59005	1790960058005
+deadline	78005
+call	tick	78005	1790960077005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 3 of 15; sent again in 2000 ms
+deadline	80005
+call	tick	80005	1790960079005
 write	5344432c303224
-deadline	69005
-call	tick	69005	1790960068005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 4 of 8; sent again in 2000 ms
-deadline	71005
-call	tick	71005	1790960070005
+deadline	90005
+call	tick	90005	1790960089005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 4 of 15; sent again in 2000 ms
+deadline	92005
+call	tick	92005	1790960091005
 write	5344432c303224
-deadline	81005
-call	tick	81005	1790960080005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 5 of 8; sent again in 2000 ms
-deadline	83005
-call	tick	83005	1790960082005
+deadline	102005
+call	tick	102005	1790960101005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 5 of 15; sent again in 2000 ms
+deadline	104005
+call	tick	104005	1790960103005
 write	5344432c303224
-deadline	93005
-call	tick	93005	1790960092005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 6 of 8; sent again in 2000 ms
-deadline	95005
-call	tick	95005	1790960094005
+deadline	114005
+call	tick	114005	1790960113005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 6 of 15; sent again in 2000 ms
+deadline	116005
+call	tick	116005	1790960115005
 write	5344432c303224
-deadline	105005
-call	tick	105005	1790960104005
-event	discarded	no answer to SDC,02$ within 10000 ms, try 7 of 8; sent again in 2000 ms
-deadline	107005
-call	tick	107005	1790960106005
+deadline	126005
+call	tick	126005	1790960125005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 7 of 15; sent again in 2000 ms
+deadline	128005
+call	tick	128005	1790960127005
 write	5344432c303224
-deadline	117005
-call	tick	117005	1790960116005
-event	baseresult	4000000000000000 4000000000000000	slot select: no answer to SDC,02$ within 10000 ms, try 8 of 8
+deadline	138005
+call	tick	138005	1790960137005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 8 of 15; sent again in 2000 ms
+deadline	140005
+call	tick	140005	1790960139005
+write	5344432c303224
+deadline	150005
+call	tick	150005	1790960149005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 9 of 15; sent again in 2000 ms
+deadline	152005
+call	tick	152005	1790960151005
+write	5344432c303224
+deadline	162005
+call	tick	162005	1790960161005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 10 of 15; sent again in 2000 ms
+deadline	164005
+call	tick	164005	1790960163005
+write	5344432c303224
+deadline	174005
+call	tick	174005	1790960173005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 11 of 15; sent again in 2000 ms
+deadline	176005
+call	tick	176005	1790960175005
+write	5344432c303224
+deadline	186005
+call	tick	186005	1790960185005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 12 of 15; sent again in 2000 ms
+deadline	188005
+call	tick	188005	1790960187005
+write	5344432c303224
+deadline	198005
+call	tick	198005	1790960197005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 13 of 15; sent again in 2000 ms
+deadline	200005
+call	tick	200005	1790960199005
+write	5344432c303224
+deadline	210005
+call	tick	210005	1790960209005
+event	discarded	no answer to SDC,02$ within 10000 ms, try 14 of 15; sent again in 2000 ms
+deadline	212005
+call	tick	212005	1790960211005
+write	5344432c303224
+deadline	222005
+call	tick	222005	1790960221005
+event	baseresult	4000000000000000 4000000000000000	slot select: no answer to SDC,02$ within 10000 ms, try 15 of 15
 deadline	none
-call	readoccupancy	117005	1790960116005
+call	readoccupancy	222005	1790960221005
 write	53445124
-deadline	118005
-call	receive	117005	1790960116005	512c3131303130300d0a
+deadline	223005
+call	receive	222005	1790960221005	512c3131303130300d0a
 event	occupancy	3ff0000000000000 3ff0000000000000 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
 event	baseresult	0000000000000000 0000000000000000	slot(s) 1, 2, 4 hold a Shimmer
 deadline	none

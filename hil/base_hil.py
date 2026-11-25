@@ -45,12 +45,12 @@ LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstre
 ITEMS = ("base.connect", "base.active_slot", "base.select", "base.select_sd", "base.resend", "base.release")
 
 # How long each step is given. The protocols time a silent base or Shimmer out themselves: a base
-# command in 1 s and a slot change in 10 s, each sent up to 8 times 2 s apart (22 s and 94 s in
+# command in 1 s and a slot change in 10 s, each sent up to 15 times 2 s apart (43 s and 178 s in
 # all), and a dock reply in 500 ms. These only stop a run that hangs.
-CONNECT_S = 50.0  # SDV$ then SDQ$, up to 22 s each
-REQUEST_S = 30.0  # a query, up to 22 s
-SLOT_CHANGE_S = 100.0  # SDD$, up to 94 s
-SELECT_S = 105.0  # a slot change, up to 94 s, then up to 6 s settling
+CONNECT_S = 95.0  # SDV$ then SDQ$, up to 43 s each
+REQUEST_S = 50.0  # a query, up to 43 s
+SLOT_CHANGE_S = 185.0  # SDD$, up to 178 s
+SELECT_S = 190.0  # a slot change, up to 178 s, then up to 6 s settling
 DOCK_CONNECT_S = 20.0
 DOCK_REQUEST_S = 10.0
 # A docked Shimmer's battery, as the Python HIL's smoke.quick checks it.
