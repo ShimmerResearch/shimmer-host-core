@@ -22,10 +22,10 @@
 |---|---|---|---|
 | Python quick suite, BLE and Classic (`hil -m quick`, strict) | 14 of 14 | 14 of 14 | – |
 | Browser, Web Bluetooth (`hil:capture`) | 8 of 8 | 8 of 8, on the third run (below) | – |
-| Browser, Web Serial over USB (`hil:serial --transport usb`) | not run on this commit | 3 of 3 | – |
+| Browser, Web Serial over USB (`hil:serial --transport usb`) | 3 of 3 | 3 of 3 | – |
 | The TypeScript Verisense session, Web Bluetooth | – | – | 4 of 4 |
 
-Reports, under `hil/out/`: Python `20261125-112931-python` (28 tests, both units, one run), browser `20261125-043244-web` (5A9A), `20261125-044050-web` (813F), USB `20261125-044106-web-serial` (813F).
+Reports, under `hil/out/`: Python `20261125-112931-python` (28 tests, both units, one run), browser `20261125-043244-web` (5A9A), `20261125-044050-web` (813F), USB `20261125-044106-web-serial` (813F) and `20261125-071022-web-serial` (5A9A, over its USB-C port; battery 3.97 V, clock within 0.061 s of this computer, 22 of 22 controls greyed out).
 
 ## What was seen that the counts do not say
 
@@ -34,11 +34,12 @@ Reports, under `hil/out/`: Python `20261125-112931-python` (28 tests, both units
 - **813F's clock** read 1970 over USB until a Bluetooth handshake set it: the unit keeps no time while powered off, and a host sets it (over Bluetooth the handshake does, over USB the Capture page's Set clock). After the browser runs it read within 0.033 s of this computer over USB.
 - **One Verisense `discarded` event** (a message not asked for, header 0x4A) after the stop, as in the earlier run: the session carried on and the calibration read worked.
 
+- **5A9A's USB run failed once before it passed, on the port pick, not the unit.** The first run (`20261125-070949-web-serial`) got no reply to `READ MAIN_PROCESSOR MAC` within 500 ms: the saved pick pointed at the 813F dock's port, not the Shimmer3R's COM port. The Python capture session on that port connected at once, and with the pick set to it the run passed 3 of 3. A pick made while a dock is also connected needs checking against the port list.
+
 ## Not run
 
 | What | Why |
 |---|---|
-| Web Serial USB on 5A9A | to do: the Shimmer3R's USB-C port is plugged in and its port picked by hand first |
 | `usb.config_write` and the other writing groups | opt-in, they write to a unit |
 | Bluetooth Classic through the browser | needs the port chosen by hand (`--allow-classic`) |
 | The Android, Dart, Swift and Flutter suites | not runnable on this machine |
