@@ -22,7 +22,7 @@ What changed: `SmartDockProtocol`'s `TRIES` (`src/smart_dock.rs`) went from 8 to
 |---|---|---|
 | Core (Rust) and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release` | 108 suites, 1,775 passed, 0 failed. `smart_dock` 46 of 46, rerun after one line of `tests/smart_dock.rs` was rewrapped for rustfmt |
 | WebAssembly | `node conformance/run_traces.mjs` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
-| TypeScript | `npm run typecheck`, `npm test` | typecheck clean, 471 of 471, with main's fix for its duplicate `boardValues` (#146) applied to the working tree, then taken out. |
+| TypeScript | `npm run typecheck`, `npm test` | typecheck clean, 471 of 471, with main's fix for its duplicate `boardValues` (#146) applied to the working tree, then taken out. Again once main (#146, #147) was merged into the branch, with no local change: typecheck clean, and 471 of 471 in 10 of 11 runs. The first of them failed one test, which was not captured; the 10 runs after it passed |
 | Java | `gradlew test` | 448 of 448 |
 | C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release` | 425 of 425 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 546 passed, on 3.10 |
