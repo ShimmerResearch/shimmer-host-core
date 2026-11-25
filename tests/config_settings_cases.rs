@@ -1068,6 +1068,102 @@ fn an_imu_slower_than_the_sampling_rate_is_a_problem() {
     assert!(slow.problems().iter().any(|p| p.contains("31.25 Hz")));
 }
 
+// --- The wide-range accel rate check -----------------------------------------------------------
+
+/// The wide-range accel check (problems), Shimmer3R: config setup byte 0 bit 0 is the LIS2DW12's
+/// high-performance mode, and with it clear the part is in a low-power mode that delivers at most
+/// 200 Hz whatever bit 1 says. A Shimmer3R found configured at 256 Hz held 0x62 there (200 Hz,
+/// low-power), and about one packet in five carried no new reading; the Java driver writes 0x71
+/// (400 Hz, high-performance) when the sensor is turned on.
+#[test]
+fn a_wide_range_accel_in_low_power_above_200_hz_is_a_problem() {
+    let base = shimmer3r();
+    let wr = |divider: u16, byte0: u8, on: bool| {
+        let [lo, hi] = divider.to_le_bytes();
+        let sensors = if on {
+            base.bytes()[4] | 0x10
+        } else {
+            base.bytes()[4] & !0x10
+        };
+        let config = with_bytes(&base, &[(0, lo), (1, hi), (4, sensors), (6, byte0)]);
+        config
+            .problems()
+            .into_iter()
+            .find(|p| p.starts_with("the wide-range accel"))
+    };
+    // 32768 / 128 = 256 Hz, / 160 = 204.8 Hz, / 256 = 128 Hz, / 640 = 51.2 Hz.
+    let found = wr(128, 0x62, true).unwrap();
+    assert!(found.contains("low-power mode"), "{}", found);
+    assert!(found.contains("at most 200 Hz"), "{}", found);
+    assert!(found.contains("256 Hz"), "{}", found);
+    assert!(found.contains("about 22%"), "{}", found);
+    assert!(found.contains("turn wr_accel_low_power off"), "{}", found);
+    assert_eq!(wr(128, 0x71, true), None, "the driver's 0x71 at 256 Hz");
+    // Bit 0 alone decides: low-power mode 1 (bit 1 clear) and a saturating code are low-power too.
+    for byte0 in [0x60, 0x70, 0x72, 0x92] {
+        let p = wr(160, byte0, true).unwrap();
+        assert!(p.contains("low-power mode"), "{:#04x}: {}", byte0, p);
+    }
+    assert_eq!(wr(256, 0x62, true), None, "low-power at 128 Hz keeps up");
+    assert_eq!(wr(128, 0x62, false), None, "accel_wr off");
+    assert_eq!(
+        wr(128, 0x02, false),
+        None,
+        "the driver's disabled default, 0x02"
+    );
+    assert_eq!(wr(0, 0x62, true), None, "no sampling rate");
+
+    // Slower than the sampling rate in high-performance mode, and the low-power 1.6 Hz.
+    let slow = wr(128, 0x61, true).unwrap();
+    assert!(
+        slow.contains("runs at 200 Hz (wr_accel_rate 6)"),
+        "{}",
+        slow
+    );
+    assert!(slow.contains("about 22%"), "{}", slow);
+    let lp = wr(640, 0x12, true).unwrap();
+    assert!(
+        lp.contains("1.6 Hz (wr_accel_rate 1, low-power mode)"),
+        "{}",
+        lp
+    );
+    assert!(wr(640, 0x01, true).unwrap().contains("powered down"));
+    assert_eq!(wr(640, 0xF1, true), None, "no rate for code 15");
+
+    // A Shimmer3's LSM303 is another part: nothing is said.
+    let s3 = shimmer3();
+    let mut b = s3.bytes().to_vec();
+    b[0] = 128;
+    b[1] = 0;
+    b[4] |= 0x10;
+    b[6] = 0x62;
+    let s3 = with_bytes(&s3, &[(0, b[0]), (1, b[1]), (4, b[4]), (6, b[6])]);
+    assert!(!s3
+        .problems()
+        .iter()
+        .any(|p| p.starts_with("the wide-range accel")));
+}
+
+/// Turning the wide-range accel on as the driver does (setDefaultLIS2DW12AccelSensorConfig)
+/// leaves nothing for the check to find, from the driver's disabled default 0x02 or from 0x62.
+#[test]
+fn turning_the_wide_range_accel_on_clears_low_power() {
+    for byte0 in [0x02, 0x62] {
+        let mut config = with_bytes(&shimmer3r(), &[(6, byte0)]);
+        config.set_sampling_rate(256.0);
+        config.set_sensor_enabled("accel_wr", true).unwrap();
+        assert_eq!(config.bytes()[6], 0x71, "from {:#04x}", byte0);
+        assert!(
+            !config
+                .problems()
+                .iter()
+                .any(|p| p.starts_with("the wide-range accel")),
+            "{:?}",
+            config.problems()
+        );
+    }
+}
+
 // --- The Java driver's setThenGetConfiguration --------------------------------------------------
 
 /// ADV_API_00010's settings on an older-sensor Shimmer3 (LSM303DLHC, MPU9150): at 204.8 Hz, the
