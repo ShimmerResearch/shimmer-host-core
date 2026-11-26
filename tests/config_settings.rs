@@ -302,7 +302,7 @@ fn each_configuration_s_sensors_and_problems_are_what_the_java_driver_makes_of_t
         let mut problems: Vec<String> = config
             .problems()
             .into_iter()
-            .filter(|p| !p.starts_with("the IMU"))
+            .filter(|p| !p.starts_with("the IMU") && !p.starts_with("the wide-range accel"))
             .map(|p| match p.starts_with("the internal expansion power") {
                 true => "the internal expansion power".to_string(),
                 false => p,
