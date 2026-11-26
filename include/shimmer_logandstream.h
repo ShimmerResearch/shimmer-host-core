@@ -642,11 +642,19 @@
  *     slots.
  *   Each of these, from READY, ends with exactly one BASE_RESULT, in the order they were made:
  *     its event_values are two doubles, the request (SHIMMER_BASE_REQUEST_*) and the outcome
- *     (SHIMMER_BASE_*: complete; refused, E; no answer within 1000 ms, or 10000 ms for a slot
- *     change; a reply of the command's kind that does not hold what it holds; a slot change the
- *     base answered with another slot, or none; or unfinished, the link lost or the protocol
- *     failed first), and its event_text says what was done, or why not. One command is in flight
- *     at a time; calls made meanwhile wait their turn. Each command is sent once.
+ *     (SHIMMER_BASE_*: complete; refused, E to the last try; no answer to the last try within
+ *     1000 ms, or 10000 ms for a slot change; a reply of the command's kind that does not hold
+ *     what it holds; a slot change whose last try the base answered with another slot, or none;
+ *     or unfinished, the link lost or the protocol failed first), and its event_text says what
+ *     was done, or why not. One command is in flight at a time; calls made meanwhile wait their
+ *     turn. A base can refuse commands at random (a Base6 on the bench did, from one day on and
+ *     through a power cycle), so a command whose try fails is sent again 2000 ms later, up to 15
+ *     tries in all, smart_dock_connect's commands too. A try fails on E, on no answer in time,
+ *     or, for a slot change, on an answer naming another slot (or a slot, for SDD$): it may be a
+ *     late answer to an earlier command, and is not taken. Each failed try but the last is a
+ *     DISCARDED saying which try it was, and smart_dock_next_deadline is when it is sent again.
+ *     Consensys sends each command once. A call refused every time ends after 28 s; one
+ *     unanswered every time, after 43 s, or 178 s for a slot change.
  *       smart_dock_read_occupancy: SDQ$; an OCCUPANCY first.
  *       smart_dock_read_active_slot: SDP$; an ACTIVE_SLOT first.
  *       smart_dock_select_slot: SDP,NN$ without the slot's SD card, SDC,NN$ with it. Once the base

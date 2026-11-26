@@ -52,7 +52,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 		return drain();
 	}
 
-	/** Call when {@link #nextDeadline()} is due: a command unanswered, or a slot settled. */
+	/** Call when {@link #nextDeadline()} is due: a command unanswered, a command to send again, or a slot settled. */
 	public Output tick(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_smart_dock_tick(base(), monotonicMs, wallMs));
 		return drain();

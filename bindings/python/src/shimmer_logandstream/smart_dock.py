@@ -67,7 +67,8 @@ class SmartDockProtocol:
         )
 
     def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
-        """Call when ``next_deadline`` is due: a command unanswered, or a slot settled."""
+        """Call when ``next_deadline`` is due: a command unanswered, a command to send again, or a slot
+        settled."""
         return self._call(self._lib.shimmer_logandstream_smart_dock_tick, monotonic_ms, wall_ms)
 
     def link_lost(
