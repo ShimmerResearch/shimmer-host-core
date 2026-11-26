@@ -2,7 +2,8 @@
 //! (SmartDock), which hold six and fifteen Shimmer3s. Consensys drives them; the Java code is the
 //! reference (`com.shimmerresearch.managers.dockManager`: `SmartDockUart`, `SmartDockUartListener`,
 //! `SmartDock`, `AbstractDock`; the driver's `SmartDockActiveSlotDetails`), and each choice where it
-//! is silent or wrong is in its item's documentation. No firmware source for the bases is known.
+//! is silent or wrong is in its item's documentation. The bases' firmware is `smartdock-firmware`
+//! (`CBase6/main.c`, `CBase15/main.c`; cited here at `66532f8`).
 //!
 //! **Two ports, two objects.** A base is an FTDI FT4232 with four serial ports: the base's own
 //! bootloader, the base's command port, a Shimmer's bootloader and the Shimmer's UART (the Java
@@ -26,6 +27,44 @@
 //! link. The host calls `connect` once the port is open (115200 baud, 8N1, as SmartDockUart opens
 //! it), passes every chunk it receives to `receive`, calls `tick` when `next_deadline` is due, and
 //! writes each entry of `SmartDockOutput::writes`.
+//!
+//! **Refusals, and sending again.** A base can refuse commands at random. On 24 Nov 2026 a Base6
+//! (`V,2,1,0,1,0`) began answering most `SDC,NN$`, `SDP,NN$` and `SDD$` with an `E` within 20 ms,
+//! so it never tried the switch, and others not at all; its queries were refused now and then
+//! too. A power cycle did not clear it. Sent again every 2 s, each command got through: a select
+//! with the SD card within 6 tries, the hand-back within 3. Later the HIL harness saw a select
+//! refused 8 times in a row, so it and this object send a command up to 15 times.
+//!
+//! The firmware shows how a base loses a command:
+//! - **One byte at a time.** Its UART interrupt (`USCI_A0_ISR`) keeps only the last byte received
+//!   (`receivedByte`), and the main loop decodes one byte per pass (`DecodeCommand`). So a byte that
+//!   comes while the main loop is busy (an I2C read of the slots' detect lines, say) is lost.
+//! - **Busy during a slot change.** `SDC` and `SDD` also busy-wait 1 s in `SetAddress`, which is
+//!   why they answer after about 1.2-1.5 s.
+//! - **What a short command gets.** A command short a byte reaches its `$` with the decoder out of
+//!   step, and is answered `E` (`SendError`). One that loses its `$` is not answered at all.
+//!
+//! Why the main loop was busy on the bench is not known. Sent again once the base is idle, the
+//! command arrives whole. So a command is sent up to `TRIES` times, `RETRY_INTERVAL_MS` after each
+//! try that fails, until it gets the answer it should. A try fails on these:
+//! - an `E`;
+//! - no answer within the command's time;
+//! - for a slot change, an answer naming another slot than the one asked for, or a slot for
+//!   SDD$. It may be a late answer to an earlier command, so it is not taken. The answer asked for
+//!   is still taken if it comes before the next try is sent.
+//!
+//! Each call still ends with one result: complete, or the last try's failure. A reply of the
+//! command's kind that does not hold what it holds is not a refusal, and ends the call at once.
+//! Consensys sends each command once (SmartDockUart.waitForSmartDockResponse throws on the first
+//! `E` and the first timeout), so on such a base it fails the same calls.
+//!
+//! The retry is here, not left to each host, because only this object sees each line and knows
+//! which command is in flight and what it asked. A host sees only a call's result, so it could not
+//! tell another slot's late answer from the one asked for, nor send again without breaking the
+//! one-command-at-a-time order. Here, every binding gets it at once. The cost is time when the
+//! base will not answer: a query refused on every try ends after 28 s, and unanswered after 43 s;
+//! a slot change unanswered, after 178 s. A host that bounds its own wait for a result must allow
+//! for that.
 //!
 //! What a base does besides (its LEDs, its bootloader masks, the Shimmers' reset and GPIO lines,
 //! its soft reset and its notifications' switch) is left for later.
@@ -58,6 +97,14 @@ pub const SETTLE_WITHOUT_SD_CARD_MS: u64 = 1500;
 /// well (AbstractDock.getSDMountDelay). The Java dock waits 5000 ms on Windows and 6000 ms
 /// elsewhere; the library, which does not know the host's system, waits the longer.
 pub const SETTLE_WITH_SD_CARD_MS: u64 = 6000;
+/// How many times in all a command is sent, while each try fails (the module's documentation,
+/// "Refusals, and sending again"); the count the HIL harness's Base6 driver uses. It was 8,
+/// until the bench Base6 refused one select 8 times in a row; 15 rides out about 30 s of
+/// refusals.
+pub const TRIES: u32 = 15;
+/// How long after a try fails the command is sent again; the 2 s that got every command through
+/// on the bench.
+pub const RETRY_INTERVAL_MS: u64 = 2000;
 
 /// The version's hardware for each base (HwDriverShimmerDeviceDetails.BASE_HARDWARE_IDS).
 pub const BASE15: u16 = 1;
@@ -215,18 +262,20 @@ impl BaseRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BaseOutcome {
     Complete = 0,
-    /// The base answered `E` (SmartDockUart: ErrorCodesDock.DOCK_RESPONDED_ERROR).
+    /// The base answered the last of `TRIES` tries with `E` (SmartDockUart:
+    /// ErrorCodesDock.DOCK_RESPONDED_ERROR, which Consensys throws on the first).
     Refused = 1,
-    /// No answer within the command's time (DOCKUART_PORT_EXCEPTION_ERR_TIMEOUT). The command is
-    /// sent once: the Java code means to send it twice (CMD_RETRY_ATTEMPTS), but its wait throws
-    /// on the first timeout, so Consensys has only ever sent it once.
+    /// No answer to the last of `TRIES` tries within the command's time
+    /// (DOCKUART_PORT_EXCEPTION_ERR_TIMEOUT). The Java code means to send a command twice
+    /// (CMD_RETRY_ATTEMPTS), but its wait throws on the first timeout, so Consensys has only ever
+    /// sent it once.
     Unanswered = 2,
     /// An answer of the command's kind that does not hold what it holds: a version of other than
     /// five numbers, slots of another count than the base's or of other than `0` and `1`, or a
     /// slot the base does not have. The Java listener ignores such a line and waits out its time;
     /// the library ends the request at once, as the dock protocol does.
     MalformedReply = 3,
-    /// A slot change the base answered with another slot, or none
+    /// A slot change whose last try the base answered with another slot, or none
     /// (ErrorCodesDock.DOCK_CMD_ERR_FAIL_SET).
     OtherSlot = 4,
     /// The link was lost, or the protocol failed, first.
@@ -242,7 +291,8 @@ pub enum SmartDockEvent {
     /// The protocol failed: the base is not one the library knows, or a call was made in a state
     /// or with an argument it does not take.
     Error(String),
-    /// A line was dropped, or something was ignored; for information.
+    /// A line was dropped, something was ignored, or a try failed and its command is to be sent
+    /// again (the text says why, which try it was, and when); for information.
     Discarded(String),
     /// The host reported that the link to the base was lost.
     LinkLost(String),
@@ -314,12 +364,13 @@ enum Answer {
     ActiveSlot,
 }
 
-/// A command, the answer it waits for and for how long.
+/// A command, the answer it waits for and for how long, and how many times it has been sent.
 #[derive(Debug, Clone)]
 struct Exchange {
     bytes: Vec<u8>,
     answer: Answer,
     timeout_ms: u64,
+    tries: u32,
 }
 
 impl Exchange {
@@ -328,6 +379,15 @@ impl Exchange {
             bytes: bytes.to_vec(),
             answer,
             timeout_ms,
+            tries: 0,
+        }
+    }
+
+    /// What a result after more than one try adds, e.g. " on try 3 of 15"; nothing after one.
+    fn on_try(&self) -> String {
+        match self.tries {
+            0 | 1 => String::new(),
+            n => format!(" on try {} of {}", n, TRIES),
         }
     }
 
@@ -377,6 +437,8 @@ pub struct SmartDockProtocol {
     calls: VecDeque<Call>,
     /// When the command in flight times out; None while none is.
     deadline: Option<u64>,
+    /// When the command whose try failed is sent again; None unless one is waiting to be.
+    retry_at: Option<u64>,
     /// When the slot just selected has settled; None unless one is settling.
     settled_at: Option<u64>,
     rx: Vec<u8>,
@@ -398,6 +460,7 @@ impl SmartDockProtocol {
             state: State::Disconnected,
             calls: VecDeque::new(),
             deadline: None,
+            retry_at: None,
             settled_at: None,
             rx: Vec::new(),
             link_lost: false,
@@ -429,9 +492,9 @@ impl SmartDockProtocol {
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
-    /// pending: the answer awaited, or the slot settling.
+    /// pending: the answer awaited, a command to send again, or the slot settling.
     pub fn next_deadline(&self) -> Option<u64> {
-        self.deadline.or(self.settled_at)
+        self.deadline.or(self.retry_at).or(self.settled_at)
     }
 
     // --- Calls from the host -------------------------------------------------------------------
@@ -502,11 +565,13 @@ impl SmartDockProtocol {
     /// SmartDockUart.setSmartDockActiveSlot: SDP,NN$ or SDC,NN$, waiting up to
     /// `SLOT_CHANGE_TIMEOUT_MS` for the base's `P,NN` or `C,NN`. The slot it confirms must be the
     /// one asked for, as the Java code checks (whether with the SD card or not, it does not
-    /// check); another, or none, ends it OTHER_SLOT. Once confirmed, the slot is left to settle
-    /// (`SlotAccess::settle_ms`, as SmartDock.internalWriteSmartDockActiveSlot waits), and then
-    /// come an ACTIVE_SLOT and the result: from then the Shimmer's UART is that slot's (the
-    /// module's documentation, "The hand-over"). Calls made meanwhile wait their turn. A slot the base does not have fails the protocol
-    /// and is not sent.
+    /// check). Another, or none, is not taken: the command is sent again, as after an `E` (the
+    /// module's documentation, "Refusals, and sending again"), and on the last try it ends the
+    /// call OTHER_SLOT. Once confirmed, the slot is left to settle (`SlotAccess::settle_ms`, as
+    /// SmartDock.internalWriteSmartDockActiveSlot waits), and then come an ACTIVE_SLOT and the
+    /// result: from then the Shimmer's UART is that slot's (the module's documentation, "The
+    /// hand-over"). Calls made meanwhile wait their turn. A slot the base does not have fails the
+    /// protocol and is not sent.
     pub fn select_slot(&mut self, slot: u8, access: SlotAccess, now: Time) -> SmartDockOutput {
         let mut out = SmartDockOutput::default();
         if !self.accepts("select_slot", &mut out) {
@@ -531,7 +596,8 @@ impl SmartDockProtocol {
 
     /// Routes no slot, as SmartDock.internalDisconnectAllSmartDockSlots: SDD$, waiting up to
     /// `SLOT_CHANGE_TIMEOUT_MS` for the base's `D` (or `C`, which the Java listener takes the
-    /// same). An ACTIVE_SLOT of none, then its result; a slot answered ends it OTHER_SLOT.
+    /// same). An ACTIVE_SLOT of none, then its result. A slot answered is not taken, as a
+    /// select's other slot is not: the command is sent again, and the last try ends it OTHER_SLOT.
     pub fn disconnect_all_slots(&mut self, now: Time) -> SmartDockOutput {
         let exchange = Exchange::of(
             DISCONNECT_ALL_SLOTS,
@@ -544,7 +610,8 @@ impl SmartDockProtocol {
 
     /// Bytes received from the base, in the order they arrived: cut into lines at each CR LF
     /// (SmartDockUartListener.serialEvent), however the reads cut them. An empty line is skipped,
-    /// and a line not answering the command in flight is dropped, saying so.
+    /// and a line not answering the command in flight is dropped, saying so. While a command waits
+    /// to be sent again, only its answer for what it asked is taken.
     pub fn receive(&mut self, data: &[u8], now: Time) -> SmartDockOutput {
         let mut out = SmartDockOutput::default();
         if self.link_lost || self.state == State::Failed {
@@ -574,7 +641,8 @@ impl SmartDockProtocol {
         out
     }
 
-    /// Ends a command whose answer has not come in time, and a slot's settling.
+    /// Ends a try whose answer has not come in time, sends a command again once its wait is over,
+    /// and ends a slot's settling.
     pub fn tick(&mut self, now: Time) -> SmartDockOutput {
         let mut out = SmartDockOutput::default();
         if self.link_lost || self.state == State::Failed {
@@ -582,7 +650,7 @@ impl SmartDockProtocol {
         }
         if self.deadline.is_some_and(|d| now.monotonic_ms >= d) {
             self.deadline = None;
-            let why = match self.calls.front().and_then(|c| c.exchanges.front()) {
+            let why = match self.in_flight() {
                 Some(exchange) => format!(
                     "no answer to {} within {} ms",
                     exchange.name(),
@@ -590,7 +658,11 @@ impl SmartDockProtocol {
                 ),
                 None => "no answer".to_string(),
             };
-            self.call_failed(BaseOutcome::Unanswered, why, now, &mut out);
+            self.try_failed(BaseOutcome::Unanswered, why, now, &mut out);
+        }
+        if self.retry_at.is_some_and(|d| now.monotonic_ms >= d) {
+            self.retry_at = None;
+            self.send_next(now, &mut out);
         }
         if self.settled_at.is_some_and(|d| now.monotonic_ms >= d) {
             self.settled_at = None;
@@ -698,23 +770,26 @@ impl SmartDockProtocol {
         Ok(Some(ActiveSlot { slot, access }))
     }
 
-    /// Sends the next command, if none is in flight and no slot is settling: the served call's
-    /// next, or, once it has none left, its result and the next call's first.
+    /// Sends the next command, if none is in flight, none waits to be sent again and no slot is
+    /// settling: the served call's next (or the same again, after a try that failed), or, once it
+    /// has none left, its result and the next call's first.
     fn send_next(&mut self, now: Time, out: &mut SmartDockOutput) {
         loop {
             if self.deadline.is_some()
+                || self.retry_at.is_some()
                 || self.settled_at.is_some()
                 || matches!(self.state, State::Failed | State::Disconnected)
             {
                 return;
             }
-            let Some(call) = self.calls.pop_front() else {
+            let Some(mut call) = self.calls.pop_front() else {
                 return;
             };
-            let Some(exchange) = call.exchanges.front() else {
+            let Some(exchange) = call.exchanges.front_mut() else {
                 self.finish(call, out);
                 continue;
             };
+            exchange.tries += 1;
             out.writes.push(exchange.bytes.clone());
             self.deadline = Some(now.monotonic_ms + exchange.timeout_ms);
             self.calls.push_front(call);
@@ -722,13 +797,19 @@ impl SmartDockProtocol {
         }
     }
 
+    /// The command the served call is on: in flight, or waiting to be sent again.
+    fn in_flight(&self) -> Option<&Exchange> {
+        self.calls.front().and_then(|c| c.exchanges.front())
+    }
+
     /// A line from the base: an answer to the command in flight, a refusal of it, the slots or a
-    /// restart sent unasked, or none of these, which is dropped.
+    /// restart sent unasked, or none of these, which is dropped. A refusal counts only while a try
+    /// is in flight; between tries, only the answer for what was asked is taken.
     fn take_line(&mut self, line: &str, now: Time, out: &mut SmartDockOutput) {
-        let awaited = self
-            .deadline
-            .and_then(|_| self.calls.front())
-            .and_then(|c| c.exchanges.front())
+        let sent = self.deadline.is_some();
+        let awaited = (sent || self.retry_at.is_some())
+            .then(|| self.in_flight())
+            .flatten()
             .map(|e| e.answer);
         let answer = match line_kind(line) {
             Line::Restarted => {
@@ -748,11 +829,11 @@ impl SmartDockProtocol {
                 }
                 return;
             }
-            Line::Refused if awaited.is_some() => {
+            Line::Refused if sent && awaited.is_some() => {
                 self.deadline = None;
                 let name = self.calls[0].exchanges[0].name();
                 let why = format!("{}: refused (E)", name);
-                self.call_failed(BaseOutcome::Refused, why, now, out);
+                self.try_failed(BaseOutcome::Refused, why, now, out);
                 return;
             }
             Line::Version(text) => (Answer::Version, text),
@@ -769,24 +850,39 @@ impl SmartDockProtocol {
                 .push(SmartDockEvent::Discarded(format!("{:?} dropped", line)));
             return;
         }
-        self.deadline = None;
-        if let Err(why) = self.take_in(answer.1, now, out) {
+        if let Err(why) = self.take_in(answer.1, sent, now, out) {
+            if !sent {
+                out.events
+                    .push(SmartDockEvent::Discarded(format!("{:?} dropped", line)));
+                return;
+            }
+            self.deadline = None;
             let name = self.calls[0].exchanges[0].name();
             let why = format!("the answer to {}: {}", name, why);
             self.call_failed(BaseOutcome::MalformedReply, why, now, out);
         }
     }
 
-    /// Takes in the answer to the command in flight; Err says why it does not hold what it
-    /// holds.
-    fn take_in(&mut self, line: &str, now: Time, out: &mut SmartDockOutput) -> Result<(), String> {
+    /// Takes in the answer to the command in flight, or to the one waiting to be sent again
+    /// (`sent` false), which is taken only if it is the answer for what was asked. Err says why it
+    /// does not hold what it holds, and leaves everything as it was.
+    fn take_in(
+        &mut self,
+        line: &str,
+        sent: bool,
+        now: Time,
+        out: &mut SmartDockOutput,
+    ) -> Result<(), String> {
         let call = self.calls.front().expect("a call being served");
         let (job, asked) = (call.job, call.slot);
-        let answer = call.exchanges[0].answer;
+        let exchange = &call.exchanges[0];
+        let (answer, on_try, name) = (exchange.answer, exchange.on_try(), exchange.name());
+        let last_try = exchange.tries >= TRIES;
         match answer {
             Answer::Version => {
                 let version = BaseVersion::parse(line)
                     .ok_or_else(|| format!("{:?} is not V and five numbers", line))?;
+                self.answered();
                 self.version = Some(version);
                 if version.slots().is_none() {
                     let why = format!(
@@ -799,21 +895,26 @@ impl SmartDockProtocol {
             }
             Answer::Slots => {
                 let occupancy = self.parse_slots(&line[2..])?;
+                self.answered();
                 let held: Vec<String> = (1..)
                     .zip(&occupancy)
                     .filter(|(_, &held)| held)
                     .map(|(slot, _)| format!("{}", slot))
                     .collect();
+                let read_on = if on_try.is_empty() {
+                    String::new()
+                } else {
+                    format!(", read{}", on_try)
+                };
                 self.calls[0].text = match held.len() {
-                    0 => "no slot holds a Shimmer".to_string(),
-                    _ => format!("slot(s) {} hold a Shimmer", held.join(", ")),
+                    0 => format!("no slot holds a Shimmer{}", read_on),
+                    _ => format!("slot(s) {} hold a Shimmer{}", held.join(", "), read_on),
                 };
                 self.occupancy = occupancy.clone();
                 out.events.push(SmartDockEvent::Occupancy(occupancy));
             }
             Answer::ActiveSlot => {
                 let reported = self.parse_active_slot(line)?;
-                self.active_slot = reported;
                 let said = match reported {
                     Some(active) => format!("slot {} {}", active.slot, active.access.text()),
                     None => "no slot".to_string(),
@@ -825,17 +926,32 @@ impl SmartDockProtocol {
                     Job::Connect => BaseRequest::ReadActiveSlot,
                 };
                 if request != BaseRequest::ReadActiveSlot && reported.map(|a| a.slot) != wanted {
-                    out.events.push(SmartDockEvent::ActiveSlot(reported));
+                    // Not the answer for what was asked: perhaps a late one to an earlier
+                    // command. Between tries it is dropped; it fails a try in flight, and only
+                    // the last try's is taken as what the base routes.
+                    if !sent {
+                        out.events
+                            .push(SmartDockEvent::Discarded(format!("{:?} dropped", line)));
+                        return Ok(());
+                    }
+                    self.deadline = None;
                     let why = match asked {
-                        Some(asked) => format!("the base routed {}, not slot {}", said, asked.slot),
-                        None => format!("the base still routes {}", said),
+                        Some(asked) => format!(
+                            "{}: the base routed {}, not slot {}",
+                            name, said, asked.slot
+                        ),
+                        None => format!("{}: the base still routes {}", name, said),
                     };
-                    self.calls[0].exchanges.clear();
-                    self.calls[0].failure = Some((BaseOutcome::OtherSlot, why));
-                    self.exchange_done(now, out);
+                    if last_try {
+                        self.active_slot = reported;
+                        out.events.push(SmartDockEvent::ActiveSlot(reported));
+                    }
+                    self.try_failed(BaseOutcome::OtherSlot, why, now, out);
                     return Ok(());
                 }
-                self.calls[0].text = format!("{} routed", said);
+                self.answered();
+                self.active_slot = reported;
+                self.calls[0].text = format!("{} routed{}", said, on_try);
                 if let (BaseRequest::SelectSlot, Some(active)) = (request, reported) {
                     // The result once the slot has settled.
                     let settle = active.access.settle_ms();
@@ -881,6 +997,36 @@ impl SmartDockProtocol {
         self.send_next(now, out);
     }
 
+    /// The command in flight, or the one waiting to be sent again, has its answer: no time is
+    /// waited on it any longer.
+    fn answered(&mut self) {
+        self.deadline = None;
+        self.retry_at = None;
+    }
+
+    /// A try of the command in flight failed (an `E`, no answer in time, or another slot), and
+    /// nothing is in flight now: the command is sent again `RETRY_INTERVAL_MS` from now, saying
+    /// so, or after the last try the call fails with this try's outcome.
+    fn try_failed(
+        &mut self,
+        outcome: BaseOutcome,
+        why: String,
+        now: Time,
+        out: &mut SmartDockOutput,
+    ) {
+        let tries = self.in_flight().map_or(TRIES, |e| e.tries);
+        let why = format!("{}, try {} of {}", why, tries, TRIES);
+        if tries < TRIES {
+            self.retry_at = Some(now.monotonic_ms + RETRY_INTERVAL_MS);
+            out.events.push(SmartDockEvent::Discarded(format!(
+                "{}; sent again in {} ms",
+                why, RETRY_INTERVAL_MS
+            )));
+            return;
+        }
+        self.call_failed(outcome, why, now, out);
+    }
+
     /// The served call failed: a connection fails the protocol; any other call ends with it.
     fn call_failed(
         &mut self,
@@ -920,6 +1066,7 @@ impl SmartDockProtocol {
     /// Every call not yet ended ends unfinished, in the order made.
     fn end_all(&mut self, why: &str, out: &mut SmartDockOutput) {
         self.deadline = None;
+        self.retry_at = None;
         self.settled_at = None;
         for call in std::mem::take(&mut self.calls) {
             if let Job::Request(request) = call.job {

@@ -58,6 +58,7 @@ through a multi-slot base's slot, a USB link.
 | `base.active_slot` | – | base | – | – | – | – | – | – | – | – | – | – | – | – |
 | `base.select` | – | base | – | base | – | – | – | – | – | – | – | – | – | – |
 | `base.select_sd` | – | base | – | – | – | – | – | – | – | – | – | – | – | – |
+| `base.resend` | – | base | – | – | – | – | – | – | – | – | – | – | – | – |
 | `base.release` | – | base | – | base | – | – | – | – | – | – | – | – | – | – |
 | `config.sampling_rate` (writes) | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | Classic | – | BLE |
 | `usb.config_write` (writes) | USB | – | – | USB | – | USB | – | – | – | USB | USB | – | – | – |
@@ -267,14 +268,15 @@ if an item failed.
 
 | Item | What it does | Fails when |
 |---|---|---|
-| `base.connect` | Opens the command port and connects: the base's version (`SDV$`), then its occupancy (`SDQ$`) | Not READY within 5 s (nothing answers `SDV$` in 1 s, or an answer that is not a base's); no version; a slot count other than 6 or 15; no occupancy of every slot |
+| `base.connect` | Opens the command port and connects: the base's version (`SDV$`), then its occupancy (`SDQ$`) | Not READY: nothing answers `SDV$` as a base does in any of its 15 tries, 1 s each and 2 s apart (43 s); no version; a slot count other than 6 or 15; no occupancy of every slot |
 | `base.active_slot` | Reads the slot routed to the Shimmer's UART (`SDP$`) | The request does not complete, or completes with no slot reported |
 | `base.select` | For each slot holding a Shimmer: selects it without its SD card (`SDP,NN$`) and lets it settle (1.5 s); connects its Shimmer over the dock protocol on the Shimmer's UART; reads its battery and its configuration; then releases every slot (`SDD$`). One run per slot, the unit resting 8 s (`--settle`) between slots | The select does not complete or routes another slot; the Shimmer is not READY over the dock protocol; no battery, or one outside 3.0-4.5 V; the configuration read does not complete; the release does not complete or leaves a slot routed |
 | `base.select_sd` | The first held slot with its SD card (`SDC,NN$`), settled (6 s); its Shimmer connected over the dock protocol; released. The card shows up on the host as a USB drive while selected; nothing reads it | As `base.select`'s select, connect and release |
+| `base.resend` | Each kind of base command with its first try cut, as the base loses a byte while its main loop is busy (`src/smart_dock.rs`, the module documentation): `SDQ$`, then `SDP,NN$` (the first held slot without its SD card, after the 8 s rest) and later `SDD$`, short their first byte, which the base refuses (`E`), and `SDP$` short its `$`, which it leaves unanswered. Every later try is written whole. One run per command, about 25 s in all | A command is taken on its cut first try, is not sent again, or is not taken on its second try, whole; an answer other than a whole command's (the occupancy read at `base.connect`, the slot selected, that slot routed, then none). A failed slot change is released at once, and the item always ends with every slot released |
 | `base.release` | Releases every slot (`SDD$`), then reads the routed slot | Either does not complete; a slot is still routed |
 
 A base that does not connect leaves the other items `not_covered`. With no slot holding a Shimmer,
-`base.select` and `base.select_sd` are `not_covered`. A slot whose Shimmer fails is released all the
+`base.select` and `base.select_sd` are `not_covered`, and so is `base.resend`, whose slot change is not sent; its other three commands still run. A slot whose Shimmer fails is released all the
 same, so the next slot starts clean. `--write` is accepted for the opt-in write items to come; none
 exists yet, and it reports `base.config_write` as `not_covered`.
 
@@ -292,8 +294,8 @@ A and C are the bootloaders and are never opened.
 - **Linux:** four `/dev/ttyUSB*` ports; `udevadm info /dev/ttyUSBn | grep ID_USB_INTERFACE_NUM` gives
   `01` for B and `03` for D.
 
-A port given as the command port that is not one fails `base.connect` at once: nothing answers
-`SDV$`.
+A port given as the command port that is not one fails `base.connect` within 43 s: nothing answers
+`SDV$` as a base does.
 
 **Offline.** `hil/test_base_offline.py` runs every item against a scripted base and the dock traces'
 Shimmer (`conformance/traces/dock_capture_view.trace`), and `base.connect` against the recorded

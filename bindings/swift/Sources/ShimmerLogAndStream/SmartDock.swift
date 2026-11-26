@@ -120,7 +120,8 @@ public final class SmartDockProtocol {
         }
     }
 
-    /// Call when `nextDeadline` is due: a command unanswered, or a slot settled.
+    /// Call when `nextDeadline` is due: a command unanswered, a command to send again, or a slot
+    /// settled.
     public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { shimmer_logandstream_smart_dock_tick($0, $1, $2) }
     }

@@ -177,7 +177,8 @@ final class SmartDockProtocol implements Finalizable {
     (b, m, w) => using((a) => shimmer_logandstream_smart_dock_receive(b, bytesIn(a, data), data.length, m, w)),
   );
 
-  /// Call when [nextDeadline] is due: a command unanswered, or a slot settled.
+  /// Call when [nextDeadline] is due: a command unanswered, a command to send again, or a slot
+  /// settled.
   Output tick({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (b, m, w) => shimmer_logandstream_smart_dock_tick(b, m, w));
 

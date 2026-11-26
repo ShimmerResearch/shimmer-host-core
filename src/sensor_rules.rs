@@ -17,7 +17,7 @@ use crate::configure::Configuration;
 use crate::exg;
 use crate::model::{Feature, Imu, SHIMMER_3R};
 use crate::sensors::{exg_mode, ExgChip, ExgMode};
-use crate::settings::{CALIBRATION_ALT_ACCEL, SETUP_1, SETUP_2, SETUP_3};
+use crate::settings::{CALIBRATION_ALT_ACCEL, SETUP_0, SETUP_1, SETUP_2, SETUP_3};
 
 /// Which expansion boards carry a sensor, from each SensorDetailsRef's compatible versions, for
 /// the firmware the library supports.
@@ -753,6 +753,24 @@ fn lsm6dsv_hz(code: u8) -> Option<f64> {
     HZ.get((code as usize).wrapping_sub(1)).copied()
 }
 
+/// The most a LIS2DW12 delivers in any of its low-power modes.
+const LIS2DW12_LOW_POWER_MAX_HZ: f64 = 200.0;
+
+/// The rate a LIS2DW12 code runs at in its mode (SensorLIS2DW12.ListofLIS2DW12AccelRateHpm and
+/// ListofLIS2DW12AccelRateLpm; the firmware's ShimConfig_lis2dw12OdrToHz agrees): code 1 is
+/// 12.5 Hz in high-performance mode and 1.6 Hz in a low-power one, and codes 7-9 give 200 Hz in a
+/// low-power mode. None for power-down or a code it does not have.
+fn lis2dw12_hz(code: u8, high_performance: bool) -> Option<f64> {
+    const HIGH_PERFORMANCE: [f64; 9] = [12.5, 12.5, 25.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0];
+    const LOW_POWER: [f64; 9] = [1.6, 12.5, 25.0, 50.0, 100.0, 200.0, 200.0, 200.0, 200.0];
+    let table = if high_performance {
+        &HIGH_PERFORMANCE
+    } else {
+        &LOW_POWER
+    };
+    table.get((code as usize).wrapping_sub(1)).copied()
+}
+
 impl Configuration {
     /// The sensors this device can turn on: those its hardware and expansion board carry, by the
     /// library's keys (the ExG chips' modes by `exg::EXG_SENSORS`).
@@ -857,8 +875,10 @@ impl Configuration {
 
     /// What the bytes as they stand break, one plain sentence each: sensors that are on together
     /// though they conflict, a sensor on that the board does not have, a sensor on that needs the
-    /// internal expansion power while it is off, and an IMU whose rate does not keep up with the
-    /// sampling rate while its sensors are on, so that each sample repeats its last reading.
+    /// internal expansion power while it is off, an IMU whose rate does not keep up with the
+    /// sampling rate while its sensors are on, so that each sample repeats its last reading, and a
+    /// Shimmer3R wide-range accel that does not keep up, above all one in a low-power mode above
+    /// 200 Hz.
     pub fn problems(&self) -> Vec<String> {
         let rules = Rules::read(self);
         let mut problems = Vec::new();
@@ -898,7 +918,66 @@ impl Configuration {
             ));
         }
         problems.extend(self.imu_rate_problem(&rules));
+        problems.extend(self.wr_accel_rate_problem(&rules));
         problems
+    }
+
+    /// The wide-range accel check, Shimmer3R only: the LIS2DW12's rate in its mode below the
+    /// sampling rate while accel_wr is on. The firmware gives the part
+    /// `(wrAccelHrMode << 2) | lpMode` as its power mode (log-and-stream-common
+    /// ShimConfig_wrAccelModeGet), so config setup byte 0 bit 0, high-performance mode, alone
+    /// decides the mode: with it clear the part is in a low-power mode whatever bit 1 says, and no
+    /// low-power mode delivers more than 200 Hz. The Java driver never writes that above 200 Hz,
+    /// because turning the sensor on turns high-performance mode on
+    /// (SensorLIS2DW12.setDefaultLIS2DW12AccelSensorConfig). The firmware gates the read on the
+    /// part's data-ready line whenever the sampling rate is the faster (hal_lis2dw12.c,
+    /// lis2dw12_is_shimmer_freq_higher), so a packet it has no new reading for goes out without
+    /// one rather than repeating the last. Nothing for a divider the clock cannot take or a code
+    /// with no rate.
+    fn wr_accel_rate_problem(&self, rules: &Rules) -> Option<String> {
+        let sampling = self.sampling_rate();
+        if self.device.hardware_version != SHIMMER_3R
+            || !sampling.is_finite()
+            || !rules.on(ACCEL_WR)
+        {
+            return None;
+        }
+        let code = self.bits(SETUP_0, 4, 0x0F);
+        let high_performance = self.bits(SETUP_0, 0, 0x01) == 1;
+        let unfilled = |hz: f64| (100.0 * (1.0 - hz / sampling)).round();
+        if !high_performance && sampling > LIS2DW12_LOW_POWER_MAX_HZ {
+            return Some(format!(
+                "the wide-range accel is in a low-power mode (config byte 0 bit 0, high-performance \
+                 mode, is off), which delivers at most {} Hz, below the sampling rate of {} Hz: \
+                 about {}% of packets carry no new wide-range reading; turn wr_accel_low_power off",
+                LIS2DW12_LOW_POWER_MAX_HZ,
+                sampling,
+                unfilled(LIS2DW12_LOW_POWER_MAX_HZ)
+            ));
+        }
+        if code == 0 {
+            return Some(
+                "the wide-range accel is powered down (wr_accel_rate 0) while accel_wr is on, so \
+                 its channels hold no readings"
+                    .to_string(),
+            );
+        }
+        let hz = lis2dw12_hz(code, high_performance)?;
+        (hz < sampling).then(|| {
+            format!(
+                "the wide-range accel runs at {} Hz (wr_accel_rate {}{}), below the sampling rate \
+                 of {} Hz: about {}% of packets carry no new wide-range reading",
+                hz,
+                code,
+                if high_performance {
+                    ""
+                } else {
+                    ", low-power mode"
+                },
+                sampling,
+                unfilled(hz)
+            )
+        })
     }
 
     /// The IMU rate check: the gyro's rate (a Shimmer3's MPU9x50, the low-pass filter off) or the

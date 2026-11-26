@@ -1,7 +1,8 @@
 /**
  * A multi-slot dock, a Base6 or a Base15, on its command port, run as bindings/HOST.md's base link
  * says: the port's bytes to `SmartDockProtocol.receive`, its writes to the port in order, `tick` at
- * its deadlines (a command unanswered, or a slot settled), and the port's loss reported. Each
+ * its deadlines (a command unanswered, a command to send again, or a slot settled), and the port's
+ * loss reported. Each
  * command resolves with its result, as `DockSession`'s do.
  *
  * The base's other port, the Shimmer's UART, is the selected slot's Shimmer's once `selectSlot`
@@ -40,8 +41,9 @@ export interface SmartDockSessionHandlers {
   onEnded?: (reason: string, session: SmartDockSession) => void;
 }
 
-/** How long `start()` waits for the base to be identified and its slots read. */
-const CONNECT_MS = 10000;
+/** How long `start()` waits for the base to be identified and its slots read: SDV$ then SDQ$, each
+ * sent up to 15 times by the protocol, 1 s each and 2 s apart, so up to 43 s each. */
+const CONNECT_MS = 90000;
 
 /** A base on its command port, through its own protocol (`LogAndStream.smartDock()`). */
 export class SmartDockSession {
@@ -85,7 +87,7 @@ export class SmartDockSession {
 
   /** Opens the port, then identifies the base and reads its slots: resolves once READY. Rejects if
    * the port does not open, the protocol fails (the port is not a base's command port, say), or not
-   * READY within 10 s. */
+   * READY within 50 s. */
   async start(): Promise<void> {
     if (this.ended !== null) throw new Error(this.ended);
     if (this.closed || this.started) throw new Error("a session is started once");

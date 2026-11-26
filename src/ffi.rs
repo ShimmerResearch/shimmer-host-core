@@ -5808,8 +5808,8 @@ pub unsafe extern "C" fn shimmer_logandstream_smart_dock_receive(
     smart_dock_input(b, |b| b.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_logandstream_smart_dock_next_deadline` is due: a command unanswered, or a
-/// slot settled.
+/// Call when `shimmer_logandstream_smart_dock_next_deadline` is due: a command unanswered, a
+/// command to send again, or a slot settled.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_smart_dock_tick(
     b: *mut ShimmerSmartDock,

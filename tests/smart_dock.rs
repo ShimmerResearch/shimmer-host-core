@@ -5,13 +5,15 @@
 //! answer is read as its listener reads it. Where the Java code is wrong, each test says so.
 //!
 //! The base is scripted after what the Java listener's comments say the base firmware answers:
-//! one ASCII line ending CR LF per command, `E` for one it refuses. Its Shimmer's UART is the
+//! one ASCII line ending CR LF per command, `E` for one it refuses; and, where it refuses at
+//! random, after the bench Base6 of 24 Nov 2026 (the module's documentation, "Refusals, and
+//! sending again"), whose commands got through when sent again. Its Shimmer's UART is the
 //! other port, routed to the slot the base selected and answering, once that slot has settled,
 //! with the dock protocol's frames (`dock`), as a docked Shimmer3 does.
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use common::*;
 use shimmer_logandstream::crc::crc;
@@ -25,8 +27,8 @@ use shimmer_logandstream::protocol::State;
 use shimmer_logandstream::smart_dock::{
     select_slot_command, ActiveSlot, BaseOutcome, BaseRequest, BaseVersion, SlotAccess,
     SmartDockEvent, SmartDockOutput, SmartDockProtocol, BASE15, BASE6, DISCONNECT_ALL_SLOTS,
-    GET_ACTIVE_SLOT, GET_CONNECTED_SLOTS, GET_VERSION, RESPONSE_TIMEOUT_MS,
-    SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SLOT_CHANGE_TIMEOUT_MS,
+    GET_ACTIVE_SLOT, GET_CONNECTED_SLOTS, GET_VERSION, RESPONSE_TIMEOUT_MS, RETRY_INTERVAL_MS,
+    SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SLOT_CHANGE_TIMEOUT_MS, TRIES,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -42,6 +44,9 @@ struct Base {
     routed_at: u64,
     /// Commands that start so get this answer instead (whole, CR LF and all), or none if empty.
     answers: Vec<(Vec<u8>, String)>,
+    /// Commands that start so get these answers in turn, one each time (whole, or none if
+    /// empty), before `answers` and the base's own: a base that refuses at random.
+    script: Vec<(Vec<u8>, VecDeque<String>)>,
     /// Where its answers are cut (each piece's size, repeated); whole if 0.
     cut: usize,
     /// Every command received.
@@ -64,13 +69,43 @@ impl Base {
             routed: None,
             routed_at: 0,
             answers: Vec::new(),
+            script: Vec::new(),
             cut: 0,
             requests: Vec::new(),
         }
     }
 
+    /// The next `count` commands that start with `command` get `reply` (whole, or none if empty).
+    fn then(&mut self, command: &[u8], count: usize, reply: &str) {
+        let at = match self.script.iter().position(|(c, _)| c == command) {
+            Some(at) => at,
+            None => {
+                self.script.push((command.to_vec(), VecDeque::new()));
+                self.script.len() - 1
+            }
+        };
+        self.script[at]
+            .1
+            .extend(std::iter::repeat_n(reply.to_string(), count));
+    }
+
+    /// How many of the commands it received are `command`.
+    fn sent(&self, command: &str) -> usize {
+        self.requests
+            .iter()
+            .filter(|r| r.as_slice() == command.as_bytes())
+            .count()
+    }
+
     fn answer(&mut self, command: &[u8], now: u64) -> Vec<u8> {
         self.requests.push(command.to_vec());
+        let scripted = self
+            .script
+            .iter_mut()
+            .find(|(c, replies)| command.starts_with(c) && !replies.is_empty());
+        if let Some((_, replies)) = scripted {
+            return replies.pop_front().unwrap().into_bytes();
+        }
         if let Some((_, reply)) = self.answers.iter().find(|(c, _)| command.starts_with(c)) {
             return reply.clone().into_bytes();
         }
@@ -540,9 +575,11 @@ fn a_slot_selected_ends_once_the_base_confirms_it_and_it_has_settled() {
 }
 
 #[test]
-fn a_slot_confirmed_other_than_asked_ends_other_slot_at_once() {
+fn a_slot_confirmed_other_than_asked_is_not_taken_and_the_command_sent_again() {
     // The Java code compares the slot the base answered with the one asked for
-    // (DOCK_CMD_ERR_FAIL_SET); the base's own answer is what it routes now.
+    // (DOCK_CMD_ERR_FAIL_SET), and ends the call. Here that try fails and the command is sent
+    // again: the answer may be a late one to an earlier command. Only the last try's is taken as
+    // what the base routes.
     for (answer, routed, why) in [
         (
             "P,09",
@@ -560,15 +597,58 @@ fn a_slot_confirmed_other_than_asked_ends_other_slot_at_once() {
         let (mut p, now) = connected(&mut base);
         p.select_slot(4, SlotAccess::WithoutSdCard, time(now));
         let out = p.receive(format!("{}\r\n", answer).as_bytes(), time(now + 20));
-        assert_eq!(out.events[0], SmartDockEvent::ActiveSlot(routed));
-        let (request, outcome, text) = one_result(&out.events);
+        assert_eq!(
+            out.events,
+            vec![SmartDockEvent::Discarded(format!(
+                "SDP,04$: the base routed {}, not slot 4, try 1 of 15; sent again in 2000 ms",
+                why
+            ))]
+        );
+        assert_eq!(p.active_slot(), None, "not taken");
+        assert_eq!(
+            p.next_deadline(),
+            Some(monotonic(now + 20) + RETRY_INTERVAL_MS)
+        );
+        assert!(p.tick(time(now + 20 + RETRY_INTERVAL_MS - 1)).is_empty());
+        let again = p.tick(time(now + 20 + RETRY_INTERVAL_MS));
+        assert_eq!(text(&again.writes), vec!["SDP,04$"]);
+        let t = now + 20 + RETRY_INTERVAL_MS;
+        assert!(p.receive(b"P,04\r\n", time(t + 400)).is_empty());
+        let settled = p.tick(time(t + 400 + SETTLE_WITHOUT_SD_CARD_MS));
+        let (request, outcome, text) = one_result(&settled.events);
+        assert_eq!(
+            (request, outcome),
+            (BaseRequest::SelectSlot, BaseOutcome::Complete)
+        );
+        assert_eq!(
+            text,
+            "slot 4 without its SD card routed on try 2 of 15, settled 1500 ms; the Shimmer's UART \
+             is its Shimmer's"
+        );
+        assert_eq!(p.active_slot(), slot(4, SlotAccess::WithoutSdCard));
+
+        // Answered with another slot every time: OTHER_SLOT after the last try, which is taken.
+        let mut base = Base::base15();
+        let (mut p, mut now) = connected(&mut base);
+        base.then(b"SDP,", TRIES as usize, &format!("{}\r\n", answer));
+        let from = now;
+        let out = p.select_slot(4, SlotAccess::WithoutSdCard, time(now));
+        let events = run(&mut p, &mut base, out, &mut now);
+        assert_eq!(base.sent("SDP,04$"), TRIES as usize);
+        assert_eq!(now - from, (TRIES as u64 - 1) * RETRY_INTERVAL_MS);
+        let last = events.len() - 2;
+        assert_eq!(events[last], SmartDockEvent::ActiveSlot(routed));
+        let (request, outcome, text) = one_result(&events);
         assert_eq!(
             (request, outcome),
             (BaseRequest::SelectSlot, BaseOutcome::OtherSlot)
         );
         assert_eq!(
             text,
-            format!("slot select: the base routed {}, not slot 4", why)
+            format!(
+                "slot select: SDP,04$: the base routed {}, not slot 4, try 15 of 15",
+                why
+            )
         );
         assert_eq!(p.active_slot(), routed);
         assert_eq!(p.next_deadline(), None, "no settling");
@@ -583,9 +663,21 @@ fn a_slot_confirmed_other_than_asked_ends_other_slot_at_once() {
     assert_eq!(one_result(&out.events).1, BaseOutcome::Complete);
 }
 
+/// The `Discarded` texts of the tries that failed and were sent again, in order.
+fn tries_failed(events: &[SmartDockEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            SmartDockEvent::Discarded(why) if why.contains("; sent again in ") => Some(why.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn a_slot_change_unanswered_ends_after_10_s_and_the_link_is_kept() {
-    // SMARTDOCK_RESPONSE_TIMEOUT_SLOT_CHANGE, for SDP,NN$, SDC,NN$ and SDD$ alike.
+fn a_slot_change_unanswered_is_sent_15_times_10_s_each_and_the_link_is_kept() {
+    // SMARTDOCK_RESPONSE_TIMEOUT_SLOT_CHANGE, for SDP,NN$, SDC,NN$ and SDD$ alike; each try
+    // waits 10 s, then 2 s before the next, and the last try's timeout ends the call.
     for (call, command) in [
         ("select", "SDP,02$"),
         ("select with", "SDC,02$"),
@@ -601,16 +693,37 @@ fn a_slot_change_unanswered_ends_after_10_s_and_the_link_is_kept() {
         assert_eq!(text(&out.writes), vec![command]);
         assert!(p.tick(time(now + SLOT_CHANGE_TIMEOUT_MS - 1)).is_empty());
         let out = p.tick(time(now + SLOT_CHANGE_TIMEOUT_MS));
-        assert!(out.writes.is_empty(), "sent once");
-        let (_, outcome, text) = one_result(&out.events);
+        assert!(out.writes.is_empty(), "not at once");
+        assert_eq!(
+            out.events,
+            vec![SmartDockEvent::Discarded(format!(
+                "no answer to {} within 10000 ms, try 1 of 15; sent again in 2000 ms",
+                command
+            ))]
+        );
+        let mut t = now + SLOT_CHANGE_TIMEOUT_MS;
+        let mut events = Vec::new();
+        for _ in 1..TRIES {
+            t += RETRY_INTERVAL_MS;
+            let again = p.tick(time(t));
+            assert_eq!(text(&again.writes), vec![command]);
+            t += SLOT_CHANGE_TIMEOUT_MS;
+            events.extend(p.tick(time(t)).events);
+        }
+        assert_eq!(t - now, 15 * 10_000 + 14 * 2000, "178 s in all");
+        assert_eq!(tries_failed(&events).len(), TRIES as usize - 2);
+        let (_, outcome, text) = one_result(&events);
         assert_eq!(outcome, BaseOutcome::Unanswered);
         assert!(
-            text.ends_with(&format!("no answer to {} within 10000 ms", command)),
+            text.ends_with(&format!(
+                "no answer to {} within 10000 ms, try 15 of 15",
+                command
+            )),
             "{}",
             text
         );
+        assert_eq!(p.next_deadline(), None);
         assert_eq!(p.state(), State::Ready);
-        let mut t = now + SLOT_CHANGE_TIMEOUT_MS;
         let out = p.read_occupancy(time(t));
         let events = run(&mut p, &mut base, out, &mut t);
         assert_eq!(one_result(&events).1, BaseOutcome::Complete);
@@ -619,94 +732,345 @@ fn a_slot_change_unanswered_ends_after_10_s_and_the_link_is_kept() {
 }
 
 #[test]
-fn a_command_unanswered_ends_after_1_s_sent_once_and_the_link_is_kept() {
+fn a_command_unanswered_is_sent_15_times_1_s_each_and_the_link_is_kept() {
     // SMARTDOCK_RESPONSE_TIMEOUT. SmartDockUart.txBytesAndWaitForReply loops for two attempts
-    // (CMD_RETRY_ATTEMPTS), but waitForSmartDockResponse throws on the first timeout, so the
-    // command is sent once, as Consensys sends it.
+    // (CMD_RETRY_ATTEMPTS), but waitForSmartDockResponse throws on the first timeout, so
+    // Consensys sends a command once. Here it is sent 15 times, 2 s after each timeout.
     let mut base = Base::base6();
-    let (mut p, now) = connected(&mut base);
+    let (mut p, mut now) = connected(&mut base);
     base.answers.push((b"SDQ$".to_vec(), String::new()));
+    let from = now;
     let out = p.read_occupancy(time(now));
     assert_eq!(text(&out.writes), vec!["SDQ$"]);
     assert_eq!(
         p.next_deadline(),
         Some(monotonic(now) + RESPONSE_TIMEOUT_MS)
     );
-    assert!(p.tick(time(now + RESPONSE_TIMEOUT_MS - 1)).is_empty());
-    let out = p.tick(time(now + RESPONSE_TIMEOUT_MS));
-    assert!(out.writes.is_empty(), "not sent again");
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(base.sent("SDQ$"), 15);
+    assert_eq!(now - from, 15 * 1000 + 14 * 2000, "43 s in all");
+    assert_eq!(tries_failed(&events).len(), 14);
     assert_eq!(
-        one_result(&out.events),
+        one_result(&events),
         (
             BaseRequest::ReadOccupancy,
             BaseOutcome::Unanswered,
-            "occupancy read: no answer to SDQ$ within 1000 ms".to_string()
+            "occupancy read: no answer to SDQ$ within 1000 ms, try 15 of 15".to_string()
         )
     );
     // A late answer to it is not the next command's.
-    let out = p.read_active_slot(time(now + RESPONSE_TIMEOUT_MS));
-    let late = p.receive(b"Q,110100\r\n", time(now + RESPONSE_TIMEOUT_MS + 5));
+    let out = p.read_active_slot(time(now));
+    let late = p.receive(b"Q,110100\r\n", time(now + 5));
     assert_eq!(
         late.events,
         vec![SmartDockEvent::Discarded("\"Q,110100\" dropped".into())]
     );
-    let mut t = now + RESPONSE_TIMEOUT_MS + 5;
-    let events = run(&mut p, &mut base, out, &mut t);
+    now += 5;
+    let events = run(&mut p, &mut base, out, &mut now);
     assert_eq!(one_result(&events).1, BaseOutcome::Complete);
-    // Connecting, the version unanswered fails the connection, after one SDV$.
+    // Connecting, the version unanswered on every try fails the connection.
     let mut base = Base::base6();
     base.answers.push((b"SDV$".to_vec(), String::new()));
     let mut p = SmartDockProtocol::new();
     let mut now = START_MS;
     let out = p.connect(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(text(&base.requests), vec!["SDV$"]);
-    assert_eq!(now - START_MS, RESPONSE_TIMEOUT_MS);
+    assert_eq!(base.sent("SDV$"), 15);
+    assert_eq!(base.requests.len(), 15, "SDQ$ never sent");
+    assert_eq!(now - START_MS, 43_000);
     assert_eq!(
         errors(&events),
-        vec!["connect: no answer to SDV$ within 1000 ms"]
+        vec!["connect: no answer to SDV$ within 1000 ms, try 15 of 15"]
     );
     assert_eq!(p.state(), State::Failed);
 }
 
 #[test]
-fn a_refusal_ends_the_command_at_once_and_the_link_is_kept() {
-    // SmartDockUartListener: `E` is the base's error (MSG_ID_SMARTDOCK_UART_ERROR), which
-    // waitForSmartDockResponse throws at once; not sent again.
+fn a_command_unanswered_then_answered_is_complete() {
+    // A try that times out is sent again 2 s later; the next try's answer completes the call.
+    let mut base = Base::base6();
+    let (mut p, mut now) = connected(&mut base);
+    base.then(b"SDQ$", 2, "");
+    let from = now;
+    let out = p.read_occupancy(time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(base.sent("SDQ$"), 3);
+    assert_eq!(now - from, 2 * (1000 + 2000));
+    assert_eq!(
+        tries_failed(&events),
+        vec![
+            "no answer to SDQ$ within 1000 ms, try 1 of 15; sent again in 2000 ms",
+            "no answer to SDQ$ within 1000 ms, try 2 of 15; sent again in 2000 ms",
+        ]
+    );
+    assert_eq!(
+        one_result(&events),
+        (
+            BaseRequest::ReadOccupancy,
+            BaseOutcome::Complete,
+            "slot(s) 1, 2, 4 hold a Shimmer, read on try 3 of 15".to_string()
+        )
+    );
+    // A slot change, unanswered once: 10 s, 2 s, then the answer, then the slot settles.
+    base.then(b"SDP,", 1, "");
+    let from = now;
+    let out = p.select_slot(3, SlotAccess::WithoutSdCard, time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(base.sent("SDP,03$"), 2);
+    assert_eq!(
+        now - from,
+        SLOT_CHANGE_TIMEOUT_MS + RETRY_INTERVAL_MS + SETTLE_WITHOUT_SD_CARD_MS
+    );
+    assert_eq!(
+        one_result(&events),
+        (
+            BaseRequest::SelectSlot,
+            BaseOutcome::Complete,
+            "slot 3 without its SD card routed on try 2 of 15, settled 1500 ms; the Shimmer's UART \
+             is its Shimmer's"
+                .to_string()
+        )
+    );
+    // Its answer late, between the tries, is taken, and the command is not sent again.
+    let out = p.select_slot(2, SlotAccess::WithSdCard, time(now));
+    assert_eq!(text(&out.writes), vec!["SDC,02$"]);
+    let t = now + SLOT_CHANGE_TIMEOUT_MS;
+    assert_eq!(tries_failed(&p.tick(time(t)).events).len(), 1);
+    assert!(p.receive(b"C,02\r\n", time(t + 600)).is_empty());
+    assert_eq!(
+        p.next_deadline(),
+        Some(monotonic(t + 600) + SETTLE_WITH_SD_CARD_MS),
+        "settling, not waiting to send again"
+    );
+    let settled = p.tick(time(t + 600 + SETTLE_WITH_SD_CARD_MS));
+    assert!(settled.writes.is_empty());
+    assert_eq!(one_result(&settled.events).1, BaseOutcome::Complete);
+    assert_eq!(p.active_slot(), slot(2, SlotAccess::WithSdCard));
+}
+
+#[test]
+fn a_command_refused_then_taken_is_sent_every_2_s_until_it_is() {
+    // The bench Base6 of 24 Nov 2026: a select with the SD card refused within 20 ms five times
+    // and taken on the sixth try; the hand-back without it refused once and taken on the second.
+    let mut base = Base::base6();
+    let (mut p, mut now) = connected(&mut base);
+    base.then(b"SDC,", 5, "E\r\n");
+    let from = now;
+    let out = p.select_slot(2, SlotAccess::WithSdCard, time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(text(&base.requests), vec!["SDC,02$"; 6]);
+    assert_eq!(now - from, 5 * RETRY_INTERVAL_MS + SETTLE_WITH_SD_CARD_MS);
+    assert_eq!(
+        tries_failed(&events),
+        (1..=5)
+            .map(|n| format!(
+                "SDC,02$: refused (E), try {} of 15; sent again in 2000 ms",
+                n
+            ))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        one_result(&events),
+        (
+            BaseRequest::SelectSlot,
+            BaseOutcome::Complete,
+            "slot 2 with its SD card routed on try 6 of 15, settled 6000 ms; the Shimmer's UART is \
+             its Shimmer's"
+                .to_string()
+        )
+    );
+    assert_eq!(p.active_slot(), slot(2, SlotAccess::WithSdCard));
+    base.requests.clear();
+    base.then(b"SDP,", 1, "E\r\n");
+    let out = p.select_slot(2, SlotAccess::WithoutSdCard, time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(text(&base.requests), vec!["SDP,02$"; 2]);
+    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(p.active_slot(), slot(2, SlotAccess::WithoutSdCard));
+    // A query and the connection's commands are sent again too.
+    base.then(b"SDQ$", 1, "E\r\n");
+    let out = p.read_occupancy(time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(
+        one_result(&events).2,
+        "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 15"
+    );
+    let mut base = Base::base6();
+    base.then(b"SDV$", 3, "E\r\n");
+    base.then(b"SDQ$", 2, "");
+    let mut p = SmartDockProtocol::new();
+    let mut now = START_MS;
+    let out = p.connect(time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(p.state(), State::Ready, "{:?}", events);
+    assert_eq!((base.sent("SDV$"), base.sent("SDQ$")), (4, 3));
+    assert_eq!(now - START_MS, 3 * 2000 + 2 * (1000 + 2000));
+    assert_eq!(tries_failed(&events).len(), 5);
+}
+
+#[test]
+fn a_command_refused_on_every_try_ends_refused_once_after_the_last() {
+    // Fifteen tries, 2 s apart, then one result: REFUSED, with the last try's reason. The link is
+    // kept.
     let mut base = Base::base6();
     let (mut p, mut now) = connected(&mut base);
     base.answers.push((b"SDQ$".to_vec(), "E\r\n".into()));
+    let from = now;
     let out = p.read_occupancy(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(text(&base.requests), vec!["SDQ$"]);
+    assert_eq!(text(&base.requests), vec!["SDQ$"; 15]);
+    assert_eq!(now - from, 14 * RETRY_INTERVAL_MS, "28 s in all");
+    assert_eq!(tries_failed(&events).len(), 14);
     assert_eq!(
         one_result(&events),
         (
             BaseRequest::ReadOccupancy,
             BaseOutcome::Refused,
-            "occupancy read: SDQ$: refused (E)".to_string()
+            "occupancy read: SDQ$: refused (E), try 15 of 15".to_string()
         )
     );
+    assert_eq!(p.next_deadline(), None);
     let mut select = Base::base6();
     select.answers.push((b"SDP,".to_vec(), "E\r\n".into()));
     let (mut q, mut t) = connected(&mut select);
     let out = q.select_slot(2, SlotAccess::WithoutSdCard, time(t));
     let events = run(&mut q, &mut select, out, &mut t);
-    assert_eq!(one_result(&events).1, BaseOutcome::Refused);
+    assert_eq!(select.sent("SDP,02$"), 15);
+    assert_eq!(
+        one_result(&events),
+        (
+            BaseRequest::SelectSlot,
+            BaseOutcome::Refused,
+            "slot select: SDP,02$: refused (E), try 15 of 15".to_string()
+        )
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SmartDockEvent::ActiveSlot(_))),
+        "no slot reported"
+    );
+    assert_eq!(q.active_slot(), None);
     assert_eq!(q.next_deadline(), None);
     // The link is kept.
     base.answers.clear();
     let out = p.read_occupancy(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
     assert_eq!(one_result(&events).1, BaseOutcome::Complete);
-    // Connecting, a refusal fails the connection.
+    // Connecting, a version refused on every try fails the connection.
     let mut base = Base::base6();
     base.answers.push((b"SDV$".to_vec(), "E\r\n".into()));
     let mut p = SmartDockProtocol::new();
     let mut now = START_MS;
     let out = p.connect(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(errors(&events), vec!["connect: SDV$: refused (E)"]);
+    assert_eq!(base.sent("SDV$"), 15);
+    assert_eq!(
+        errors(&events),
+        vec!["connect: SDV$: refused (E), try 15 of 15"]
+    );
+    assert_eq!(p.state(), State::Failed);
+    assert_eq!(p.next_deadline(), None);
+}
+
+#[test]
+fn an_answer_for_another_slot_is_not_taken() {
+    // Slot 1 selected, its first try unanswered and its second taken; its first try's answer
+    // comes late, once slot 2 is asked for. It is not slot 2's: it fails that try, and slot 2's
+    // own answer, before the next try is sent, is taken.
+    let mut base = Base::base6();
+    let (mut p, mut now) = connected(&mut base);
+    base.then(b"SDC,", 1, "");
+    let out = p.select_slot(1, SlotAccess::WithSdCard, time(now));
+    let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    base.requests.clear();
+    let out = p.select_slot(2, SlotAccess::WithSdCard, time(now));
+    assert_eq!(text(&out.writes), vec!["SDC,02$"]);
+    let late = p.receive(b"C,01\r\n", time(now + 5));
+    assert_eq!(
+        late.events,
+        vec![SmartDockEvent::Discarded(
+            "SDC,02$: the base routed slot 1 with its SD card, not slot 2, try 1 of 15; sent \
+             again in 2000 ms"
+                .into()
+        )]
+    );
+    assert_eq!(
+        p.active_slot(),
+        slot(1, SlotAccess::WithSdCard),
+        "unchanged"
+    );
+    assert!(p.receive(b"C,02\r\n", time(now + 1470)).is_empty());
+    let settled = p.tick(time(now + 1470 + SETTLE_WITH_SD_CARD_MS));
+    assert_eq!(
+        one_result(&settled.events),
+        (
+            BaseRequest::SelectSlot,
+            BaseOutcome::Complete,
+            "slot 2 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"
+                .to_string()
+        )
+    );
+    assert!(settled.writes.is_empty(), "not sent again");
+    now += 1470 + SETTLE_WITH_SD_CARD_MS;
+    // Between tries, another slot's answer, or an `E`, is dropped and changes nothing.
+    base.then(b"SDP,", 1, "E\r\n");
+    let out = p.select_slot(4, SlotAccess::WithoutSdCard, time(now));
+    let first = p.receive(&base.answer(&out.writes[0], now), time(now));
+    assert_eq!(tries_failed(&first.events).len(), 1);
+    let resend_at = p.next_deadline();
+    for stray in ["P,03\r\n", "C,02\r\n", "D\r\n", "E\r\n"] {
+        let dropped = p.receive(stray.as_bytes(), time(now + 100));
+        assert_eq!(
+            dropped.events,
+            vec![SmartDockEvent::Discarded(format!(
+                "{:?} dropped",
+                stray.trim_end()
+            ))]
+        );
+        assert_eq!(p.next_deadline(), resend_at);
+    }
+    assert_eq!(p.active_slot(), slot(2, SlotAccess::WithSdCard));
+    let again = p.tick(time(now + RETRY_INTERVAL_MS));
+    assert_eq!(text(&again.writes), vec!["SDP,04$"]);
+    let mut t = now + RETRY_INTERVAL_MS;
+    let events = run(&mut p, &mut base, again, &mut t);
+    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(p.active_slot(), slot(4, SlotAccess::WithoutSdCard));
+}
+
+#[test]
+fn a_lost_link_while_a_command_waits_to_be_sent_again_ends_it_and_sends_nothing() {
+    let mut base = Base::base6();
+    let (mut p, now) = connected(&mut base);
+    let out = p.read_occupancy(time(now));
+    assert_eq!(text(&out.writes), vec!["SDQ$"]);
+    let refused = p.receive(b"E\r\n", time(now));
+    assert_eq!(tries_failed(&refused.events).len(), 1);
+    let queued = p.read_active_slot(time(now + 100));
+    assert!(queued.writes.is_empty(), "waits its turn");
+    let lost = p.link_lost("unplugged", time(now + 500));
+    assert_eq!(
+        results(&lost.events),
+        vec![
+            (
+                BaseRequest::ReadOccupancy,
+                BaseOutcome::Unfinished,
+                "occupancy read: not finished; the link was lost".to_string()
+            ),
+            (
+                BaseRequest::ReadActiveSlot,
+                BaseOutcome::Unfinished,
+                "active slot read: not finished; the link was lost".to_string()
+            ),
+        ]
+    );
+    assert_eq!(p.next_deadline(), None);
+    assert!(
+        p.tick(time(now + RETRY_INTERVAL_MS)).is_empty(),
+        "nothing sent again"
+    );
 }
 
 #[test]
@@ -734,16 +1098,46 @@ fn disconnecting_every_slot_sends_sdd_and_routes_none() {
         );
         assert_eq!(p.next_deadline(), None, "nothing to settle");
     }
-    // A slot answered is OTHER_SLOT.
+    // Refused, it is sent again; and a slot answered (a select's late answer, say) is not taken.
+    for first in ["E\r\n", "P,03\r\n", ""] {
+        let mut base = Base::base15();
+        let (mut p, mut now) = connected(&mut base);
+        let out = p.select_slot(3, SlotAccess::WithoutSdCard, time(now));
+        run(&mut p, &mut base, out, &mut now);
+        base.requests.clear();
+        base.then(b"SDD$", 1, first);
+        let out = p.disconnect_all_slots(time(now));
+        let events = run(&mut p, &mut base, out, &mut now);
+        assert_eq!(text(&base.requests), vec!["SDD$"; 2], "{:?}", first);
+        assert_eq!(tries_failed(&events).len(), 1);
+        assert_eq!(
+            one_result(&events),
+            (
+                BaseRequest::DisconnectAllSlots,
+                BaseOutcome::Complete,
+                "no slot routed on try 2 of 15".to_string()
+            )
+        );
+        assert_eq!(p.active_slot(), None);
+    }
+    // A slot answered on every try is OTHER_SLOT, after the last.
     let mut base = Base::base15();
     base.answers.push((b"SDD$".to_vec(), "P,03\r\n".into()));
     let (mut p, mut now) = connected(&mut base);
     let out = p.disconnect_all_slots(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
+    assert_eq!(base.sent("SDD$"), 15);
     assert_eq!(
-        one_result(&events).2,
-        "disconnect of every slot: the base still routes slot 3 without its SD card"
+        one_result(&events),
+        (
+            BaseRequest::DisconnectAllSlots,
+            BaseOutcome::OtherSlot,
+            "disconnect of every slot: SDD$: the base still routes slot 3 without its SD card, \
+             try 15 of 15"
+                .to_string()
+        )
     );
+    assert_eq!(p.active_slot(), slot(3, SlotAccess::WithoutSdCard));
 }
 
 // --- Lines -----------------------------------------------------------------------------------
@@ -1512,10 +1906,68 @@ fn trace_a_timeout() {
         p.select_slot(2, SlotAccess::WithSdCard, t)
     });
     assert_eq!(select.1, BaseOutcome::Unanswered);
-    assert_eq!(now - from, SLOT_CHANGE_TIMEOUT_MS);
+    assert_eq!(
+        now - from,
+        TRIES as u64 * SLOT_CHANGE_TIMEOUT_MS + (TRIES as u64 - 1) * RETRY_INTERVAL_MS
+    );
     base.answers.clear();
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
     assert_eq!(read.1, BaseOutcome::Complete);
+}
+
+#[test]
+fn trace_commands_sent_again_until_taken() {
+    // The bench Base6 of 24 Nov 2026 (the module's documentation, "Refusals, and sending
+    // again"): a select with the SD card refused five times and taken on the sixth try, the
+    // hand-back refused once, a read unanswered once, a late answer for another slot not taken,
+    // and a release refused once.
+    let mut base = Base::base6();
+    let (mut p, mut now) = traced_connected("smart_dock_sent_again", &mut base);
+    base.then(b"SDC,", 5, "E\r\n");
+    let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(2, SlotAccess::WithSdCard, t)
+    });
+    assert_eq!(
+        select,
+        (
+            BaseRequest::SelectSlot,
+            BaseOutcome::Complete,
+            "slot 2 with its SD card routed on try 6 of 15, settled 6000 ms; the Shimmer's UART is \
+             its Shimmer's"
+                .to_string()
+        )
+    );
+    base.then(b"SDP,", 1, "E\r\n");
+    let back = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.select_slot(2, SlotAccess::WithoutSdCard, t)
+    });
+    assert_eq!(back.1, BaseOutcome::Complete);
+    base.then(b"SDQ$", 1, "");
+    let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
+    assert_eq!(
+        read.2,
+        "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 15"
+    );
+    // Slot 4 asked for; a late answer for slot 2 first, then slot 4's own, between the tries.
+    let out = p.select_slot(4, SlotAccess::WithoutSdCard, now);
+    let late = p.receive(b"P,02\r\n", now + 5);
+    assert_eq!(late.events.len(), 1);
+    let taken = p.receive(b"P,04\r\n", now + 400);
+    assert!(taken.is_empty());
+    now += 400;
+    let mut events = out.events;
+    events.extend(run_traced(
+        &mut p,
+        &mut base,
+        SmartDockOutput::default(),
+        &mut now,
+    ));
+    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    base.then(b"SDD$", 1, "E\r\n");
+    let release = traced_call(&mut p, &mut base, &mut now, |p, t| {
+        p.disconnect_all_slots(t)
+    });
+    assert_eq!(release.2, "no slot routed on try 2 of 15");
 }
 
 #[test]

@@ -22,7 +22,8 @@ use crate::model::{
 };
 
 // Configuration bytes (ConfigByteLayoutShimmer3).
-/// Wide-range accel: rate in bits 7-4, range 3-2, low-power mode 1, high-resolution mode 0.
+/// Wide-range accel: rate in bits 7-4, range 3-2, low-power mode 1, and in bit 0 the Shimmer3's
+/// high-resolution mode or the Shimmer3R's high-performance mode.
 pub(crate) const SETUP_0: usize = 6;
 /// The gyro's rate: the MPU9x50's divider, or the LSM6DSV's code (gyro and low-noise accel).
 pub(crate) const SETUP_1: usize = 7;

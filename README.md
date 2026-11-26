@@ -573,7 +573,7 @@ dock's is: its events are the protocol's kinds where they are the same thing, an
 (the slots that hold a Shimmer, the slot routed, the base's restart, and each request's
 BASE_RESULT, by `BaseRequest`'s and `BaseOutcome`'s fixed codes); `smart_dock_base` and
 `smart_dock_slot_count` give its version and slots. Every binding wraps it as `SmartDockProtocol`,
-beside its `DockProtocol`; 21 smart dock traces carry it to every binding, one of them
+beside its `DockProtocol`; 22 smart dock traces carry it to every binding, one of them
 both ports (a slot selected, then its Shimmer connected over the dock protocol). `bindings/HOST.md`
 gives the base's link (two of its four ports, and how a host tells them apart), and the TypeScript
 Capture app has a base view: Connect base, the slots, a slot selected with or without its SD card
