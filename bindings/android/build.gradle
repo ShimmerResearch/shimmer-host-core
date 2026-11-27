@@ -3,7 +3,7 @@
 // desktop, through its Android build. Needs the Android SDK (ANDROID_HOME, or sdk.dir in
 // local.properties) with the NDK version below, and cargo-ndk (`cargo install cargo-ndk`).
 plugins {
-    id 'com.android.library' version '8.10.1'
+    id 'com.android.library' version '9.5.3'
     // For the example app, capture/.
     id 'com.android.application' version '8.10.1' apply false
 }
