@@ -9,6 +9,7 @@
  */
 
 import type { Configuration } from "./configuration.ts";
+import type { DockSession } from "./dockSession.ts";
 import type { FileRecord } from "./fileRecords.ts";
 import type { LogAndStream } from "./library.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
@@ -22,6 +23,7 @@ import {
   TimelineSource,
   type Battery,
   type Calibration,
+  type CalibrationValues,
   type Channel,
   type DataRate,
   type DeviceStatus,
@@ -1429,6 +1431,8 @@ export interface HexByte {
   readonly changed: boolean;
   /** 0x00 or 0xFF: an unset byte, shown dim. */
   readonly blank: boolean;
+  /** What a read from the device gave differs from the page's copy here (set only with that read). */
+  readonly differs?: boolean;
 }
 
 export interface HexRow {
@@ -1439,13 +1443,14 @@ export interface HexRow {
 }
 
 /** The configuration image as rows for a hex view, marking the bytes that differ from `device`'s. */
-export function hexRows(image: Uint8Array, device: Uint8Array | null = null): HexRow[] {
+export function hexRows(image: Uint8Array, device: Uint8Array | null = null, read: Uint8Array | null = null): HexRow[] {
   const rows: HexRow[] = [];
   for (let offset = 0; offset < image.length; offset += HEX_COLUMNS) {
     const bytes: HexByte[] = [];
     for (let at = offset; at < Math.min(offset + HEX_COLUMNS, image.length); at++) {
       const b = image[at]!;
-      bytes.push({ at, hex: b.toString(16).padStart(2, "0"), changed: device !== null && device[at] !== b, blank: b === 0x00 || b === 0xff });
+      const byte: HexByte = { at, hex: b.toString(16).padStart(2, "0"), changed: device !== null && device[at] !== b, blank: b === 0x00 || b === 0xff };
+      bytes.push(read === null ? byte : { ...byte, differs: read[at] !== (device ?? image)[at] });
     }
     rows.push({ address: offset.toString(16).toUpperCase().padStart(4, "0"), bytes });
   }
@@ -1710,4 +1715,138 @@ export function sensorGroups(keys: readonly string[]): SensorGroup[] {
   const rest = keys.filter((k) => !placed.has(k));
   if (rest.length) groups.push({ id: "other", title: "Other sensors", keys: rest });
   return groups;
+}
+
+// --- The unit's identity over USB, its calibration from the configuration image, the read of it ---
+
+/** What Capture shows of a unit connected over USB (the dock protocol), each part read on its own. */
+export interface UsbIdentity {
+  /** The Shimmer's name, from its configuration ("Shimmer_5A9A"); null if it holds none. */
+  readonly name: string | null;
+  /** The Bluetooth module's version text; null if it was not read. */
+  readonly bluetooth: string | null;
+  /** The battery as the Device panel shows it (`batteryText`); null if it was not read. */
+  readonly battery: string | null;
+  /** What did not read, each as "what: why". Never a failed connection. */
+  readonly problems: string[];
+}
+
+/** Reads, over USB, what the Bluetooth connection gives the Device panel: the module's version and
+ * the battery, and the name the configuration holds. Each read is its own: one that fails is one
+ * of `problems`. Writes nothing to the unit. */
+export async function readUsbIdentity(s: DockSession): Promise<UsbIdentity> {
+  const problems: string[] = [];
+  const attempt = async <T>(what: string, read: () => Promise<T> | T): Promise<T | null> => {
+    try {
+      return await read();
+    } catch (e) {
+      problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+  const name = await attempt("name", () => {
+    const c = s.editConfiguration();
+    if (!c) return null;
+    try {
+      return c.getText("device_name").trim() || null;
+    } finally {
+      c.close();
+    }
+  });
+  const bluetooth = await attempt("Bluetooth module", async () => (await s.readBluetoothModuleVersion()).trim() || "not reported");
+  const battery = await attempt("battery", async () => batteryText(await s.readBattery()));
+  return { name, bluetooth, battery, problems };
+}
+
+/** What the Calibration tab says over USB, where the dock protocol has no calibration dump. */
+export const INFOMEM_CALIBRATION_NOTE =
+  "This link has no calibration-dump commands, so the values below come from the CONFIGURATION IMAGE (InfoMem) instead - one block per sensor, for the range configured right now, with no calibration date. They are shown read-only: the configuration image belongs to the Configure tab, which holds its own unsaved edits, and two writers on one image would silently drop whichever change lost. Connect over Bluetooth to change calibration.";
+
+/** A calibration block of the configuration image, shaped as the Calibration tab takes one. */
+export interface InfoMemCalibration {
+  /** The block's offset in the image, which identifies it. */
+  readonly sensorId: number;
+  readonly range: number;
+  readonly sensor: string;
+  readonly rangeLabel: string;
+  /** The values; null for a blank block (all 0x00 or all 0xFF), which holds no calibration. */
+  readonly inForce: CalibrationValues | null;
+  readonly own: boolean;
+  /** The configuration (`CalibrationSource.INFOMEM`). */
+  readonly source: 3;
+  /** The image carries no date. */
+  readonly calibratedAtMs: 0;
+}
+
+/** The calibration blocks of the configuration image: each 21 bytes, at these offsets, for the range
+ * the setting names (the Shimmer3 and Shimmer3R layouts, as the library's `calibration_blocks` read
+ * them). Gyro sensitivities are stored times 100. */
+const INFOMEM_BLOCKS = [
+  { sensor: "accel_ln", at: 34, range: "accel_ln_range", scale: 1 },
+  { sensor: "gyro", at: 55, range: "gyro_range", scale: 100 },
+  { sensor: "mag", at: 76, range: "mag_range", scale: 1 },
+  { sensor: "accel_wr", at: 97, range: "wr_accel_range", scale: 1 },
+  { sensor: "alt_accel", at: 133, range: "alt_accel_range", scale: 1 },
+  { sensor: "alt_mag", at: 154, range: "alt_mag_range", scale: 1 },
+] as const;
+const INFOMEM_BLOCK_LENGTH = 21;
+
+/** Each inertial sensor's calibration as the configuration `bytes` hold it, for the range `config`
+ * (the same bytes, edited as is) has configured: what CalibDetailsKinematic.parseCalParamByteArray
+ * reads, offsets and sensitivities as big-endian i16, the alignment as nine i8 / 100. A board has
+ * the high-g accelerometer's and the second magnetometer's blocks only where it has their range
+ * settings. Nothing is written anywhere. */
+export function infoMemCalibrations(
+  bytes: Uint8Array,
+  config: {
+    readonly settings: readonly { readonly key: string; readonly options: readonly { readonly value: number; readonly label: string }[] }[];
+    get(key: string): number;
+  },
+): InfoMemCalibration[] {
+  const out: InfoMemCalibration[] = [];
+  for (const b of INFOMEM_BLOCKS) {
+    if (bytes.length < b.at + INFOMEM_BLOCK_LENGTH) continue;
+    const setting = config.settings.find((x) => x.key === b.range);
+    if (!setting && b.sensor !== "accel_ln") continue; // the board has no such sensor
+    const range = setting ? config.get(b.range) : 0;
+    // A Shimmer3's analog accelerometer has no range setting: its one range, as the library labels it.
+    const rangeLabel = setting ? (setting.options.find((o) => o.value === range)?.label ?? String(range)) : "± 2g";
+    const r = bytes.subarray(b.at, b.at + INFOMEM_BLOCK_LENGTH);
+    const blank = r.every((x) => x === 0xff) || r.every((x) => x === 0);
+    const i16 = (i: number) => (((r[i]! << 8) | r[i + 1]!) << 16) >> 16;
+    const inForce = blank
+      ? null
+      : ({
+          offset: [i16(0), i16(2), i16(4)],
+          sensitivity: [i16(6) / b.scale, i16(8) / b.scale, i16(10) / b.scale],
+          alignment: Array.from({ length: 9 }, (_, k) => ((r[12 + k]! << 24) >> 24) / 100),
+        } as unknown as CalibrationValues);
+    out.push({ sensorId: b.at, range, sensor: b.sensor, rangeLabel, inForce, own: !blank, source: 3, calibratedAtMs: 0 });
+  }
+  return out;
+}
+
+/** What a read of the configuration from the device found, against the copy the page holds. */
+export interface ConfigurationReadVerdict {
+  readonly tone: "ok" | "warn" | "err";
+  /** The offsets of the bytes that differ. */
+  readonly differ: number[];
+  readonly text: string;
+}
+
+/** Compares `read`, the configuration read from the device now, with `held`, the copy the page took
+ * at connect (and edits from). The held copy is never replaced: a difference is told, and a
+ * reconnect takes it. */
+export function configurationReadVerdict(held: Uint8Array, read: Uint8Array): ConfigurationReadVerdict {
+  const head = "Read from the device:";
+  if (read.length !== held.length) {
+    return { tone: "err", differ: [], text: `${head} read ${read.length} bytes, this page holds ${held.length}; not compared.` };
+  }
+  const differ: number[] = [];
+  for (let i = 0; i < held.length; i++) if (held[i] !== read[i]) differ.push(i);
+  if (differ.length === 0) return { tone: "ok", differ, text: `${head} all ${held.length} bytes are what this page holds.` };
+  const shown = differ.slice(0, 8).join(", ");
+  const more = differ.length > 8 ? ` and ${differ.length - 8} more` : "";
+  const n = differ.length === 1 ? "1 byte differs" : `${differ.length} bytes differ`;
+  return { tone: "warn", differ, text: `${head} ${n} from what this page holds (at ${shown}${more}); reconnect to take ${differ.length === 1 ? "it" : "them"}.` };
 }

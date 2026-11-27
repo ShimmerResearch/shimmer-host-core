@@ -497,6 +497,17 @@ export class ShimmerSession {
     );
   }
 
+  /** Reads `length` bytes of the device's configuration memory from `offset`
+   * (`LogAndStreamProtocol.readConfigurationMemory`, in chunks of 128), leaving `configuration` as
+   * it is: resolves with the bytes read. Rejects, with the library's reason, if the range is
+   * outside the configuration or the device does not answer it. */
+  async readConfigurationMemory(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    const r = await this.command(() => this.protocol.readConfigurationMemory(offset, length), "the configuration memory read");
+    const read = this.protocol.memoryRead;
+    if (!r.complete || read === null || read.offset !== offset || read.bytes.length !== length) throw new Error(r.message);
+    return read.bytes;
+  }
+
   /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
   writeNames(names: Names): Promise<NamesResult> {
     return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>

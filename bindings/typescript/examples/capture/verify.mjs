@@ -651,6 +651,34 @@ const checks = [
     },
   ],
   [
+    "Read from device: the configuration memory read again and compared; a changed byte is marked and told, and the held copy is left alone",
+    async () => {
+      await waitFor(idle("READY"), 5000, "READY");
+      const banner = () => evaluate(`({ hidden: document.getElementById("imBanner").hidden, cls: document.getElementById("imBanner").className, text: document.getElementById("imBanner").textContent })`);
+      const differs = () => evaluate(`[...document.querySelectorAll("#hexview .hexview-byte.differs")].map((b) => b.title.match(/byte (\\d+)/)[1]).join(",")`);
+      const held = await evaluate(`capture.heldConfiguration`);
+      await click("btnCfgRead");
+      await waitFor(`/all \\d+ bytes are what this page holds/.test(document.getElementById("imBanner").textContent) && !capture.busy`, 10000, "the read");
+      let b = await banner();
+      check(/ok/.test(b.cls) && b.text === `Read from the device: all ${held.length} bytes are what this page holds.`, `the banner: ${JSON.stringify(b)}`);
+      check((await differs()) === "" && (await evaluate(`capture.configurationRead.differ`)) === 0, "no byte marked");
+      // The device answers the next read of the first chunk with byte 10 changed.
+      const reply = [0xff, 0x8d, 0x80, ...held.slice(0, 128)];
+      reply[3 + 10] ^= 0xff;
+      await evaluate(`capture.failNextForTest(0x8e, ${JSON.stringify(reply)})`);
+      await click("btnCfgRead");
+      await waitFor(`/differ/.test(document.getElementById("imBanner").textContent) && !capture.busy`, 10000, "the second read");
+      b = await banner();
+      check(/warn/.test(b.cls) && b.text === "Read from the device: 1 byte differs from what this page holds (at 10); reconnect to take it.", `the banner: ${JSON.stringify(b)}`);
+      check((await differs()) === "10", `the byte marked: ${await differs()}`);
+      check(/1 differ on the device/.test(await text("imPill")), `the pill: ${await text("imPill")}`);
+      check(JSON.stringify(await evaluate(`capture.heldConfiguration`)) === JSON.stringify(held), "the held copy was not edited");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "nor the edit");
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configurationRead`)) === null && (await differs()) === "", "Revert clears the marks");
+    },
+  ],
+  [
     "calibration: each sensor's at each range, the range in use chosen, one written",
     async () => {
       await waitFor(`capture.calibration !== null`, 5000, "the calibrations");
@@ -1151,12 +1179,46 @@ const checks = [
       check(fw === "LogAndStream v1.01.016", `firmware: ${fw}`);
       check(mac === "E747AA7D2F31", `the MAC: ${mac}`);
       check(rate === "51.2 Hz", `the sampling rate, from the configuration: ${rate}`);
-      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
+      // The identity the Bluetooth connection shows, read on connect with no button pressed (DEV-1542):
+      // the unit's own name for the Device, the module's version, the battery with its charging state,
+      // the clock, and the status said to be none rather than a dash.
+      check((await text("idName")) === "Shimmer_2F31" && (await evaluate(`capture.usbName`)) === "Shimmer_2F31", `the device name over USB: ${await text("idName")}`);
+      check(/^CYW20820 /.test(await text("idBt")), `the Bluetooth module, read on connect: ${await text("idBt")}`);
+      check(/^3[.]73 V, 33 %, fully charged$/.test(await text("idBatt")), `the battery, read on connect: ${await text("idBatt")}`);
+      check(/round trip/.test(await text("clockDiff")) && (await text("clockDevice")) !== "–", `the clock, read on connect: ${await text("clockDiff")}`);
+      check(/not over USB/.test(await text("idStatus")), `the status over USB: ${await text("idStatus")}`);
+      const connectLog = await text("log");
+      check(/Shimmer name: Shimmer_2F31/.test(connectLog) && /Bluetooth module: CYW20820/.test(connectLog) && !/over USB, /.test(connectLog), "the log says what was read and has no warning");
+      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnCalDumpSave", "btnCalDumpWrite", "btnCfgRead", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
         const why = await evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b.disabled ? b.title : ""; })()`);
         check(/not over USB|only over BLE/.test(why), `${id} over USB: ${why || "enabled"}`);
       }
       // The probes are Bluetooth's: over USB neither is asked.
       check((await text("idEvents")) === "not over USB" && (await evaluate(`capture.markers.eventChannel`)) === null, `the event markers over USB: ${await text("idEvents")}`);
+    },
+  ],
+  [
+    "over USB: the Calibration tab shows the configuration image's blocks, read-only, with the banner and the store pill",
+    async () => {
+      await waitFor(`capture.calibration !== null`, 5000, "the calibrations from the image");
+      const banner = await evaluate(`({ hidden: document.getElementById("calInfoMem").hidden, cls: document.getElementById("calInfoMem").className, text: document.getElementById("calInfoMem").textContent })`);
+      check(!banner.hidden && /info/.test(banner.cls) && /CONFIGURATION IMAGE \(InfoMem\)/.test(banner.text) && /Connect over Bluetooth to change calibration[.]$/.test(banner.text), `the banner: ${JSON.stringify(banner)}`);
+      check((await text("calStore")) === "Calibration store: read from the configuration image" && !(await evaluate(`document.getElementById("calStore").hidden`)), "the store pill");
+      check((await evaluate(`capture.calibration.count`)) === 4, "the four blocks the board has");
+      const sensors = await evaluate(`[...document.getElementById("selCalSensor").options].map((o) => o.textContent).join("|")`);
+      check(sensors === "Low-noise accelerometer|Gyroscope|Magnetometer|Wide-range accelerometer", `the sensors: ${sensors}`);
+      await evaluate(`(() => { const s = document.getElementById("selCalSensor"); s.value = "55"; s.dispatchEvent(new Event("change")); })()`);
+      const gyro = await evaluate(`capture.calibration`);
+      check(gyro.sensorId === 55 && gyro.range === 1 && gyro.own === true, `the gyro: ${JSON.stringify(gyro)}`);
+      check(/^[+]\/- 250dps [(]in use[)]$|^[+]\/- 250dps/.test(await text("selCalRange")), `the range: ${await text("selCalRange")}`);
+      check(JSON.stringify(gyro.inputs.sensitivity) === "[114,114,114]" && JSON.stringify(gyro.inputs.offset) === "[0,0,0]" && JSON.stringify(gyro.inputs.alignment) === "[-1,0,0,0,1,0,0,0,-1]", `the gyro's values, as the image holds them: ${JSON.stringify(gyro.inputs)}`);
+      check(/no calibration date/.test(await text("calState")), `the pill: ${await text("calState")}`);
+      check(await evaluate(`[...document.querySelectorAll("#calBody input")].every((i) => i.readOnly)`), "the values are read-only");
+      for (const id of ["btnCalWrite", "btnCalDumpSave", "btnCalDumpWrite", "btnCalLoad"]) {
+        check(await evaluate(`document.getElementById(${JSON.stringify(id)}).disabled`), `${id} is disabled over USB`);
+      }
+      // The Configure tab's edit is its own: nothing the tab shows changed the unit or the image.
+      check((await evaluate(`capture.configuration.changed`)) === 0, "the image is untouched");
     },
   ],
   [

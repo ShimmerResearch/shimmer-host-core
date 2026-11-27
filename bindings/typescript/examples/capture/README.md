@@ -25,7 +25,8 @@ Over USB the page does what the dock protocol does: the sensor's identity (the M
 the expansion board), the battery, the clock (read, set, the drift), the configuration (read, edited,
 written), the names (read and written through the expansion board's memory), the factory self-test
 and the Bluetooth module's version. What it cannot do (streaming and recording, the status, the
-sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration, the red LED,
+sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration's writing (it shows
+the configuration image's calibration, read-only), the red LED,
 the reboot on disconnect, the event markers and the two statuses beside them, the module's update)
 is greyed out, its tooltip saying why.
 

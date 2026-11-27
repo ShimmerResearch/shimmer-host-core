@@ -58,6 +58,7 @@ import {
   FACTORY_SUITES,
   MarkersView,
   STALE_LN_ACCEL_DEFAULT_WARNING,
+  STOP_FINISHING_REASON,
   StreamFigures,
   WRONG_CLASSIC_PORT_HINT,
   applyStoppedText,
@@ -100,7 +101,11 @@ import {
   calibrationFileText,
   configurationImageName,
   configurationImageProblem,
+  configurationReadVerdict,
   hexRows,
+  infoMemCalibrations,
+  INFOMEM_CALIBRATION_NOTE,
+  readUsbIdentity,
   parseCalibrationFile,
   readBackVerdict,
   DOCK_READ_BACK_REWRITTEN,
@@ -192,6 +197,9 @@ const NOT_OVER_USB = {
   btnCalRevert: "not over USB: the dock protocol reaches no calibration dump",
   btnCalSave: "not over USB: the dock protocol reaches no calibration dump",
   btnCalLoad: "not over USB: the dock protocol reaches no calibration dump",
+  btnCalDumpSave: "not over USB: the dock protocol reaches no calibration dump",
+  btnCalDumpWrite: "not over USB: the dock protocol reaches no calibration dump",
+  btnCfgRead: "not over USB: the dock protocol reads the configuration into the copy this page holds, so nothing would be left to compare it with; reconnect to read it again",
   btnSdOpen: "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
   btnSdDownload: "not over USB: the SD card is read over Bluetooth",
   btnLed: "not over USB: the dock protocol has no LED command",
@@ -276,6 +284,11 @@ let lastDataRate = null;
 let lastFactoryTest = null;
 /** The Bluetooth module's version, once read. */
 let btVersion = null;
+/** The Shimmer's name, read from its configuration over USB, which has no Bluetooth name to show. */
+let usbName = null;
+/** The last read of the configuration from the device: the session, its bytes and how many differ
+ * from the copy the page holds. Marked in the hex view; never put into the held copy. */
+let configRead = null;
 /** The clock drift being measured: its samples, and the timer that takes them. */
 let drift = null;
 /** The device's configuration under edit (`Configuration`), and what the last change noted. */
@@ -387,6 +400,12 @@ function render() {
   if (moduleWhy !== null) $("btnModuleUpdate").disabled = true;
   $("btnModuleUpdate").title = moduleWhy ?? "";
   // The clock waits while the sensor senses (the stream or its log) and while a stop finishes.
+  // Reading the configuration waits as Write does: not while the sensor senses. Over USB the dock's own reason stands.
+  if (!overUsb(s)) {
+    const readWhy = configReadHeld();
+    if (readWhy !== null) $("btnCfgRead").disabled = true;
+    $("btnCfgRead").title = readWhy ?? "";
+  }
   const clockWhy = clockHeld();
   if (clockWhy !== null) $("btnClockSet").disabled = true;
   $("btnClockSet").title = clockWhy ?? "";
@@ -443,13 +462,15 @@ function render() {
 function showSensor() {
   const s = session;
   const parts = (s?.identity ?? "").split(", ");
-  $("idName").textContent = s?.link.name ?? "–";
+  $("idName").textContent = (overUsb(s) ? usbName : null) ?? s?.link.name ?? "–";
   $("idHw").textContent = s?.identity ? parts[0] : "–";
   $("idFw").textContent = s?.identity ? (parts.find((p) => p.startsWith("LogAndStream")) ?? "–") : "–";
   $("idRate").textContent = s?.identity ? fmtHz(s.samplingRate) : "–";
   $("idMac").textContent = s?.macAddress ?? "–";
   $("idBt").textContent = s ? (btVersion ?? "not read") : "–";
   renderMarkers();
+  // The dock protocol has no status read: said, not left as a dash.
+  if (overUsb(s) && $("idStatus").children.length === 0) $("idStatus").textContent = "not over USB: the dock protocol has no status read";
   if (!s) {
     $("idBatt").textContent = "–";
     $("idStatus").textContent = "–";
@@ -524,6 +545,19 @@ let batteryTimer = null;
 const identityOf = (s) => s?.deviceIdentity ?? s?.protocol?.deviceIdentity ?? null;
 
 /** Why the clock is not set now (DEV-1549): sensing, by the stream or the log, or a stop finishing. */
+/** Why the configuration is not read now, or null: the firmware refuses configuration commands while it senses. */
+function configReadHeld() {
+  const s = session;
+  if (!s || overUsb(s)) return null;
+  const streaming = s.state === State.STREAMING;
+  const logging = s.status?.sdLogging === true;
+  if (streaming || logging) {
+    const what = streaming && logging ? "the stream and SD logging" : streaming ? "the stream" : "SD logging";
+    return `Stop ${what} first: the sensor refuses configuration commands while it senses.`;
+  }
+  return stopping !== null ? STOP_FINISHING_REASON : null;
+}
+
 function clockHeld() {
   const s = session;
   if (!s || overUsb(s)) return null;
@@ -956,6 +990,7 @@ async function establish(link, how, usb, quiet) {
         log.warn(`Bluetooth module version: ${e instanceof Error ? e.message : e}`);
       }
     }
+    if (usb) await identifyOverUsb(s);
     showSensor();
     takeEdit();
     setBatteryEvery();
@@ -985,6 +1020,33 @@ async function establish(link, how, usb, quiet) {
   } finally {
     connecting = null;
     cancelledConnect = null;
+  }
+}
+
+/** What the Bluetooth connection shows of a unit, over USB: its name, the module's version, the
+ * battery (charging state with it) and the clock. Each is its own read, and one that fails is a
+ * warning in the log, never a failed connect. Nothing is written to the unit. */
+async function identifyOverUsb(s) {
+  const id = await readUsbIdentity(s);
+  if (s !== session || s.state !== State.READY) throw new Error("the link was lost while the sensor was identified");
+  // A base's slot keeps its own label: which slot it is matters more than the name the unit holds.
+  usbName = /^base slot/.test(s.link.name) ? null : id.name;
+  btVersion = id.bluetooth ?? "not read";
+  if (id.name) log.log(`Shimmer name: ${id.name}`);
+  if (id.bluetooth) log.log(`Bluetooth module: ${id.bluetooth}`);
+  if (id.battery) {
+    $("idBatt").textContent = id.battery;
+    $("idBatt").title = `Read at ${new Date().toLocaleTimeString()}`;
+    log.log(`battery: ${id.battery}`);
+  }
+  for (const problem of id.problems) log.warn(`over USB, ${problem}`);
+  try {
+    const c = await readClock(s);
+    showClock(c);
+    log.log(`the sensor's clock: ${new Date(c.deviceMs).toISOString()}, ${fmtSeconds(c.offsetMs)} from this computer's`);
+  } catch (e) {
+    if (s !== session || s.state !== State.READY) throw e;
+    log.warn(`over USB, clock: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -1098,6 +1160,8 @@ async function finish() {
   deviceLogging = false;
   currentLink = null;
   btVersion = null;
+  usbName = null;
+  configRead = null;
   edit?.close();
   edit = null;
   editNotes = [];
@@ -2684,6 +2748,7 @@ $("btnDriftSave").addEventListener("click", () => {
 
 /** The device's configuration, edited afresh. */
 function takeEdit() {
+  configRead = null;
   edit?.close();
   edit = session?.identity ? session.editConfiguration() : null;
   editNotes = [];
@@ -2831,6 +2896,7 @@ function renderConfig() {
 /** The working image as a hex view, the bytes that differ from the sensor's marked. */
 function renderImage() {
   const host = $("hexview");
+  const read = configRead?.session === session ? configRead.bytes : null;
   const image = edit?.bytes ?? null;
   $("btnImSave").disabled = $("btnImLoad").disabled = image === null;
   if (!image) {
@@ -2839,16 +2905,16 @@ function renderImage() {
     return;
   }
   const changed = changedBytes();
-  $("imPill").textContent = `${image.length} bytes, ${changed ? `${changed} changed` : "none changed"}`;
+  $("imPill").textContent = `${image.length} bytes, ${changed ? `${changed} changed` : "none changed"}${read ? `, ${configRead.differ} differ on the device` : ""}`;
   $("imPill").className = "pill" + (changed ? " warn" : "");
   host.replaceChildren(
-    ...hexRows(image, session?.configuration ?? null).map((row) =>
+    ...hexRows(image, session?.configuration ?? null, read).map((row) =>
       el("div", { class: "hexview-row" }, [
         el("span", { class: "hexview-addr" }, row.address),
         ...row.bytes.map((b) =>
           el(
             "span",
-            { class: "hexview-byte" + (b.changed ? " changed" : b.blank ? " zero" : ""), title: `byte ${b.at} (0x${b.at.toString(16).toUpperCase()})` },
+            { class: "hexview-byte" + (b.changed ? " changed" : b.blank ? " zero" : "") + (b.differs ? " differs" : ""), title: `byte ${b.at} (0x${b.at.toString(16).toUpperCase()})` },
             b.hex,
           ),
         ),
@@ -2967,6 +3033,22 @@ function applyStopped(step, total, why) {
   log.warn(text);
   showToast(text, "err");
 }
+
+$("btnCfgRead").addEventListener("click", () =>
+  step("reading the configuration from the device", async (s) => {
+    if (overUsb(s)) return;
+    const held = s.configuration;
+    // The library reads the memory in chunks (128 bytes each) and leaves the held copy as it is.
+    const bytes = await s.readConfigurationMemory(0, held.length);
+    const verdict = configurationReadVerdict(held, bytes);
+    configRead = { session: s, bytes, differ: verdict.differ.length };
+    $("cfgStopped").hidden = true;
+    showImageBanner(verdict);
+    log.log(verdict.text);
+    if (verdict.tone !== "ok") showToast(verdict.text, verdict.tone === "err" ? "err" : "warn");
+    renderImage();
+  }),
+);
 
 $("btnCfgRevert").addEventListener("click", () => {
   $("cfgStopped").hidden = true;
@@ -3087,9 +3169,21 @@ function chosenCalibration() {
   return calibrations.find((c) => c.sensorId === id && c.range === range) ?? null;
 }
 
+/** Over USB, with no calibration dump to read: the calibration blocks of the configuration image the
+ * page holds, at the range configured in it (not the edit, which the Configure tab owns). */
+function infoMemCalibrationsOf(s) {
+  const held = s.editConfiguration();
+  if (!held) return [];
+  try {
+    return infoMemCalibrations(s.configuration, held);
+  } finally {
+    held.close();
+  }
+}
+
 /** Reads the calibrations afresh and shows them, keeping the choice where it can. */
 function takeCalibrations() {
-  calibrations = session?.identity && !overUsb(session) ? session.calibrations : [];
+  calibrations = !session?.identity ? [] : overUsb(session) ? infoMemCalibrationsOf(session) : session.calibrations;
   const sensors = $("selCalSensor");
   const before = sensors.value;
   sensors.replaceChildren();
@@ -3107,7 +3201,7 @@ function fillRanges(keep) {
   const before = ranges.value;
   ranges.replaceChildren();
   const of = calibrations.filter((c) => c.sensorId === id);
-  const inUse = of.length ? rangeInUse(of[0].sensor) : null;
+  const inUse = !of.length ? null : overUsb(session) ? of[0].range : rangeInUse(of[0].sensor);
   for (const c of of) ranges.append(new Option(c.rangeLabel + (c.range === inUse ? " (in use)" : ""), String(c.range)));
   if (keep && [...ranges.options].some((o) => o.value === before)) ranges.value = before;
   else if (inUse !== null && of.some((c) => c.range === inUse)) ranges.value = String(inUse);
@@ -3133,6 +3227,11 @@ function fillCalibration(values) {
 
 function renderCalibration() {
   const c = session ? chosenCalibration() : null;
+  // Over USB the calibration is the configuration image's, shown read-only, and says so.
+  const image = overUsb(session);
+  $("calInfoMem").hidden = !image;
+  $("calInfoMem").textContent = image ? INFOMEM_CALIBRATION_NOTE : "";
+  $("calStore").hidden = !image;
   $("calEmpty").hidden = c !== null;
   $("calBody").hidden = c === null;
   if (!c) {
@@ -3142,6 +3241,14 @@ function renderCalibration() {
     return;
   }
   const when = c.calibratedAtMs > 0 ? `, calibrated ${new Date(c.calibratedAtMs).toLocaleString()}` : "";
+  if (image) {
+    $("calState").textContent = c.own ? "the configuration image's: no calibration date" : "blank in the configuration image: the sensor uses its defaults";
+    $("calState").className = "pill" + (c.own ? " on" : " warn");
+    $("calStale").hidden = true;
+    fillCalibration(c.inForce ?? { offset: [], sensitivity: [], alignment: [] });
+    for (const input of $("calBody").querySelectorAll("input")) input.readOnly = true;
+    return;
+  }
   $("calState").textContent = c.own
     ? `the sensor's own, from ${CALIBRATION_SOURCES[c.source] ?? "the sensor"}${when}`
     : "the defaults: not calibrated at this range";
@@ -3481,6 +3588,22 @@ globalThis.capture = {
   },
   get macAddress() {
     return session?.macAddress ?? null;
+  },
+  /** The device name shown over USB, the unit's own Shimmer name from its configuration. */
+  get usbName() {
+    return usbName;
+  },
+  /** The configuration bytes the page holds (the copy taken at connect), and what the last Read from
+   * device found: how many bytes differ, null before one. For a test. */
+  get heldConfiguration() {
+    return session ? Array.from(session.configuration) : null;
+  },
+  get configurationRead() {
+    return configRead && configRead.session === session ? { differ: configRead.differ } : null;
+  },
+  /** For a test with the recorded sensor: its next answer to a write that starts with `match` is `reply`. */
+  failNextForTest(match, reply) {
+    currentLink?.sensor?.failNext(match, reply);
   },
   get bluetoothModule() {
     return btVersion;

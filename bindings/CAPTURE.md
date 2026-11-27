@@ -162,7 +162,7 @@ The chosen device also shows:
 | Clock drift | Reads the device's clock every 1, 10, 30 or 60 s while it is READY (a read is skipped while it is not, or while another command runs), and fits the differences by least squares against this host's time: the slope is the drift. A step in this host's clock (NTP setting it), seen as its wall clock moving against its monotonic one by more than a second, starts a new fit. Start, Stop, and save as CSV | READY |
 | Start logging, Stop logging | `start_logging` (the device's clock set from this host's first, unless it logs already), `stop_logging`; then `read_status`, whose SD logging flag is shown: the device logs only if it can (an SD card in and usable, not docked or on USB), which an acknowledged start does not say. It logs on its own, so the app may stream meanwhile (shimmer-capture-web's stream and SD logging is a start of logging, then of the stream), disconnect, and stop it later. While it logs it refuses configuration writes and the tests | READY |
 | Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
-| Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
+| Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh; **Read from device** reads the configuration memory again (`read_configuration_memory`, in chunks of 128) and marks in the Configuration image the bytes that differ from the copy the app holds, saying so in the banner (`N bytes differ ...; reconnect to take them`): the held copy and the edit are left as they are, since the library has no call that replaces them | Edit: connected; Write and Read from device: READY (not while the sensor streams, logs or finishes a stop) |
 | Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
 | Event markers and audio | The event markers and audio view (below): whether the firmware has each, the event markers sent live and listed, the event channel's status and the audio recorder's status read | READY (the records arrive in any state once turned on) |
 | SD card | The SD card view (below): a Shimmer3R's card over Bluetooth, its folders, a download of the files ticked, and the verified deleted | READY |
@@ -249,6 +249,7 @@ calibration write.
 - **Write:** the values as edited, by `write_calibration`, which rounds them to what the device
   stores, as the Java driver does; the result shown. **Put the defaults in** fills in the defaults,
   to write; **Revert** the calibration in force again.
+- Over USB the view is the configuration image's, read-only (see the docked device, below).
 - The device rebuilds its calibrations from its configuration when a configuration is written, so
   a calibration is written after a configuration, not before; it is said so. The device refuses a
   write while it is logging.
@@ -497,7 +498,13 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 
 - **Connect:** the device identified, its MAC, its firmware and its expansion board shown (the
   Hardware / firmware figure is the dock's summary: `Shimmer3R GSR+ (SR48-8-1), LogAndStream
-  v1.01.016, MAC E747AA7D2F31`); the Rate Hz figure is the configuration's.
+  v1.01.016, MAC E747AA7D2F31`); the Rate Hz figure is the configuration's. Then, with no button
+  pressed, as over Bluetooth: the unit's own name (the configuration's `device_name`, `Shimmer_2F31`)
+  as the Device label in place of the port's, the Bluetooth module's version, the battery with its
+  charging state (`3.90 V, 72 %, charging`) and the clock. Each is its own read: one that fails is
+  a warning in the log and leaves its field as it was, never a failed connect. Nothing is written
+  to the unit. The status shows `not over USB` (the dock has no status read). A base's slot keeps
+  its slot label as the Device.
 - **The battery:** Read battery, the BATTERY event as over Bluetooth.
 - **The clock:** read it, set it from this host's, and the clock drift, as over Bluetooth.
 - **The configuration:** the configuration editor (above), on what the dock read; Write writes the
@@ -511,11 +518,23 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 - **The factory self-test:** each suite, its report saved as over Bluetooth. A docked Shimmer3 does
   not test its ExG chips, and says so with a FAIL line.
 - **The Bluetooth module's version.**
+- **The calibration, read-only,** from the configuration image the app holds: the dock has no
+  calibration dump, so each inertial sensor's offset, sensitivity and alignment come from the image's
+  21-byte calibration blocks (accelerometer at byte 34, gyroscope 55, magnetometer 76, wide-range
+  accelerometer 97, high-g accelerometer 133 and second magnetometer 154 where the board has them),
+  for the range the image configures, as the library reads the same bytes over Bluetooth
+  (`capture-polish.test.ts` checks each block against the library's own, for a Shimmer3R and a
+  Shimmer3). The image carries no calibration date, and a blank block (all `0x00` or `0xFF`) is
+  said to be one. A banner and a pill (`Calibration store: read from the configuration image`) say
+  where the values come from; the values cannot be edited, written, saved as a dump or loaded.
+  Connect over Bluetooth to change calibration.
 
 **Greyed out, saying why** (a tooltip): Start, Stop and Record (the dock protocol cannot stream),
 Read status, the sampling-rate shortcut (set it in the configuration), the data-rate test (it
 measures a Bluetooth link), SD logging (a docked device does not log) and the SD configuration
-file, the calibration's write (the dock reaches no calibration dump), the SD card (it is the
+file, the calibration's write and the dump's save and write (the dock reaches no calibration dump),
+Read from device (the dock re-reads the configuration into the copy the app holds, so there is
+nothing left to compare it with), the SD card (it is the
 computer's drive while docked), the red LED, the reboot on disconnect and the Bluetooth module's
 update (only over BLE).
 

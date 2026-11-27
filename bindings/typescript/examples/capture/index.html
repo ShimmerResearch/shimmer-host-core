@@ -727,6 +727,7 @@
           <div class="row">
             <button id="btnCfgWrite" class="primary" type="button" data-requires="idle">Write</button>
             <button id="btnCfgRevert" type="button" data-requires="connected">Revert</button>
+            <button id="btnCfgRead" type="button" data-requires="idle" title="Reads the configuration memory from the sensor again and marks, in the Configuration image, the bytes that differ from what this page holds">Read from device</button>
             <span class="pill" id="cfgChanges">–</span>
             <span class="pill" id="cfgChecks">not checked</span>
             <span class="pill" id="cfgResult">not written</span>
@@ -788,7 +789,9 @@
             <label>Sensor <select id="selCalSensor"></select></label>
             <label>Range <select id="selCalRange"></select></label>
             <span class="pill" id="calState">–</span>
+            <span class="pill on" id="calStore" hidden>Calibration store: read from the configuration image</span>
           </div>
+          <div class="banner info" id="calInfoMem" hidden></div>
           <div class="field-hint" id="calStale" hidden></div>
           <div id="calEmpty" class="muted">Connect a sensor to see its calibration.</div>
           <div id="calBody" class="cal-body" hidden>
