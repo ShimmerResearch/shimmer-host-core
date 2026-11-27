@@ -88,6 +88,15 @@ namespace ShimmerResearch.LogAndStream
             Call((p, m, w) => Native.shimmer_logandstream_write_exg_registers(p, registers, (uint)registers.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>
+        /// Writes a whole calibration dump, from READY: the bytes <see cref="CalibrationDump"/> gives (or
+        /// your own), in chunks of 128 from address 0, then read back and reported as
+        /// <see cref="SetSamplingRate"/>. An empty dump writes nothing; one over 4097 bytes fails the
+        /// protocol, as a call in the wrong state does.
+        /// </summary>
+        public Output WriteCalibrationDump(byte[] dump, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_calibration_dump(p, dump, (uint)dump.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
         /// Writes one sensor's calibration at one range, from READY: the device's whole calibration
         /// dump with that one set, read back and reported as <see cref="SetSamplingRate"/>. One the
         /// device has no place for, or a value that is not a number, ends with a result that is not
@@ -541,6 +550,40 @@ namespace ShimmerResearch.LogAndStream
             {
                 var ptr = Native.shimmer_logandstream_configuration(Handle, out var len);
                 return Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The calibration dump the device holds, as the handshake or the last write read it back, as
+        /// long as its own first two bytes say; empty until it is all read.
+        /// </summary>
+        public unsafe byte[] CalibrationDump
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_calibration_dump(Handle, out var len);
+                return Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+        /// the SD configuration-file flag's bit), for this device's layout: a read-back that differs from
+        /// what was written only there is no fault. Empty before the handshake.
+        /// </summary>
+        public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges
+        {
+            get
+            {
+                var ranges = new List<RewrittenRange>();
+                var n = Native.shimmer_logandstream_config_rewritten_range_count(Handle);
+                for (uint i = 0; i < n; i++)
+                {
+                    ranges.Add(new RewrittenRange(Native.shimmer_logandstream_config_rewritten_range_start(Handle, i),
+                        Native.shimmer_logandstream_config_rewritten_range_length(Handle, i),
+                        Native.shimmer_logandstream_config_rewritten_range_mask(Handle, i)));
+                }
+                return ranges;
             }
         }
 

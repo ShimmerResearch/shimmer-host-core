@@ -115,6 +115,18 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void TheCalibrationDumpAndTheRewrittenBytesAreNoneBeforeTheHandshake()
+        {
+            using var p = new LogAndStreamProtocol();
+            Assert.Empty(p.CalibrationDump);
+            Assert.Empty(p.ConfigRewrittenRanges);
+            var output = p.WriteCalibrationDump(new byte[] { 2, 0, 1, 2 }, 1000, 2000);
+            Assert.Empty(output.Writes);
+            Assert.Equal(State.Failed, p.State);
+            Assert.Contains(output.Events, e => e.Message == "write_calibration_dump() called in state Disconnected");
+        }
+
+        [Fact]
         public void TheClocksDefaultToNow()
         {
             using var p = new LogAndStreamProtocol();

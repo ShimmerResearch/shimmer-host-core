@@ -140,6 +140,15 @@ final class LogAndStreamProtocol implements Finalizable {
         using((a) => shimmer_logandstream_write_exg_registers(p, bytesIn(a, registers), registers.length, m, w)),
   );
 
+  /// Writes a whole calibration dump, from READY: the bytes [calibrationDump] gives (or your own), in
+  /// chunks of 128 from address 0, then read back and reported as [setSamplingRate]. An empty dump
+  /// writes nothing; one over 4097 bytes fails the protocol, as a call in the wrong state does.
+  Output writeCalibrationDump(List<int> dump, {int? monotonicMs, int? wallMs}) => _call(
+    monotonicMs,
+    wallMs,
+    (p, m, w) => using((a) => shimmer_logandstream_write_calibration_dump(p, bytesIn(a, dump), dump.length, m, w)),
+  );
+
   /// Writes one sensor's calibration at one range, from READY, as the Java driver writes one: its
   /// sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by rows).
   /// Throws [InvalidArgument] if the values are not 3, 3 and 9.
@@ -540,6 +549,25 @@ final class LogAndStreamProtocol implements Finalizable {
     final bytes = shimmer_logandstream_configuration(_handle, count);
     return bytesOf(bytes, count.value);
   });
+
+  /// The calibration dump the device holds, as the handshake or the last write read it back, as long
+  /// as its own first two bytes say; empty until it is all read.
+  Uint8List get calibrationDump => using((a) {
+    final count = a<Uint32>();
+    final bytes = shimmer_logandstream_calibration_dump(_handle, count);
+    return bytesOf(bytes, count.value);
+  });
+
+  /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+  /// the SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+  List<RewrittenRange> get configRewrittenRanges => [
+    for (var i = 0; i < shimmer_logandstream_config_rewritten_range_count(_handle); i++)
+      RewrittenRange(
+        start: shimmer_logandstream_config_rewritten_range_start(_handle, i),
+        length: shimmer_logandstream_config_rewritten_range_length(_handle, i),
+        mask: shimmer_logandstream_config_rewritten_range_mask(_handle, i),
+      ),
+  ];
 
   /// The Bluetooth MAC address, 12 upper-case hex digits; null before the configuration is read,
   /// or for a unit not provisioned.

@@ -448,3 +448,5 @@ the data-rate test. `?mock=1` adds the recorded sensor. See its README.
 ```
 npm run example:capture       # then open http://localhost:8129/
 ```
+
+C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(dump)` and `configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump as a `.bin` with them and compares a configuration's read-back apart from the bytes the library lists.

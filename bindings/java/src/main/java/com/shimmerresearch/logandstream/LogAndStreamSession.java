@@ -60,6 +60,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile double mSamplingRate = Double.NaN;
 	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile byte[] mConfiguration = new byte[0];
+	private volatile byte[] mCalibrationDump = new byte[0];
+	private volatile List<RewrittenRange> mConfigRewrittenRanges = Collections.emptyList();
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
@@ -131,6 +133,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 	public void writeExgRegisters(byte[] registers) {
 		final byte[] copy = registers.clone();
 		post(() -> apply(mProtocol.writeExgRegisters(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#writeCalibrationDump}. */
+	public void writeCalibrationDump(byte[] dump) {
+		final byte[] copy = dump.clone();
+		post(() -> apply(mProtocol.writeCalibrationDump(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
 	/** See {@link LogAndStreamProtocol#writeCalibration}; the arrays are checked here, and copied. */
@@ -368,6 +376,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mConfiguration.clone();
 	}
 
+	/** See {@link LogAndStreamProtocol#getCalibrationDump()}; a copy. */
+	public byte[] getCalibrationDump() {
+		return mCalibrationDump.clone();
+	}
+
+	/** See {@link LogAndStreamProtocol#getConfigRewrittenRanges()}. */
+	public List<RewrittenRange> getConfigRewrittenRanges() {
+		return mConfigRewrittenRanges;
+	}
+
 	/** See {@link LogAndStreamProtocol#getDeviceIdentity()}. */
 	public DeviceIdentity getDeviceIdentity() {
 		return mDeviceIdentity;
@@ -416,6 +434,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mSamplingRate = mProtocol.getSamplingRate();
 		mChannels = mProtocol.getChannels();
 		mConfiguration = mProtocol.getConfiguration();
+		mCalibrationDump = mProtocol.getCalibrationDump();
+		mConfigRewrittenRanges = mProtocol.getConfigRewrittenRanges();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
 		mEventChannel = mProtocol.getEventChannel();

@@ -1015,6 +1015,17 @@ impl LogAndStreamProtocol {
         self.names_record.as_ref()
     }
 
+    /// The device's calibration dump as the handshake, or the last write, read it back: from its
+    /// first byte, as long as its own first two bytes say (`write_calibration_dump` writes such
+    /// bytes whole). Empty until the whole dump has been read, and for one that is never applied:
+    /// a dump whose length is more than the Java driver reads (an erased calibration memory's).
+    pub fn calibration_dump(&self) -> &[u8] {
+        match self.calib_dump_length {
+            Some(length) if self.calib_dump.len() >= length => &self.calib_dump[..length],
+            _ => &[],
+        }
+    }
+
     /// The device as configured by the handshake; complete once the state is READY.
     pub fn model(&self) -> &DeviceModel {
         &self.model
@@ -4065,20 +4076,23 @@ impl LogAndStreamProtocol {
             }
             m
         } else {
-            // The firmware corrects what it is sent, and owns the MAC address (bytes 224-229)
-            // and its configuration-file flag (byte 230 bit 0).
+            // The firmware corrects what it is sent, and owns the bytes the model lists
+            // (`config_rewritten_bytes`: the MAC address and the configuration-file flag).
             let stored = if write.by_commands {
                 self.model.older_config().unwrap_or_default()
             } else {
                 &self.model.config[..]
             };
+            let rewritten = self.model.config_rewritten_bytes();
             let corrected = write
                 .written
                 .iter()
                 .flat_map(|range| range.clone())
-                .filter(|&i| !(224..=229).contains(&i))
                 .filter(|&i| {
-                    let mask = if i == 230 { 0xFE } else { 0xFF };
+                    let mask = rewritten
+                        .iter()
+                        .find(|r| (r.start..r.start + r.length).contains(&i))
+                        .map_or(0xFF, |r| !r.mask);
                     stored
                         .get(i)
                         .is_some_and(|&s| (s ^ write.bytes[i]) & mask != 0)

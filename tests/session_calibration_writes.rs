@@ -762,3 +762,64 @@ fn the_device_s_clock_read_and_set() {
     assert_eq!(device.clock, u64::from_le_bytes(rtc_bytes(t0 + 100)));
     assert_eq!(p.state(), State::Ready);
 }
+
+// --- The dump as bytes (C ABI 27) -------------------------------------------------------------
+
+/// The dump a host is handed is the one the device holds, from its first byte to the length its
+/// own first two say, none before the handshake has read it. Written back whole it sends the same
+/// SET_CALIB_DUMP chunks as a calibration written over an unchanged one, and what the device then
+/// holds is what is handed out; a dump of another content, written, is handed out as written.
+#[test]
+fn the_calibration_dump_is_handed_out_as_read_and_a_whole_one_is_written() {
+    let mut p = Traced::new("calibration_dump_read_and_written");
+    assert!(p.calibration_dump(START_MS).is_empty(), "none before the handshake");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+
+    let dump = p.calibration_dump(t0 + 5);
+    let length = u16::from_le_bytes([dump[0], dump[1]]) as usize + 2;
+    assert_eq!(dump.len(), length, "as long as its first two bytes say");
+    assert_eq!(dump, device.calibration[..length], "the device's own");
+    assert_eq!(dump, CalibrationDump::of(p.model()).bytes());
+
+    // The same dump written back: the chunks of an unchanged calibration written.
+    let out = p.write_calibration_dump(&dump, t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    let (complete, message) = result(&all.events);
+    assert!(complete, "{}", message);
+    let written: Vec<u8> = all
+        .of(SET_CALIB_DUMP_COMMAND)
+        .iter()
+        .flat_map(|c| c[4..].to_vec())
+        .collect();
+    assert_eq!(written, dump);
+    assert_eq!(p.calibration_dump(t0 + 5000), dump);
+
+    // Another dump: one record's bytes changed.
+    let mut changed = dump.clone();
+    let last = changed.len() - 1;
+    changed[last] ^= 0x55;
+    let t1 = t0 + 6000;
+    let out = p.write_calibration_dump(&changed, t1);
+    let all = run(&mut p, &mut device, out, t1);
+    let (complete, message) = result(&all.events);
+    assert!(complete, "{}", message);
+    assert!(!message.contains("other than written"), "{}", message);
+    assert_eq!(p.calibration_dump(t1 + 5000), changed, "the dump read back");
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A dump over the Java driver's longest fails the protocol and sends nothing; one that is not
+/// all read, as an erased memory's (length 0xFFFF) is not, is handed out as none.
+#[test]
+fn a_dump_over_the_longest_is_refused_and_one_never_read_in_full_is_not_handed_out() {
+    let mut p = Traced::new("");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let out = p.write_calibration_dump(&vec![0; MAX_CALIB_DUMP_WRITE + 1], t0 + 10);
+    assert!(out.writes.is_empty(), "nothing sent");
+    assert_eq!(errors(&out.events).len(), 1);
+    assert_eq!(p.state(), State::Failed);
+    // Before the handshake the answer is none too.
+    let q = shimmer_logandstream::protocol::LogAndStreamProtocol::new();
+    assert!(q.calibration_dump().is_empty());
+}

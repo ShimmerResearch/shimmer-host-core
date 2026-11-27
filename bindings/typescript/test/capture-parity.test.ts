@@ -14,6 +14,9 @@ import {
   STOP_FINISHING_REASON,
   applyStoppedText,
   batteryText,
+  calibrationDumpName,
+  calibrationDumpProblem,
+  calibrationFileKind,
   calibrationFileName,
   calibrationFileText,
   parseCalibrationFile,
@@ -283,28 +286,78 @@ test("a configuration image's file name and the lengths that fit", () => {
   );
 });
 
+// What the library says the firmware rewrites (C ABI 27), as a Shimmer3R and a Shimmer3 give it.
+const REWRITTEN = [
+  { start: 224, length: 6, mask: 0xff },
+  { start: 230, length: 1, mask: 0x01 },
+];
+
 test("the read-back is verified apart from the bytes the firmware rewrites, and nothing else", () => {
   const written = new Uint8Array(384).fill(1);
   const back = written.slice();
-  assert.equal(readBackVerdict(written, back).tone, "ok");
-  // The MAC (224 to 229) and the configuration-file flag (230) are the firmware's.
-  for (const at of [224, 227, 229, 230]) back[at] = 0x55;
-  const ok = readBackVerdict(written, back);
+  assert.equal(readBackVerdict(written, back, REWRITTEN).tone, "ok");
+  // The MAC (224 to 229) and the configuration-file flag (230, bit 0) are the firmware's.
+  for (const at of [224, 227, 229]) back[at] = 0x55;
+  back[230] = 0;
+  const ok = readBackVerdict(written, back, REWRITTEN);
   assert.equal(ok.tone, "ok");
   assert.deepEqual(ok.differing, []);
   assert.ok(ok.text.startsWith("Verified: "));
-  // Any other byte is a difference, and the first is named.
+  // Any other byte is a difference, and the first is named; so is another bit of byte 230.
   back[231] = 9;
   back[40] = 2;
-  const bad = readBackVerdict(written, back);
+  const bad = readBackVerdict(written, back, REWRITTEN);
   assert.equal(bad.tone, "err");
   assert.deepEqual(bad.differing, [40, 231]);
   assert.ok(bad.text.startsWith("2 bytes read back differently from what was written (first at offset 40, 0x28)"));
-  assert.equal(readBackVerdict(written, new Uint8Array(383)).tone, "err");
-  assert.ok(readBackVerdict(written, new Uint8Array(383)).text.includes("383 byte(s)"));
+  const bit = written.slice();
+  bit[230] = 0x03;
+  assert.deepEqual(readBackVerdict(written, bit, REWRITTEN).differing, [230]);
+  // With no ranges given every byte must match.
+  assert.deepEqual(readBackVerdict(written, written.map((v, i) => (i === 224 ? 0 : v)), []).differing, [224]);
+  assert.equal(readBackVerdict(written, new Uint8Array(383), REWRITTEN).tone, "err");
+  assert.ok(readBackVerdict(written, new Uint8Array(383), REWRITTEN).text.includes("383 byte(s)"));
   const one = written.slice();
   one[0] = 0;
-  assert.ok(readBackVerdict(written, one).text.startsWith("1 byte read back differently"));
+  assert.ok(readBackVerdict(written, one, REWRITTEN).text.startsWith("1 byte read back differently"));
+});
+
+test("the library lists the bytes the firmware rewrites, and the app's read-back uses them", async () => {
+  for (const name of ["shimmer3r_session", "shimmer3_session"]) {
+    const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace(name)]));
+    try {
+      assert.deepEqual(s.configRewrittenRanges, []);
+      await s.start();
+      assert.deepEqual(s.configRewrittenRanges, REWRITTEN, name);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("the calibration dump: handed out as the sensor holds it, and a .bin of it is checked before it is held", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    assert.equal(s.calibrationDump.length, 0);
+    await s.start();
+    const dump = s.calibrationDump;
+    assert.ok(dump.length > 2);
+    assert.equal(dump[0]! | (dump[1]! << 8), dump.length - 2, "its first two bytes give its length");
+    assert.equal(calibrationDumpProblem(dump), null);
+    assert.equal(calibrationFileKind("x.bin", dump), "dump");
+  } finally {
+    await s.close();
+  }
+  assert.equal(calibrationDumpName("Shimmer3R, x", "E747AA7D2F31", new Date(2026, 10, 26, 14, 25, 1).getTime()), "Shimmer3R_2F31_calibration_dump_20261126_142501.bin");
+  assert.match(calibrationDumpProblem(new Uint8Array(0))!, /empty/);
+  assert.match(calibrationDumpProblem(new Uint8Array([1, 0]))!, /too few/);
+  assert.match(calibrationDumpProblem(new Uint8Array(4098))!, /at most 4097/);
+  assert.match(calibrationDumpProblem(new Uint8Array([9, 0, 1, 2, 3]))!, /first two bytes say 11 byte\(s\) and it holds 5/);
+  const json = new TextEncoder().encode('  {"format":"x"}');
+  assert.equal(calibrationFileKind("calibration.json", json), "json");
+  assert.equal(calibrationFileKind("noext", json), "json");
+  assert.equal(calibrationFileKind("noext", new Uint8Array([0x0a, 0x00, 1])), "dump");
+  assert.equal(calibrationFileKind("DUMP.BIN", json), "dump");
 });
 
 test("on the recorded Shimmer3R, an edited configuration written and read back verifies", async () => {
@@ -312,7 +365,7 @@ test("on the recorded Shimmer3R, an edited configuration written and read back v
   try {
     await s.start();
     const edit = s.editConfiguration()!;
-    assert.equal(readBackVerdict(edit.bytes, s.configuration).tone, "ok");
+    assert.equal(readBackVerdict(edit.bytes, s.configuration, s.configRewrittenRanges).tone, "ok");
     assert.equal(edit.bytes.length, s.configuration.length);
     // A file of the device's own length loads through the library as an image of its own.
     const again = lib.configuration(edit.bytes, s.deviceIdentity!);
@@ -337,7 +390,7 @@ test("a calibration file: written, read back whole, and each way a file is not o
   assert.deepEqual(back.entries, entries);
   assert.equal(calibrationFileName("Shimmer3R, x", "E747AA7D2F31", new Date(2026, 10, 26, 14, 25, 1).getTime()), "Shimmer3R_2F31_calibration_20261126_142501.json");
   const refused = (t: string) => parseCalibrationFile(t).problem;
-  assert.match(refused("not json")!, /not JSON; a calibration dump .bin cannot be loaded here/);
+  assert.match(refused("not json")!, /not JSON; a calibration dump .bin is loaded as a dump/);
   assert.match(refused("{}")!, /not a calibration file saved by this page/);
   assert.match(refused('{"format":"shimmer-capture-calibration","version":2,"calibrations":[]}')!, /version 2/);
   assert.match(refused('{"format":"shimmer-capture-calibration","version":1}')!, /no list/);

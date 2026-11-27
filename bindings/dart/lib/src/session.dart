@@ -132,6 +132,12 @@ final class ShimmerSession {
   Uint8List get configuration => protocol.configuration;
   DeviceIdentity? get deviceIdentity => protocol.deviceIdentity;
   String? get macAddress => protocol.macAddress;
+
+  /// The calibration dump the device holds ([LogAndStreamProtocol.calibrationDump]).
+  Uint8List get calibrationDump => protocol.calibrationDump;
+
+  /// The configuration bytes the firmware rewrites on a write ([LogAndStreamProtocol.configRewrittenRanges]).
+  List<RewrittenRange> get configRewrittenRanges => protocol.configRewrittenRanges;
   List<Calibration> get calibrations => protocol.calibrations;
 
   /// The configuration the device holds, to edit; write its bytes with [writeConfiguration]. Take
@@ -190,6 +196,10 @@ final class ShimmerSession {
   /// Writes the ExG chips' registers; completes with what was written.
   Future<ConfigurationResult> writeExgRegisters(List<int> registers) =>
       _configurationWrite(() => protocol.writeExgRegisters(registers));
+
+  /// Writes a whole calibration dump; completes with what was written.
+  Future<ConfigurationResult> writeCalibrationDump(List<int> dump) =>
+      _configurationWrite(() => protocol.writeCalibrationDump(dump));
 
   /// Writes one sensor's calibration at one range; completes with what was written.
   Future<ConfigurationResult> writeCalibration({

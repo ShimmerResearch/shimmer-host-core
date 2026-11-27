@@ -87,6 +87,21 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_device(Pointer protocol, int item);
 
+	// A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
+
+	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	Pointer shimmer_logandstream_calibration_dump(Pointer protocol, IntByReference len);
+
+	int shimmer_logandstream_config_rewritten_range_count(Pointer protocol);
+
+	int shimmer_logandstream_config_rewritten_range_start(Pointer protocol, int i);
+
+	int shimmer_logandstream_config_rewritten_range_length(Pointer protocol, int i);
+
+	int shimmer_logandstream_config_rewritten_range_mask(Pointer protocol, int i);
+
 	// The ExG registers, a calibration and the device's clock (ABI 7)
 
 	int shimmer_logandstream_write_exg_registers(Pointer protocol, byte[] data, int len, long monotonicMs,
@@ -1076,7 +1091,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 26;
+	int ABI_VERSION = 27;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

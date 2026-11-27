@@ -14,7 +14,7 @@ use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
 use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
-use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::model::{Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::reconnect::{
@@ -537,6 +537,38 @@ impl Traced {
             bits(&values)
         );
         self.record(call, out)
+    }
+
+    /// The calibration dump as the device's handshake or last write read it (C ABI 27), asked as
+    /// a host asks it; the trace keeps the answer, `none` for no dump.
+    pub fn calibration_dump(&mut self, t: u64) -> Vec<u8> {
+        let dump = self.p.calibration_dump().to_vec();
+        self.lines.push(Self::call_line("calibrationdump", time(t)));
+        self.lines.push(format!(
+            "calibrationdump	{}",
+            if dump.is_empty() { "none".into() } else { hex(&dump) }
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        dump
+    }
+
+    /// The configuration bytes the firmware rewrites on a write (C ABI 27): `start+length/mask`
+    /// for each, the mask in hex, or `none`.
+    pub fn config_rewritten_bytes(&mut self, t: u64) -> Vec<RewrittenBytes> {
+        let ranges = self.p.model().config_rewritten_bytes().to_vec();
+        self.lines.push(Self::call_line("rewrittenbytes", time(t)));
+        let text: Vec<String> = ranges
+            .iter()
+            .map(|r| format!("{}+{}/{:02x}", r.start, r.length, r.mask))
+            .collect();
+        self.lines.push(format!(
+            "rewrittenbytes	{}",
+            if text.is_empty() { "none".into() } else { text.join(" ") }
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        ranges
     }
 
     pub fn read_real_time_clock(&mut self, t: u64) -> Output {

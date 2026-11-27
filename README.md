@@ -827,6 +827,12 @@ answers both: the first reply is taken, and the second, arriving where the next 
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
 
+**The calibration dump as bytes, and the bytes the firmware rewrites** (DEV-1542; the C ABI from 27;
+`bindings/HOST.md`): `calibration_dump` and `write_calibration_dump` hand out and write a device's
+whole calibration dump with the safety of `write_calibration`, and `config_rewritten_range_*` list the
+configuration bytes the firmware rewrites on a write (the MAC, the configuration-file flag's bit), so a
+read-back comparison ignores exactly those. Every binding has them.
+
 **Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; the C ABI from 26, DEV-1542:
 `reconnect_*`, a `Reconnector` in every binding; TypeScript's Capture app reconnects with it, and the
 other apps and the sessions are still to come). A device out of range or switched off ends the link; a host reconnects by the

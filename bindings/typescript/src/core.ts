@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 26;
+export const ABI_VERSION = 27;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -93,6 +93,8 @@ export interface Core {
   linkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number;
   writeConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   writeExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: a whole calibration dump. */
+  writeCalibrationDump(p: Handle, dump: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** The offset (3), sensitivity (3) and alignment (9) as C takes them. */
   writeCalibration(
     p: Handle,
@@ -177,6 +179,14 @@ export interface Core {
   channelUnits(p: Handle, i: number): string | null;
   channelFormat(p: Handle, i: number): number;
   configuration(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 27: the calibration dump the device holds; null until it is all read. */
+  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 27: the configuration bytes the firmware rewrites on a write, as runs; each of start,
+   * length and mask is -1 past the count. */
+  configRewrittenRangeCount(p: Handle): number;
+  configRewrittenRangeStart(p: Handle, i: number): number;
+  configRewrittenRangeLength(p: Handle, i: number): number;
+  configRewrittenRangeMask(p: Handle, i: number): number;
   device(p: Handle, item: number): number;
   /** Null when there is none. */
   macAddress(p: Handle): string | null;

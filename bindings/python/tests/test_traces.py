@@ -174,6 +174,7 @@ CALLS = {
     "writecalibration": lambda p, m, w, sensor_id, rng, values: p.write_calibration(
         int(sensor_id), int(rng), *calibration(values), m, w
     ),
+    "writecalibdump": lambda p, m, w, arg: p.write_calibration_dump(bytes.fromhex(arg), m, w),
     "readclock": lambda p, m, w, arg: p.read_real_time_clock(m, w),
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "startlogging": lambda p, m, w, arg: p.start_logging(m, w),
@@ -212,6 +213,8 @@ CALLS = {
     # A query: its answer comes first, then the deadline.
     "macaddress": lambda p, m, w, arg: Output([], []),
     "calibrations": lambda p, m, w, arg: Output([], []),
+    "calibrationdump": lambda p, m, w, arg: Output([], []),
+    "rewrittenbytes": lambda p, m, w, arg: Output([], []),
     "sdbackuppath": lambda p, m, w, stamp, card: Output([], []),
     "names": lambda p, m, w, arg: Output([], []),
     "namecheck": lambda p, m, w, field, text: Output([], []),
@@ -306,6 +309,11 @@ def test_replays_identically(trace: Path) -> None:
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
+            if fields[1] == "calibrationdump":
+                got.append(f"calibrationdump	{p.calibration_dump.hex() or 'none'}")
+            if fields[1] == "rewrittenbytes":
+                ranges = " ".join(f"{r.start}+{r.length}/{r.mask:02x}" for r in p.config_rewritten_ranges)
+                got.append(f"rewrittenbytes	{ranges or 'none'}")
             if fields[1] == "names":
                 r = p.names
                 got.append(

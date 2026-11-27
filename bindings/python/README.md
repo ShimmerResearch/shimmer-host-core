@@ -323,6 +323,8 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**The calibration dump and the bytes the firmware rewrites** (C ABI 27): `calibration_dump` (bytes, empty until read), `write_calibration_dump(dump)` and `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
+
 **Reconnecting** (C ABI 26): `Reconnector(now_ms, ...)` is the library's plan for a lost link, on the host's
 monotonic clock and with no I/O or timers of its own: it is made when the link is lost, the host calls
 `tick(now_ms)` when `next_deadline` is due, and acts on the `ReconnectStep`s each call returns:

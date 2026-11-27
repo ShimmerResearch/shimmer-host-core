@@ -93,6 +93,9 @@ import {
   sdDownloadPlan,
   sdListCompanions,
   sdLogBlockedReason,
+  calibrationDumpName,
+  calibrationDumpProblem,
+  calibrationFileKind,
   calibrationFileName,
   calibrationFileText,
   configurationImageName,
@@ -100,6 +103,7 @@ import {
   hexRows,
   parseCalibrationFile,
   readBackVerdict,
+  DOCK_READ_BACK_REWRITTEN,
   exgModeOn,
   rateCoverage,
   exgModesOf,
@@ -1102,6 +1106,8 @@ async function finish() {
   renderCalibration();
   showImageBanner(null);
   loadedCal.clear();
+  loadedDump = null;
+  renderDump();
   sdCard = null;
   renderSd();
   namesResult = null;
@@ -3017,7 +3023,7 @@ $("btnCfgWrite").addEventListener("click", () =>
     }
     // The configuration as the sensor now holds it, read back, against what was written.
     if (r.complete) {
-      const verdict = readBackVerdict(edit.bytes, s.configuration);
+      const verdict = readBackVerdict(edit.bytes, s.configuration, s.configRewrittenRanges ?? DOCK_READ_BACK_REWRITTEN);
       showImageBanner(verdict);
       log.log(verdict.text);
       if (verdict.tone !== "ok") showToast(verdict.text, "err");
@@ -3053,6 +3059,8 @@ let calibrations = [];
  * place of the sensor's, and Write (which asks) is the only way they reach it. */
 const loadedCal = new Map();
 let loadedCalFile = "";
+/** A calibration dump loaded from a `.bin` and not written: its name and bytes. */
+let loadedDump = null;
 const calKey = (c) => `${c.sensorId}:${c.range}`;
 
 function rangeInUse(sensor) {
@@ -3156,8 +3164,16 @@ $("selCalSensor").addEventListener("change", () => fillRanges(false));
 $("selCalRange").addEventListener("change", renderCalibration);
 $("btnCalRevert").addEventListener("click", () => {
   loadedCal.clear();
+  loadedDump = null;
+  renderDump();
   renderCalibration();
 });
+
+function renderDump() {
+  $("calDumpState").textContent = loadedDump ? `${loadedDump.name}: ${loadedDump.bytes.length} bytes loaded, not written` : "no dump loaded";
+  $("calDumpState").className = "pill" + (loadedDump ? " warn" : "");
+  $("btnCalDumpWrite").disabled = loadedDump === null;
+}
 
 // Save: every calibration as the card shows it (the one on screen with its edits). Load: a file's
 // calibrations replace the sensor's on the card, and nothing is written until Write.
@@ -3177,8 +3193,64 @@ $("btnCalLoad").addEventListener("click", () => $("fileCalLoad").click());
 $("fileCalLoad").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
-  if (file) loadCalibrationFile(file.name, await file.text());
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (calibrationFileKind(file.name, bytes) === "dump") loadCalibrationDump(file.name, bytes);
+  else loadCalibrationFile(file.name, new TextDecoder().decode(bytes));
 });
+
+// The sensor's calibration dump, raw, as the library hands it out (C ABI 27): saved as a .bin, and a
+// .bin loaded is only held; Write the dump, which asks, is the only way it reaches the sensor.
+$("btnCalDumpSave").addEventListener("click", () => {
+  const s = session;
+  if (!s) return;
+  const dump = s.calibrationDump;
+  if (!dump.length) {
+    log.warn("the calibration dump was not saved: the sensor's dump has not been read");
+    showToast("the sensor's calibration dump has not been read", "warn");
+    return;
+  }
+  const name = calibrationDumpName(s.identity, s.macAddress, Date.now());
+  downloadBlob(name, new Blob([dump], { type: "application/octet-stream" }));
+  log.log(`the calibration dump saved as ${name} (${dump.length} bytes, as the sensor holds it)`);
+});
+
+function loadCalibrationDump(name, bytes) {
+  if (!session) return;
+  const why = calibrationDumpProblem(bytes);
+  if (why !== null) {
+    log.error(`${name}: ${why}`);
+    showToast(`${name}: ${why}`, "err");
+    return;
+  }
+  loadedDump = { name, bytes };
+  renderDump();
+  log.log(`${name}: a calibration dump of ${bytes.length} bytes loaded. Nothing is written until Write the dump`);
+}
+$("btnCalDumpWrite").addEventListener("click", () =>
+  step("writing the calibration dump", async (s) => {
+    if (!loadedDump) return;
+    const { name, bytes } = loadedDump;
+    // Bytes from a file reach the sensor only through this question, as a calibration's do.
+    const q = `Write the calibration dump loaded from ${name} to the sensor (${bytes.length} bytes: every calibration it holds)?`;
+    if (!globalThis.confirm(q)) {
+      log.log("the calibration dump was not written: the question was declined");
+      return;
+    }
+    $("calResult").textContent = "writing…";
+    $("calResult").className = "pill";
+    const r = await s.writeCalibrationDump(bytes);
+    $("calResult").textContent = r.complete ? "written" : "not written";
+    $("calResult").className = "pill" + (r.complete ? " on" : " warn");
+    if (r.complete) {
+      log.log(r.message);
+      loadedDump = null;
+      loadedCal.clear();
+      renderDump();
+    } else log.warn(r.message);
+    takeEdit();
+  }),
+);
 
 function loadCalibrationFile(name, text) {
   if (!session || !calibrations.length) return;
@@ -3443,6 +3515,10 @@ globalThis.capture = {
   get calibration() {
     const c = chosenCalibration();
     return c ? { count: calibrations.length, sensorId: c.sensorId, range: c.range, own: c.own, inputs: calibrationInputs() } : null;
+  },
+  /** The raw calibration dump: how many bytes the sensor's is, and the file held to write, if any. */
+  get calibrationDump() {
+    return { sensorBytes: session ? session.calibrationDump.length : 0, loaded: loadedDump ? { name: loadedDump.name, bytes: loadedDump.bytes.length } : null, state: $("calDumpState").textContent };
   },
   /** The names: the record read (null before), the fields as typed, each one's preview and problem,
    * and the last result. */

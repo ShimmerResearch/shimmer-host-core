@@ -797,8 +797,13 @@
             <button id="btnCalRevert" type="button" data-requires="connected">Revert</button>
             <button id="btnCalSave" type="button" data-requires="connected">Save to a file</button>
             <button id="btnCalLoad" type="button" data-requires="connected">Load from a file</button>
-            <input id="fileCalLoad" type="file" accept=".json,application/json" hidden />
+            <input id="fileCalLoad" type="file" accept=".json,.bin,application/json,application/octet-stream" hidden />
             <span class="pill" id="calResult">not written</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <button id="btnCalDumpSave" type="button" data-requires="connected">Save the dump (.bin)</button>
+            <button id="btnCalDumpWrite" type="button" data-requires="idle" disabled>Write the dump</button>
+            <span class="pill" id="calDumpState">no dump loaded</span>
           </div>
           <div class="field-hint">
             Each inertial sensor's calibration at each range, as the sensor holds
@@ -812,9 +817,11 @@
             configuration is written, so write a calibration after a configuration,
             not before. The sensor refuses a write while it is logging.
             Save to a file keeps every calibration as the card shows it, in a JSON file of this
-            page's (not the calibration dump's raw bytes, which the library does not hand out);
-            Load from a file puts a file's calibrations on the card in place of the sensor's, and
-            nothing is written until Write, which then asks.
+            page's; Save the dump keeps the sensor's calibration dump as it holds it, raw, in a
+            .bin file. Load from a file takes either: a JSON file's calibrations go on the card
+            in place of the sensor's, and nothing is written until Write, which then asks; a
+            .bin dump is held (the pill names it) and written whole only by Write the dump,
+            which asks the same question and reads the dump back.
           </div>
         </div>
       </section>

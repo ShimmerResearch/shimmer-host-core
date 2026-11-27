@@ -140,6 +140,17 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Writes a whole calibration dump, from {@link State#READY}: the bytes {@link #getCalibrationDump()}
+	 * gives (or your own), in chunks of 128 from address 0, then read back and reported as
+	 * {@link #setSamplingRate}. An empty dump writes nothing; one over 4097 bytes fails the protocol,
+	 * as a call in the wrong state does.
+	 */
+	public Output writeCalibrationDump(byte[] dump, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_calibration_dump(protocol(), dump, dump.length, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Writes one sensor's calibration at one range, from {@link State#READY}, as the Java driver writes
 	 * one: its sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by
 	 * rows). The device's whole calibration dump, with that one set, is written, read back and reported
@@ -753,6 +764,32 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		IntByReference len = new IntByReference();
 		Pointer bytes = mLib.shimmer_logandstream_configuration(protocol(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
+	 * The calibration dump the device holds, as the handshake or the last write read it back, as long
+	 * as its own first two bytes say; empty until it is all read. See {@link #writeCalibrationDump}.
+	 */
+	public byte[] getCalibrationDump() {
+		IntByReference len = new IntByReference();
+		Pointer bytes = mLib.shimmer_logandstream_calibration_dump(protocol(), len);
+		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
+	 * The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and the
+	 * SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+	 */
+	public List<RewrittenRange> getConfigRewrittenRanges() {
+		Pointer p = protocol();
+		int n = mLib.shimmer_logandstream_config_rewritten_range_count(p);
+		List<RewrittenRange> out = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			out.add(new RewrittenRange(mLib.shimmer_logandstream_config_rewritten_range_start(p, i),
+					mLib.shimmer_logandstream_config_rewritten_range_length(p, i),
+					mLib.shimmer_logandstream_config_rewritten_range_mask(p, i)));
+		}
+		return Collections.unmodifiableList(out);
 	}
 
 	/**

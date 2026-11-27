@@ -91,6 +91,14 @@ void replay(List<String> lines) {
       // Queries: the answer first, then the deadline.
       case 'macaddress':
         got = ['macaddress\t${p.macAddress ?? 'none'}', deadline()];
+      case 'calibrationdump':
+        final dump = p.calibrationDump;
+        got = ['calibrationdump\t${dump.isEmpty ? 'none' : hex(dump)}', deadline()];
+      case 'rewrittenbytes':
+        final ranges = p.configRewrittenRanges
+            .map((r) => '${r.start}+${r.length}/${r.mask.toRadixString(16).padLeft(2, '0')}')
+            .join(' ');
+        got = ['rewrittenbytes\t${ranges.isEmpty ? 'none' : ranges}', deadline()];
       case 'if820unsupported':
         got = ['if820unsupported\t${p.if820Unsupported ?? 'none'}', deadline()];
       case 'sdbackuppath':
@@ -172,6 +180,7 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'samplingrate' => p.setSamplingRate(double_(arg), monotonicMs: m, wallMs: w),
     'writeconfig' => p.writeConfiguration(bytes(arg), monotonicMs: m, wallMs: w),
     'writeexg' => p.writeExgRegisters(bytes(arg), monotonicMs: m, wallMs: w),
+    'writecalibdump' => p.writeCalibrationDump(bytes(arg), monotonicMs: m, wallMs: w),
     'writecalibration' => () {
       // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
       final v = args[2].split(' ').map(double_).toList();

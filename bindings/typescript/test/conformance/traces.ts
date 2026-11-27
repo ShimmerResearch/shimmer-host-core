@@ -262,6 +262,7 @@ const CALLS: Record<string, Call> = {
   samplingrate: (p, m, w, arg) => p.setSamplingRate(fromBits(arg), m, w),
   writeconfig: (p, m, w, arg) => p.writeConfiguration(unhex(arg), m, w),
   writeexg: (p, m, w, arg) => p.writeExgRegisters(unhex(arg), m, w),
+  writecalibdump: (p, m, w, arg) => p.writeCalibrationDump(unhex(arg), m, w),
   // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
   writecalibration: (p, m, w, sensorId, range = "", values = "") => {
     const v = values.split(" ").map(fromBits);
@@ -304,6 +305,8 @@ const CALLS: Record<string, Call> = {
   rebootondisconnect: (p, m, w, arm) => p.setRebootOnDisconnect(arm === "1", m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
+  calibrationdump: () => ({ writes: [], events: [] }),
+  rewrittenbytes: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
   names: () => ({ writes: [], events: [] }),
@@ -352,6 +355,14 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    if (op === "calibrationdump") {
+      const dump = p.calibrationDump;
+      got.push(`calibrationdump	${dump.length === 0 ? "none" : hex(dump)}`);
+    }
+    if (op === "rewrittenbytes") {
+      const ranges = p.configRewrittenRanges.map((r) => `${r.start}+${r.length}/${r.mask.toString(16).padStart(2, "0")}`);
+      got.push(`rewrittenbytes	${ranges.length === 0 ? "none" : ranges.join(" ")}`);
+    }
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
     if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
     if (op === "crc") got.push(`crc\t${p.crcMode}\t${p.crcFailures}`);

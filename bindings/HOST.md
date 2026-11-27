@@ -380,6 +380,18 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
+### The calibration dump and the bytes the firmware rewrites (C ABI 27)
+
+`calibration_dump` hands out the device's calibration dump as the handshake or the last write read it
+(its own first two bytes give its length; none until it is all read), and `write_calibration_dump`
+writes a whole dump from READY, as `write_calibration` writes one with a calibration set: the same
+chunks, refusal while logging, read-back and one result. A host can save the bytes as a `.bin` and write
+a file back; the calls check no more than the length. `config_rewritten_range_count` and
+`config_rewritten_range_start`, `_length` and `_mask` list the configuration bytes the firmware rewrites
+on a write (the Bluetooth MAC at 224, 6 bytes; the SD configuration-file flag at 230, bit 0), so a
+read-back comparison ignores exactly those. Every binding has them: `calibrationDump`,
+`writeCalibrationDump`, `configRewrittenRanges`. The dock has no such calls.
+
 ### Reconnecting after a lost link (C ABI 26; no session does it yet)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting

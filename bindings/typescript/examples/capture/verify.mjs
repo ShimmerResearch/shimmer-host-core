@@ -721,6 +721,52 @@ const checks = [
     },
   ],
   [
+    "the calibration dump: saved raw as a .bin, a .bin loaded is only held, written whole only through the question, and read back",
+    async () => {
+      const state = () => evaluate(`capture.calibrationDump`);
+      const loadBin = (bytes, name) =>
+        evaluate(`(() => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(${JSON.stringify(bytes)})], ${JSON.stringify(name)}));
+          const input = document.getElementById("fileCalLoad");
+          input.files = dt.files;
+          input.dispatchEvent(new Event("change"));
+        })()`);
+      await evaluate(`(() => { globalThis.savedNames = []; globalThis.savedBlobs = []; HTMLAnchorElement.prototype.click = function () { savedNames.push(this.download); }; })()`);
+      const before = await state();
+      check(before.sensorBytes > 2 && before.loaded === null, `the sensor's dump: ${before.sensorBytes} bytes`);
+      await click("btnCalDumpSave");
+      await waitFor(`savedNames.length === 1 && savedBlobs.length === 1`, 5000, "the dump saved");
+      check(/^Shimmer3R_[0-9A-F]{4}_calibration_dump_[0-9]{8}_[0-9]{6}[.]bin$/.test(await evaluate(`savedNames[0]`)), `the name: ${await evaluate(`savedNames[0]`)}`);
+      const saved = await evaluate(`savedBlobs[0].arrayBuffer().then((b) => [...new Uint8Array(b)])`);
+      check(saved.length === before.sensorBytes && saved[0] + saved[1] * 256 + 2 === saved.length, `the file: ${saved.length} bytes, its own length first`);
+      // A file that is not a dump is refused; a dump is held, and nothing is written.
+      await loadBin([9, 0, 1, 2, 3], "bad.bin");
+      await waitFor(`/first two bytes say 11 byte[(]s[)] and it holds 5/.test(document.getElementById("log").textContent)`, 5000, "the bad file refused");
+      check((await state()).loaded === null, "a refused file is not held");
+      const log0 = await evaluate(`document.getElementById("log").textContent.length`);
+      await loadBin(saved, "dump.bin");
+      await waitFor(`capture.calibrationDump.loaded !== null`, 5000, "the dump held");
+      check(/dump.bin: \d+ bytes loaded, not written/.test((await state()).state), (await state()).state);
+      check(!/written/.test((await evaluate(`document.getElementById("log").textContent.slice(${log0})`)).replace("Nothing is written until Write the dump", "")), "loading wrote nothing");
+      // Write the dump asks; a no writes nothing.
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = () => false; })()`);
+      await click("btnCalDumpWrite");
+      await waitFor(`/the calibration dump was not written: the question was declined/.test(document.getElementById("log").textContent)`, 5000, "the declined question");
+      await waitFor(idle("READY"), 5000, "READY");
+      check((await state()).loaded !== null, "declined: the dump is still held");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), true); })()`);
+      await click("btnCalDumpWrite");
+      await waitFor(`/written/.test(document.getElementById("calResult").textContent) && !capture.busy`, 25000, "the dump's write result");
+      await waitFor(idle("READY"), 5000, "READY");
+      const asked = await evaluate(`questions`);
+      check(asked.length === 1 && /^Write the calibration dump loaded from dump.bin to the sensor \(\d+ bytes: every calibration it holds\)\?$/.test(asked[0]), `the question: ${asked[0]}`);
+      const after = await state();
+      check(after.loaded === null && after.sensorBytes === saved.length, `written: ${JSON.stringify(after)}`);
+      check(/written and read back/.test(await evaluate(`document.getElementById("log").textContent`)), "the library's read-back result is in the log");
+    },
+  ],
+  [
     "SD download dropped by the unit: one line from the library, one naming the file and the cause; Resume works after the automatic reconnect",
     async () => {
       const trial = "data/DefaultTrial_1790927000";

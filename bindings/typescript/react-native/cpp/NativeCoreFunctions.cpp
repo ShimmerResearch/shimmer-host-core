@@ -126,6 +126,14 @@ jsi::Value writeCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, s
   return number(shimmer_logandstream_write_calibration(protocol_, args.u32(1), args.u32(2), offset_.data(), sensitivity_.data(), alignment_.data(), args.u64(6), args.u64(7)));
 }
 
+// int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeCalibrationDump", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes data_(args, 1);
+  return number(shimmer_logandstream_write_calibration_dump(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
 // int32_t shimmer_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readRealTimeClock", a, n, 3);
@@ -429,6 +437,43 @@ jsi::Value configuration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   uint32_t outLen = 0;
   const uint8_t* out = shimmer_logandstream_configuration(protocol_, &outLen);
   return bytes(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_logandstream_calibration_dump(ShimmerLogAndStream *protocol, uint32_t *len)
+jsi::Value calibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "calibrationDump", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_logandstream_calibration_dump(protocol_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// uint32_t shimmer_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol)
+jsi::Value configRewrittenRangeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeCount", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_count(protocol_));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeStart", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_start(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeLength(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeLength", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_length(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeMask", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_mask(protocol_, args.u32(1)));
 }
 
 // int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item)
@@ -3561,6 +3606,7 @@ const CoreFunction kCoreFunctions[] = {
     {"writeConfiguration", 4, writeConfiguration},
     {"writeExgRegisters", 4, writeExgRegisters},
     {"writeCalibration", 8, writeCalibration},
+    {"writeCalibrationDump", 4, writeCalibrationDump},
     {"readRealTimeClock", 3, readRealTimeClock},
     {"setRealTimeClock", 3, setRealTimeClock},
     {"startLogging", 3, startLogging},
@@ -3602,6 +3648,11 @@ const CoreFunction kCoreFunctions[] = {
     {"channelUnits", 2, channelUnits},
     {"channelFormat", 2, channelFormat},
     {"configuration", 1, configuration},
+    {"calibrationDump", 1, calibrationDump},
+    {"configRewrittenRangeCount", 1, configRewrittenRangeCount},
+    {"configRewrittenRangeStart", 2, configRewrittenRangeStart},
+    {"configRewrittenRangeLength", 2, configRewrittenRangeLength},
+    {"configRewrittenRangeMask", 2, configRewrittenRangeMask},
     {"device", 2, device},
     {"macAddress", 1, macAddress},
     {"calibrationCount", 1, calibrationCount},
@@ -4022,7 +4073,7 @@ const CoreFunction kCoreFunctions[] = {
     {"reconnectPlanResume", 4, reconnectPlanResume},
 };
 
-const size_t kCoreFunctionCount = 475;
+const size_t kCoreFunctionCount = 481;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

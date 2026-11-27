@@ -1,5 +1,16 @@
 import Foundation
 
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+/// `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written only
+/// there is no fault.
+public struct RewrittenRange: Equatable, Sendable {
+    /// The first byte's offset in the configuration.
+    public var start: Int
+    public var length: Int
+    /// The bits of each byte that are the firmware's: 0xFF the whole byte.
+    public var mask: Int
+}
+
 /// What a read by address read (C ABI 21): `LogAndStreamProtocol.memoryRead`.
 public struct MemoryRead: Equatable, Sendable {
     /// GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the

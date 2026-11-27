@@ -257,6 +257,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "samplingrate": return p.SetSamplingRate(FromBits(Arg(0)), m, w);
                 case "writeconfig": return p.WriteConfiguration(FromHex(Arg(0)), m, w);
                 case "writeexg": return p.WriteExgRegisters(FromHex(Arg(0)), m, w);
+                case "writecalibdump": return p.WriteCalibrationDump(FromHex(Arg(0)), m, w);
                 case "writecalibration":
                 {
                     var v = Arg(2).Split(' ').Select(FromBits).ToArray();
@@ -300,6 +301,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "linklost": return p.LinkLost(Arg(0), m, w);
                 // Queries: their answers are written before the deadline, below.
                 case "macaddress":
+                case "calibrationdump":
+                case "rewrittenbytes":
                 case "calibrations":
                 case "sdbackuppath":
                 case "names":
@@ -321,6 +324,18 @@ namespace ShimmerResearch.LogAndStream.Tests
             var got = new List<string>();
             switch (op)
             {
+                case "calibrationdump":
+                {
+                    var dump = p.CalibrationDump;
+                    got.Add($"calibrationdump	{(dump.Length == 0 ? "none" : Hex(dump))}");
+                    break;
+                }
+                case "rewrittenbytes":
+                {
+                    var ranges = string.Join(" ", p.ConfigRewrittenRanges.Select(r => $"{r.Start}+{r.Length}/{r.Mask:x2}"));
+                    got.Add($"rewrittenbytes	{(ranges.Length == 0 ? "none" : ranges)}");
+                    break;
+                }
                 case "macaddress":
                     got.Add($"macaddress\t{p.MacAddress ?? "none"}");
                     break;

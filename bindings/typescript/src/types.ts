@@ -487,6 +487,17 @@ export interface MemoryRead {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
+/** A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+ * `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written
+ * only there is no fault. */
+export interface RewrittenRange {
+  /** The first byte's offset in the configuration. */
+  readonly start: number;
+  readonly length: number;
+  /** The bits of each byte that are the firmware's: 0xFF the whole byte. */
+  readonly mask: number;
+}
+
 export interface DeviceIdentity {
   /** The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R. */
   readonly hardwareVersion: number;

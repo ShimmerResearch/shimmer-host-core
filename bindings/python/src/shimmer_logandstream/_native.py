@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 26
+ABI_VERSION = 27
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -643,6 +643,13 @@ _SIGNATURES = {
     "shimmer_logandstream_reconnect_step_code": (c_int32, [_RECONNECT]),
     "shimmer_logandstream_reconnect_step_delay_ms": (c_int64, [_RECONNECT]),
     "shimmer_logandstream_reconnect_plan_resume": (c_int32, [c_int32, c_int32, c_int32, c_int32]),
+    # A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
+    "shimmer_logandstream_write_calibration_dump": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_calibration_dump": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_config_rewritten_range_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_config_rewritten_range_start": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_config_rewritten_range_length": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_config_rewritten_range_mask": (c_int32, [_PROTOCOL, c_uint32]),
     # The dock protocol (ABI 17)
     "shimmer_logandstream_dock_new": (_DOCK, []),
     "shimmer_logandstream_dock_free": (None, [_DOCK]),

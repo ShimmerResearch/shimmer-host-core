@@ -264,6 +264,16 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                     wall,
                 )
             }
+            "writecalibdump" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_calibration_dump(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
             "writeexg" => {
                 let data = unhex(call[4]);
                 shimmer_logandstream_write_exg_registers(
@@ -397,7 +407,7 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" => SHIMMER_OK,
+            | "audio" | "firmwarerules" | "calibrationdump" | "rewrittenbytes" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -433,6 +443,32 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "calibrationdump" {
+            let mut len = 0;
+            let dump = unsafe { shimmer_logandstream_calibration_dump(p, &mut len) };
+            got.push(format!(
+                "calibrationdump	{}",
+                if dump.is_null() {
+                    "none".into()
+                } else {
+                    hex(unsafe { std::slice::from_raw_parts(dump, len as usize) })
+                }
+            ));
+        }
+        if call[1] == "rewrittenbytes" {
+            let ranges: Vec<String> = (0..shimmer_logandstream_config_rewritten_range_count(p))
+                .map(|i| {
+                    let start = shimmer_logandstream_config_rewritten_range_start(p, i);
+                    let length = shimmer_logandstream_config_rewritten_range_length(p, i);
+                    let mask = shimmer_logandstream_config_rewritten_range_mask(p, i);
+                    format!("{}+{}/{:02x}", start, length, mask)
+                })
+                .collect();
+            got.push(format!(
+                "rewrittenbytes	{}",
+                if ranges.is_empty() { "none".into() } else { ranges.join(" ") }
+            ));
         }
         if call[1] == "if820unsupported" {
             let why = shimmer_logandstream_if820_unsupported(p);
@@ -970,7 +1006,7 @@ fn the_reconnect_calls_refuse_what_they_cannot_use() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 26);
+    assert_eq!(shimmer_logandstream_abi_version(), 27);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -6789,4 +6825,47 @@ fn the_header_gives_the_abi_23_codes_the_library_uses() {
     ] {
         assert_eq!(defined(name), format!("\"{}\"", folder), "{}", name);
     }
+}
+
+// --- The calibration dump and the rewritten bytes (ABI 27) ------------------------------------
+
+#[test]
+fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
+    let p = shimmer_logandstream_new();
+    let mut len = 7u32;
+    unsafe {
+        assert!(shimmer_logandstream_calibration_dump(p, &mut len).is_null());
+        assert_eq!(len, 0, "none before the handshake");
+        assert!(shimmer_logandstream_calibration_dump(p, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_calibration_dump(std::ptr::null_mut(), &mut len).is_null());
+        assert_eq!(shimmer_logandstream_config_rewritten_range_count(p), 0);
+        assert_eq!(shimmer_logandstream_config_rewritten_range_count(std::ptr::null_mut()), 0);
+        for f in [
+            shimmer_logandstream_config_rewritten_range_start,
+            shimmer_logandstream_config_rewritten_range_length,
+            shimmer_logandstream_config_rewritten_range_mask,
+        ] {
+            assert_eq!(f(p, 0), -1, "out of range before the handshake");
+            assert_eq!(f(std::ptr::null_mut(), 0), -1);
+        }
+        // A dump with no bytes behind its pointer; before READY the call fails the protocol, as
+        // any call in the wrong state, and sends nothing.
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, std::ptr::null(), 4, 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, std::ptr::null(), 0, 1000, 2000),
+            SHIMMER_OK
+        );
+    }
+    let lines = drain(p);
+    assert!(
+        lines.contains(
+            &"event	error	write_calibration_dump() called in state Disconnected".to_string()
+        ),
+        "{:?}",
+        lines
+    );
+    unsafe { shimmer_logandstream_free(p) };
 }

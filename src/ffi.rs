@@ -164,8 +164,10 @@ pub use recorded::*;
 /// sensor, one for every binding (recorded_*, `ffi::recorded`): a device answering from the
 /// conformance traces, with its test hooks, its update channel and the state a replay cannot give.
 /// 26: the reconnect policy (reconnect_*, `ffi::reconnect`): when to try again after a lost link and
-/// when to give up, the tries as steps, and what to send once back (reconnect_plan_resume).
-pub const ABI_VERSION: u32 = 26;
+/// when to give up, the tries as steps, and what to send once back (reconnect_plan_resume). 27: a
+/// whole calibration dump as bytes (calibration_dump, write_calibration_dump) and the configuration
+/// bytes the firmware rewrites on a write (config_rewritten_range_*).
+pub const ABI_VERSION: u32 = 27;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -525,6 +527,7 @@ pub struct ShimmerLogAndStream {
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
     current_configuration: Vec<u8>,
+    current_calibration_dump: Vec<u8>,
     current_mac_address: CString,
     /// The calibrations as calibration_count last listed them, and the text and values last asked
     /// of one.
@@ -761,6 +764,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         writes: VecDeque::new(),
         current_write: Vec::new(),
         current_configuration: Vec::new(),
+        current_calibration_dump: Vec::new(),
         current_mac_address: CString::default(),
         calibrations: Vec::new(),
         current_calibration_text: CString::default(),
@@ -958,6 +962,32 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
             alignment,
             Time::new(monotonic_ms, wall_ms),
         )
+    })
+}
+
+/// Writes a whole calibration dump, from READY: the bytes as `calibration_dump` hands them out
+/// (or a host's own), from address 0 in chunks of 128 (SET_CALIB_DUMP), then the configuration and
+/// the dump read back and reported as `write_configuration`: one CONFIGURATION_RESULT (not complete
+/// when the device refused it, as it does while logging to its SD card; saying how many bytes it
+/// holds other than written) and READY. An empty dump writes nothing and is reported complete; one
+/// over 4097 bytes fails the protocol and is not sent, as a call in the wrong state does; a
+/// Shimmer3 before LogAndStream v0.6.7 is refused unsent with its result.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(dump) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_calibration_dump(dump, Time::new(monotonic_ms, wall_ms))
     })
 }
 
@@ -1831,6 +1861,86 @@ pub unsafe extern "C" fn shimmer_logandstream_configuration(
         *len = p.current_configuration.len() as u32;
         p.current_configuration.as_ptr()
     })
+}
+
+/// The calibration dump the device holds, as the handshake or the last write read it back, from
+/// its first byte for as long as its own first two bytes say; null with `*len` 0 until it has all
+/// been read (and for one the Java driver never reads, an erased memory's). Valid until the next
+/// call to this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    if len.is_null() {
+        return ptr::null();
+    }
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        let dump = p.protocol.calibration_dump();
+        if dump.is_empty() {
+            return ptr::null();
+        }
+        p.current_calibration_dump = dump.to_vec();
+        *len = p.current_calibration_dump.len() as u32;
+        p.current_calibration_dump.as_ptr()
+    })
+}
+
+/// How many runs of configuration bytes the firmware rewrites itself on a write: the Bluetooth MAC
+/// address and the SD configuration-file flag, for the device's layout (a Shimmer3's or a
+/// Shimmer3R's). 0 before the handshake says which device this is.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_count(
+    p: *mut ShimmerLogAndStream,
+) -> u32 {
+    with(p, 0, |p| {
+        p.protocol.model().config_rewritten_bytes().len() as u32
+    })
+}
+
+/// Run `i` of those bytes: its first byte's offset in the configuration; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_start(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| r.start as i32))
+}
+
+/// Run `i` of those bytes: how many bytes it covers; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_length(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| r.length as i32))
+}
+
+/// Run `i` of those bytes: the bits of each byte that are the firmware's (0xFF the whole byte), so
+/// a read-back that differs from what was written only in them is not a fault; -1 if `i` is out of
+/// range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_mask(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| i32::from(r.mask)))
+}
+
+fn rewritten_range(
+    p: &ShimmerLogAndStream,
+    i: u32,
+    f: impl FnOnce(&crate::model::RewrittenBytes) -> i32,
+) -> i32 {
+    p.protocol
+        .model()
+        .config_rewritten_bytes()
+        .get(i as usize)
+        .map_or(-1, f)
 }
 
 /// A `SHIMMER_DEVICE_` item: what the handshake read of the device's hardware, firmware and

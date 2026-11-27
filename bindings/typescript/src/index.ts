@@ -211,6 +211,7 @@ export {
   type DataRate,
   type DeviceIdentity,
   type MemoryRead,
+  type RewrittenRange,
   type DeviceStatus,
   type DockResult,
   type Event,

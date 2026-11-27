@@ -26,6 +26,7 @@ import {
   type DeviceIdentity,
   type Event,
   type MemoryRead,
+  type RewrittenRange,
   type NameField,
   type NameRecord,
   type Names,
@@ -128,6 +129,15 @@ export class LogAndStreamProtocol {
    */
   writeExgRegisters(registers: Uint8Array, ...t: Times): Output {
     return this.call((p, m, w) => this.core.writeExgRegisters(p, registers, m, w), t);
+  }
+
+  /**
+   * Writes a whole calibration dump, from READY: the bytes `calibrationDump` gives (or your own), in
+   * chunks of 128 from address 0, then read back and reported as `setSamplingRate`. An empty dump
+   * writes nothing; one over 4097 bytes fails the protocol, as a call in the wrong state does.
+   */
+  writeCalibrationDump(dump: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.writeCalibrationDump(p, dump, m, w), t);
   }
 
   /**
@@ -601,6 +611,28 @@ export class LogAndStreamProtocol {
    * empty before. See `writeConfiguration`. */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.core.configuration(this.handle()) ?? new Uint8Array(0);
+  }
+
+  /** The calibration dump the device holds, as the handshake or the last write read it back, as
+   * long as its own first two bytes say; empty until it is all read. See `writeCalibrationDump`. */
+  get calibrationDump(): Uint8Array<ArrayBuffer> {
+    return this.core.calibrationDump(this.handle()) ?? new Uint8Array(0);
+  }
+
+  /** The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address
+   * and the SD configuration-file flag's bit), for this device's layout: a read-back that differs
+   * from what was written only there is no fault. Empty before the handshake. */
+  get configRewrittenRanges(): RewrittenRange[] {
+    const p = this.handle();
+    const ranges: RewrittenRange[] = [];
+    for (let i = 0; i < this.core.configRewrittenRangeCount(p); i++) {
+      ranges.push({
+        start: this.core.configRewrittenRangeStart(p, i),
+        length: this.core.configRewrittenRangeLength(p, i),
+        mask: this.core.configRewrittenRangeMask(p, i),
+      });
+    }
+    return ranges;
   }
 
   /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

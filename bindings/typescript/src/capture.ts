@@ -29,6 +29,7 @@ import {
   type FactoryTestResult,
   type SdEntry,
   type SdResult,
+  type RewrittenRange,
 } from "./types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
@@ -1508,15 +1509,13 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
   return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
 }
 
-/** Where a device write leaves bytes that differ from what was written, with no fault: the
- * Bluetooth MAC, which the firmware overwrites with the address it reads from its own Bluetooth
- * transceiver (`DeviceModel::mac_address` reads configuration bytes 224 to 229), and the byte after
- * it, the SD configuration-file flag, which the firmware rewrites as it regenerates its SD
- * configuration (Java driver `idxSDConfigDelayFlag`, 128 + 102). The library does not expose these
- * ranges: this is a host-core gap, proposed in bindings/CAPTURE.md. */
-export const READ_BACK_REWRITTEN: readonly { readonly start: number; readonly length: number; readonly what: string }[] = [
-  { start: 224, length: 6, what: "the MAC address" },
-  { start: 230, length: 1, what: "the configuration-file flag" },
+/** The bytes a write over the dock leaves rewritten by the firmware: the library lists them for a
+ * LogAndStream session (`ShimmerSession.configRewrittenRanges`, C ABI 27) but has no such call for
+ * the dock, which writes the same Shimmer3 and Shimmer3R layouts, so a dock write uses these: the
+ * Bluetooth MAC at 224 (6 bytes) and the SD configuration-file flag's bit at 230. */
+export const DOCK_READ_BACK_REWRITTEN: readonly RewrittenRange[] = [
+  { start: 224, length: 6, mask: 0xff },
+  { start: 230, length: 1, mask: 0x01 },
 ];
 
 export interface ReadBackVerdict {
@@ -1527,14 +1526,24 @@ export interface ReadBackVerdict {
 }
 
 /** What a configuration write's read-back says: the bytes read back against the bytes written,
- * apart from those the firmware rewrites on purpose. A different length is a failure. */
-export function readBackVerdict(written: ArrayLike<number>, readBack: ArrayLike<number>): ReadBackVerdict {
+ * apart from those the firmware rewrites on purpose, which the library says
+ * (`ShimmerSession.configRewrittenRanges`: the Bluetooth MAC and the SD configuration-file flag's
+ * bit, C ABI 27). A different length is a failure. Given no ranges, every byte must match. */
+export function readBackVerdict(
+  written: ArrayLike<number>,
+  readBack: ArrayLike<number>,
+  rewritten: readonly RewrittenRange[],
+): ReadBackVerdict {
   if (written.length !== readBack.length) {
     return { tone: "err", differing: [], text: `Not verified: the configuration read back is ${readBack.length} byte(s) and what was written is ${written.length}.` };
   }
-  const rewritten = (at: number): boolean => READ_BACK_REWRITTEN.some((r) => at >= r.start && at < r.start + r.length);
+  // The bits of byte `at` that must match: all, but the firmware's own.
+  const compared = (at: number): number => {
+    const run = rewritten.find((r) => at >= r.start && at < r.start + r.length);
+    return run ? ~run.mask & 0xff : 0xff;
+  };
   const differing: number[] = [];
-  for (let i = 0; i < written.length; i++) if (written[i] !== readBack[i] && !rewritten(i)) differing.push(i);
+  for (let i = 0; i < written.length; i++) if (((written[i]! ^ readBack[i]!) & compared(i)) !== 0) differing.push(i);
   if (differing.length === 0) {
     return {
       tone: "ok",
@@ -1554,11 +1563,11 @@ export function readBackVerdict(written: ArrayLike<number>, readBack: ArrayLike<
 
 // --- A calibration file (DEV-1542, row 26) ------------------------------------------------------
 //
-// shimmer-capture-web saves the calibration dump's raw bytes as a `.bin`. The library keeps the dump
-// to itself (C ABI: `write_calibration` builds it, nothing hands it out), so a `.bin` of it is a
-// host-core gap, proposed in bindings/CAPTURE.md. What this file holds instead is what the library
-// does give: each calibration's offset, sensitivity and alignment, per sensor and range, as the
-// card shows them. Loading it fills the card; only Write, which asks, reaches the sensor.
+// shimmer-capture-web saves the calibration dump's raw bytes as a `.bin`; the library hands those out
+// since C ABI 27 (`ShimmerSession.calibrationDump`, `writeCalibrationDump`), and the page saves and
+// loads that `.bin` too (below). This JSON file holds each calibration's offset, sensitivity and
+// alignment, per sensor and range, as the card shows them. Loading it fills the card; only Write,
+// which asks, reaches the sensor.
 
 export const CALIBRATION_FILE_FORMAT = "shimmer-capture-calibration";
 
@@ -1597,7 +1606,7 @@ export function parseCalibrationFile(text: string): { entries: CalibrationFileEn
   try {
     doc = JSON.parse(text);
   } catch {
-    return bad("it is not a calibration file (not JSON; a calibration dump .bin cannot be loaded here)");
+    return bad("it is not a calibration file (not JSON; a calibration dump .bin is loaded as a dump)");
   }
   const d = doc as { format?: unknown; version?: unknown; calibrations?: unknown };
   if (d === null || typeof d !== "object" || d.format !== CALIBRATION_FILE_FORMAT) return bad("it is not a calibration file saved by this page");
@@ -1619,6 +1628,50 @@ export function parseCalibrationFile(text: string): { entries: CalibrationFileEn
     entries.push({ sensorId: e.sensorId as number, range: e.range as number, sensor: typeof e.sensor === "string" ? e.sensor : "", offset, sensitivity, alignment });
   }
   return { entries, problem: null };
+}
+
+// --- The calibration dump as a `.bin` (DEV-1542, C ABI 27) --------------------------------------
+//
+// The raw bytes of the sensor's calibration dump, as shimmer-capture-web saves them: what
+// `calibrationDump` hands out, written back whole by `writeCalibrationDump`. Loading one only holds
+// its bytes on the page; Write dump, which asks as a write does, is the only way they reach the
+// sensor.
+
+/** The longest calibration dump the library writes (`MAX_CALIB_DUMP_WRITE`). */
+export const CALIBRATION_DUMP_MAX_BYTES = 4097;
+
+/** `Shimmer3R_2F31_calibration_dump_20261126_142501.bin`: as `recordingName`, for a dump. */
+export function calibrationDumpName(identity: string | null | undefined, macAddress: string | null | undefined, ms: number): string {
+  return recordingName(identity, macAddress, ms).replace(/_(\d{8}_\d{6})\.csv$/, "_calibration_dump_$1.bin");
+}
+
+/** What a file chosen for Load is: by its name's extension (`.bin` a dump, `.json` the page's
+ * calibration file), and by its first byte that is not white space (a brace) when the name says
+ * neither. */
+export function calibrationFileKind(name: string, bytes: Uint8Array): "json" | "dump" {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".bin")) return "dump";
+  if (lower.endsWith(".json")) return "json";
+  for (const b of bytes) {
+    if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) continue;
+    return b === 0x7b ? "json" : "dump";
+  }
+  return "dump";
+}
+
+/** Why bytes cannot be a calibration dump, or null if they can: a dump holds its own length in its
+ * first two bytes (not counting those two), and is at most `CALIBRATION_DUMP_MAX_BYTES`. */
+export function calibrationDumpProblem(bytes: Uint8Array): string | null {
+  if (bytes.length === 0) return "it is empty";
+  if (bytes.length < 3) return `it holds ${bytes.length} byte(s), too few for a calibration dump`;
+  if (bytes.length > CALIBRATION_DUMP_MAX_BYTES) {
+    return `it holds ${bytes.length} byte(s), and a calibration dump is at most ${CALIBRATION_DUMP_MAX_BYTES}`;
+  }
+  const declared = bytes[0]! | (bytes[1]! << 8);
+  if (declared + 2 !== bytes.length) {
+    return `its first two bytes say ${declared + 2} byte(s) and it holds ${bytes.length}: it is not a calibration dump as the sensor holds one`;
+  }
+  return null;
 }
 
 // --- The stream clock line (DEV-1542, row 28's other half) --------------------------------------

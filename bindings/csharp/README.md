@@ -272,3 +272,5 @@ tests run against the recorded sensor at the pace it was recorded, a handshake t
 
 On real Shimmers, over BLE and Bluetooth Classic on Windows, the HIL runner in `hil/csharp`
 (`hil/csharp/README.md`) runs the HIL suite's items through this binding's session.
+
+C ABI 27: `LogAndStreamProtocol.CalibrationDump`, `WriteCalibrationDump` and `ConfigRewrittenRanges` (`RewrittenRange(Start, Length, Mask)`), and `ShimmerSession.WriteCalibrationDumpAsync`: a whole calibration dump as bytes, and the configuration bytes the firmware rewrites on a write.

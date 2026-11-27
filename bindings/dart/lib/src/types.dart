@@ -968,6 +968,20 @@ final class Output {
   bool get isEmpty => writes.isEmpty && events.isEmpty;
 }
 
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+/// [LogAndStreamProtocol.configRewrittenRanges]. A read-back that differs from what was written only
+/// there is no fault.
+final class RewrittenRange {
+  const RewrittenRange({required this.start, required this.length, required this.mask});
+
+  /// The first byte's offset in the configuration.
+  final int start;
+  final int length;
+
+  /// The bits of each byte that are the firmware's: 0xFF the whole byte.
+  final int mask;
+}
+
 /// What a read by address read (C ABI 21): [LogAndStreamProtocol.memoryRead].
 final class MemoryRead {
   const MemoryRead({required this.command, required this.offset, required this.bytes});

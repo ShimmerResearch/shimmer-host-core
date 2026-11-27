@@ -103,6 +103,20 @@ func replaysIdentically(_ trace: String) throws {
                 "macaddress\t\(p.macAddress ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "calibrationdump" {
+            let dump = p.calibrationDump
+            got = [
+                "calibrationdump\t\(dump.isEmpty ? "none" : hex(dump))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if fields[1] == "rewrittenbytes" {
+            let ranges = p.configRewrittenRanges.map { r in
+                "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
+            }.joined(separator: " ")
+            got = [
+                "rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
         } else if fields[1] == "if820unsupported" {
             got = [
                 "if820unsupported\t\(p.if820Unsupported ?? "none")",
@@ -191,6 +205,7 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "samplingrate": return try p.setSamplingRate(double(bits: arg), monotonicMs: m, wallMs: w)
     case "writeconfig": return try p.writeConfiguration(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "writeexg": return try p.writeExgRegisters(bytes(hex: arg), monotonicMs: m, wallMs: w)
+    case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "writecalibration":
         // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
         let v = args[2].split(separator: " ").map { double(bits: String($0)) }

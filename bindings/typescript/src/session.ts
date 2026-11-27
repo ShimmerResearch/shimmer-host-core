@@ -36,6 +36,7 @@ import {
   type EventChannelStatus,
   type EventStreamResult,
   type Calibration,
+  type RewrittenRange,
   type FactoryTestResult,
   type Names,
   type NamesResult,
@@ -262,6 +263,23 @@ export class ShimmerSession {
     return this.configurationWrite(() =>
       this.protocol.writeCalibration(sensorId, range, offset, sensitivity, alignment),
     );
+  }
+
+  /** Writes a whole calibration dump (`LogAndStreamProtocol.writeCalibrationDump`); resolves with
+   * what was written. */
+  writeCalibrationDump(dump: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeCalibrationDump(dump));
+  }
+
+  /** The calibration dump the device holds (`LogAndStreamProtocol.calibrationDump`). */
+  get calibrationDump(): Uint8Array<ArrayBuffer> {
+    return this.protocol.calibrationDump;
+  }
+
+  /** The configuration bytes the firmware rewrites on a write
+   * (`LogAndStreamProtocol.configRewrittenRanges`). */
+  get configRewrittenRanges(): RewrittenRange[] {
+    return this.protocol.configRewrittenRanges;
   }
 
   /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */

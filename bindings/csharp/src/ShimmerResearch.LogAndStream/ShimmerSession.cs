@@ -136,6 +136,12 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The configuration bytes the device holds.</summary>
         public byte[] ConfigurationBytes { get { lock (_gate) return _protocol.ConfigurationBytes; } }
 
+        /// <summary>The calibration dump the device holds (<see cref="LogAndStreamProtocol.CalibrationDump"/>).</summary>
+        public byte[] CalibrationDump { get { lock (_gate) return _protocol.CalibrationDump; } }
+
+        /// <summary>The configuration bytes the firmware rewrites on a write (<see cref="LogAndStreamProtocol.ConfigRewrittenRanges"/>).</summary>
+        public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges { get { lock (_gate) return _protocol.ConfigRewrittenRanges; } }
+
         public DeviceIdentity? DeviceIdentity { get { lock (_gate) return _protocol.DeviceIdentity; } }
 
         public string? MacAddress { get { lock (_gate) return _protocol.MacAddress; } }
@@ -241,6 +247,9 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>Writes the ExG chips' registers, 20 bytes; completes with what was written.</summary>
         public Task<ConfigurationResult> WriteExgRegistersAsync(byte[] registers) => ConfigurationWrite(() => _protocol.WriteExgRegisters(registers));
+
+        /// <summary>Writes a whole calibration dump; completes with what was written.</summary>
+        public Task<ConfigurationResult> WriteCalibrationDumpAsync(byte[] dump) => ConfigurationWrite(() => _protocol.WriteCalibrationDump(dump));
 
         /// <summary>Writes one sensor's calibration at one range; completes with what was written.</summary>
         public Task<ConfigurationResult> WriteCalibrationAsync(uint sensorId, uint range, IReadOnlyList<double> offset,

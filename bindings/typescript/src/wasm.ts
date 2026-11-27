@@ -60,6 +60,12 @@ export interface Exports {
   shimmer_logandstream_device(p: Handle, item: number): number;
 
   shimmer_logandstream_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_calibration_dump(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_config_rewritten_range_count(p: Handle): number;
+  shimmer_logandstream_config_rewritten_range_start(p: Handle, i: number): number;
+  shimmer_logandstream_config_rewritten_range_length(p: Handle, i: number): number;
+  shimmer_logandstream_config_rewritten_range_mask(p: Handle, i: number): number;
   shimmer_logandstream_write_calibration(
     p: Handle,
     sensorId: number,
@@ -768,6 +774,12 @@ export class WasmCore implements Core {
     );
   }
 
+  writeCalibrationDump(p: Handle, dump: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(dump, (ptr, len) =>
+      this.x.shimmer_logandstream_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
   writeCalibration(
     p: Handle,
     sensorId: number,
@@ -1024,6 +1036,26 @@ export class WasmCore implements Core {
 
   configuration(p: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_configuration(p, this.scratch));
+  }
+
+  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_calibration_dump(p, this.scratch));
+  }
+
+  configRewrittenRangeCount(p: Handle): number {
+    return this.x.shimmer_logandstream_config_rewritten_range_count(p);
+  }
+
+  configRewrittenRangeStart(p: Handle, i: number): number {
+    return this.x.shimmer_logandstream_config_rewritten_range_start(p, i);
+  }
+
+  configRewrittenRangeLength(p: Handle, i: number): number {
+    return this.x.shimmer_logandstream_config_rewritten_range_length(p, i);
+  }
+
+  configRewrittenRangeMask(p: Handle, i: number): number {
+    return this.x.shimmer_logandstream_config_rewritten_range_mask(p, i);
   }
 
   device(p: Handle, item: number): number {

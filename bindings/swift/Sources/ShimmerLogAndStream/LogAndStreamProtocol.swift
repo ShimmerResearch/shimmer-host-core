@@ -98,6 +98,17 @@ public final class LogAndStreamProtocol {
         }
     }
 
+    /// Writes a whole calibration dump, from READY: the bytes `calibrationDump` gives (or your own), in
+    /// chunks of 128 from address 0, then read back and reported as `setSamplingRate(_:)`. An empty dump
+    /// writes nothing; one over 4097 bytes fails the protocol, as a call in the wrong state does.
+    public func writeCalibrationDump(_ dump: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
+        -> Output
+    {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(dump) { shimmer_logandstream_write_calibration_dump(p, $0, $1, m, w) }
+        }
+    }
+
     /// Writes the two ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration
     /// does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as a `Configuration`
     /// edits them). Each chip that differs from the device's is sent, then the configuration is read
@@ -619,6 +630,25 @@ public final class LogAndStreamProtocol {
         var count: UInt32 = 0
         let bytes = shimmer_logandstream_configuration(p, &count)
         return data(bytes, count)
+    }
+
+    /// The calibration dump the device holds, as the handshake or the last write read it back, as long
+    /// as its own first two bytes say; empty until it is all read.
+    public var calibrationDump: Data {
+        var count: UInt32 = 0
+        let bytes = shimmer_logandstream_calibration_dump(p, &count)
+        return data(bytes, count)
+    }
+
+    /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+    /// the SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+    public var configRewrittenRanges: [RewrittenRange] {
+        (0..<shimmer_logandstream_config_rewritten_range_count(p)).map { i in
+            RewrittenRange(
+                start: Int(shimmer_logandstream_config_rewritten_range_start(p, i)),
+                length: Int(shimmer_logandstream_config_rewritten_range_length(p, i)),
+                mask: Int(shimmer_logandstream_config_rewritten_range_mask(p, i)))
+        }
     }
 
     /// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

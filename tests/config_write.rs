@@ -9,7 +9,7 @@ mod common;
 use common::*;
 use shimmer_logandstream::configure::{corrected_sampling_rate, Configuration};
 use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::DeviceModel;
+use shimmer_logandstream::model::{DeviceModel, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::protocol::{
     Event, Output, State, CONFIG_LAST_CHUNK_PAUSE_MS, SET_INFOMEM_COMMAND,
 };
@@ -137,6 +137,10 @@ struct Shimmer3R {
     /// The inquiry reply's tail: channel count, buffer size, the channels.
     channels: Vec<u8>,
     logging: bool,
+    /// The configuration as the handshake read it, for the bytes the firmware keeps as its own
+    /// when `owns_its_bytes` is set: the MAC address and the configuration-file flag.
+    initial: Vec<u8>,
+    owns_its_bytes: bool,
 }
 
 fn framed(mut frame: Vec<u8>) -> Vec<u8> {
@@ -160,6 +164,8 @@ impl Shimmer3R {
             recorded: SessionResponder::new(entries),
             channels: inquiry[11..inquiry.len() - 1].to_vec(),
             logging: false,
+            initial: p.model().config.clone(),
+            owns_its_bytes: false,
         }
     }
 
@@ -175,6 +181,12 @@ impl Shimmer3R {
                 // docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.1), and the ACK says nothing.
                 if self.config[3] & 0x04 != 0 {
                     self.config[4] &= !0x04;
+                }
+                if self.owns_its_bytes {
+                    // The firmware writes its own MAC address and configuration-file flag back
+                    // over what it is sent.
+                    self.config[224..230].copy_from_slice(&self.initial[224..230]);
+                    self.config[230] = (self.config[230] & 0xFE) | (self.initial[230] & 0x01);
                 }
                 framed(vec![0xFF])
             }
@@ -600,5 +612,69 @@ fn a_configuration_the_device_corrects_is_reported_with_the_bytes_it_stored_othe
         p.model().config[4],
         bytes[4] & !0x04,
         "the device's, read back"
+    );
+}
+
+// --- The bytes the firmware rewrites (C ABI 27) -----------------------------------------------
+
+/// What the model lists as the firmware's own: the MAC address (bytes 224-229) and the
+/// configuration-file flag (byte 230, bit 0), on a Shimmer3R and a Shimmer3 alike; nothing for a
+/// device whose layout it does not know, or before the handshake says which it is.
+#[test]
+fn the_bytes_the_firmware_rewrites_are_the_mac_and_the_configuration_file_flag() {
+    let mut p = Traced::new("config_rewritten_by_the_firmware");
+    assert!(p.config_rewritten_bytes(START_MS).is_empty(), "before the handshake");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let ranges = p.config_rewritten_bytes(t0 + 5);
+    let got: Vec<(usize, usize, u8)> = ranges.iter().map(|r| (r.start, r.length, r.mask)).collect();
+    assert_eq!(got, [(224, 6, 0xFF), (230, 1, 0x01)]);
+    for r in &ranges {
+        assert!(r.start + r.length <= p.model().config.len(), "{}", r.what);
+    }
+
+    for hardware in [SHIMMER_3, SHIMMER_3R] {
+        let mut m = DeviceModel::new();
+        m.apply_hardware_version(hardware);
+        assert_eq!(m.config_rewritten_bytes(), &ranges[..], "hardware {}", hardware);
+    }
+    let mut other = DeviceModel::new();
+    other.apply_hardware_version(0x77);
+    assert!(other.config_rewritten_bytes().is_empty());
+    assert!(DeviceModel::new().config_rewritten_bytes().is_empty());
+
+    // A write of bytes with those ranges changed, which the firmware puts back, is not held
+    // against it: the result reports nothing stored otherwise.
+    let mut config = p.model().config.clone();
+    config[224] ^= 0xFF;
+    config[229] ^= 0x5A;
+    config[230] ^= 0x01;
+    let mut device = Shimmer3R::after(&p);
+    device.owns_its_bytes = true;
+    let out = p.write_configuration(&config, t0 + 10);
+    let (complete, _, message) = result(&run(&mut p, &mut device, out, t0 + 10));
+    assert!(complete, "{}", message);
+    assert!(!message.contains("other than written"), "{}", message);
+    assert_ne!(p.model().config[224..231], config[224..231], "the device kept its own");
+}
+
+/// Bytes outside those ranges, or the other bits of byte 230, are the host's to be told about:
+/// the firmware corrected one and the result says so.
+#[test]
+fn a_byte_changed_outside_the_firmware_s_own_is_still_reported() {
+    let mut p = Traced::new("");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut config = p.model().config.clone();
+    config[224] ^= 0xFF;
+    config[230] ^= 0x01; // the flag's bit, the firmware's
+    config[3] |= 0x04; // GSR on, which the device corrects the ADC against
+    config[4] |= 0x04;
+    let mut device = Shimmer3R::after(&p);
+    device.owns_its_bytes = true;
+    let out = p.write_configuration(&config, t0 + 10);
+    let (_, _, message) = result(&run(&mut p, &mut device, out, t0 + 10));
+    assert!(
+        message.ends_with("; the device stored 1 byte(s) other than written"),
+        "{}",
+        message
     );
 }

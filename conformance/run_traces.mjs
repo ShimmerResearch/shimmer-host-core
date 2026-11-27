@@ -126,6 +126,8 @@ function call(p, op, mono, wall, arg, more) {
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_configuration(p, ptr, len, mono, wall));
     case "writeexg":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_exg_registers(p, ptr, len, mono, wall));
+    case "writecalibdump":
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall));
     case "writecalibration": {
       // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
       // alignment by rows.
@@ -213,6 +215,8 @@ function call(p, op, mono, wall, arg, more) {
     case "rebootondisconnect":
       return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
+    case "calibrationdump":
+    case "rewrittenbytes":
     case "calibrations":
     case "sdbackuppath":
     case "names":
@@ -324,6 +328,20 @@ function replay(name, trace) {
       if (op === "macaddress") {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
+      }
+      if (op === "calibrationdump") {
+        const dump = x.shimmer_logandstream_calibration_dump(p, scratch);
+        got.push(`calibrationdump	${dump ? hex(memory().slice(dump, dump + lengthOut())) : "none"}`);
+      }
+      if (op === "rewrittenbytes") {
+        const ranges = [];
+        for (let r = 0; r < x.shimmer_logandstream_config_rewritten_range_count(p); r++) {
+          const mask = x.shimmer_logandstream_config_rewritten_range_mask(p, r).toString(16).padStart(2, "0");
+          ranges.push(
+            `${x.shimmer_logandstream_config_rewritten_range_start(p, r)}+${x.shimmer_logandstream_config_rewritten_range_length(p, r)}/${mask}`,
+          );
+        }
+        got.push(`rewrittenbytes	${ranges.length ? ranges.join(" ") : "none"}`);
       }
       if (op === "if820unsupported") {
         const why = x.shimmer_logandstream_if820_unsupported(p);

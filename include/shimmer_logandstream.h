@@ -1101,7 +1101,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 26
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 27
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1297,6 +1297,15 @@ int32_t shimmer_logandstream_write_calibration(ShimmerLogAndStream *protocol, ui
                                                uint32_t range, const double *offset,
                                                const double *sensitivity, const double *alignment,
                                                uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 27: a whole calibration dump, len bytes from address 0 (see
+ * shimmer_logandstream_calibration_dump), as write_calibration writes the device's with one
+ * calibration set: SET_CALIB_DUMP in chunks of 128, then the configuration and the dump read back,
+ * and one CONFIGURATION_RESULT (not complete if the device refused it while it logs to its SD card;
+ * it says how many bytes the device holds other than written). From READY only; an empty dump
+ * writes nothing; one over 4097 bytes fails the protocol, unsent. data may be NULL if len is 0. */
+int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol,
+                                                    const uint8_t *data, uint32_t len,
+                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 7 */
 int32_t shimmer_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
@@ -1405,6 +1414,20 @@ int32_t shimmer_logandstream_channel_format(ShimmerLogAndStream *protocol, uint3
 /* ABI 6. The configuration bytes the device holds, as the handshake or the last write read them
  * back; NULL with *len 0 before they are read */
 const uint8_t *shimmer_logandstream_configuration(ShimmerLogAndStream *protocol, uint32_t *len);
+/* ABI 27. The calibration dump the device holds, as the handshake or the last write read it back:
+ * its own first two bytes give its length. NULL with *len 0 until it is all read, and for one the
+ * Java driver never reads (an erased memory's). Valid until the next call to this function. */
+const uint8_t *shimmer_logandstream_calibration_dump(ShimmerLogAndStream *protocol, uint32_t *len);
+/* ABI 27. The configuration bytes the firmware rewrites itself on a write, for the device's layout
+ * (a Shimmer3's or a Shimmer3R's: the Bluetooth MAC address at 224, 6 bytes, and the SD
+ * configuration-file flag at 230, 1 byte, bit 0 only): a read-back that differs from what was
+ * written only there is no fault. The count is 0 before the handshake says which device this is;
+ * range i gives its first byte's offset in the configuration, its length and the bits of each byte
+ * that are the firmware's (0xFF the whole byte), -1 if i is out of range. */
+uint32_t shimmer_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol);
+int32_t shimmer_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
  * unknown item */
 int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);

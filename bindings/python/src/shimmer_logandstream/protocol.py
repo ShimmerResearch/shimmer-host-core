@@ -574,6 +574,18 @@ class Calibration:
 
 
 @dataclass(frozen=True)
+class RewrittenRange:
+    """A run of configuration bytes the firmware rewrites itself on a write
+    (``LogAndStreamProtocol.config_rewritten_ranges``)."""
+
+    start: int
+    """The first byte's offset in the configuration."""
+    length: int
+    mask: int
+    """The bits of each byte that are the firmware's: 0xFF the whole byte."""
+
+
+@dataclass(frozen=True)
 class MemoryRead:
     """What the last read by address read (``LogAndStreamProtocol.memory_read``)."""
 
@@ -1005,6 +1017,20 @@ class LogAndStreamProtocol:
         registers = bytes(registers)
         return self._call(
             lambda p, m, w: self._lib.shimmer_logandstream_write_exg_registers(p, registers, len(registers), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def write_calibration_dump(
+        self, dump: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes a whole calibration dump, from READY: the bytes ``calibration_dump`` gives (or
+        your own), in chunks of 128 from address 0, then read back and reported as
+        ``set_sampling_rate``. An empty dump writes nothing; one over 4097 bytes fails the
+        protocol, as a call in the wrong state does."""
+        dump = bytes(dump)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_calibration_dump(p, dump, len(dump), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1631,6 +1657,31 @@ class LogAndStreamProtocol:
         n = ctypes.c_uint32()
         ptr = self._lib.shimmer_logandstream_configuration(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def calibration_dump(self) -> bytes:
+        """The calibration dump the device holds, as the handshake or the last write read it back,
+        as long as its own first two bytes say; empty until it is all read (see
+        ``write_calibration_dump``)."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_calibration_dump(self._protocol(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def config_rewritten_ranges(self) -> tuple[RewrittenRange, ...]:
+        """The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC
+        address and the SD configuration-file flag's bit), for this device's layout: a read-back
+        that differs from what was written only there is no fault. Empty before the handshake."""
+        p = self._protocol()
+        lib = self._lib
+        return tuple(
+            RewrittenRange(
+                lib.shimmer_logandstream_config_rewritten_range_start(p, i),
+                lib.shimmer_logandstream_config_rewritten_range_length(p, i),
+                lib.shimmer_logandstream_config_rewritten_range_mask(p, i),
+            )
+            for i in range(lib.shimmer_logandstream_config_rewritten_range_count(p))
+        )
 
     @property
     def mac_address(self) -> Optional[str]:

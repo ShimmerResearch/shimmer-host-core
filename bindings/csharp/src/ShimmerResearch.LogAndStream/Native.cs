@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 26;
+        public const uint Version = 27;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -455,6 +455,13 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
+        // A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern unsafe byte* shimmer_logandstream_calibration_dump(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_rewritten_range_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_start(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_length(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_mask(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);

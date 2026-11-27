@@ -158,6 +158,9 @@ public class TraceReplayTest {
 				case "writeexg":
 					out = p.writeExgRegisters(unhex(call[4]), mono, wall);
 					break;
+				case "writecalibdump":
+					out = p.writeCalibrationDump(unhex(call[4]), mono, wall);
+					break;
 				case "writecalibration": {
 					// The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
 					// alignment by rows.
@@ -271,6 +274,8 @@ public class TraceReplayTest {
 					out = p.setRebootOnDisconnect(call[4].equals("1"), mono, wall);
 					break;
 				case "macaddress":
+				case "calibrationdump":
+				case "rewrittenbytes":
 				case "calibrations":
 				case "sdbackuppath":
 				case "names":
@@ -305,6 +310,18 @@ public class TraceReplayTest {
 				if (call[1].equals("macaddress")) {
 					String mac = p.getMacAddress();
 					got.add("macaddress\t" + (mac == null ? "none" : mac));
+				}
+				if (call[1].equals("calibrationdump")) {
+					byte[] dump = p.getCalibrationDump();
+					got.add("calibrationdump	" + (dump.length == 0 ? "none" : hex(dump)));
+				}
+				if (call[1].equals("rewrittenbytes")) {
+					StringBuilder ranges = new StringBuilder();
+					for (RewrittenRange r : p.getConfigRewrittenRanges()) {
+						ranges.append(ranges.length() == 0 ? "" : " ")
+								.append(String.format("%d+%d/%02x", r.start, r.length, r.mask));
+					}
+					got.add("rewrittenbytes	" + (ranges.length() == 0 ? "none" : ranges));
 				}
 				if (call[1].equals("names")) {
 					Names n = p.getNames();

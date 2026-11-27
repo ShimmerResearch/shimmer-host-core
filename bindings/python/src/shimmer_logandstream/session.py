@@ -201,6 +201,10 @@ class Session:
         """``LogAndStreamProtocol.write_exg_registers``, until its result."""
         return self._configuration_write(lambda: self._p.write_exg_registers(registers))
 
+    def write_calibration_dump(self, dump: bytes) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_calibration_dump``, until its result."""
+        return self._configuration_write(lambda: self._p.write_calibration_dump(dump))
+
     def write_calibration(
         self,
         sensor_id: int,
@@ -461,6 +465,17 @@ class Session:
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:
         return self._query(lambda: self._p.device_identity)
+
+    @property
+    def calibration_dump(self) -> bytes:
+        """The calibration dump the device holds (``LogAndStreamProtocol.calibration_dump``)."""
+        return self._query(lambda: self._p.calibration_dump)
+
+    @property
+    def config_rewritten_ranges(self) -> tuple:
+        """The configuration bytes the firmware rewrites on a write
+        (``LogAndStreamProtocol.config_rewritten_ranges``)."""
+        return self._query(lambda: self._p.config_rewritten_ranges)
 
     @property
     def mac_address(self) -> Optional[str]:

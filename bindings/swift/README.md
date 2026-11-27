@@ -282,3 +282,5 @@ the host utilities' through `VerisenseUtilities`;
 `RecordedSensorTests.swift` the recorded sensor's hooks, the state it keeps across links and its
 update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
+
+C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(_:)` and `configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
