@@ -45,6 +45,8 @@ import {
   sdTransferRefusal,
   sdLogBlockedReason,
   transportAdvice,
+  SILENT_DOCK_PORT_HINT,
+  isSilentDockPort,
 } from "../src/capture.ts";
 import { ShimmerSession, TraceSensor, type Calibration, type DeviceStatus } from "../src/index.ts";
 import { Format, TimelineSource, type Channel, type StreamTimeline } from "../src/types.ts";
@@ -616,3 +618,13 @@ test("the CSV layout setting: capture-web unless it says library", () => {
   assert.equal(parseCsvLayout("capture-web"), "capture-web");
 });
 
+
+test("a silent USB port: the dock's unanswered first read says to try the other of a dock's two ports", () => {
+  assert.equal(isSilentDockPort("connect: no reply to READ MAIN_PROCESSOR MAC within 500 ms"), true);
+  assert.equal(isSilentDockPort("the library failed: connect: no reply to READ MAIN_PROCESSOR MAC"), true);
+  assert.equal(isSilentDockPort("the USB serial port could not be opened"), false);
+  assert.equal(isSilentDockPort("the handshake failed"), false);
+  assert.match(SILENT_DOCK_PORT_HINT, /did not answer the dock protocol/);
+  assert.match(SILENT_DOCK_PORT_HINT, /two USB serial ports with the same name/);
+  assert.match(SILENT_DOCK_PORT_HINT, /try the other\.$/);
+});

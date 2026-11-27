@@ -318,6 +318,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
             "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
             "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
+            "readconfig" => shimmer_logandstream_read_configuration(p, mono, wall),
+            "readcalibdump" => shimmer_logandstream_read_calibration_dump(p, mono, wall),
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
                 shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
@@ -1106,7 +1108,7 @@ fn the_reconnect_calls_refuse_what_they_cannot_use() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 28);
+    assert_eq!(shimmer_logandstream_abi_version(), 29);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -7071,4 +7073,33 @@ fn repo_first_config_hex() -> String {
         .find(|l| l.starts_with("exgmodes	"))
         .expect("the exgmodes answer");
     line.rsplit('\t').next().unwrap().to_string()
+}
+
+#[test]
+fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_read_configuration(std::ptr::null_mut(), 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_read_calibration_dump(std::ptr::null_mut(), 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+    for call in ["read_configuration", "read_calibration_dump"] {
+        let p = shimmer_logandstream_new();
+        if call == "read_configuration" {
+            shimmer_logandstream_read_configuration(p, 1000, 2000);
+        } else {
+            shimmer_logandstream_read_calibration_dump(p, 1000, 2000);
+        }
+        let lines = drain(p);
+        assert!(
+            lines.contains(&format!("event	error	{}() called in state Disconnected", call)),
+            "{:?}",
+            lines
+        );
+        unsafe { shimmer_logandstream_free(p) };
+    }
 }

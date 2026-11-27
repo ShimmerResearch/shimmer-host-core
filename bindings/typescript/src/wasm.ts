@@ -90,6 +90,8 @@ export interface Exports {
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_configuration(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_write_expansion_board(
     p: Handle,
     boardId: number,
@@ -888,6 +890,14 @@ export class WasmCore implements Core {
 
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_configuration(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {

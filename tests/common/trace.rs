@@ -990,6 +990,16 @@ impl Traced {
         self.record(Self::call_line("updatecalibdump", time(t)), out)
     }
 
+    pub fn read_configuration(&mut self, t: u64) -> Output {
+        let out = self.p.read_configuration(time(t));
+        self.record(Self::call_line("readconfig", time(t)), out)
+    }
+
+    pub fn read_calibration_dump(&mut self, t: u64) -> Output {
+        let out = self.p.read_calibration_dump(time(t));
+        self.record(Self::call_line("readcalibdump", time(t)), out)
+    }
+
     pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
         let out = self.p.read_configuration_memory(offset, length, time(t));
         let call = format!("{}\t{}\t{}", Self::call_line("readinfomem", time(t)), offset, length);

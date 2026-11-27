@@ -327,6 +327,8 @@ Capture has no base view yet: it is to come.
 
 **The stream's time axis and what a host shows beside a configuration** (C ABI 28): `stream_timeline()` (`StreamTimeline(source, skew_ms, uncertainty_ms)`; `TimelineSource` NONE, HOST, CLOCK_ESTIMATED or CLOCK_ALIGNED: a clock read before the stream places it on the sensor's own clock); on a `Configuration`, `sensor_unavailable(key)`, `exg_modes`, `exg_mode`, `set_exg_mode(index)` (-1 for off), `rate_rows` (`RateRow(sensor, hz, covers)`) and `setting_gate(key)`.
 
+**The configuration and the calibration dump read again** (C ABI 29): `read_configuration()` and `read_calibration_dump()` re-read them from the unit and replace the held copies, each ending with one `COMMAND_RESULT` (0x8E, saying how many bytes differ from what was held; 0x9A). Nothing is written; `update_calibration_dump()` is the one that makes the unit rewrite its dump.
+
 **Reconnecting** (C ABI 26): `Reconnector(now_ms, ...)` is the library's plan for a lost link, on the host's
 monotonic clock and with no I/O or timers of its own: it is made when the link is lost, the host calls
 `tick(now_ms)` when `next_deadline` is due, and acts on the `ReconnectStep`s each call returns:

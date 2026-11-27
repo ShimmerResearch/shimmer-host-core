@@ -1230,6 +1230,24 @@ class LogAndStreamProtocol:
         on a Shimmer3 before LogAndStream v0.6.7."""
         return self._call(self._lib.shimmer_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
 
+    def read_configuration(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the device's whole configuration memory again and replaces the held configuration
+        with it (C ABI 29): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x8E; its text says how
+        many bytes differ from what was held) and READY. Nothing is written. READY only; refused
+        unsent on a Shimmer3 before LogAndStream v0.5.4."""
+        return self._call(self._lib.shimmer_logandstream_read_configuration, monotonic_ms, wall_ms)
+
+    def read_calibration_dump(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Requests the device's calibration dump again and replaces the held one (C ABI 29), as
+        `read_configuration` does: one COMMAND_RESULT (0x9A), not complete if the device holds no dump
+        this library reads. Not `update_calibration_dump`: nothing is written. READY only; refused
+        unsent on a Shimmer3 before LogAndStream v0.6.7."""
+        return self._call(self._lib.shimmer_logandstream_read_calibration_dump, monotonic_ms, wall_ms)
+
     def read_configuration_memory(
         self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:

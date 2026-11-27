@@ -334,6 +334,28 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
 	 * outside the configuration fails the protocol and is not sent.
 	 */
+	/**
+	 * Reads the device's whole configuration memory again and replaces the held configuration with
+	 * it (C ABI 29): CONFIGURING, INITIALISED, one {@link Event.Type#COMMAND_RESULT} (0x8E, saying
+	 * how many bytes differ from what was held) and READY. Nothing is written. READY only; refused
+	 * unsent on a Shimmer3 before LogAndStream v0.5.4.
+	 */
+	public Output readConfiguration(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_configuration(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Requests the device's calibration dump again and replaces the held one (C ABI 29), as
+	 * {@link #readConfiguration} does: one COMMAND_RESULT (0x9A), not complete if the device holds no
+	 * dump this library reads. Not {@link #updateCalibrationDump}: nothing is written. READY only;
+	 * refused unsent on a Shimmer3 before LogAndStream v0.6.7.
+	 */
+	public Output readCalibrationDump(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_calibration_dump(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
 	public Output readConfigurationMemory(int offset, int length, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
 		return drain();

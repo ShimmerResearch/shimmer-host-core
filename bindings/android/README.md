@@ -314,3 +314,5 @@ nothing. High priority on 1M, the test's default, is this phone's fastest.
 
 And C ABI 27's, shared with the Java binding: `getCalibrationDump`, `writeCalibrationDump` and `getConfigRewrittenRanges` on `LogAndStreamProtocol` and `LogAndStreamSession`. The AAR was not built here.
 And C ABI 28's, shared with the Java binding: `getStreamTimeline` on `LogAndStreamProtocol` and `LogAndStreamSession`, and `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
+
+And C ABI 29's, shared with the Java binding: `readConfiguration` and `readCalibrationDump` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.

@@ -28,7 +28,7 @@
  *   start_streaming_and_logging / stop_streaming_and_logging
  *   start_factory_test
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
- *   set_crc_mode / update_calibration_dump
+ *   set_crc_mode / update_calibration_dump / read_configuration / read_calibration_dump
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
@@ -238,6 +238,16 @@
  *     how many configuration bytes changed, and READY. The device refuses it while it logs (not
  *     complete; what it holds is still read back). A Shimmer3 before LogAndStream v0.6.7, without
  *     the calibration dump, is not sent it: a CONFIGURATION_RESULT at once, not complete.
+ *   read_configuration (ABI 29) reads the device's whole configuration memory again, in chunks of
+ *     128 (the handshake's own read, GET_INFOMEM, then the inquiry for the channels), and replaces
+ *     the configuration the library holds with it: CONFIGURING, INITIALISED, one COMMAND_RESULT
+ *     (0x8E; its text says how many bytes differ from what was held) and READY. Nothing is written.
+ *     read_calibration_dump (ABI 29) requests the calibration dump again (GET_CALIB_DUMP) and
+ *     replaces the held dump (calibration_dump): the same states, one COMMAND_RESULT (0x9A), not
+ *     complete if the device holds no dump this library reads. It is not update_calibration_dump,
+ *     which has the device rewrite its own dump. From READY only: streaming fails the protocol, as
+ *     a write does. A Shimmer3 before LogAndStream v0.5.4 (read_configuration) or v0.6.7
+ *     (read_calibration_dump) is not sent it: a COMMAND_RESULT at once, not complete, saying why.
  *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
  *     outside the memory, or of no bytes, fails the protocol and is not sent (the firmware answers
  *     one with a bare ACK and nothing more).
@@ -1101,7 +1111,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 28
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 29
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1342,6 +1352,12 @@ int32_t shimmer_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_
                                           uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 29: the configuration, and the calibration dump, read again from the unit and held in place
+ * of the copies the handshake read (see above). READY only. */
+int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol,
+                                                uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
                                                        uint32_t offset, uint32_t length,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);

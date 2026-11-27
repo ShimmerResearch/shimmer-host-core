@@ -1601,6 +1601,20 @@ external int shimmer_logandstream_tick(ffi.Pointer<ShimmerLogAndStream> protocol
 external int shimmer_logandstream_toggle_led(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_configuration(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_update_calibration_dump(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int monotonic_ms,
@@ -2770,7 +2784,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 28;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 29;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

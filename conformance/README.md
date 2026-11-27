@@ -175,6 +175,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
 | `crcmode` | `shimmer_logandstream_set_crc_mode` (ABI 21) | the mode, decimal |
 | `updatecalibdump` | `shimmer_logandstream_update_calibration_dump` (ABI 21) | |
+| `readconfig` | `shimmer_logandstream_read_configuration` (ABI 29) | |
+| `readcalibdump` | `shimmer_logandstream_read_calibration_dump` (ABI 29) | |
 | `readinfomem` | `shimmer_logandstream_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
 | `writeinfomem` | `shimmer_logandstream_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
 | `readcardmem` | `shimmer_logandstream_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |

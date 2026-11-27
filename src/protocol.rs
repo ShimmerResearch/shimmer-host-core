@@ -908,6 +908,10 @@ struct ConfigWrite {
     /// Nothing was written: the device applied what it holds (UPD_CALIB_DUMP), and `bytes` is
     /// the configuration as it was before.
     applied: bool,
+    /// Nothing was written and nothing is compared: the held configuration or calibration dump was
+    /// read again from the device (`read_configuration`, `read_calibration_dump`), and the
+    /// command it ends with a `CommandResult` for is here.
+    reads: Option<u8>,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -1474,6 +1478,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: true,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1552,6 +1557,7 @@ impl LogAndStreamProtocol {
             calib_dump: true,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1599,6 +1605,87 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: true,
+            reads: None,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the device's whole configuration memory again, from READY, and replaces the held
+    /// configuration (`DeviceModel::config`) with what it answers: the handshake's own read,
+    /// GET_INFOMEM in chunks of 128, then the inquiry, which gives the channels and packet size
+    /// the configuration decides. Nothing is written. It ends with one `CommandResult`
+    /// (`GET_INFOMEM_COMMAND`) that says how many configuration bytes differ from what was held,
+    /// an INITIALISED and READY. A Shimmer3 before LogAndStream v0.5.4 has no configuration
+    /// memory: the result says so, and nothing is sent. Not READY (streaming, or already busy)
+    /// fails the protocol, as a configuration write does. Unanswered, the protocol fails.
+    pub fn read_configuration(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_configuration() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if let Some(why) = self.model.lacks(Feature::ConfigurationMemory) {
+            let how = format!("{}: not sent; {}", memory_what(GET_INFOMEM_COMMAND), why);
+            Self::memory_result(GET_INFOMEM_COMMAND, false, &how, &mut out);
+            return out;
+        }
+        self.queue_config_bytes_read();
+        self.queue_inquiry();
+        self.config_write = Some(ConfigWrite {
+            bytes: self.model.config.clone(),
+            written: Vec::new(),
+            what: "configuration read".into(),
+            sent: String::new(),
+            refused: false,
+            calib_dump: false,
+            by_commands: false,
+            applied: false,
+            reads: Some(GET_INFOMEM_COMMAND),
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Requests the device's calibration dump again, from READY, and replaces the held one
+    /// (`calibration_dump`) with what it answers: the handshake's own read, GET_CALIB_DUMP from
+    /// address 0 in chunks of 128 as far as the dump's own length says. This is not
+    /// `update_calibration_dump`, which has the device rewrite its dump; nothing is written. It
+    /// ends with one `CommandResult` (`GET_CALIB_DUMP_COMMAND`), not complete if the device holds
+    /// no dump this library reads (an erased memory's length is over the Java driver's longest),
+    /// an INITIALISED and READY. A firmware without the calibration dump
+    /// (`Feature::CalibrationDump`) is refused unsent, with a result that says why. Not READY
+    /// fails the protocol. Unanswered, the protocol fails.
+    pub fn read_calibration_dump(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if let Some(why) = self.model.lacks(Feature::CalibrationDump) {
+            let how = format!("calibration dump read: not sent; {}", why);
+            Self::memory_result(GET_CALIB_DUMP_COMMAND, false, &how, &mut out);
+            return out;
+        }
+        self.queue_calibration_dump_read();
+        self.config_write = Some(ConfigWrite {
+            bytes: Vec::new(),
+            written: Vec::new(),
+            what: "calibration dump read".into(),
+            sent: String::new(),
+            refused: false,
+            calib_dump: true,
+            by_commands: false,
+            applied: false,
+            reads: Some(GET_CALIB_DUMP_COMMAND),
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1738,6 +1825,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -3939,6 +4027,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -3948,6 +4037,14 @@ impl LogAndStreamProtocol {
     /// The handshake's configuration reads, again: the configuration bytes, the calibration dump
     /// and the inquiry, which gives the channels and the packet size.
     fn queue_config_refresh(&mut self) {
+        self.queue_config_bytes_read();
+        self.queue_calibration_dump_read();
+        self.queue_inquiry();
+    }
+
+    /// The handshake's read of the configuration bytes, again, into a fresh copy that replaces the
+    /// model's once it is whole.
+    fn queue_config_bytes_read(&mut self) {
         self.config_length = self.model.config_byte_length();
         self.config.clear();
         let start = self.model.config_byte_start_address();
@@ -3964,11 +4061,19 @@ impl LogAndStreamProtocol {
             ));
             offset += MEM_CHUNK;
         }
+    }
+
+    /// The handshake's read of the calibration dump, again (its first page; the rest follows
+    /// once the first says how long the dump is).
+    fn queue_calibration_dump_read(&mut self) {
         self.calib_dump.clear();
         self.calib_dump_length = None;
         if self.model.has(Feature::CalibrationDump) {
             self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
         }
+    }
+
+    fn queue_inquiry(&mut self) {
         self.queue.push_back(Command::reply(
             "INQUIRY",
             vec![INQUIRY_COMMAND],
@@ -4041,6 +4146,38 @@ impl LogAndStreamProtocol {
         };
         self.set_state(State::Ready, out);
         out.events.push(self.initialised());
+        if let Some(command) = write.reads {
+            let (complete, how) = if command == GET_INFOMEM_COMMAND {
+                let held = &self.model.config;
+                let changed = (0..held.len().max(write.bytes.len()))
+                    .filter(|&i| held.get(i) != write.bytes.get(i))
+                    .count();
+                let how = if changed == 0 {
+                    format!("{}: {} byte(s) read; as held", write.what, held.len())
+                } else {
+                    format!(
+                        "{}: {} byte(s) read; {} differ from what was held",
+                        write.what,
+                        held.len(),
+                        changed
+                    )
+                };
+                (true, how)
+            } else {
+                match self.calibration_dump().len() {
+                    0 => (
+                        false,
+                        format!(
+                            "{}: the device holds no calibration dump this library reads",
+                            write.what
+                        ),
+                    ),
+                    n => (true, format!("{}: {} byte(s) read", write.what, n)),
+                }
+            };
+            Self::memory_result(command, complete, &how, out);
+            return;
+        }
         let message = if write.refused && write.by_commands {
             format!(
                 "{}: refused (NACK); the setting commands after it were not sent, and the device's \
@@ -4121,6 +4258,11 @@ impl LogAndStreamProtocol {
     /// A configuration write that cannot finish (the link lost, the protocol failed): its result.
     fn end_config_write_unfinished(&mut self, why: &str, out: &mut Output) {
         if let Some(write) = self.config_write.take() {
+            if let Some(command) = write.reads {
+                let how = format!("{}: not finished; {}", write.what, why);
+                Self::memory_result(command, false, &how, out);
+                return;
+            }
             out.events.push(Event::ConfigurationResult {
                 complete: false,
                 sampling_rate: self.model.sampling_rate,

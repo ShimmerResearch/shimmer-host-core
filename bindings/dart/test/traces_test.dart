@@ -226,6 +226,8 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'rebootondisconnect' => p.setRebootOnDisconnect(arg == '1', monotonicMs: m, wallMs: w),
     'crcmode' => p.setCrcMode(int.parse(arg), monotonicMs: m, wallMs: w),
     'updatecalibdump' => p.updateCalibrationDump(monotonicMs: m, wallMs: w),
+    'readconfig' => p.readConfiguration(monotonicMs: m, wallMs: w),
+    'readcalibdump' => p.readCalibrationDump(monotonicMs: m, wallMs: w),
     'readinfomem' => p.readConfigurationMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writeinfomem' => p.writeConfigurationMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
     'readcardmem' => p.readExpansionBoardMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),

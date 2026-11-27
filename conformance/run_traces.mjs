@@ -164,6 +164,10 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_crc_mode(p, Number(arg), mono, wall);
     case "updatecalibdump":
       return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
+    case "readconfig":
+      return x.shimmer_logandstream_read_configuration(p, mono, wall);
+    case "readcalibdump":
+      return x.shimmer_logandstream_read_calibration_dump(p, mono, wall);
     case "readinfomem":
       return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writeinfomem":

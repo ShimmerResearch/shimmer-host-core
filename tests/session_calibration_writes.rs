@@ -823,3 +823,133 @@ fn a_dump_over_the_longest_is_refused_and_one_never_read_in_full_is_not_handed_o
     let q = shimmer_logandstream::protocol::LogAndStreamProtocol::new();
     assert!(q.calibration_dump().is_empty());
 }
+
+// --- Reading what the device holds again (C ABI 29) -------------------------------------------
+
+fn command_results(events: &[Event]) -> Vec<(u8, bool, String)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::CommandResult {
+                command,
+                complete,
+                text,
+            } => Some((*command, *complete, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The configuration read again replaces the held one with what the device holds now, and
+/// nothing else: the configuration's chunks and the inquiry go out (no dump read, nothing
+/// written), one `CommandResult` says how many bytes differ, and the protocol is READY. Traced.
+#[test]
+fn the_configuration_read_again_replaces_the_held_one() {
+    let (mut p, t0, mut device) = ready_traced(SHIMMER3R_SESSION, "configuration_read_again");
+    let held = p.model().config.clone();
+    let at = 40;
+    device.config[at] ^= 0x5A;
+    let out = p.read_configuration(t0 + 10);
+    assert_eq!(out.events, vec![Event::StateChanged(State::Configuring)]);
+    assert_eq!(out.writes[0][..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+
+    assert_eq!(all.of(GET_INFOMEM_COMMAND).len(), 3);
+    assert_eq!(all.of(INQUIRY_COMMAND).len(), 1);
+    assert!(all.of(GET_CALIB_DUMP_COMMAND).is_empty());
+    assert!(all.of(SET_CALIB_DUMP_COMMAND).is_empty());
+    assert!(all.of(UPD_CALIB_DUMP_COMMAND).is_empty());
+    assert_eq!(
+        command_results(&all.events),
+        vec![(
+            GET_INFOMEM_COMMAND,
+            true,
+            format!(
+                "configuration read: {} byte(s) read; 1 differ from what was held",
+                held.len()
+            )
+        )]
+    );
+    assert!(all.events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    assert!(errors(&all.events).is_empty(), "{:?}", all.events);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config[at], held[at] ^ 0x5A);
+    assert_eq!(p.model().config, device.config);
+}
+
+#[test]
+fn the_configuration_read_again_with_nothing_changed_says_so() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.read_configuration(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    let results = command_results(&all.events);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].1);
+    assert!(results[0].2.ends_with("as held"), "{}", results[0].2);
+}
+
+/// The dump requested again replaces the held one: the dump's chunks go out, nothing is written
+/// and the configuration is not read; one `CommandResult` says how long it is. Traced.
+#[test]
+fn the_calibration_dump_read_again_replaces_the_held_one() {
+    let (mut p, t0, mut device) = ready_traced(SHIMMER3R_SESSION, "calibration_dump_read_again");
+    let held = p.calibration_dump(t0 + 5);
+    let last = held.len() - 1;
+    device.calibration[last] ^= 0x55;
+    let out = p.read_calibration_dump(t0 + 10);
+    assert_eq!(out.events, vec![Event::StateChanged(State::Configuring)]);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+
+    assert_eq!(all.of(GET_CALIB_DUMP_COMMAND).len(), 4);
+    assert!(all.of(GET_INFOMEM_COMMAND).is_empty());
+    assert!(all.of(SET_CALIB_DUMP_COMMAND).is_empty());
+    assert!(all.of(UPD_CALIB_DUMP_COMMAND).is_empty());
+    assert_eq!(
+        command_results(&all.events),
+        vec![(
+            GET_CALIB_DUMP_COMMAND,
+            true,
+            format!("calibration dump read: {} byte(s) read", held.len())
+        )]
+    );
+    assert!(errors(&all.events).is_empty(), "{:?}", all.events);
+    assert_eq!(p.state(), State::Ready);
+    let now = p.calibration_dump(t0 + 5000);
+    assert_eq!(now.len(), held.len());
+    assert_eq!(now[last], held[last] ^ 0x55);
+}
+
+/// Both reads fail the protocol outside READY, sending nothing, as a write does.
+#[test]
+fn the_reads_outside_ready_fail_and_send_nothing() {
+    let mut p = Traced::untraced();
+    let out = p.read_configuration(START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(errors(&out.events), ["read_configuration() called in state Disconnected"]);
+    let mut p = Traced::untraced();
+    let out = p.read_calibration_dump(START_MS);
+    assert_eq!(errors(&out.events), ["read_calibration_dump() called in state Disconnected"]);
+
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.start_streaming(t0 + 10);
+    let ack = device.answer(&out.writes[0]);
+    p.receive(&ack, t0 + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.read_configuration(t0 + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(errors(&out.events), ["read_configuration() called in state Streaming"]);
+}
+
+/// Unanswered, the protocol fails and the result is not complete.
+#[test]
+fn a_configuration_read_unanswered_fails_the_protocol() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    device.silent.push(GET_INFOMEM_COMMAND);
+    p.read_configuration(t0 + 10);
+    let deadline = p.next_deadline().unwrap();
+    let events = p.tick(deadline).events;
+    assert_eq!(p.state(), State::Failed);
+    let results = command_results(&events);
+    assert_eq!(results.len(), 1, "{:?}", events);
+    assert!(!results[0].1);
+}

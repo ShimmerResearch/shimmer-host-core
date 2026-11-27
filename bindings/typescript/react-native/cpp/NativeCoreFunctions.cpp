@@ -218,6 +218,20 @@ jsi::Value updateCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value*
   return number(shimmer_logandstream_update_calibration_dump(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readConfiguration", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_configuration(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readCalibrationDump", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_calibration_dump(protocol_, args.u64(1), args.u64(2)));
+}
+
 // int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfigurationMemory", a, n, 5);
@@ -3699,6 +3713,8 @@ const CoreFunction kCoreFunctions[] = {
     {"updateSdLogConfig", 3, updateSdLogConfig},
     {"setCrcMode", 4, setCrcMode},
     {"updateCalibrationDump", 3, updateCalibrationDump},
+    {"readConfiguration", 3, readConfiguration},
+    {"readCalibrationDump", 3, readCalibrationDump},
     {"readConfigurationMemory", 5, readConfigurationMemory},
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
@@ -4163,7 +4179,7 @@ const CoreFunction kCoreFunctions[] = {
     {"reconnectPlanResume", 4, reconnectPlanResume},
 };
 
-const size_t kCoreFunctionCount = 491;
+const size_t kCoreFunctionCount = 493;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

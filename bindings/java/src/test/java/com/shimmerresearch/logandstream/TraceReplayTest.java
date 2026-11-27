@@ -210,6 +210,12 @@ public class TraceReplayTest {
 				case "updatecalibdump":
 					out = p.updateCalibrationDump(mono, wall);
 					break;
+				case "readconfig":
+					out = p.readConfiguration(mono, wall);
+					break;
+				case "readcalibdump":
+					out = p.readCalibrationDump(mono, wall);
+					break;
 				case "readinfomem":
 					out = p.readConfigurationMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
 					break;

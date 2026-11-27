@@ -185,6 +185,8 @@ CALLS = {
     "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
     "crcmode": lambda p, m, w, mode: p.set_crc_mode(int(mode), m, w),
     "updatecalibdump": lambda p, m, w, arg: p.update_calibration_dump(m, w),
+    "readconfig": lambda p, m, w, arg: p.read_configuration(m, w),
+    "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
     "readinfomem": lambda p, m, w, offset, length: p.read_configuration_memory(int(offset), int(length), m, w),
     "writeinfomem": lambda p, m, w, offset, data: p.write_configuration_memory(int(offset), bytes.fromhex(data), m, w),
     "readcardmem": lambda p, m, w, offset, length: p.read_expansion_board_memory(int(offset), int(length), m, w),

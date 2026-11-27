@@ -60,6 +60,7 @@ import {
   STALE_LN_ACCEL_DEFAULT_WARNING,
   STOP_FINISHING_REASON,
   StreamFigures,
+  SILENT_DOCK_PORT_HINT,
   WRONG_CLASSIC_PORT_HINT,
   applyStoppedText,
   askedText,
@@ -67,6 +68,7 @@ import {
   clockSetHeldReason,
   changedBytes as changedBytesOf,
   csvLine,
+  isSilentDockPort,
   driftSlope,
   factoryVerdict,
   importStamp,
@@ -199,7 +201,7 @@ const NOT_OVER_USB = {
   btnCalLoad: "not over USB: the dock protocol reaches no calibration dump",
   btnCalDumpSave: "not over USB: the dock protocol reaches no calibration dump",
   btnCalDumpWrite: "not over USB: the dock protocol reaches no calibration dump",
-  btnCfgRead: "not over USB: the dock protocol reads the configuration into the copy this page holds, so nothing would be left to compare it with; reconnect to read it again",
+  btnCalRead: "not over USB: the dock protocol reaches no calibration dump",
   btnSdOpen: "not over USB: the SD card is read over Bluetooth; on USB it is the computer's drive",
   btnSdDownload: "not over USB: the SD card is read over Bluetooth",
   btnLed: "not over USB: the dock protocol has no LED command",
@@ -403,8 +405,9 @@ function render() {
   // Reading the configuration waits as Write does: not while the sensor senses. Over USB the dock's own reason stands.
   if (!overUsb(s)) {
     const readWhy = configReadHeld();
-    if (readWhy !== null) $("btnCfgRead").disabled = true;
+    if (readWhy !== null) $("btnCfgRead").disabled = $("btnCalRead").disabled = true;
     $("btnCfgRead").title = readWhy ?? "";
+    if (readWhy !== null) $("btnCalRead").title = readWhy;
   }
   const clockWhy = clockHeld();
   if (clockWhy !== null) $("btnClockSet").disabled = true;
@@ -860,6 +863,10 @@ function onEnded(reason, s) {
     return;
   }
   log.error(`the session ended: ${reason}`);
+  // A first connect that has not completed has no link to come back to: establish()'s own catch
+  // reports "could not connect" and finishes. Reconnecting here would reopen whatever link the
+  // previous session left in lastLink, a different device.
+  if (connecting === s) return;
   const link = lastLink;
   if (link !== null && autoReconnectApplies()) {
     void finish().then(() => startReconnect(link, before, reason));
@@ -961,6 +968,9 @@ async function establish(link, how, usb, quiet) {
   session = s;
   connecting = s;
   currentLink = link;
+  // Nothing of an earlier session can be reconnected from this attempt: lastLink is set again only
+  // once this connect has completed.
+  lastLink = null;
   showSensor();
   render();
   try {
@@ -1014,6 +1024,7 @@ async function establish(link, how, usb, quiet) {
       log.error(`could not connect: ${message}`);
       if (!quiet) showToast(`Could not connect: ${message}`, "err");
       if (how === "Bluetooth Classic" && /handshake/i.test(message)) log.warn(WRONG_CLASSIC_PORT_HINT);
+      if (usb && isSilentDockPort(message)) log.warn(SILENT_DOCK_PORT_HINT);
       await finish();
     }
     return false;
@@ -1108,7 +1119,19 @@ function openUsb() {
   });
 }
 
+/** `?mock=1` only: a USB port that opens and never answers, as the first of a dock's two serial ports. */
+let mockSilentUsb = false;
+
 async function openRecordedUsb() {
+  if (mockSilentUsb) {
+    return {
+      name: "USB Serial Port (silent)",
+      description: "Recorded",
+      open: () => Promise.resolve(),
+      write: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    };
+  }
   const traces = await Promise.all(
     MOCK_USB_TRACES.map(async (name) => {
       const res = await fetch(`./traces/${name}.trace`);
@@ -2905,7 +2928,7 @@ function renderImage() {
     return;
   }
   const changed = changedBytes();
-  $("imPill").textContent = `${image.length} bytes, ${changed ? `${changed} changed` : "none changed"}${read ? `, ${configRead.differ} differ on the device` : ""}`;
+  $("imPill").textContent = `${image.length} bytes, ${changed ? `${changed} changed` : "none changed"}${read ? `, ${configRead.differ} differ from what the page held` : ""}`;
   $("imPill").className = "pill" + (changed ? " warn" : "");
   host.replaceChildren(
     ...hexRows(image, session?.configuration ?? null, read).map((row) =>
@@ -3034,19 +3057,59 @@ function applyStopped(step, total, why) {
   showToast(text, "err");
 }
 
+// Read from device: the library reads the whole configuration memory again and replaces the copy it
+// holds (C ABI 29; over USB the dock's own read does the same). The bytes that differ from what this
+// page held are marked, and the edit is taken again from the new copy, so unsaved edits go: asked first.
 $("btnCfgRead").addEventListener("click", () =>
   step("reading the configuration from the device", async (s) => {
-    if (overUsb(s)) return;
-    const held = s.configuration;
-    // The library reads the memory in chunks (128 bytes each) and leaves the held copy as it is.
-    const bytes = await s.readConfigurationMemory(0, held.length);
-    const verdict = configurationReadVerdict(held, bytes);
-    configRead = { session: s, bytes, differ: verdict.differ.length };
+    const unsaved = edit ? changedBytes() : 0;
+    if (unsaved > 0 && !globalThis.confirm(`Read from the device replaces your ${unsaved} unsaved configuration edit(s) with what the sensor holds now. Read it?`)) {
+      log.log("reading the configuration from the device was cancelled; the edits are kept");
+      return;
+    }
+    const before = Uint8Array.from(s.configuration);
+    if (overUsb(s)) await s.readConfiguration();
+    else {
+      const r = await s.readConfiguration();
+      if (!r.complete) throw new Error(r.message);
+    }
+    const verdict = configurationReadVerdict(before, s.configuration);
+    // takeEdit() clears the marks with the old edit; the read's own are put back after it.
+    takeEdit();
+    configRead = { session: s, bytes: before, differ: verdict.differ.length };
+    $("selRate").value = String(s.samplingRate);
     $("cfgStopped").hidden = true;
+    showSensor();
     showImageBanner(verdict);
     log.log(verdict.text);
     if (verdict.tone !== "ok") showToast(verdict.text, verdict.tone === "err" ? "err" : "warn");
     renderImage();
+  }),
+);
+
+// Read from sensor: the calibration dump asked for again, which replaces the one the library holds
+// (C ABI 29); the table shows what the sensor holds now. Not Bluetooth's calibration write: nothing
+// is written, and over USB, where there is no dump, the button is held.
+$("btnCalRead").addEventListener("click", () =>
+  step("reading the calibration from the sensor", async (s) => {
+    if (overUsb(s)) return;
+    const shown = chosenCalibration();
+    const typed = shown ? calibrationInputs() : null;
+    const edited = typed !== null && shown.inForce && ["offset", "sensitivity", "alignment"].some((k) => typed[k].some((v, i) => v !== shown.inForce[k][i]));
+    const unsaved = loadedCal.size > 0 || loadedDump !== null || edited;
+    if (unsaved && !globalThis.confirm("Read from sensor replaces the calibration you have edited or loaded, and not written, with what the sensor holds now. Read it?")) {
+      log.log("reading the calibration from the sensor was cancelled; the edits are kept");
+      return;
+    }
+    const r = await s.readCalibrationDump();
+    if (!r.complete) throw new Error(r.message);
+    loadedCal.clear();
+    loadedDump = null;
+    renderDump();
+    takeCalibrations();
+    $("calResult").textContent = "read from the sensor";
+    $("calResult").className = "pill on";
+    log.log(r.message);
   }),
 );
 
@@ -3576,6 +3639,10 @@ globalThis.capture = {
   refuseTries(n) {
     mockRefusals = n;
   },
+  /** For a test with the recorded sensor: the next USB connects open a port that never answers. */
+  silentUsb(on) {
+    mockSilentUsb = on;
+  },
   dropSdDownloadAfter(bytes) {
     dropSdAfter = bytes;
   },
@@ -3597,6 +3664,10 @@ globalThis.capture = {
    * device found: how many bytes differ, null before one. For a test. */
   get heldConfiguration() {
     return session ? Array.from(session.configuration) : null;
+  },
+  /** The calibration dump the library holds (C ABI 29's Read from sensor replaces it): for a test. */
+  get heldCalibrationDump() {
+    return session && !overUsb(session) ? Array.from(session.calibrationDump) : null;
   },
   get configurationRead() {
     return configRead && configRead.session === session ? { differ: configRead.differ } : null;

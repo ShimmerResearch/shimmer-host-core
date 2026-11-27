@@ -169,8 +169,10 @@ pub use recorded::*;
 /// bytes the firmware rewrites on a write (config_rewritten_range_*). 28: the stream's time axis
 /// and what places it (stream_timeline), why a sensor cannot be turned on (config_sensor_unavailable),
 /// the ExG modes (config_exg_mode*, config_set_exg_mode), each sensor's rate against the sampling
-/// rate (config_rate_row*) and why a setting is held (config_setting_gate).
-pub const ABI_VERSION: u32 = 28;
+/// rate (config_rate_row*) and why a setting is held (config_setting_gate). 29: the configuration and
+/// the calibration dump read again from the unit, replacing the held copies (read_configuration,
+/// read_calibration_dump).
+pub const ABI_VERSION: u32 = 29;
 
 /// What places the stream on the time axis (`stream_timeline`): see the header.
 pub const SHIMMER_TIMELINE_NONE: i32 = 0;
@@ -1211,6 +1213,34 @@ pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> 
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_crc_failures(p: *mut ShimmerLogAndStream) -> u64 {
     with(p, 0, |p| p.protocol.crc_failures())
+}
+
+/// Reads the device's whole configuration memory again, from READY, and replaces the held
+/// configuration with it (GET_INFOMEM in chunks of 128, then the inquiry): CONFIGURING,
+/// INITIALISED, one COMMAND_RESULT (0x8E, saying how many bytes differ from what was held) and
+/// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
+/// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_configuration(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_configuration(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Requests the device's calibration dump again, from READY, and replaces the held one with it
+/// (GET_CALIB_DUMP): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x9A; not complete if the
+/// device holds no dump this library reads) and READY. Nothing is written; it is not
+/// update_calibration_dump. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
+/// LogAndStream v0.6.7.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_calibration_dump(Time::new(monotonic_ms, wall_ms)))
 }
 
 /// Has the device apply its calibration dump again, from READY (UPD_CALIB_DUMP), then reads the

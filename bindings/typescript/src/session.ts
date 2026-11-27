@@ -508,6 +508,23 @@ export class ShimmerSession {
     return read.bytes;
   }
 
+  /** Reads the device's whole configuration memory again and replaces the held copy
+   * (`LogAndStreamProtocol.readConfiguration`, C ABI 29): `configuration` is then what the device
+   * holds. Resolves with the library's result, whose message says how many bytes differ from what
+   * was held; it is not complete if the device refuses (a Shimmer3 before LogAndStream v0.5.4).
+   * Nothing is written. */
+  readConfiguration(): Promise<CommandResult> {
+    return this.command(() => this.protocol.readConfiguration(), "the configuration read");
+  }
+
+  /** Requests the device's calibration dump again and replaces the held one
+   * (`LogAndStreamProtocol.readCalibrationDump`, C ABI 29): `calibrationDump` and `calibrations` are
+   * then what the device holds. Resolves with the library's result, not complete if the device holds
+   * no dump the library reads. Nothing is written; this is not `updateCalibrationDump`. */
+  readCalibrationDump(): Promise<CommandResult> {
+    return this.command(() => this.protocol.readCalibrationDump(), "the calibration dump read");
+  }
+
   /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
   writeNames(names: Names): Promise<NamesResult> {
     return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>

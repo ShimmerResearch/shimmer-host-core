@@ -1332,6 +1332,19 @@ export const WRONG_CLASSIC_PORT_HINT =
   "Bluetooth's serial profile, so with more than one sensor paired the right one can take a try: pick " +
   "the port of this sensor's pairing, keep it awake and in range, and pair it first if it is not.";
 
+/** What to add to a USB connect that failed because the port was silent: a Shimmer3's dock lists two
+ * USB serial ports with the same name (one FTDI chip, two channels), and only one speaks the dock
+ * protocol. */
+export const SILENT_DOCK_PORT_HINT =
+  "That port did not answer the dock protocol. A Shimmer3's dock lists two USB serial ports with the same " +
+  "name; the unit is on the other one (the second of the two on the machine tested), so try the other.";
+
+/** Whether a failed USB connect was a silent port: the dock's first read went unanswered, as the library
+ * words it ("no reply to READ MAIN_PROCESSOR MAC within 500 ms"). */
+export function isSilentDockPort(message: string): boolean {
+  return /no reply to READ MAIN_PROCESSOR MAC/i.test(message);
+}
+
 /** A battery reading as the Device panel shows it: volts and percent, or why not a percent. */
 export function batteryText(b: Battery): string {
   const percent = b.percent < 0 ? "not a battery" : `${b.percent.toFixed(0)} %`;
@@ -1834,19 +1847,19 @@ export interface ConfigurationReadVerdict {
   readonly text: string;
 }
 
-/** Compares `read`, the configuration read from the device now, with `held`, the copy the page took
- * at connect (and edits from). The held copy is never replaced: a difference is told, and a
- * reconnect takes it. */
+/** Compares `read`, the configuration read from the device now, with `held`, the copy the page held
+ * before the read (the library has replaced it, and the page takes its edit from the new one), and
+ * says which bytes differ. */
 export function configurationReadVerdict(held: Uint8Array, read: Uint8Array): ConfigurationReadVerdict {
   const head = "Read from the device:";
   if (read.length !== held.length) {
-    return { tone: "err", differ: [], text: `${head} read ${read.length} bytes, this page holds ${held.length}; not compared.` };
+    return { tone: "err", differ: [], text: `${head} read ${read.length} bytes, this page held ${held.length}; not compared.` };
   }
   const differ: number[] = [];
   for (let i = 0; i < held.length; i++) if (held[i] !== read[i]) differ.push(i);
-  if (differ.length === 0) return { tone: "ok", differ, text: `${head} all ${held.length} bytes are what this page holds.` };
+  if (differ.length === 0) return { tone: "ok", differ, text: `${head} all ${held.length} bytes are what this page held.` };
   const shown = differ.slice(0, 8).join(", ");
   const more = differ.length > 8 ? ` and ${differ.length - 8} more` : "";
   const n = differ.length === 1 ? "1 byte differs" : `${differ.length} bytes differ`;
-  return { tone: "warn", differ, text: `${head} ${n} from what this page holds (at ${shown}${more}); reconnect to take ${differ.length === 1 ? "it" : "them"}.` };
+  return { tone: "warn", differ, text: `${head} ${n} from what this page held (at ${shown}${more}); the page now holds the device's.` };
 }

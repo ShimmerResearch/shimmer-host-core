@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 28;
+export const ABI_VERSION = 29;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -123,6 +123,8 @@ export interface Core {
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number;
+  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
     p: Handle,

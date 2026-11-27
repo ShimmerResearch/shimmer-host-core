@@ -17,6 +17,8 @@ void main() {
     final calls = <String, Output Function(LogAndStreamProtocol)>{
       'set_crc_mode': (p) => p.setCrcMode(0, monotonicMs: 1010, wallMs: 2010),
       'update_calibration_dump': (p) => p.updateCalibrationDump(monotonicMs: 1010, wallMs: 2010),
+      'read_configuration': (p) => p.readConfiguration(monotonicMs: 1010, wallMs: 2010),
+      'read_calibration_dump': (p) => p.readCalibrationDump(monotonicMs: 1010, wallMs: 2010),
       'read_configuration_memory': (p) => p.readConfigurationMemory(0, 4, monotonicMs: 1010, wallMs: 2010),
       'write_configuration_memory': (p) => p.writeConfigurationMemory(0, [1], monotonicMs: 1010, wallMs: 2010),
       'read_expansion_board_memory': (p) => p.readExpansionBoardMemory(0, 4, monotonicMs: 1010, wallMs: 2010),

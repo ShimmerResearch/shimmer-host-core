@@ -143,6 +143,16 @@ the Java driver changes them; the host then writes them with `write_configuratio
   its CONFIGURATION_RESULT says how many configuration bytes changed; refused (NACK) while the
   device logs, and refused unsent on a Shimmer3 before LogAndStream v0.6.7, which has no dump.
   `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
+- **The configuration and the calibration dump read again** (C ABI 29, in every binding):
+  `read_configuration` re-reads the whole configuration memory in chunks (the handshake's own read,
+  GET_INFOMEM, then the inquiry) and replaces the held configuration; `read_calibration_dump`
+  requests the dump again (GET_CALIB_DUMP) and replaces the held dump. From READY only, as a write
+  is: streaming fails the protocol. Nothing is written (that is what `update_calibration_dump` is
+  not: it makes the unit rewrite its dump). Each ends with one COMMAND_RESULT, 0x8E saying how many
+  bytes differ from what was held and 0x9A not complete if the unit holds no dump the library
+  reads; refused unsent, with its COMMAND_RESULT, on a Shimmer3 before LogAndStream v0.5.4 and
+  v0.6.7 respectively. `tests/session_calibration_writes.rs` holds it; the traces are
+  `configuration_read_again` and `calibration_dump_read_again`.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every

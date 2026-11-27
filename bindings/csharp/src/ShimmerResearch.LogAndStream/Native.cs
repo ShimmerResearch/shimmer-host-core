@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 28;
+        public const uint Version = 29;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -479,6 +479,8 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         // The SR number (ABI 24)
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);

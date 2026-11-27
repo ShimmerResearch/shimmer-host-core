@@ -286,3 +286,5 @@ macOS, and compiles the package for iOS and its tests for the iOS Simulator, lin
 C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(_:)` and `configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
 
 C ABI 28: `LogAndStreamProtocol.streamTimeline` (`StreamTimeline`, `TimelineSource`) and, on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`setExgMode(_:)`, `rateRows` and `settingGate(_:)`. Written on Windows, not compiled.
+
+C ABI 29: `LogAndStreamProtocol.readConfiguration()` and `readCalibrationDump()`: a real re-read from the unit, each replacing the held copy and ending with one `CommandResult` (0x8E, how many bytes differ from what was held; 0x9A). Written on Windows, not compiled.

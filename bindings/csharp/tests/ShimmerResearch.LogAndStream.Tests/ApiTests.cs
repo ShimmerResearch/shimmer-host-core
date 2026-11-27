@@ -647,6 +647,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 ("set_crc_mode", p => p.SetCrcMode(0, 1010, 2010)),
                 ("update_calibration_dump", p => p.UpdateCalibrationDump(1010, 2010)),
+                ("read_configuration", p => p.ReadConfiguration(1010, 2010)),
+                ("read_calibration_dump", p => p.ReadCalibrationDump(1010, 2010)),
                 ("read_configuration_memory", p => p.ReadConfigurationMemory(0, 4, 1010, 2010)),
                 ("write_configuration_memory", p => p.WriteConfigurationMemory(0, new byte[] { 1 }, 1010, 2010)),
                 ("read_expansion_board_memory", p => p.ReadExpansionBoardMemory(0, 4, 1010, 2010)),

@@ -132,17 +132,17 @@ test("the Bluetooth session reads its configuration memory again and leaves the 
   }
 });
 
-test("what the read says: how many bytes differ from the page's copy, and that reconnecting takes them", () => {
+test("what the read says: how many bytes differ from the page's copy, and that the page now holds the device's", () => {
   const held = new Uint8Array(384).fill(7);
-  assert.deepEqual(configurationReadVerdict(held, held), { tone: "ok", differ: [], text: "Read from the device: all 384 bytes are what this page holds." });
+  assert.deepEqual(configurationReadVerdict(held, held), { tone: "ok", differ: [], text: "Read from the device: all 384 bytes are what this page held." });
   const read = Uint8Array.from(held);
   read[10] = read[10]! ^ 1;
   read[200] = 0;
   const v = configurationReadVerdict(held, read);
   assert.equal(v.tone, "warn");
   assert.deepEqual(v.differ, [10, 200]);
-  assert.equal(v.text, "Read from the device: 2 bytes differ from what this page holds (at 10, 200); reconnect to take them.");
-  assert.match(configurationReadVerdict(held, read.slice(0, 100)).text, /read 100 bytes, this page holds 384/);
+  assert.equal(v.text, "Read from the device: 2 bytes differ from what this page held (at 10, 200); the page now holds the device's.");
+  assert.match(configurationReadVerdict(held, read.slice(0, 100)).text, /read 100 bytes, this page held 384/);
   const many = Uint8Array.from(held).fill(1);
   assert.match(configurationReadVerdict(held, many).text, /384 bytes differ.*\(at 0, 1, 2, 3, 4, 5, 6, 7 and 376 more\)/);
   assert.equal(configurationReadVerdict(held, held.slice(0, 1)).tone, "err");
@@ -177,5 +177,32 @@ test("a Shimmer3's image reads the same way: its blocks against the library's, a
     cfg.close();
   } finally {
     await s.close();
+  }
+});
+
+test("Read from device and Read from sensor: the library's re-read, over Bluetooth and over the dock", async () => {
+  const s = await bluetooth();
+  try {
+    const held = Uint8Array.from(s.configuration);
+    const dump = Uint8Array.from(s.calibrationDump);
+    const c = await s.readConfiguration();
+    assert.equal(c.complete, true);
+    assert.match(c.message, /^configuration read: \d+ byte\(s\) read; /);
+    assert.equal(s.configuration.length, held.length, "the held copy is whole again");
+    const d = await s.readCalibrationDump();
+    assert.equal(d.complete, true);
+    assert.match(d.message, /^calibration dump read: \d+ byte\(s\) read$/);
+    assert.deepEqual(Array.from(s.calibrationDump), Array.from(dump), "the same dump, read again");
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+  const dock = await usb();
+  try {
+    const bytes = await dock.readConfiguration();
+    assert.equal(bytes.length, dock.configuration.length);
+    assert.ok(bytes.length > 0);
+  } finally {
+    await dock.close();
   }
 });

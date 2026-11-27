@@ -451,4 +451,6 @@ npm run example:capture       # then open http://localhost:8129/
 
 C ABI 28: `LogAndStreamProtocol.streamTimeline` (and `ShimmerSession`'s: what places the stream on the time axis, the host's clock or the sensor's own once it has been read, with the skew and uncertainty), and on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / `setExgMode(i)`, `rateRows` and `settingGate(key)`.
 
+C ABI 29: `LogAndStreamProtocol.readConfiguration()` and `readCalibrationDump()`: a real re-read from the unit, each replacing the copy the handshake took (`configuration`, `calibrationDump`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held; 0x9A). On `ShimmerSession` they are `readConfiguration()` and `readCalibrationDump()`, resolving with that result. Neither writes; `updateCalibrationDump` is the one that makes the unit rewrite its dump.
+
 C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(dump)` and `configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump as a `.bin` with them and compares a configuration's read-back apart from the bytes the library lists.

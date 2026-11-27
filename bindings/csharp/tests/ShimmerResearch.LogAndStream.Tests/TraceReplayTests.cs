@@ -277,6 +277,8 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "updatesdlogconfig": return p.UpdateSdLogConfig(m, w);
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
+                case "readconfig": return p.ReadConfiguration(m, w);
+                case "readcalibdump": return p.ReadCalibrationDump(m, w);
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);

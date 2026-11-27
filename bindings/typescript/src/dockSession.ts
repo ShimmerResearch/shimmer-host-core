@@ -190,6 +190,14 @@ export class DockSession {
     return { complete: r.complete, samplingRate: this.samplingRate, message: r.message };
   }
 
+  /** Reads the configuration again over the dock, as `start()` read it, replacing `configuration`
+   * (`DockProtocol.readConfiguration`); resolves with the bytes now held. Rejects, saying why, if
+   * the read did not complete. */
+  async readConfiguration(): Promise<Uint8Array<ArrayBuffer>> {
+    await this.complete(this.request(() => this.protocol.readConfiguration()));
+    return this.protocol.configuration;
+  }
+
   /** Reads the name record from the expansion board's memory into `protocol.names`. */
   async readNames(): Promise<NamesResult> {
     const why = this.protocol.namesUnsupported();

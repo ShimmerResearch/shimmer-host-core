@@ -651,31 +651,76 @@ const checks = [
     },
   ],
   [
-    "Read from device: the configuration memory read again and compared; a changed byte is marked and told, and the held copy is left alone",
+    "Read from device: the configuration memory read again for real; the page's copy is replaced, the bytes that differ are marked and told, the edit is taken again, and unsaved edits are asked about first",
     async () => {
       await waitFor(idle("READY"), 5000, "READY");
       const banner = () => evaluate(`({ hidden: document.getElementById("imBanner").hidden, cls: document.getElementById("imBanner").className, text: document.getElementById("imBanner").textContent })`);
       const differs = () => evaluate(`[...document.querySelectorAll("#hexview .hexview-byte.differs")].map((b) => b.title.match(/byte (\\d+)/)[1]).join(",")`);
       const held = await evaluate(`capture.heldConfiguration`);
       await click("btnCfgRead");
-      await waitFor(`/all \\d+ bytes are what this page holds/.test(document.getElementById("imBanner").textContent) && !capture.busy`, 10000, "the read");
+      await waitFor(`/all \\d+ bytes are what this page held/.test(document.getElementById("imBanner").textContent) && !capture.busy`, 10000, "the read");
       let b = await banner();
-      check(/ok/.test(b.cls) && b.text === `Read from the device: all ${held.length} bytes are what this page holds.`, `the banner: ${JSON.stringify(b)}`);
+      check(/ok/.test(b.cls) && b.text === `Read from the device: all ${held.length} bytes are what this page held.`, `the banner: ${JSON.stringify(b)}`);
       check((await differs()) === "" && (await evaluate(`capture.configurationRead.differ`)) === 0, "no byte marked");
-      // The device answers the next read of the first chunk with byte 10 changed.
+      // The device answers the next read of the first chunk with byte 10 changed: the library's re-read
+      // replaces its copy, and the page takes it.
       const reply = [0xff, 0x8d, 0x80, ...held.slice(0, 128)];
       reply[3 + 10] ^= 0xff;
       await evaluate(`capture.failNextForTest(0x8e, ${JSON.stringify(reply)})`);
       await click("btnCfgRead");
       await waitFor(`/differ/.test(document.getElementById("imBanner").textContent) && !capture.busy`, 10000, "the second read");
       b = await banner();
-      check(/warn/.test(b.cls) && b.text === "Read from the device: 1 byte differs from what this page holds (at 10); reconnect to take it.", `the banner: ${JSON.stringify(b)}`);
+      check(/warn/.test(b.cls) && b.text === "Read from the device: 1 byte differs from what this page held (at 10); the page now holds the device's.", `the banner: ${JSON.stringify(b)}`);
       check((await differs()) === "10", `the byte marked: ${await differs()}`);
-      check(/1 differ on the device/.test(await text("imPill")), `the pill: ${await text("imPill")}`);
-      check(JSON.stringify(await evaluate(`capture.heldConfiguration`)) === JSON.stringify(held), "the held copy was not edited");
-      check((await evaluate(`capture.configuration.changed`)) === 0, "nor the edit");
+      check(/1 differ from what the page held/.test(await text("imPill")), `the pill: ${await text("imPill")}`);
+      const taken = await evaluate(`capture.heldConfiguration`);
+      check(taken[10] === (held[10] ^ 0xff) && taken.filter((v, k) => v !== held[k]).length === 1, "the held copy is the device's now");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "the edit was taken again from it: nothing changed");
+      // Unsaved edits are asked about first: Cancel keeps them and reads nothing; OK replaces them.
+      await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = s.value === "2" ? "1" : "2"; s.dispatchEvent(new Event("change")); })()`);
+      const edits = await evaluate(`capture.configuration.changed`);
+      check(edits > 0, "an edit was made");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), false); })()`);
+      await click("btnCfgRead");
+      await sleep(300);
+      const q = await evaluate(`questions`);
+      check(q.length === 1 && new RegExp(`replaces your ${edits} unsaved configuration edit`).test(q[0]), `the question: ${JSON.stringify(q)}`);
+      check((await evaluate(`capture.configuration.changed`)) === edits && !(await evaluate(`capture.busy`)), "Cancel kept the edit");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), true); })()`);
+      await click("btnCfgRead");
+      await waitFor(`!capture.busy && capture.configuration.changed === 0`, 10000, "the read after OK");
+      check((await evaluate(`questions`)).length === 1, "asked once");
       await click("btnCfgRevert");
       check((await evaluate(`capture.configurationRead`)) === null && (await differs()) === "", "Revert clears the marks");
+    },
+  ],
+  [
+    "Read from sensor: the calibration dump asked for again; the table shows what the sensor holds now, and a calibration edited and not written is asked about first",
+    async () => {
+      await waitFor(idle("READY"), 5000, "READY");
+      const dump = await evaluate(`capture.heldCalibrationDump`);
+      check(dump.length > 100, `the held dump: ${dump.length} bytes`);
+      check(await evaluate(`!document.getElementById("btnCalRead").disabled`), "Read from sensor is held while idle");
+      // The first chunk of the dump comes back with byte 100 changed (the dump's two length bytes kept).
+      const reply = [0xff, 0x99, 0x80, 0x00, 0x00, ...dump.slice(0, 128)];
+      reply[5 + 100] ^= 0x55;
+      await evaluate(`capture.failNextForTest(0x9a, ${JSON.stringify(reply)})`);
+      await click("btnCalRead");
+      await waitFor(`!capture.busy && /read from the sensor/.test(document.getElementById("calResult").textContent)`, 10000, "the read");
+      const again = await evaluate(`capture.heldCalibrationDump`);
+      check(again.length === dump.length && again[100] === (dump[100] ^ 0x55) && again.filter((v, k) => v !== dump[k]).length === 1, "the held dump is the sensor's now");
+      check(/calibration dump read: [0-9]+ byte[(]s[)] read/.test(await text("log")), "the log says what was read");
+      // An edited calibration is asked about: Cancel keeps it.
+      await evaluate(`document.querySelector("#calOffset input").value = "7"`);
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), false); })()`);
+      await click("btnCalRead");
+      await sleep(300);
+      const q = await evaluate(`questions`);
+      check(q.length === 1 && /replaces the calibration you have edited or loaded/.test(q[0]), `the question: ${JSON.stringify(q)}`);
+      check((await evaluate(`document.querySelector("#calOffset input").value`)) === "7", "Cancel kept the edit");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), true); })()`);
+      await click("btnCalRead");
+      await waitFor(`!capture.busy && document.querySelector("#calOffset input").value !== "7"`, 10000, "the table refreshed");
     },
   ],
   [
@@ -1170,6 +1215,28 @@ const checks = [
     },
   ],
   [
+    "a USB connect that fails after an earlier Bluetooth session does not reconnect to that session's link, and says a dock lists two ports",
+    async () => {
+      await click("btnMock");
+      await waitFor(idle("READY"), 30000, "READY");
+      await click("btnDisconnect");
+      await waitFor(`capture.state === "DISCONNECTED" && !capture.busy`, 10000, "DISCONNECTED");
+      const count = (re) => evaluate(`(document.getElementById("log").textContent.match(${re}) ?? []).length`);
+      const reconnects = await count(`/reconnecting over/g`);
+      const hints = await count(`/That port did not answer the dock protocol/g`);
+      await evaluate(`capture.silentUsb(true)`);
+      await click("btnMockUsb");
+      await waitFor(`!capture.busy && capture.state === "DISCONNECTED" && /could not connect: .*no reply to READ MAIN_PROCESSOR MAC/.test(document.getElementById("log").textContent)`, 20000, "the silent port's connect failing");
+      await sleep(600);
+      check(!(await evaluate(`capture.reconnecting`)) && (await evaluate(`capture.state`)) === "DISCONNECTED", "a reconnect began");
+      check((await count(`/reconnecting over/g`)) === reconnects, "the log says it reconnected");
+      check((await evaluate(`document.getElementById("reconnectBanner").hidden`)) === true, "the reconnect banner is up");
+      check((await count(`/That port did not answer the dock protocol/g`)) === hints + 1, "the hint is not logged exactly once");
+      check(/the unit is on the other one/.test(await text("log")), "the hint names the other port");
+      await evaluate(`capture.silentUsb(false)`);
+    },
+  ],
+  [
     "connects over USB to the recorded sensor: identified, what the dock cannot do greyed out, saying why",
     async () => {
       await click("btnMockUsb");
@@ -1189,7 +1256,7 @@ const checks = [
       check(/not over USB/.test(await text("idStatus")), `the status over USB: ${await text("idStatus")}`);
       const connectLog = await text("log");
       check(/Shimmer name: Shimmer_2F31/.test(connectLog) && /Bluetooth module: CYW20820/.test(connectLog) && !/over USB, /.test(connectLog), "the log says what was read and has no warning");
-      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnCalDumpSave", "btnCalDumpWrite", "btnCfgRead", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
+      for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnCalDumpSave", "btnCalDumpWrite", "btnCalRead", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
         const why = await evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b.disabled ? b.title : ""; })()`);
         check(/not over USB|only over BLE/.test(why), `${id} over USB: ${why || "enabled"}`);
       }
@@ -1263,6 +1330,19 @@ const checks = [
       await click("btnNamesStock");
       await waitFor(`capture.names.record?.btClassic === "Shimmer3R" && !capture.busy`, 5000, "the stock names restored");
       await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "over USB: Read from device re-reads through the dock session, and the calibration stays read-only",
+    async () => {
+      // Read from device works over USB too, through the dock session's own read (DEV-1542); the calibration stays read-only there.
+      check(await evaluate(`!document.getElementById("btnCfgRead").disabled`), "Read from device is held over USB");
+      await click("btnCfgRead");
+      await waitFor(`!capture.busy && capture.configurationRead !== null`, 15000, "the dock's read");
+      // The recorded dock answers its next configuration read from a later part of its recording, so
+      // bytes may differ: the page says which, and now holds the dock's copy.
+      check(/^Read from the device: /.test(await text("imBanner")), `the dock's read: ${await text("imBanner")}`);
+      check(await evaluate(`document.getElementById("btnCalRead").disabled`), "Read from sensor is usable over USB");
     },
   ],
   [

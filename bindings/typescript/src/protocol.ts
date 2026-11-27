@@ -282,6 +282,21 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
   }
 
+  /** Reads the device's whole configuration memory again and replaces the held configuration with
+   * it (C ABI 29): one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held.
+   * Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4. */
+  readConfiguration(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readConfiguration(p, m, w), t);
+  }
+
+  /** Requests the device's calibration dump again and replaces the held one (C ABI 29): one
+   * COMMAND_RESULT (0x9A), not complete if the device holds no dump this library reads. Not
+   * `updateCalibrationDump`: nothing is written. READY only; refused unsent on a Shimmer3 before
+   * LogAndStream v0.6.7. */
+  readCalibrationDump(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readCalibrationDump(p, m, w), t);
+  }
+
   /** Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
    * of 128 (GET_INFOMEM), leaving `configuration` as it is: one COMMAND_RESULT, and the bytes are
    * then `memoryRead`. A range outside the configuration fails the protocol and is not sent. */

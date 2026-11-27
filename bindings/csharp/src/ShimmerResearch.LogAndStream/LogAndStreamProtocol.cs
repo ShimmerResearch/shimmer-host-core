@@ -212,6 +212,23 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_update_calibration_dump, monotonicMs, wallMs);
 
         /// <summary>
+        /// Reads the device's whole configuration memory again and replaces the held configuration
+        /// with it (C ABI 29): one CommandResult (0x8E) saying how many bytes differ from what was
+        /// held. Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
+        /// </summary>
+        public Output ReadConfiguration(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_configuration, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Requests the device's calibration dump again and replaces the held one (C ABI 29): one
+        /// CommandResult (0x9A), not complete if the device holds no dump this library reads. Not
+        /// <see cref="UpdateCalibrationDump"/>: nothing is written. READY only; refused unsent on a
+        /// Shimmer3 before LogAndStream v0.6.7.
+        /// </summary>
+        public Output ReadCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_calibration_dump, monotonicMs, wallMs);
+
+        /// <summary>
         /// Reads <paramref name="length"/> bytes of the configuration memory from
         /// <paramref name="offset"/> (0 its first byte), in chunks of 128 (GET_INFOMEM): one
         /// CommandResult, and the bytes are then <see cref="MemoryRead"/>. A range outside the

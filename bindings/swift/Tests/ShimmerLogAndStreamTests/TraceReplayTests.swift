@@ -234,6 +234,8 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
     case "crcmode": return try p.setCrcMode(UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
+    case "readconfig": return try p.readConfiguration(monotonicMs: m, wallMs: w)
+    case "readcalibdump": return try p.readCalibrationDump(monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
     case "writeinfomem":

@@ -280,6 +280,8 @@ const CALLS: Record<string, Call> = {
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
   crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
   updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
+  readconfig: (p, m, w) => p.readConfiguration(m, w),
+  readcalibdump: (p, m, w) => p.readCalibrationDump(m, w),
   readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
   writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
