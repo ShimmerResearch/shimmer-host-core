@@ -48,7 +48,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 25)
+        #expect(libraryAbiVersion() == 26)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -943,5 +943,53 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             == "My-Trial-00-21071503ABCD")
         #expect(VerisenseUtilities.defaultPasskeyForId("01") == "123456")
         #expect(VerisenseUtilities.defaultPasskeyForId("00") == nil)
+    }
+}
+
+@Suite struct ReconnectTests {
+    @Test func theDefaultPolicyTriesAtOneTwoFourEightAndFifteenSeconds() throws {
+        let r = Reconnector(nowMs: 1000)
+        #expect(r.nextDeadline == 2000)
+        #expect(r.attempts == 0)
+        #expect(r.outcome == nil)
+        var now: UInt64 = 2000
+        var waits: [UInt64?] = []
+        for attempt in 1...6 {
+            #expect(try r.tick(now) == [.start(attempt: UInt32(attempt))])
+            let steps = try r.attemptFailed(UInt32(attempt), now)
+            guard case .failed(_, _, let next?) = steps.first else {
+                Issue.record("try \(attempt) did not fail with a next wait")
+                return
+            }
+            waits.append(next)
+            now += next
+        }
+        #expect(waits == [2000, 4000, 8000, 15000, 15000, 15000])
+    }
+
+    @Test func aTryThatConnectsEndsTheReconnectAndCancelEndsItAtOnce() throws {
+        let r = Reconnector(nowMs: 0)
+        _ = try r.tick(1000)
+        #expect(try r.attemptSucceeded(1, 1200) == [.finished(.connected)])
+        #expect(r.outcome == .connected)
+        #expect(r.nextDeadline == nil)
+
+        var policy = ReconnectPolicy()
+        policy.maxAttempts = 2
+        let c = Reconnector(nowMs: 0, policy: policy)
+        #expect(try c.cancel() == [.finished(.cancelled)])
+    }
+
+    @Test func whatToSendOnceReconnected() throws {
+        let streaming = ActivityAtDrop(streaming: true, sdLogging: false)
+        let both = ActivityAtDrop(streaming: true, sdLogging: true)
+        #expect(try planStreamResume(streaming, streaming: true, sdLogging: false) == .none)
+        #expect(try planStreamResume(streaming, streaming: false, sdLogging: false) == .startStreaming)
+        #expect(try planStreamResume(both, streaming: false, sdLogging: true) == .startStreaming)
+        #expect(try planStreamResume(both, streaming: false, sdLogging: false) == .startStreamingAndLogging)
+        #expect(try planStreamResume(both) == .startStreaming)
+        #expect(
+            try planStreamResume(ActivityAtDrop(streaming: false, sdLogging: true), streaming: false, sdLogging: false)
+                == .none)
     }
 }

@@ -323,6 +323,24 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**Reconnecting** (C ABI 26): `Reconnector(now_ms, ...)` is the library's plan for a lost link, on the host's
+monotonic clock and with no I/O or timers of its own: it is made when the link is lost, the host calls
+`tick(now_ms)` when `next_deadline` is due, and acts on the `ReconnectStep`s each call returns:
+"start" (open a new link to the same device, run the handshake, then `attempt_succeeded(n, now_ms)` or
+`attempt_failed(n, now_ms)`), "abandon" (a try that overran: release it, then `attempt_failed`),
+"failed" (with the wait until the next, None when giving up), "close_late_link" and "finished"
+(`outcome` "connected", "cancelled" or "gave_up"). `cancel()` stops it. The defaults are
+`DEFAULT_RECONNECT_POLICY` (1 s, then 2, 4, 8 and every 15 s, each try allowed 30 s). Once back,
+`plan_stream_resume(was_streaming, was_sd_logging, now_streaming, now_sd_logging)` says what to send:
+"none", "start_streaming" or "start_streaming_and_logging", from what the device was doing at the drop
+and what its status says now (None where unknown). Its traces are `reconnect_*`.
+
+```python
+with Reconnector(now_ms) as r:
+    steps = r.tick(now_ms)          # [ReconnectStep("start", attempt=1)]
+    steps = r.attempt_failed(1, now_ms)   # "failed", next_delay_ms=2000
+```
+
 **The recorded sensor** (C ABI 25): `RecordedSensor` is the library's recorded sensor
 (`bindings/HOST.md`), a Shimmer3 or Shimmer3R, a dock, a base or a Verisense that answers from the
 conformance traces whose text it is given, for trying a host with no hardware. It is one device, which

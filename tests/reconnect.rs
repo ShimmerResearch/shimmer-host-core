@@ -1,6 +1,9 @@
 //! The reconnect policy, the tries and the stream-resume rule (DEV-1484), against the same inputs
 //! and results every host is held to.
 
+mod common;
+
+use common::TracedReconnect;
 use shimmer_logandstream::model::DeviceStatus;
 use shimmer_logandstream::reconnect::{
     next_reconnect_delay_ms, plan_stream_resume, reconnect_delay_ms, AbandonReason, ActivityAtDrop,
@@ -542,4 +545,251 @@ fn the_policy_is_sanitized_on_the_way_in() {
         0,
     );
     assert_eq!(r.policy().attempt_timeout_ms, 30000);
+}
+
+// ---- the conformance traces (`reconnect_*`), replayed by every binding ---------------------------
+
+#[test]
+fn trace_the_first_try_connects() {
+    let mut r = TracedReconnect::new("reconnect_first_try_connects", policy(), 1000);
+    assert!(r.tick(1999).is_empty());
+    assert_eq!(r.tick(2000), [StartAttempt { attempt: 1 }]);
+    assert_eq!(
+        r.succeeded(1, 2400),
+        [Finished(ReconnectOutcome::Connected)]
+    );
+    assert!(r.tick(60000).is_empty());
+}
+
+#[test]
+fn trace_waits_grow_between_failed_tries() {
+    let mut r = TracedReconnect::new("reconnect_waits_grow_between_failed_tries", policy(), 0);
+    r.tick(1000);
+    assert_eq!(
+        r.failed(1, 1200),
+        [AttemptFailed {
+            attempt: 1,
+            timed_out: false,
+            next_delay_ms: Some(2000)
+        }]
+    );
+    assert!(r.tick(3199).is_empty());
+    r.tick(3200);
+    r.failed(2, 3300);
+    r.tick(7300);
+    r.failed(3, 7400);
+    r.tick(15400);
+    r.failed(4, 15500);
+    r.tick(30500);
+    r.failed(5, 30600);
+    r.tick(45600);
+    assert_eq!(r.succeeded(6, 45900), [Finished(ReconnectOutcome::Connected)]);
+}
+
+#[test]
+fn trace_a_try_that_overruns_is_abandoned() {
+    let mut r = TracedReconnect::new("reconnect_a_try_that_overruns_is_abandoned", policy(), 0);
+    r.tick(1000);
+    assert!(r.tick(30999).is_empty());
+    assert_eq!(
+        r.tick(31000),
+        [AbandonAttempt {
+            attempt: 1,
+            reason: AbandonReason::Timeout
+        }]
+    );
+    // The host releases it and says so: the next try is waited for from there.
+    assert_eq!(
+        r.failed(1, 31200),
+        [AttemptFailed {
+            attempt: 1,
+            timed_out: true,
+            next_delay_ms: Some(2000)
+        }]
+    );
+    r.tick(33200);
+    assert_eq!(r.succeeded(2, 33500), [Finished(ReconnectOutcome::Connected)]);
+}
+
+#[test]
+fn trace_an_abandoned_try_that_never_reports_is_moved_on_from() {
+    let mut r = TracedReconnect::new("reconnect_an_abandoned_try_never_reports", policy(), 0);
+    r.tick(1000);
+    r.tick(31000);
+    assert!(r.tick(35999).is_empty());
+    assert_eq!(
+        r.tick(36000),
+        [AttemptFailed {
+            attempt: 1,
+            timed_out: true,
+            next_delay_ms: Some(2000)
+        }]
+    );
+}
+
+#[test]
+fn trace_an_abandoned_try_that_connects_anyway_is_closed() {
+    let mut r = TracedReconnect::new("reconnect_an_abandoned_try_connects_late", policy(), 0);
+    r.tick(1000);
+    r.tick(31000);
+    assert_eq!(
+        r.succeeded(1, 32000),
+        [
+            CloseLateLink { attempt: 1 },
+            AttemptFailed {
+                attempt: 1,
+                timed_out: true,
+                next_delay_ms: Some(2000)
+            }
+        ]
+    );
+    // A second report of the same try is nothing.
+    assert!(r.succeeded(1, 32100).is_empty());
+}
+
+#[test]
+fn trace_cancelled_while_waiting() {
+    let mut r = TracedReconnect::new("reconnect_cancelled_while_waiting", policy(), 0);
+    assert_eq!(r.cancel(), [Finished(ReconnectOutcome::Cancelled)]);
+    assert!(r.cancel().is_empty());
+    assert!(r.tick(5000).is_empty());
+}
+
+#[test]
+fn trace_cancelled_during_a_try() {
+    let mut r = TracedReconnect::new("reconnect_cancelled_during_a_try", policy(), 0);
+    r.tick(1000);
+    assert_eq!(
+        r.cancel(),
+        [
+            AbandonAttempt {
+                attempt: 1,
+                reason: AbandonReason::Cancelled
+            },
+            Finished(ReconnectOutcome::Cancelled)
+        ]
+    );
+    // The abandoned try unwinds, and connects anyway: its link is closed.
+    assert_eq!(r.succeeded(1, 1500), [CloseLateLink { attempt: 1 }]);
+}
+
+#[test]
+fn trace_gives_up_after_the_tries_it_may_make() {
+    let custom = ReconnectPolicy {
+        initial_delay_ms: 500,
+        retry_delay_ms: 1000,
+        backoff_factor: 1.5,
+        max_delay_ms: 20000,
+        attempt_timeout_ms: 10000,
+        settle_ms: 1000,
+        max_attempts: Some(2),
+        max_duration_ms: None,
+    };
+    let mut r = TracedReconnect::new("reconnect_gives_up_after_its_tries", custom, 100);
+    r.tick(600);
+    r.failed(1, 700);
+    r.tick(1700);
+    assert_eq!(
+        r.failed(2, 1800),
+        [
+            AttemptFailed {
+                attempt: 2,
+                timed_out: false,
+                next_delay_ms: None
+            },
+            Finished(ReconnectOutcome::GaveUp)
+        ]
+    );
+}
+
+#[test]
+fn trace_gives_up_when_the_next_try_would_start_too_late() {
+    let custom = ReconnectPolicy {
+        max_duration_ms: Some(10000),
+        ..policy()
+    };
+    let mut r = TracedReconnect::new("reconnect_gives_up_after_its_time", custom, 0);
+    r.tick(1000);
+    r.failed(1, 1000);
+    r.tick(3000);
+    r.failed(2, 3000);
+    r.tick(7000);
+    assert_eq!(
+        r.failed(3, 7000),
+        [
+            AttemptFailed {
+                attempt: 3,
+                timed_out: false,
+                next_delay_ms: None
+            },
+            Finished(ReconnectOutcome::GaveUp)
+        ]
+    );
+}
+
+#[test]
+fn trace_a_policy_the_library_repairs() {
+    let bad = ReconnectPolicy {
+        backoff_factor: 0.5,
+        attempt_timeout_ms: 0,
+        max_attempts: Some(0),
+        max_duration_ms: Some(0),
+        ..policy()
+    };
+    let mut r = TracedReconnect::new("reconnect_a_policy_the_library_repairs", bad, 0);
+    r.tick(1000);
+    r.failed(1, 1000);
+    r.tick(3000);
+    r.failed(2, 3000);
+    r.tick(7000);
+    // 30 s, the default's attempt timeout, not 0.
+    assert!(r.tick(36999).is_empty());
+}
+
+#[test]
+fn trace_reports_about_other_tries_are_ignored() {
+    let mut r = TracedReconnect::new("reconnect_reports_about_other_tries_are_ignored", policy(), 0);
+    assert!(r.failed(1, 10).is_empty());
+    assert!(r.succeeded(1, 20).is_empty());
+    r.tick(1000);
+    assert!(r.failed(2, 1100).is_empty());
+    assert!(r.succeeded(0, 1200).is_empty());
+    assert_eq!(r.succeeded(1, 1300), [Finished(ReconnectOutcome::Connected)]);
+}
+
+#[test]
+fn trace_what_to_send_once_back() {
+    let mut r = TracedReconnect::new("reconnect_what_to_send_once_back", policy(), 0);
+    let none = StatusAfter::default();
+    let status = |streaming, sd_logging| StatusAfter {
+        streaming: Some(streaming),
+        sd_logging: Some(sd_logging),
+    };
+    assert_eq!(r.plan(IDLE, status(false, false)), StreamResumeAction::None);
+    assert_eq!(r.plan(LOG_ONLY, status(false, false)), StreamResumeAction::None);
+    assert_eq!(r.plan(STREAMING, status(true, false)), StreamResumeAction::None);
+    assert_eq!(
+        r.plan(STREAMING, status(false, false)),
+        StreamResumeAction::StartStreaming
+    );
+    assert_eq!(r.plan(STREAMING, none), StreamResumeAction::StartStreaming);
+    assert_eq!(
+        r.plan(BOTH, status(false, true)),
+        StreamResumeAction::StartStreaming
+    );
+    assert_eq!(
+        r.plan(BOTH, status(false, false)),
+        StreamResumeAction::StartStreamingAndLogging
+    );
+    assert_eq!(r.plan(BOTH, none), StreamResumeAction::StartStreaming);
+    assert_eq!(
+        r.plan(
+            BOTH,
+            StatusAfter {
+                streaming: Some(false),
+                sd_logging: None
+            }
+        ),
+        StreamResumeAction::StartStreaming
+    );
 }

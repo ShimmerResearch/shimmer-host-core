@@ -760,6 +760,36 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_connect_retry_reason(Pointer retry);
 
+	// Reconnecting after a lost link (ABI 26)
+	Pointer shimmer_logandstream_reconnect_new(long nowMs, long initialDelayMs, long retryDelayMs, double backoffFactor,
+			long maxDelayMs, long attemptTimeoutMs, long settleMs, int maxAttempts, long maxDurationMs);
+
+	void shimmer_logandstream_reconnect_free(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_tick(Pointer reconnect, long monotonicMs);
+
+	int shimmer_logandstream_reconnect_attempt_succeeded(Pointer reconnect, int attempt, long monotonicMs);
+
+	int shimmer_logandstream_reconnect_attempt_failed(Pointer reconnect, int attempt, long monotonicMs);
+
+	int shimmer_logandstream_reconnect_cancel(Pointer reconnect);
+
+	long shimmer_logandstream_reconnect_next_deadline(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_attempts(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_outcome(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_next_step(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_step_attempt(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_step_code(Pointer reconnect);
+
+	long shimmer_logandstream_reconnect_step_delay_ms(Pointer reconnect);
+
+	int shimmer_logandstream_reconnect_plan_resume(int wasStreaming, int wasSdLogging, int nowStreaming, int nowSdLogging);
+
 	// A Verisense's firmware update (ABI 20)
 
 	Pointer shimmer_logandstream_verisense_dfu_new(int transport, int writeSize, int packetGapMs, byte[] init,
@@ -1046,7 +1076,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 25;
+	int ABI_VERSION = 26;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -121,3 +121,20 @@ test("a port that goes ends the session, and a request then fails", async () => 
   await assert.rejects(() => s.readBattery(), /the serial port closed/);
   assert.equal(DockOutcome.UNFINISHED, 7);
 });
+
+test("the SR number over USB: the boards offered, one written and read back, a non-byte refused unsent", async () => {
+  const device = new TraceSensor(lib, [await trace("dock_capture_view"), await trace("dock_expansion_board_written")]);
+  const fake = fakePort(device);
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    await s.start();
+    const boards = s.srBoards();
+    assert.deepEqual(boards, lib.srBoards(s.protocol.deviceIdentity!.hardwareVersion));
+    assert.ok(boards.length > 0);
+    const r = await s.writeExpansionBoard(48, 8, 1);
+    assert.ok(r.complete, r.message);
+    await assert.rejects(s.writeExpansionBoard(48, 256, 0), RangeError);
+  } finally {
+    await s.close();
+  }
+});

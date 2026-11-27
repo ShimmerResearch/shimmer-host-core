@@ -856,6 +856,83 @@ external int shimmer_logandstream_receive(
   int wall_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_reconnect_attempt_failed(
+  ffi.Pointer<ShimmerReconnect> reconnect,
+  int attempt,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_logandstream_reconnect_attempt_succeeded(
+  ffi.Pointer<ShimmerReconnect> reconnect,
+  int attempt,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_attempts(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_cancel(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerReconnect>)>()
+external void shimmer_logandstream_reconnect_free(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<
+  ffi.Pointer<ShimmerReconnect> Function(
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Double,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint32,
+    ffi.Uint64,
+  )
+>()
+external ffi.Pointer<ShimmerReconnect> shimmer_logandstream_reconnect_new(
+  int now_ms,
+  int initial_delay_ms,
+  int retry_delay_ms,
+  double backoff_factor,
+  int max_delay_ms,
+  int attempt_timeout_ms,
+  int settle_ms,
+  int max_attempts,
+  int max_duration_ms,
+);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_next_deadline(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_next_step(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_outcome(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32)>()
+external int shimmer_logandstream_reconnect_plan_resume(
+  int was_streaming,
+  int was_sd_logging,
+  int now_streaming,
+  int now_sd_logging,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_step_attempt(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_step_code(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerReconnect>)>()
+external int shimmer_logandstream_reconnect_step_delay_ms(ffi.Pointer<ShimmerReconnect> reconnect);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerReconnect>, ffi.Uint64)>()
+external int shimmer_logandstream_reconnect_tick(ffi.Pointer<ShimmerReconnect> reconnect, int monotonic_ms);
+
 @ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerRecordedSensor>)>()
 external int shimmer_logandstream_recorded_action_after_ms(ffi.Pointer<ShimmerRecordedSensor> sensor);
 
@@ -2565,6 +2642,8 @@ final class ShimmerIf820Update extends ffi.Opaque {}
 
 final class ShimmerLogAndStream extends ffi.Opaque {}
 
+final class ShimmerReconnect extends ffi.Opaque {}
+
 final class ShimmerRecordedSensor extends ffi.Opaque {}
 
 final class ShimmerSdDataFile extends ffi.Opaque {}
@@ -2594,7 +2673,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 25;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 26;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -2852,3 +2931,23 @@ const int SHIMMER_RECORDED_UPDATE_STALL_ABOVE = 2;
 const int SHIMMER_RECORDED_UPDATE_BYTE_DELAY_MS = 3;
 const int SHIMMER_RECORDED_UPDATE_LATE_RESTART = 4;
 const int SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY = 5;
+const int SHIMMER_RECONNECT_STEP_NONE = 0;
+const int SHIMMER_RECONNECT_STEP_START = 1;
+const int SHIMMER_RECONNECT_STEP_ABANDON = 2;
+const int SHIMMER_RECONNECT_STEP_FAILED = 3;
+const int SHIMMER_RECONNECT_STEP_CLOSE_LATE_LINK = 4;
+const int SHIMMER_RECONNECT_STEP_FINISHED = 5;
+const int SHIMMER_RECONNECT_ABANDON_TIMEOUT = 0;
+const int SHIMMER_RECONNECT_ABANDON_CANCELLED = 1;
+const int SHIMMER_RECONNECT_OUTCOME_CONNECTED = 0;
+const int SHIMMER_RECONNECT_OUTCOME_CANCELLED = 1;
+const int SHIMMER_RECONNECT_OUTCOME_GAVE_UP = 2;
+const int SHIMMER_RECONNECT_RESUME_NONE = 0;
+const int SHIMMER_RECONNECT_RESUME_START_STREAMING = 1;
+const int SHIMMER_RECONNECT_RESUME_START_STREAMING_AND_LOGGING = 2;
+const int SHIMMER_RECONNECT_DEFAULT_INITIAL_DELAY_MS = 1000;
+const int SHIMMER_RECONNECT_DEFAULT_RETRY_DELAY_MS = 2000;
+const double SHIMMER_RECONNECT_DEFAULT_BACKOFF_FACTOR = 2.0;
+const int SHIMMER_RECONNECT_DEFAULT_MAX_DELAY_MS = 15000;
+const int SHIMMER_RECONNECT_DEFAULT_ATTEMPT_TIMEOUT_MS = 30000;
+const int SHIMMER_RECONNECT_DEFAULT_SETTLE_MS = 5000;

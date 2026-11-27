@@ -146,6 +146,12 @@ unless `setUpdateOptions` says otherwise. What it answers is the library's; the 
 on a thread of its own, and moves bytes. The desktop's `RecordedDeviceTest` reads the traces from
 the checkout, so the instrumented tests leave it out.
 
+And C ABI 26's, shared with the Java binding: `Reconnector`, the library's plan for reconnecting after a
+lost link (when to try, when a try has run too long, when to give up, in steps the host acts on), and
+`Reconnector.planStreamResume`, what to send once back (`HOST.md`, reconnecting). Its traces
+(`reconnect_*`) are replayed by the desktop's `TraceReplayTest`, and by the instrumented replay with
+the rest. The app does not use it yet.
+
 ## LogAndStream Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,

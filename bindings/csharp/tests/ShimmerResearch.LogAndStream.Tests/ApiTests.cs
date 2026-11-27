@@ -47,6 +47,58 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void AReconnectTriesBacksOffAndGivesUpAsThePolicySays()
+        {
+            using var r = new Reconnector(1000, new ReconnectPolicy(MaxAttempts: 2));
+            Assert.Equal(2000, r.NextDeadline);
+            Assert.Empty(r.Tick(1999));
+            Assert.Equal(new ReconnectStep(ReconnectStepKind.Start, 1), Assert.Single(r.Tick(2000)));
+            var failed = Assert.Single(r.AttemptFailed(1, 2100));
+            Assert.Equal(new ReconnectStep(ReconnectStepKind.Failed, 1, NextDelayMs: 2000), failed);
+            r.Tick(4100);
+            var steps = r.AttemptFailed(2, 4200);
+            Assert.Equal(ReconnectStepKind.Failed, steps[0].Kind);
+            Assert.Null(steps[0].NextDelayMs);
+            Assert.Equal(ReconnectOutcome.GaveUp, steps[1].Outcome);
+            Assert.Equal(ReconnectOutcome.GaveUp, r.Outcome);
+            Assert.Null(r.NextDeadline);
+            Assert.Equal(2, r.Attempts);
+        }
+
+        [Fact]
+        public void AReconnectCancelledDuringATryAbandonsIt()
+        {
+            using var r = new Reconnector(0);
+            r.Tick(1000);
+            var steps = r.Cancel();
+            Assert.Equal(AbandonReason.Cancelled, steps[0].Reason);
+            Assert.Equal(ReconnectOutcome.Cancelled, steps[1].Outcome);
+            Assert.Equal(ReconnectStepKind.CloseLateLink, Assert.Single(r.AttemptSucceeded(1, 1500)).Kind);
+        }
+
+        [Fact]
+        public void WhatToSendOnceReconnectedFollowsTheStatus()
+        {
+            var both = new ActivityAtDrop(true, true);
+            Assert.Equal(StreamResume.None, Reconnector.PlanStreamResume(new ActivityAtDrop(false, true), false, false));
+            Assert.Equal(StreamResume.None, Reconnector.PlanStreamResume(both, true, true));
+            Assert.Equal(StreamResume.StartStreaming, Reconnector.PlanStreamResume(both, false, true));
+            Assert.Equal(StreamResume.StartStreaming, Reconnector.PlanStreamResume(both, null, null));
+            Assert.Equal(StreamResume.StartStreamingAndLogging, Reconnector.PlanStreamResume(both, false, false));
+        }
+
+        [Fact]
+        public void AReconnectRefusesAPolicyItCannotUse()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(0, new ReconnectPolicy(InitialDelayMs: -1)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(0, new ReconnectPolicy(MaxAttempts: -1)));
+            using var r = new Reconnector(0);
+            r.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => r.Tick(0));
+        }
+
+        [Fact]
         public void ANewProtocolIsDisconnectedWithNothingPending()
         {
             using var p = new LogAndStreamProtocol();

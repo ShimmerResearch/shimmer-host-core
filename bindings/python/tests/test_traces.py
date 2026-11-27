@@ -25,6 +25,8 @@ from shimmer_logandstream import (
     FactoryTestReport,
     FileRecords,
     If820Update,
+    Reconnector,
+    plan_stream_resume,
     EventType,
     Format,
     LogAndStreamProtocol,
@@ -56,6 +58,7 @@ TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 HEADER = "shimmer-logandstream-trace\t1"
 SD_HEADER = "shimmer-logandstream-sd-trace\t1"
 IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
+RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1"
 DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
 SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1"
 SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
@@ -264,6 +267,9 @@ def test_replays_identically(trace: Path) -> None:
     if lines[0] == IF820_HEADER:
         replay_if820_update(lines)
         return
+    if lines[0] == RECONNECT_HEADER:
+        replay_reconnect(lines)
+        return
     if lines[0] == DOCK_HEADER:
         replay_dock(lines)
         return
@@ -398,6 +404,58 @@ def replay_if820_update(lines: list[str]) -> None:
                 raise AssertionError(f"line {i + 1}: unknown call {op}")
             deadline = u.next_deadline
             got = step_lines(steps) + [f"deadline\t{'none' if deadline is None else deadline}"]
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
+def replay_reconnect(lines: list[str]) -> None:
+    """A reconnect's trace through Reconnector, and its plans through plan_stream_resume."""
+    t = lines[1].split("\t")
+    assert t[0] == "new"
+    now, initial, retry, backoff, max_delay, timeout, settle, attempts, duration = t[1:10]
+    names = {"gave_up": "gaveup"}
+    with Reconnector(
+        int(now), int(initial), int(retry), float(backoff), int(max_delay), int(timeout), int(settle), int(attempts), int(duration)
+    ) as r:
+        i = 2
+        while i < len(lines):
+            f = lines[i].split("\t")
+            assert f[0] == "call", f"line {i + 1}"
+            op, n = f[1], [int(x) for x in f[2:]]
+            if op == "plan":
+                known = lambda v: None if v < 0 else v == 1  # noqa: E731
+                after = (known(n[2]), known(n[3]))
+                plan = plan_stream_resume(n[0] == 1, n[1] == 1, *after)
+                got = ["plan\t" + {"none": "none", "start_streaming": "stream", "start_streaming_and_logging": "streamlog"}[plan]]
+            else:
+                if op == "tick":
+                    steps = r.tick(n[0])
+                elif op == "succeeded":
+                    steps = r.attempt_succeeded(n[0], n[1])
+                elif op == "failed":
+                    steps = r.attempt_failed(n[0], n[1])
+                elif op == "cancel":
+                    steps = r.cancel()
+                else:
+                    raise AssertionError(f"line {i + 1}: unknown call {op}")
+                got = []
+                for s in steps:
+                    if s.kind == "start":
+                        got.append(f"step\tstart\t{s.attempt}")
+                    elif s.kind == "abandon":
+                        got.append(f"step\tabandon\t{s.attempt}\t{s.reason}")
+                    elif s.kind == "failed":
+                        got.append(f"step\tfailed\t{s.attempt}\t{int(s.timed_out)}\t{'none' if s.next_delay_ms is None else s.next_delay_ms}")
+                    elif s.kind == "close_late_link":
+                        got.append(f"step\tlatelink\t{s.attempt}")
+                    else:
+                        got.append(f"step\tfinished\t{names.get(s.outcome, s.outcome)}")
+                d = r.next_deadline
+                got += [f"deadline\t{'none' if d is None else d}", f"attempts\t{r.attempts}"]
+                got.append(f"outcome\t{'none' if r.outcome is None else names.get(r.outcome, r.outcome)}")
             end = i + 1
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1

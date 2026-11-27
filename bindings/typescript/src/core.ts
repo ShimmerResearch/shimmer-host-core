@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 25;
+export const ABI_VERSION = 26;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -591,6 +591,36 @@ export interface Core {
   verisenseConnectRetryFailed(r: Handle, cause: number): number;
   verisenseConnectRetryAgain(r: Handle): number;
   verisenseConnectRetryReason(r: Handle): string | null;
+
+  /** Reconnecting after a lost link (`reconnect_*`, ABI 26). The policy's fields are the C ABI's,
+   * in its order; 0 for `maxAttempts` or `maxDurationMs` is no limit. */
+  reconnectNew(
+    nowMs: number,
+    initialDelayMs: number,
+    retryDelayMs: number,
+    backoffFactor: number,
+    maxDelayMs: number,
+    attemptTimeoutMs: number,
+    settleMs: number,
+    maxAttempts: number,
+    maxDurationMs: number,
+  ): Handle;
+  reconnectFree(r: Handle): void;
+  reconnectTick(r: Handle, monotonicMs: number): number;
+  reconnectAttemptSucceeded(r: Handle, attempt: number, monotonicMs: number): number;
+  reconnectAttemptFailed(r: Handle, attempt: number, monotonicMs: number): number;
+  reconnectCancel(r: Handle): number;
+  /** -1: it has ended. */
+  reconnectNextDeadline(r: Handle): number;
+  reconnectAttempts(r: Handle): number;
+  /** -1: still active. */
+  reconnectOutcome(r: Handle): number;
+  reconnectNextStep(r: Handle): number;
+  reconnectStepAttempt(r: Handle): number;
+  reconnectStepCode(r: Handle): number;
+  /** -1: none. */
+  reconnectStepDelayMs(r: Handle): number;
+  reconnectPlanResume(wasStreaming: number, wasSdLogging: number, nowStreaming: number, nowSdLogging: number): number;
 
   /** A Verisense's firmware update (ABI 20): an attempt, or the buttonless entry, drained of its
    * steps as a module update is; and the attempts a host makes. */

@@ -469,3 +469,69 @@ test("BleLink's close() disconnects, and onLost is never called after it", async
   assert.deepEqual(lost, []);
   await assert.rejects(link.write(new Uint8Array([0x3f])), /closed/);
 });
+
+test("streams and logs together, then stops both, against the recorded sensor", async () => {
+  const link = new TraceSensor(lib, [
+    await trace("shimmer3r_session"),
+    await trace("streaming_and_logging_started_and_stopped"),
+    await trace("streaming_and_logging_stopped_from_ready"),
+  ]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    await s.startStreamingAndLogging();
+    assert.equal(s.state, State.STREAMING);
+    assert.equal(link.writes.at(-1)![0], 0x70, "START_SDBT");
+    assert.equal(await s.stopStreamingAndLogging(), null, "a stop while streaming resolves with no logging result");
+    assert.equal(s.state, State.READY);
+    assert.equal(link.writes.at(-1)![0], 0x97, "STOP_SDBT");
+    // From READY the same stop is a logging stop alone, and says how it ended.
+    const stopped = await s.stopStreamingAndLogging();
+    assert.ok(stopped !== null && typeof stopped.complete === "boolean", `from READY: ${JSON.stringify(stopped)}`);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the SR number: the boards offered for the hardware, and one written and read back", async () => {
+  const link = new TraceSensor(lib, [await trace("expansion_board_written")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const hw = s.deviceIdentity!.hardwareVersion;
+    const boards = s.srBoards();
+    assert.deepEqual(boards, lib.srBoards(hw));
+    assert.ok(boards.length > 0 && boards.every((b) => b.id > 0 && b.label.includes(`SR${b.id}`)), JSON.stringify(boards));
+    const r = await s.writeExpansionBoard(48, 8, 1);
+    assert.ok(r.complete, r.message);
+    assert.ok(link.writes.some((w) => w[0] === 0x64), "SET_DAUGHTER_CARD_ID was sent");
+    assert.equal(s.deviceIdentity!.expansionBoardId, 48, "the board read back is taken into the device");
+    // A value that is not a byte is refused before anything is sent.
+    const sent = link.writes.length;
+    await assert.rejects(s.writeExpansionBoard(48, 300, 0), RangeError);
+    assert.equal(link.writes.length, sent);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the link's checksum mode: set, read back, and refused for a mode the firmware does not take", async () => {
+  const link = new TraceSensor(lib, [await trace("crc_mode_each_mode_sent_and_framed_after")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    assert.equal(s.crcMode, 1, "the handshake turns on one byte of checksum");
+    for (const mode of [0, 2, 1]) {
+      const r = await s.setCrcMode(mode);
+      assert.ok(r.complete, r.message);
+      assert.equal(s.crcMode, mode);
+    }
+    assert.equal(s.crcFailures, 0);
+    const refused = await s.setCrcMode(3);
+    assert.equal(refused.complete, false, "a mode of 3 is not a mode");
+    assert.equal(s.crcMode, 1, "the mode in force is kept");
+  } finally {
+    await s.close();
+  }
+});

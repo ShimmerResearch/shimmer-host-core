@@ -32,6 +32,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `VerisenseUtilities` | What a host does around a Verisense: its advertised name split and built, its MAC ID, its pairing PIN and default passkey, the names of the files it syncs and their folders, a duplicate's name, and the words for its charger status and firmware version |
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
+| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when to try again, when a try has run too long, when to give up, as steps for the host to take on its monotonic clock; and `PlanStreamResume`, what to send once back (C ABI 26) |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
@@ -254,7 +255,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 23.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 26.
 
 ## Build and test
 

@@ -56,6 +56,21 @@ export {
   type FactoryTestReportTest,
 } from "./factoryTestReport.ts";
 export { type FileRecord, type FileRecords } from "./fileRecords.ts";
+export {
+  DEFAULT_RECONNECT_POLICY,
+  Reconnector,
+  autoReconnect,
+  planStreamResume,
+  type AbandonReason,
+  type ActivityAtDrop,
+  type AutoReconnect,
+  type AutoReconnectOptions,
+  type ReconnectOutcome,
+  type ReconnectPolicy,
+  type ReconnectResult,
+  type ReconnectStep,
+  type StreamResume,
+} from "./reconnect.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   IF820_UPDATE_GATT,
@@ -70,6 +85,16 @@ export {
   type Link,
   type UpdateChannel,
 } from "./link.ts";
+export {
+  RawByteLines,
+  formatHexLine,
+  tapLink,
+  type LinkTapControl,
+  type LinkTapOptions,
+  type RawByteLinesOptions,
+  type TapChunk,
+  type TappedLink,
+} from "./linkTap.ts";
 export {
   GattLink,
   whenGattIdle,

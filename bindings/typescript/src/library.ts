@@ -3,10 +3,12 @@
 
 import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, ERROR_REFUSED, type Core } from "./core.ts";
+import { monotonicMs } from "./types.ts";
 import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
+import { planStreamResume, Reconnector, type ActivityAtDrop, type ReconnectPolicy, type StreamResume } from "./reconnect.ts";
 import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { readFileRecords, type FileRecords } from "./fileRecords.ts";
 import { SdDataFile } from "./sdDataFile.ts";
@@ -99,6 +101,23 @@ export class LogAndStream {
    * (512 if 0; 20 at the least). `ShimmerSession.updateModule()` runs one over a link. */
   if820Update(image: Uint8Array, firstChunk = 0): If820Update {
     return new If820Update(this.core, image, firstChunk);
+  }
+
+  /** One reconnect after a lost link, as the library plans it (`Reconnector`; `autoReconnect` runs
+   * one over timers): `nowMs` is when the link was lost, on the monotonic clock. Close it when
+   * done. */
+  reconnector(policy: ReconnectPolicy = {}, nowMs: number = monotonicMs()): Reconnector {
+    return new Reconnector(this.core, nowMs, policy);
+  }
+
+  /** What to send once reconnected to put back what was running at the drop, from the status read
+   * after the handshake (null if none): the firmware stops the stream on a lost link and leaves an
+   * SD log running. */
+  planStreamResume(
+    before: ActivityAtDrop,
+    after: { streaming?: boolean | null; sdLogging?: boolean | null } | null,
+  ): StreamResume {
+    return planStreamResume(this.core, before, after);
   }
 
   /** Whether an image of version `latest` is an update for the module whose banner this is

@@ -51,6 +51,7 @@ import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
@@ -473,6 +474,65 @@ function replayIf820Update(lib: LogAndStream, lines: string[], equal: Equal): vo
     }
   } finally {
     u.close();
+  }
+}
+
+/** A reconnect's trace through Reconnector, and its plans through planStreamResume. */
+function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const [, now = "0", initial = "0", retry = "0", backoff = "1", maxDelay = "0", timeout = "0", settle = "0", attempts = "0", duration = "0"] =
+    lines[1]!.split("	");
+  const r = lib.reconnector(
+    {
+      initialDelayMs: Number(initial),
+      retryDelayMs: Number(retry),
+      backoffFactor: Number(backoff),
+      maxDelayMs: Number(maxDelay),
+      attemptTimeoutMs: Number(timeout),
+      settleMs: Number(settle),
+      maxAttempts: Number(attempts),
+      maxDurationMs: Number(duration),
+    },
+    Number(now),
+  );
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...a] = lines[i]!.split("	");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const n = (k: number): number => Number(a[k]);
+      let got: string[];
+      if (op === "plan") {
+        const known = (v: number): boolean | null => (v < 0 ? null : v === 1);
+        const plan = lib.planStreamResume({ streaming: n(0) === 1, sdLogging: n(1) === 1 }, n(2) < 0 && n(3) < 0 ? null : { streaming: known(n(2)), sdLogging: known(n(3)) });
+        got = [`plan	${plan === "none" ? "none" : plan === "startStreaming" ? "stream" : "streamlog"}`];
+      } else {
+        const steps =
+          op === "tick" ? r.tick(n(0))
+          : op === "succeeded" ? r.attemptSucceeded(n(0), n(1))
+          : op === "failed" ? r.attemptFailed(n(0), n(1))
+          : op === "cancel" ? r.cancel()
+          : unknownCall(i, op);
+        got = steps.map((s) => {
+          switch (s.kind) {
+            case "start":
+              return `step\tstart\t${s.attempt}`;
+            case "abandon":
+              return `step\tabandon\t${s.attempt}\t${s.reason}`;
+            case "failed":
+              return `step\tfailed\t${s.attempt}\t${+s.timedOut}\t${s.nextDelayMs ?? "none"}`;
+            case "closeLateLink":
+              return `step\tlatelink\t${s.attempt}`;
+            case "finished":
+              return `step\tfinished\t${s.outcome === "gaveUp" ? "gaveup" : s.outcome}`;
+          }
+        });
+        got.push(`deadline\t${r.nextDeadline ?? "none"}`, `attempts\t${r.attempts}`, `outcome\t${r.outcome === "gaveUp" ? "gaveup" : (r.outcome ?? "none")}`);
+      }
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    r.close();
   }
 }
 
@@ -972,6 +1032,7 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
+  if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);

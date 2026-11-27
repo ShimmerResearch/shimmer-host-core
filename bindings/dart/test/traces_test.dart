@@ -4,7 +4,7 @@
 // SmartDockProtocol (and a DockProtocol on its Shimmer's UART); an SD session's through SdSession;
 // a factory report's through FactoryTestReport (a Verisense's with parseVerisense); a Verisense
 // session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
-// VerisenseDfu and VerisenseDfuAttempts; a file records trace's through FileRecords; a button mode
+// VerisenseDfu and VerisenseDfuAttempts; a reconnect's through Reconnector and planStreamResume; a file records trace's through FileRecords; a button mode
 // trace's through Configuration's button mode calls. What it produced, written back in the trace's
 // form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
@@ -21,6 +21,7 @@ final traces = Directory('../../conformance/traces');
 const header = 'shimmer-logandstream-trace\t1';
 const sdHeader = 'shimmer-logandstream-sd-trace\t1';
 const if820Header = 'shimmer-logandstream-if820-trace\t1';
+const reconnectHeader = 'shimmer-logandstream-reconnect-trace\t1';
 const dockHeader = 'shimmer-logandstream-dock-trace\t1';
 const smartDockHeader = 'shimmer-logandstream-smart-dock-trace\t1';
 const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
@@ -54,6 +55,7 @@ void main() {
       'audio_',
       'file_records_',
       'button_mode_',
+      'reconnect_',
     ]) {
       expect(names.where((n) => n.startsWith(prefix)), isNotEmpty, reason: prefix);
     }
@@ -67,6 +69,7 @@ void main() {
 void replay(List<String> lines) {
   if (lines.first == sdHeader) return replaySdDataFile(lines);
   if (lines.first == if820Header) return replayIf820Update(lines);
+  if (lines.first == reconnectHeader) return replayReconnect(lines);
   if (lines.first == dockHeader) return replayDock(lines);
   if (lines.first == smartDockHeader) return replaySmartDock(lines);
   if (lines.first == sdSessionHeader) return replaySdSession(lines);
@@ -552,6 +555,74 @@ void replayFileRecords(List<String> lines) {
     expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
     i = end;
   }
+}
+
+/// A reconnect's trace through Reconnector, and its plans through planStreamResume.
+void replayReconnect(List<String> lines) {
+  final created = lines[1].split('\t');
+  int c(int k) => int.parse(created[k]);
+  final r = Reconnector(
+    c(1),
+    policy: ReconnectPolicy(
+      initialDelayMs: c(2),
+      retryDelayMs: c(3),
+      backoffFactor: double.parse(created[4]),
+      maxDelayMs: c(5),
+      attemptTimeoutMs: c(6),
+      settleMs: c(7),
+      maxAttempts: c(8),
+      maxDurationMs: c(9),
+    ),
+  );
+  String outcomeName(ReconnectOutcome o) => o == ReconnectOutcome.gaveUp ? 'gaveup' : o.name;
+  var i = 2;
+  while (i < lines.length) {
+    final f = lines[i].split('\t');
+    expect(f[0], 'call', reason: 'line ${i + 1}');
+    int n(int k) => int.parse(f[k + 2]);
+    final end = nextCall(lines, i);
+    final List<String> got;
+    if (f[1] == 'plan') {
+      bool? known(int v) => v < 0 ? null : v == 1;
+      final plan = planStreamResume(
+        ActivityAtDrop(streaming: n(0) == 1, sdLogging: n(1) == 1),
+        streaming: known(n(2)),
+        sdLogging: known(n(3)),
+      );
+      got = [
+        'plan\t${switch (plan) {
+          StreamResume.none => 'none',
+          StreamResume.startStreaming => 'stream',
+          StreamResume.startStreamingAndLogging => 'streamlog',
+        }}',
+      ];
+    } else {
+      final steps = switch (f[1]) {
+        'tick' => r.tick(n(0)),
+        'succeeded' => r.attemptSucceeded(n(0), n(1)),
+        'failed' => r.attemptFailed(n(0), n(1)),
+        'cancel' => r.cancel(),
+        _ => throw ArgumentError('unknown call ${f[1]}'),
+      };
+      got = [
+        for (final step in steps)
+          switch (step) {
+            ReconnectStart(:final attempt) => 'step\tstart\t$attempt',
+            ReconnectAbandon(:final attempt, :final reason) => 'step\tabandon\t$attempt\t${reason.name}',
+            ReconnectAttemptFailed(:final attempt, :final timedOut, :final nextDelayMs) =>
+              'step\tfailed\t$attempt\t${timedOut ? 1 : 0}\t${nextDelayMs ?? 'none'}',
+            ReconnectCloseLateLink(:final attempt) => 'step\tlatelink\t$attempt',
+            ReconnectFinished(:final outcome) => 'step\tfinished\t${outcomeName(outcome)}',
+          },
+        'deadline\t${r.nextDeadline ?? 'none'}',
+        'attempts\t${r.attempts}',
+        'outcome\t${r.outcome == null ? 'none' : outcomeName(r.outcome!)}',
+      ];
+    }
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  r.dispose();
 }
 
 /// A module update's trace through If820Update.

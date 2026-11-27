@@ -19,7 +19,9 @@ calls that show configuration byte 232's button mode as two settings: each call 
 a Verisense session trace, of a Verisense on one
 link: every call into it and into its connection's retries, and everything each produced; a
 Verisense DFU trace, of a Verisense's firmware update: every call into an attempt, a buttonless
-entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do
+entry or the attempts, and the steps each produced; a reconnect trace, of one reconnect after a
+lost link (ABI 26): every call into it, the steps each produced, its deadline, tries and outcome,
+and the plans for what to send once back. The Verisense vectors (`verisense/`, below) do
 the same for a Verisense's own protocol: each request built, notifications joined, each payload
 read, each operational configuration edited, each streamed data payload decoded, each logged file
 read and each calibration blob read, and a host's utilities (its names, PINs and file names),
@@ -99,6 +101,7 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `verisense_session_calibration_*`, `verisense_session_ppg_led_test*`, `verisense_session_debug_commands`, `verisense_session_operations_link_lost` | The Verisense session's operations (`tests/verisense_session_operations.rs`, C ABI 23; in the library and in `library-traces/` before it), as Verisense session traces (below) with their calls (`readcalibration`, `writecalibration` and its blob, `ppgledtest` and 1 or 0, `debugcommand` and the command's request bytes) and events (`calibration` with its block count, or `none`, and its bytes; `ppgledtestfailed` with its reason and whether the board has a MAX86xxx, 1, 0 or `unknown`; `debugreply`, the command and its reply's bytes; `payloadcrcerrors`, the count and the bank indexes; `operation` with its name, whether complete, and its message): the calibration read whole, in 244-byte notifications, refused and unanswered; written in chunks and read back, a chunk refused, and a blob not sent; the PPG LED test started and stopped, refused with its MAX86xxx not answering, unanswered, refused on a board without one and on a unit never provisioned; the link lost mid-read, mid-write and mid-test; and each debug command the device ACKs, the payload CRC check with two failing banks, the test lookup table, a flash erase and the LEDs refused, one unanswered, and the system reset with the link closed after it |
 | `verisense_session_factory_test_report*` | The Verisense factory test report run by the session (`tests/verisense_factory_test_run.rs`, C ABI 23), against a sensor scripted after the firmware (SR68-9, internal 0x0102), with the call `factorytestreport` and the events `factorytestreporttext`, `factorytestreport` and `operation`: a report of the chips, its ACK and banner in one read and the rest in 40-byte reads, its degree sign the byte 0xB0, a message after its last line discarded; a suite the firmware has none of, not sent; a report refused (NACK). `_given_up`: a report given up after a quiet period of 5 s counted from its last bytes, the device told to stop and its closing lines swallowed until its `TEST END` line, a message after it discarded; a start never ACKed, stopped all the same; and a quiet period of 10 ms taken as a second. `_link_lost`: control bytes left out of the text, then the link lost with the report under way, which ends it with what came and no stop |
 | `button_mode_parts` | The button mode in two parts (`tests/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
+| `reconnect_*` | The reconnect policy (`tests/reconnect.rs`, C ABI 26), as reconnect traces (below), on the host's monotonic clock: the first try connecting; waits growing between failed tries (1, 2, 4, 8, 15 s); a try that overruns abandoned, and its host's report awaited; an abandoned try never reported, moved on from; one that connects after being abandoned, closed; cancelled while waiting and during a try; given up after its tries and after its time; a policy the library repairs (a factor below 1, no timeout, limits of 0); reports about other tries ignored; and what to send once back, from what the device was doing and what its status says |
 | `expansion_board_written`, `expansion_board_not_read_back`, `expansion_board_no_board_refused` | The SR number (`tests/expansion_board.rs`, C ABI 24), after the recorded Shimmer3R handshake, against an identity page scripted after the firmware: SR47-8-1 written as the whole 16-byte page (SET_DAUGHTER_CARD_ID, `[0x64][16][0][page]`) and read back (GET_DAUGHTER_CARD_ID), a COMMAND_RESULT (0x64), complete; the same write acknowledged but not made, as the firmware acknowledges one outside the page, the read-back SR232-8-1 and the result not complete; and an ID of 0 refused, not sent |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
@@ -120,7 +123,8 @@ The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*`
 values of every trace's status lines, are replayed by every binding above, each at C ABI 22. The
 traces C ABI 23 added (the Verisense session's operations, moved from `library-traces/`, its
 factory test report run, and `button_mode_parts`) and the `utilities` vectors are replayed by every
-binding above at C ABI 23. The traces C ABI 24 added (`expansion_board_*` and
+binding above at C ABI 23. The traces C ABI 26 added (`reconnect_*`, a reconnect trace) are replayed by every binding above
+at C ABI 26, through its `Reconnector` and `plan_stream_resume`. The traces C ABI 24 added (`expansion_board_*` and
 `dock_expansion_board_written`) are replayed by every binding above at C ABI 24. The Swift and Dart
 replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
 
@@ -132,7 +136,8 @@ its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's
 factory report trace, a report for each call; for a file records trace, a handle for each call;
 for a button mode trace, no handle (its calls are pure); for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
-(each made afresh at its call) and a run of attempts.
+(each made afresh at its call) and a run of attempts; for a reconnect trace, one reconnect (made at
+the `new` line), and no handle for a plan.
 
 ## Format, version 1
 
@@ -314,6 +319,28 @@ failed>  <t>`, `call  status  <byte>  <t>`, `call  linklost  <t>`, `call  cancel
 `step  status  <text>`, and `step  finished  <complete>  <cancelled>  <transient>  <status or -1>
 <bytes>  <crc32>  <chunk>  <service: -1, 0 plain, 1 secure>  <duration ms>  <message>`, the numbers
 decimal; then `deadline  <ms>` or `deadline  none` (`if820_update_next_deadline`).
+
+## Reconnect traces, version 1
+
+The same, for one reconnect after a lost link (ABI 26). The first line is
+`shimmer-logandstream-reconnect-trace<TAB>1`, and the file name starts with `reconnect_`. The second
+is `new  <t>  <initial delay>  <retry delay>  <backoff factor>  <max delay>  <attempt timeout>
+<settle>  <max attempts>  <max duration>`, for `shimmer_logandstream_reconnect_new`: the monotonic
+time the link was lost, then the policy in milliseconds, the factor as a decimal and 0 for no limit
+on tries or time.
+
+**Calls.** `call  tick  <t>`, `call  succeeded  <attempt>  <t>`, `call  failed  <attempt>  <t>` and
+`call  cancel`: `shimmer_logandstream_reconnect_tick`, `_attempt_succeeded`, `_attempt_failed` and
+`_cancel`, the times monotonic. And a pure call, `call  plan  <was streaming>  <was logging>  <streaming
+now>  <logging now>` (the first two 0 or 1, the others 1, 0 or -1 for unknown):
+`shimmer_logandstream_reconnect_plan_resume`.
+
+**What a call produced:** each step, in order (`reconnect_next_step`): `step  start  <attempt>`,
+`step  abandon  <attempt>  <timeout or cancelled>`, `step  failed  <attempt>  <1 if it timed out, else
+0>  <next delay ms, or none>`, `step  latelink  <attempt>` and `step  finished  <connected, cancelled
+or gaveup>`; then `deadline  <ms>` or `deadline  none` (`reconnect_next_deadline`),
+`attempts  <tries started>` and `outcome  <none, connected, cancelled or gaveup>`. A plan's output is
+the one line `plan  <none, stream or streamlog>`.
 
 ## Dock traces, version 1
 

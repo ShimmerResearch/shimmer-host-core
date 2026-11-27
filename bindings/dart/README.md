@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 25 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 26 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -17,7 +17,7 @@ configured by its setting commands (C ABI 21), and the event channel and audio r
 firmware's checks on a configuration, and the event, WAV and fingerprint files written beside a
 data file (C ABI 22, `FileRecords`), and a Verisense session's operations, the button mode in two
 parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR number (C ABI 24,
-`srBoards`) and the recorded sensor (C ABI 25, `RecordedSensor`). It also has the link and session
+`srBoards`), the recorded sensor (C ABI 25, `RecordedSensor`) and the reconnect policy (C ABI 26, `Reconnector`). It also has the link and session
 `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor) and
 `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -168,10 +168,10 @@ VERIFY. A write after the link has dropped or closed throws `StateError`.
 `tool/ffigen.dart` (ffigen, with Xcode's libclang on macOS). Run it again whenever the header
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it. C ABI 25's recorded sensor
-functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
-`RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
+and C ABI 26's reconnect functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
+`RecordedSensor`, `TraceSensor` and `Reconnector` over them have not yet been compiled or run.
 
-The binding is at C ABI 25 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 26 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -246,6 +246,10 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   `DockProtocol.writeExpansionBoard` program it as Consensys's factory build does, the whole page
   written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
   boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
+- reconnecting after a lost link (C ABI 26): `Reconnector`, the library's schedule and tries on the
+  host's monotonic clock (`ReconnectPolicy`, `tick`, `attemptSucceeded`, `attemptFailed`, `cancel`, and
+  the `ReconnectStep`s each returns), and `planStreamResume`, what to send once back (the firmware
+  stops the stream on a lost link and leaves an SD log running).
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.
@@ -255,6 +259,6 @@ of its own.
 `test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
 case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
 the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `test/abi_20_and_21_test.dart`,
-`test/abi_22_test.dart` and `test/abi_23_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
+`test/abi_22_test.dart`, `test/abi_23_test.dart` and `test/abi_26_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
 runs `ShimmerSession` against the recorded sensor, and `test/recorded_sensor_test.dart` its test hooks
 and the state it keeps across links. CI runs them on Windows, macOS and Linux.

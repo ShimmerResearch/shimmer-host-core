@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 25;
+        public const uint Version = 26;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -124,6 +124,26 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int VerisenseRetryAgain = 1;
         public const int VerisenseRetryCancelled = 2;
         public const int VerisenseConnectRetries = 2;
+        public const int ReconnectStepNone = 0;
+        public const int ReconnectStepStart = 1;
+        public const int ReconnectStepAbandon = 2;
+        public const int ReconnectStepFailed = 3;
+        public const int ReconnectStepCloseLateLink = 4;
+        public const int ReconnectStepFinished = 5;
+        public const int ReconnectAbandonTimeout = 0;
+        public const int ReconnectAbandonCancelled = 1;
+        public const int ReconnectOutcomeConnected = 0;
+        public const int ReconnectOutcomeCancelled = 1;
+        public const int ReconnectOutcomeGaveUp = 2;
+        public const int ReconnectResumeNone = 0;
+        public const int ReconnectResumeStartStreaming = 1;
+        public const int ReconnectResumeStartStreamingAndLogging = 2;
+        public const long ReconnectDefaultInitialDelayMs = 1000;
+        public const long ReconnectDefaultRetryDelayMs = 2000;
+        public const double ReconnectDefaultBackoffFactor = 2.0;
+        public const long ReconnectDefaultMaxDelayMs = 15000;
+        public const long ReconnectDefaultAttemptTimeoutMs = 30000;
+        public const long ReconnectDefaultSettleMs = 5000;
 
         public const int VerisenseDfuStepNone = 0;
         public const int VerisenseDfuStepWrite = 1;
@@ -300,6 +320,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public VerisenseConnectRetryHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_verisense_connect_retry_free(handle); return true; }
+    }
+
+    /// <summary>A reconnect after a lost link (ShimmerReconnect *).</summary>
+    public sealed class ReconnectHandle : SafeHandle
+    {
+        public ReconnectHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_reconnect_free(handle); return true; }
     }
 
     /// <summary>A Verisense's firmware update attempt, or buttonless entry (ShimmerVerisenseDfu *).</summary>
@@ -691,6 +719,22 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_connect_retry_failed(VerisenseConnectRetryHandle r, int cause);
         [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_connect_retry_again(VerisenseConnectRetryHandle r);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_connect_retry_reason(VerisenseConnectRetryHandle r);
+
+        // Reconnecting after a lost link (ABI 26)
+        [DllImport(Lib)] public static extern ReconnectHandle shimmer_logandstream_reconnect_new(ulong nowMs, ulong initialDelayMs, ulong retryDelayMs, double backoffFactor, ulong maxDelayMs, ulong attemptTimeoutMs, ulong settleMs, uint maxAttempts, ulong maxDurationMs);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_reconnect_free(IntPtr reconnect);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_tick(ReconnectHandle r, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_attempt_succeeded(ReconnectHandle r, uint attempt, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_attempt_failed(ReconnectHandle r, uint attempt, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_cancel(ReconnectHandle r);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_reconnect_next_deadline(ReconnectHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_reconnect_attempts(ReconnectHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_outcome(ReconnectHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_next_step(ReconnectHandle r);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_reconnect_step_attempt(ReconnectHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_step_code(ReconnectHandle r);
+        [DllImport(Lib)] public static extern long shimmer_logandstream_reconnect_step_delay_ms(ReconnectHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_plan_resume(int wasStreaming, int wasSdLogging, int nowStreaming, int nowSdLogging);
 
         // A Verisense's firmware update (ABI 20)
         [DllImport(Lib)] public static extern VerisenseDfuHandle shimmer_logandstream_verisense_dfu_new(int transport, uint writeSize, uint packetGapMs, byte[] init, uint initLen, byte[] image, uint imageLen, uint pingId, uint objectAttempts, uint requestTimeoutMs);

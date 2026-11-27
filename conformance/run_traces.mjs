@@ -26,6 +26,7 @@ const x = instance.exports;
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
@@ -761,6 +762,72 @@ function if820Replay(name, trace) {
     }
   } finally {
     x.shimmer_logandstream_if820_update_free(u);
+  }
+}
+
+// --- Reconnecting after a lost link ----------------------------------------------------------------
+
+const RECONNECT_STEP = { NONE: 0, START: 1, ABANDON: 2, FAILED: 3, CLOSE_LATE_LINK: 4, FINISHED: 5 };
+const RECONNECT_OUTCOMES = ["connected", "cancelled", "gaveup"];
+
+/** The reconnect's steps as trace lines, then its deadline, tries and outcome. */
+function reconnectDrain(r) {
+  const lines = [];
+  for (;;) {
+    const kind = x.shimmer_logandstream_reconnect_next_step(r);
+    if (kind === RECONNECT_STEP.NONE) break;
+    const attempt = x.shimmer_logandstream_reconnect_step_attempt(r);
+    const code = x.shimmer_logandstream_reconnect_step_code(r);
+    const delay = x.shimmer_logandstream_reconnect_step_delay_ms(r);
+    if (kind === RECONNECT_STEP.START) lines.push(`step\tstart\t${attempt}`);
+    else if (kind === RECONNECT_STEP.ABANDON) lines.push(`step\tabandon\t${attempt}\t${code === 0 ? "timeout" : "cancelled"}`);
+    else if (kind === RECONNECT_STEP.FAILED) lines.push(`step\tfailed\t${attempt}\t${code}\t${delay < 0n ? "none" : delay}`);
+    else if (kind === RECONNECT_STEP.CLOSE_LATE_LINK) lines.push(`step\tlatelink\t${attempt}`);
+    else if (kind === RECONNECT_STEP.FINISHED) lines.push(`step\tfinished\t${RECONNECT_OUTCOMES[code]}`);
+    else throw new Error(`unknown step ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_reconnect_next_deadline(r);
+  lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
+  lines.push(`attempts\t${x.shimmer_logandstream_reconnect_attempts(r)}`);
+  const outcome = x.shimmer_logandstream_reconnect_outcome(r);
+  lines.push(`outcome\t${outcome < 0 ? "none" : RECONNECT_OUTCOMES[outcome]}`);
+  return lines;
+}
+
+function reconnectReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== RECONNECT_HEADER) throw new Error(`${name}: not a version 1 reconnect trace`);
+  const [, now, initial, retry, backoff, maxDelay, timeout, settle, attempts, duration] = lines[1].split("\t");
+  const r = x.shimmer_logandstream_reconnect_new(
+    BigInt(now), BigInt(initial), BigInt(retry), Number(backoff), BigInt(maxDelay), BigInt(timeout), BigInt(settle), Number(attempts), BigInt(duration),
+  );
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const n = (k) => Number(args[k]);
+      const t = (k) => BigInt(args[k]);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      let got;
+      if (op === "plan") {
+        const plan = x.shimmer_logandstream_reconnect_plan_resume(n(0), n(1), n(2), n(3));
+        got = [`plan\t${["none", "stream", "streamlog"][plan]}`];
+      } else {
+        let rc;
+        if (op === "tick") rc = x.shimmer_logandstream_reconnect_tick(r, t(0));
+        else if (op === "succeeded") rc = x.shimmer_logandstream_reconnect_attempt_succeeded(r, n(0), t(1));
+        else if (op === "failed") rc = x.shimmer_logandstream_reconnect_attempt_failed(r, n(0), t(1));
+        else if (op === "cancel") rc = x.shimmer_logandstream_reconnect_cancel(r);
+        else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        got = reconnectDrain(r);
+      }
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_reconnect_free(r);
   }
 }
 
@@ -1834,7 +1901,9 @@ for (const name of names) {
       ? sdReplay
       : trace.startsWith(IF820_HEADER)
         ? if820Replay
-        : trace.startsWith(DOCK_HEADER)
+        : trace.startsWith(RECONNECT_HEADER)
+          ? reconnectReplay
+          : trace.startsWith(DOCK_HEADER)
           ? dockReplay
           : trace.startsWith(SMART_DOCK_HEADER)
             ? smartDockReplay

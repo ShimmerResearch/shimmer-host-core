@@ -1,6 +1,7 @@
 // Every conformance trace (conformance/traces; see conformance/README.md) replayed through the
 // Swift binding: each call made through LogAndStreamProtocol, or for an SD trace through
-// SdDataFile, a module update's through If820Update, a dock's through DockProtocol, a base's
+// SdDataFile, a module update's through If820Update, a reconnect's through Reconnector and
+// planStreamResume, a dock's through DockProtocol, a base's
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
 // SdSession, a factory report's through FactoryTestReport, a file records trace's through
 // FileRecords, a Verisense session's through VerisenseSession, a Verisense DFU's through
@@ -20,6 +21,7 @@ let traces = repository.appendingPathComponent("conformance/traces")
 let header = "shimmer-logandstream-trace\t1"
 let sdHeader = "shimmer-logandstream-sd-trace\t1"
 let if820Header = "shimmer-logandstream-if820-trace\t1"
+let reconnectHeader = "shimmer-logandstream-reconnect-trace\t1"
 let dockHeader = "shimmer-logandstream-dock-trace\t1"
 let smartDockHeader = "shimmer-logandstream-smart-dock-trace\t1"
 let sdSessionHeader = "shimmer-logandstream-sd-session-trace\t1"
@@ -49,6 +51,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == if820Header {
         try replayIf820Update(lines)
+        return
+    }
+    if lines[0] == reconnectHeader {
+        try replayReconnect(lines)
         return
     }
     if lines[0] == dockHeader {
@@ -307,6 +313,65 @@ func replayIf820Update(_ lines: [String]) throws {
         }
         let got = stepLines(steps) + [u.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
+/// A reconnect's trace through Reconnector, and its plans through planStreamResume.
+func replayReconnect(_ lines: [String]) throws {
+    let new = lines[1].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+    var policy = ReconnectPolicy()
+    policy.initialDelayMs = UInt64(new[2])!
+    policy.retryDelayMs = UInt64(new[3])!
+    policy.backoffFactor = Double(new[4])!
+    policy.maxDelayMs = UInt64(new[5])!
+    policy.attemptTimeoutMs = UInt64(new[6])!
+    policy.settleMs = UInt64(new[7])!
+    policy.maxAttempts = UInt32(new[8])!
+    policy.maxDurationMs = UInt64(new[9])!
+    let r = Reconnector(nowMs: UInt64(new[1])!, policy: policy)
+    func outcomeName(_ o: Reconnector.Outcome) -> String {
+        o == .gaveUp ? "gaveup" : (o == .connected ? "connected" : "cancelled")
+    }
+    var i = 2
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let n = { (k: Int) -> Int in Int(f[k + 2])! }
+        let end = nextCall(lines, after: i)
+        var got: [String]
+        if f[1] == "plan" {
+            let known = { (v: Int) -> Bool? in v < 0 ? nil : v == 1 }
+            let plan = try planStreamResume(
+                ActivityAtDrop(streaming: n(0) == 1, sdLogging: n(1) == 1),
+                streaming: known(n(2)), sdLogging: known(n(3)))
+            let name = plan == .none ? "none" : (plan == .startStreaming ? "stream" : "streamlog")
+            got = ["plan\t\(name)"]
+        } else {
+            let steps: [Reconnector.Step]
+            switch f[1] {
+            case "tick": steps = try r.tick(UInt64(n(0)))
+            case "succeeded": steps = try r.attemptSucceeded(UInt32(n(0)), UInt64(n(1)))
+            case "failed": steps = try r.attemptFailed(UInt32(n(0)), UInt64(n(1)))
+            case "cancel": steps = try r.cancel()
+            default: throw LogAndStreamError.refusedCall(-1)
+            }
+            got = steps.map { step -> String in
+                switch step {
+                case .start(let attempt): return "step\tstart\t\(attempt)"
+                case .abandon(let attempt, let reason):
+                    return "step\tabandon\t\(attempt)\t\(reason == .timeout ? "timeout" : "cancelled")"
+                case .failed(let attempt, let timedOut, let next):
+                    return "step\tfailed\t\(attempt)\t\(timedOut ? 1 : 0)\t\(next.map { String($0) } ?? "none")"
+                case .closeLateLink(let attempt): return "step\tlatelink\t\(attempt)"
+                case .finished(let outcome): return "step\tfinished\t\(outcomeName(outcome))"
+                }
+            }
+            got.append(r.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+            got.append("attempts\t\(r.attempts)")
+            got.append("outcome\t\(r.outcome.map(outcomeName) ?? "none")")
+        }
         try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
         i = end
     }

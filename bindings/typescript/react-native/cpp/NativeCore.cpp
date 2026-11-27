@@ -84,6 +84,8 @@ const char* kindName(Kind kind) {
       return "file's records";
     case Kind::RecordedSensor:
       return "recorded sensor";
+    case Kind::Reconnect:
+      return "reconnect";
   }
   return "handle";
 }

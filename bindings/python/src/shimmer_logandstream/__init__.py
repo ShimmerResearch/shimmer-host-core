@@ -133,6 +133,7 @@ from .smart_dock import SmartDockProtocol
 from .factory_test_report import FactoryTestReport, FailedTest, TestResult
 from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
+from .reconnect import DEFAULT_RECONNECT_POLICY, Reconnector, ReconnectStep, plan_stream_resume
 from .recorded_sensor import HeldReplies, RecordedSensor, RecordedUpdateChannel, TraceSensor
 from .sd_data_file import SdDataFile, SdDataFileError
 from .sd_session import SdSession
@@ -233,7 +234,11 @@ __all__ = [
     "Format",
     "GattProfile",
     "HeldReplies",
+    "DEFAULT_RECONNECT_POLICY",
     "If820Update",
+    "ReconnectStep",
+    "Reconnector",
+    "plan_stream_resume",
     "LogAndStreamProtocol",
     "LoggingResult",
     "ModuleUpdateResult",

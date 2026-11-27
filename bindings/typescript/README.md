@@ -364,6 +364,40 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
+### Reconnecting after a lost link (C ABI 26)
+
+A link is not reopened, so a host that wants its sensor back opens a new link to the same device
+and starts a new session on it. The library plans it (`bindings/HOST.md`, reconnecting):
+
+```ts
+import { autoReconnect } from "@shimmerresearch/logandstream";
+
+const run = autoReconnect(lib, {
+  // One try: a new link to the device you kept (BLE: the BluetoothDevice; Classic: the port), the
+  // handshake, and resolve; or reject. The library spaces the tries: 1 s, then 2, 4, 8, 15 s.
+  attempt: async ({ attempt }) => { session = await connectAgain(); },
+  // A try that overran, or that connected after it was given up on: release its link.
+  abandon: ({ attempt, reason, late }) => device.gatt?.disconnect(),
+  onAttemptFailed: ({ attempt, error, timedOut, nextDelayMs }) => log(attempt, nextDelayMs),
+  policy: { maxAttempts: 10 },           // all optional; DEFAULT_RECONNECT_POLICY
+});
+const result = await run.done;           // { outcome: "connected" | "cancelled" | "gaveUp", attempts, elapsedMs }
+run.cancel();                            // Cancel: a try in progress is abandoned
+// Once connected, what the library says to send (the firmware stops a stream on a lost link and
+// leaves an SD log running):
+const status = await session.readStatus();
+const plan = lib.planStreamResume({ streaming: true, sdLogging: false }, status);
+if (plan === "startStreaming") await session.startStreaming();
+else if (plan === "startStreamingAndLogging") await session.startStreamingAndLogging();
+```
+
+`lib.reconnector(policy, nowMs)` is the state machine under it, on your own clock: `tick`,
+`attemptSucceeded`, `attemptFailed` and `cancel` return the steps to act on (`start`, `abandon`,
+`failed`, `closeLateLink`, `finished`), and `nextDeadline` says when to tick; close it when done.
+`test/reconnect.test.ts` holds the cases, and the `reconnect_*` traces replay through it.
+`ShimmerSession.startStreamingAndLogging()` starts both at once. Shimmer Capture (below) does all
+of it.
+
 ## Build and test
 
 From the repository's root, the module; then here:

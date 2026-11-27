@@ -114,7 +114,10 @@ beside a data file (`file_records_*`, Kind::FileRecords): 401 functions; C ABI 2
 session's operations, the button mode in two parts and a host's Verisense utilities (no new Kind):
 428 functions; C ABI 24 the SR number (`write_expansion_board`, `dock_write_expansion_board` and
 `sr_board_*`, no new Kind): 434 functions, likewise called on the WebAssembly core only, not yet on a
-device.
+device. C ABI 25 adds the recorded sensor (`recorded_*`, Kind::RecordedSensor): 461 functions; C ABI 26
+the reconnect policy (`reconnect_*`, Kind::Reconnect): 475 functions, regenerated with
+`node scripts/generate-core.mjs`, checked by `npm test` against the header and `Core`, and not yet
+run on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.

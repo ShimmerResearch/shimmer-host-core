@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 24).
+ * (ABI version 26).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -1101,7 +1101,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 25
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 26
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2623,6 +2623,99 @@ const uint8_t *shimmer_logandstream_recorded_action_bytes(ShimmerRecordedSensor 
 const char *shimmer_logandstream_recorded_action_text(ShimmerRecordedSensor *sensor);
 /* An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action */
 int32_t shimmer_logandstream_recorded_action_status(ShimmerRecordedSensor *sensor);
+
+/* Reconnecting after a lost link (ABI 26). A host that lost its link to a device makes a
+ * ShimmerReconnect when it notices (the monotonic time then), and the handle says when to try
+ * again, when a try has run too long, and when to give up. The host opens the links, runs the
+ * handshake and keeps the time; nothing here calls back or does I/O. Over BLE a try reconnects by
+ * the platform's id for the device it already had, and over Bluetooth Classic it reopens the same
+ * serial port, so no try asks the user to pick the device again.
+ *
+ *   tick                        whenever next_deadline is due
+ *   attempt_succeeded / _failed with the try's number, when it ends (the handshake done, or not)
+ *   cancel                      when the user stops it
+ *
+ * After each call, drain next_step until it returns SHIMMER_RECONNECT_STEP_NONE, reading each with
+ * the step_ accessors. A try is made once the host has seen its START: it opens the link, then
+ * reports it. A try that overruns its time is ABANDONed (a BLE connect on Windows can stay pending
+ * for ever): the host disconnects it and reports attempt_failed; one that connects after that is
+ * answered with CLOSE_LATE_LINK. A report about a try that is not the current one is ignored.
+ *
+ * Once connected, the firmware has stopped any stream and left an SD log running. A host that was
+ * streaming asks reconnect_plan_resume what to send, from what it knew at the drop and what the
+ * device's status read says now.
+ */
+typedef struct ShimmerReconnect ShimmerReconnect;
+
+#define SHIMMER_RECONNECT_STEP_NONE 0
+#define SHIMMER_RECONNECT_STEP_START 1           /* step_attempt: open the link, then report it */
+#define SHIMMER_RECONNECT_STEP_ABANDON 2         /* step_attempt, step_code ABANDON_*: release it,
+                                                    then attempt_failed */
+#define SHIMMER_RECONNECT_STEP_FAILED 3          /* step_attempt, step_code 1 if it timed out,
+                                                    step_delay_ms the wait until the next try, -1
+                                                    when giving up */
+#define SHIMMER_RECONNECT_STEP_CLOSE_LATE_LINK 4 /* step_attempt: an abandoned try connected anyway:
+                                                    close it */
+#define SHIMMER_RECONNECT_STEP_FINISHED 5        /* step_code OUTCOME_* */
+
+#define SHIMMER_RECONNECT_ABANDON_TIMEOUT 0
+#define SHIMMER_RECONNECT_ABANDON_CANCELLED 1
+
+#define SHIMMER_RECONNECT_OUTCOME_CONNECTED 0
+#define SHIMMER_RECONNECT_OUTCOME_CANCELLED 1
+#define SHIMMER_RECONNECT_OUTCOME_GAVE_UP 2
+
+#define SHIMMER_RECONNECT_RESUME_NONE 0
+#define SHIMMER_RECONNECT_RESUME_START_STREAMING 1
+#define SHIMMER_RECONNECT_RESUME_START_STREAMING_AND_LOGGING 2
+
+/* The default policy: tries at 1 s, then 2, 4, 8 and every 15 s after that, each allowed 30 s, 5 s
+ * to unwind once abandoned, until cancelled */
+#define SHIMMER_RECONNECT_DEFAULT_INITIAL_DELAY_MS 1000
+#define SHIMMER_RECONNECT_DEFAULT_RETRY_DELAY_MS 2000
+#define SHIMMER_RECONNECT_DEFAULT_BACKOFF_FACTOR 2.0
+#define SHIMMER_RECONNECT_DEFAULT_MAX_DELAY_MS 15000
+#define SHIMMER_RECONNECT_DEFAULT_ATTEMPT_TIMEOUT_MS 30000
+#define SHIMMER_RECONNECT_DEFAULT_SETTLE_MS 5000
+
+/* The link was lost at now_ms (monotonic). The first try is due initial_delay_ms later, the
+ * second retry_delay_ms after a failure, each later one backoff_factor times longer, at most
+ * max_delay_ms. attempt_timeout_ms: how long a try may take. settle_ms: how long to wait for an
+ * abandoned try to be reported over. max_attempts and max_duration_ms (from the loss): 0 for no
+ * limit. A backoff_factor below 1 or not a number, and an attempt_timeout_ms of 0, take the
+ * default's. */
+ShimmerReconnect *shimmer_logandstream_reconnect_new(uint64_t now_ms, uint64_t initial_delay_ms,
+                                                     uint64_t retry_delay_ms, double backoff_factor,
+                                                     uint64_t max_delay_ms,
+                                                     uint64_t attempt_timeout_ms,
+                                                     uint64_t settle_ms, uint32_t max_attempts,
+                                                     uint64_t max_duration_ms);
+void shimmer_logandstream_reconnect_free(ShimmerReconnect *reconnect); /* NULL is ignored */
+int32_t shimmer_logandstream_reconnect_tick(ShimmerReconnect *reconnect, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_reconnect_attempt_succeeded(ShimmerReconnect *reconnect,
+                                                         uint32_t attempt, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_reconnect_attempt_failed(ShimmerReconnect *reconnect,
+                                                      uint32_t attempt, uint64_t monotonic_ms);
+int32_t shimmer_logandstream_reconnect_cancel(ShimmerReconnect *reconnect);
+/* When to tick, on the monotonic clock; -1 once it has ended */
+int64_t shimmer_logandstream_reconnect_next_deadline(ShimmerReconnect *reconnect);
+/* Tries started so far */
+uint32_t shimmer_logandstream_reconnect_attempts(ShimmerReconnect *reconnect);
+/* SHIMMER_RECONNECT_OUTCOME_*; -1 while it is active */
+int32_t shimmer_logandstream_reconnect_outcome(ShimmerReconnect *reconnect);
+/* Output: SHIMMER_RECONNECT_STEP_*, NONE when there is none */
+int32_t shimmer_logandstream_reconnect_next_step(ShimmerReconnect *reconnect);
+/* 0 for FINISHED */
+uint32_t shimmer_logandstream_reconnect_step_attempt(ShimmerReconnect *reconnect);
+/* An ABANDON's reason, a FAILED's timed-out flag, a FINISHED's outcome; 0 for another step */
+int32_t shimmer_logandstream_reconnect_step_code(ShimmerReconnect *reconnect);
+/* A FAILED's wait until the next try; -1 when giving up and for another step */
+int64_t shimmer_logandstream_reconnect_step_delay_ms(ShimmerReconnect *reconnect);
+/* SHIMMER_RECONNECT_RESUME_*, from what the device was doing for the host at the drop (was_*: 0 or
+ * 1) and what it says now (now_*: 1, 0, or -1 not known). SHIMMER_ERROR_ARGUMENT for any other
+ * value. A Verisense has no SD log in this sense: pass 0 */
+int32_t shimmer_logandstream_reconnect_plan_resume(int32_t was_streaming, int32_t was_sd_logging,
+                                                   int32_t now_streaming, int32_t now_sd_logging);
 
 #ifdef __cplusplus
 }

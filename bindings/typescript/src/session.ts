@@ -14,6 +14,7 @@
  * `TraceSensor` answers from a recorded session, for an app with no hardware.
  */
 
+import { boardValues } from "./core.ts";
 import type { Configuration } from "./configuration.ts";
 import type { ModuleUpdateResult, UpdateStep } from "./if820Update.ts";
 import type { LogAndStream } from "./library.ts";
@@ -41,6 +42,7 @@ import {
   type Output,
   type SdEntry,
   type SdResult,
+  type SrBoard,
 } from "./types.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -208,6 +210,29 @@ export class ShimmerSession {
     );
   }
 
+  /** Starts streaming and logging to the SD card together (`LogAndStreamProtocol.startStreamingAndLogging`);
+   * resolves once the device is streaming. The device logs only if it can (a card in and usable, not
+   * docked or on USB power), and says so nowhere: read its status (`readStatus`) to know. */
+  startStreamingAndLogging(): Promise<void> {
+    return this.step(
+      () => this.waitForState([State.STREAMING], STEP_MS, "the stream and logging to start"),
+      () => this.protocol.startStreamingAndLogging(),
+    );
+  }
+
+  /** Stops streaming and logging together (`LogAndStreamProtocol.stopStreamingAndLogging`). While
+   * streaming it resolves with null once the device is READY again; from READY it stops logging
+   * alone and resolves with that result, which is not complete if the device would not. */
+  stopStreamingAndLogging(): Promise<LoggingResult | null> {
+    if (this.state === State.STREAMING) {
+      return this.step(
+        () => this.waitForState([State.READY], STEP_MS, "the stream and logging to stop").then(() => null),
+        () => this.protocol.stopStreamingAndLogging(),
+      );
+    }
+    return this.loggingCall(() => this.protocol.stopStreamingAndLogging());
+  }
+
   /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
   setSamplingRate(rateHz: number): Promise<ConfigurationResult> {
     return this.configurationWrite(() => this.protocol.setSamplingRate(rateHz));
@@ -330,6 +355,45 @@ export class ShimmerSession {
    * result. */
   toggleLed(): Promise<CommandResult> {
     return this.command(() => this.protocol.toggleLed(), "the red LED toggle");
+  }
+
+  /** The boards to offer when programming this device's SR number, for its hardware
+   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+  srBoards(): SrBoard[] {
+    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+  }
+
+  /** Programs the board's SR number, its identity page, then reads it back
+   * (`LogAndStreamProtocol.writeExpansionBoard`); resolves with its result, complete only if the
+   * board read back is the one written. Factory work: a wrong number changes how the firmware
+   * drives the board, and the device keeps what it decided from its old board until it restarts. */
+  writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    try {
+      boardValues(boardId, revision, specialRevision); // a RangeError before any wait is armed
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+    return this.command(
+      () => this.protocol.writeExpansionBoard(boardId, revision, specialRevision),
+      "the SR number write",
+    );
+  }
+
+  /** The link's checksum mode in force (`LogAndStreamProtocol.crcMode`): 0 off, or the bytes each
+   * frame from the device carries. */
+  get crcMode(): number {
+    return this.protocol.crcMode;
+  }
+
+  /** Frames the link's checksum has failed since the mode was set (`LogAndStreamProtocol.crcFailures`). */
+  get crcFailures(): number {
+    return this.protocol.crcFailures;
+  }
+
+  /** Sets the link's checksum mode, 0 off, 1 or 2 bytes (`LogAndStreamProtocol.setCrcMode`);
+   * resolves with its result, which is not complete for a mode the firmware does not take. */
+  setCrcMode(mode: number): Promise<CommandResult> {
+    return this.command(() => this.protocol.setCrcMode(mode), "the checksum mode");
   }
 
   /** Has the device rewrite its SD configuration file (`LogAndStreamProtocol.updateSdLogConfig`);

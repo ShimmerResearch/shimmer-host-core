@@ -36,6 +36,7 @@ export const KINDS = {
   ShimmerVerisenseCalibration: "VerisenseCalibration",
   ShimmerFileRecords: "FileRecords",
   ShimmerRecordedSensor: "RecordedSensor",
+  ShimmerReconnect: "Reconnect",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */

@@ -85,6 +85,10 @@ public class TraceReplayTest {
 			replayIf820Update(name, lines);
 			return;
 		}
+		if (lines.get(0).equals(RECONNECT_HEADER)) {
+			replayReconnect(name, lines);
+			return;
+		}
 		if (lines.get(0).equals(DOCK_HEADER)) {
 			replayDock(name, lines);
 			return;
@@ -421,6 +425,82 @@ public class TraceReplayTest {
 			}
 		}
 		return out;
+	}
+
+	static final String RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
+
+	private static String outcomeName(Reconnector.Outcome o) {
+		return o == null ? "none" : o == Reconnector.Outcome.GAVE_UP ? "gaveup" : o.name().toLowerCase(java.util.Locale.ROOT);
+	}
+
+	/** Replays a reconnect's trace through {@link Reconnector}, and its plans through planStreamResume. */
+	static void replayReconnect(String name, List<String> lines) {
+		String[] n = lines.get(1).split("\t", -1);
+		try (Reconnector r = new Reconnector(Long.parseLong(n[1]), Long.parseLong(n[2]), Long.parseLong(n[3]),
+				Double.parseDouble(n[4]), Long.parseLong(n[5]), Long.parseLong(n[6]), Long.parseLong(n[7]),
+				Integer.parseInt(n[8]), Long.parseLong(n[9]))) {
+			int i = 2;
+			while (i < lines.size()) {
+				String[] c = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", c[0]);
+				List<String> got = new ArrayList<>();
+				if (c[1].equals("plan")) {
+					Boolean nowStreaming = c[4].equals("-1") ? null : c[4].equals("1");
+					Boolean nowLogging = c[5].equals("-1") ? null : c[5].equals("1");
+					Reconnector.Resume plan = Reconnector.planStreamResume(c[2].equals("1"), c[3].equals("1"), nowStreaming,
+							nowLogging);
+					got.add("plan\t" + (plan == Reconnector.Resume.NONE ? "none"
+							: plan == Reconnector.Resume.START_STREAMING ? "stream" : "streamlog"));
+				} else {
+					List<Reconnector.Step> steps;
+					switch (c[1]) {
+					case "tick":
+						steps = r.tick(Long.parseLong(c[2]));
+						break;
+					case "succeeded":
+						steps = r.attemptSucceeded(Integer.parseInt(c[2]), Long.parseLong(c[3]));
+						break;
+					case "failed":
+						steps = r.attemptFailed(Integer.parseInt(c[2]), Long.parseLong(c[3]));
+						break;
+					case "cancel":
+						steps = r.cancel();
+						break;
+					default:
+						throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+					}
+					for (Reconnector.Step s : steps) {
+						switch (s.kind) {
+						case START:
+							got.add("step\tstart\t" + s.attempt);
+							break;
+						case ABANDON:
+							got.add("step\tabandon\t" + s.attempt + "\t" + s.reason);
+							break;
+						case FAILED:
+							got.add("step\tfailed\t" + s.attempt + "\t" + (s.timedOut ? 1 : 0) + "\t"
+									+ (s.nextDelayMs < 0 ? "none" : Long.toString(s.nextDelayMs)));
+							break;
+						case CLOSE_LATE_LINK:
+							got.add("step\tlatelink\t" + s.attempt);
+							break;
+						default:
+							got.add("step\tfinished\t" + outcomeName(s.outcome));
+						}
+					}
+					long deadline = r.getNextDeadline();
+					got.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+					got.add("attempts\t" + r.getAttempts());
+					got.add("outcome\t" + outcomeName(r.getOutcome()));
+				}
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
 	}
 
 	/** Replays a module update's trace through {@link If820Update}. */

@@ -12,7 +12,7 @@ use std::fs;
 
 use common::{
     bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
-    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
+    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
     TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
@@ -784,7 +784,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let (mut sessions, mut reports) = (0, 0);
     let (mut verisense_sessions, mut dfus) = (0, 0);
     let (mut files, mut events, mut audio) = (0, 0, 0);
-    let mut button_modes = 0;
+    let (mut button_modes, mut reconnects) = (0, 0);
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -817,6 +817,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(FILE_RECORDS_TRACE_HEADER) {
                 file_records_replay(name, &trace);
                 files += 1;
+            } else if trace.starts_with(RECONNECT_TRACE_HEADER) {
+                reconnect_replay(name, &trace);
+                reconnects += 1;
             } else if trace.starts_with(BUTTON_MODE_TRACE_HEADER) {
                 button_mode_replay(name, &trace);
                 button_modes += 1;
@@ -839,13 +842,135 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(dfus >= 6, "only {} Verisense DFU traces", dfus);
     assert!(files >= 3, "only {} file records traces", files);
     assert_eq!(button_modes, 1, "button mode traces");
+    assert!(reconnects >= 11, "only {} reconnect traces", reconnects);
     assert!(events >= 12, "only {} event channel traces", events);
     assert!(audio >= 9, "only {} audio traces", audio);
 }
 
+const RECONNECT_OUTCOMES: [&str; 3] = ["connected", "cancelled", "gaveup"];
+
+/// What one reconnect call produced, in the trace's form.
+fn reconnect_drain(r: *mut ShimmerReconnect) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        let kind = shimmer_logandstream_reconnect_next_step(r);
+        if kind == SHIMMER_RECONNECT_STEP_NONE {
+            break;
+        }
+        let attempt = shimmer_logandstream_reconnect_step_attempt(r);
+        let code = shimmer_logandstream_reconnect_step_code(r);
+        let delay = shimmer_logandstream_reconnect_step_delay_ms(r);
+        lines.push(match kind {
+            SHIMMER_RECONNECT_STEP_START => format!("step\tstart\t{}", attempt),
+            SHIMMER_RECONNECT_STEP_ABANDON => format!(
+                "step\tabandon\t{}\t{}",
+                attempt,
+                if code == SHIMMER_RECONNECT_ABANDON_TIMEOUT { "timeout" } else { "cancelled" }
+            ),
+            SHIMMER_RECONNECT_STEP_FAILED => format!(
+                "step\tfailed\t{}\t{}\t{}",
+                attempt,
+                code,
+                if delay < 0 { "none".to_string() } else { delay.to_string() }
+            ),
+            SHIMMER_RECONNECT_STEP_CLOSE_LATE_LINK => format!("step\tlatelink\t{}", attempt),
+            SHIMMER_RECONNECT_STEP_FINISHED => {
+                format!("step\tfinished\t{}", RECONNECT_OUTCOMES[code as usize])
+            }
+            other => panic!("unknown step {}", other),
+        });
+    }
+    let deadline = shimmer_logandstream_reconnect_next_deadline(r);
+    lines.push(if deadline < 0 { "deadline\tnone".to_string() } else { format!("deadline\t{}", deadline) });
+    lines.push(format!("attempts\t{}", shimmer_logandstream_reconnect_attempts(r)));
+    let outcome = shimmer_logandstream_reconnect_outcome(r);
+    lines.push(format!(
+        "outcome\t{}",
+        if outcome < 0 { "none" } else { RECONNECT_OUTCOMES[outcome as usize] }
+    ));
+    lines
+}
+
+/// Replays one reconnect's trace through the reconnect handle.
+fn reconnect_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], RECONNECT_TRACE_HEADER, "{}", name);
+    let new: Vec<&str> = lines[1].split('\t').collect();
+    assert_eq!(new[0], "new", "{}", name);
+    let n = |k: usize| new[k].parse::<u64>().unwrap();
+    let r = shimmer_logandstream_reconnect_new(
+        n(1), n(2), n(3), new[4].parse().unwrap(), n(5), n(6), n(7), n(8) as u32, n(9),
+    );
+    let mut i = 2;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        let n = |k: usize| call[k].parse::<u64>().unwrap();
+        let got = if call[1] == "plan" {
+            let v = |k: usize| call[k].parse::<i32>().unwrap();
+            let plan = shimmer_logandstream_reconnect_plan_resume(v(2), v(3), v(4), v(5));
+            vec![format!("plan\t{}", ["none", "stream", "streamlog"][plan as usize])]
+        } else {
+            let rc = match call[1] {
+                "tick" => shimmer_logandstream_reconnect_tick(r, n(2)),
+                "succeeded" => shimmer_logandstream_reconnect_attempt_succeeded(r, n(2) as u32, n(3)),
+                "failed" => shimmer_logandstream_reconnect_attempt_failed(r, n(2) as u32, n(3)),
+                "cancel" => shimmer_logandstream_reconnect_cancel(r),
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            };
+            assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+            reconnect_drain(r)
+        };
+        assert_eq!(got, expected, "{}: the output of the call on line {}", name, i + 1);
+        i = end;
+    }
+    unsafe { shimmer_logandstream_reconnect_free(r) };
+}
+
+/// The header's defaults are the library's.
+#[test]
+fn the_reconnect_defaults_are_the_librarys() {
+    use shimmer_logandstream::reconnect::ReconnectPolicy;
+    let d = ReconnectPolicy::default();
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_INITIAL_DELAY_MS, d.initial_delay_ms);
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_RETRY_DELAY_MS, d.retry_delay_ms);
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_BACKOFF_FACTOR, d.backoff_factor);
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_MAX_DELAY_MS, d.max_delay_ms);
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_ATTEMPT_TIMEOUT_MS, d.attempt_timeout_ms);
+    assert_eq!(SHIMMER_RECONNECT_DEFAULT_SETTLE_MS, d.settle_ms);
+    assert_eq!((d.max_attempts, d.max_duration_ms), (None, None));
+}
+
+/// A null handle is an argument error, a freed-nothing null is ignored, and a flag that is not one
+/// is refused.
+#[test]
+fn the_reconnect_calls_refuse_what_they_cannot_use() {
+    let null = std::ptr::null_mut();
+    assert_eq!(shimmer_logandstream_reconnect_tick(null, 1), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_logandstream_reconnect_attempt_failed(null, 1, 1), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_logandstream_reconnect_attempt_succeeded(null, 1, 1), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_logandstream_reconnect_cancel(null), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_logandstream_reconnect_next_step(null), SHIMMER_RECONNECT_STEP_NONE);
+    assert_eq!(shimmer_logandstream_reconnect_next_deadline(null), -1);
+    assert_eq!(shimmer_logandstream_reconnect_outcome(null), -1);
+    unsafe { shimmer_logandstream_reconnect_free(null) };
+    for (a, b, c, d) in [(2, 0, -1, -1), (0, -1, 0, 0), (1, 1, 2, 0), (1, 1, 0, -2)] {
+        assert_eq!(
+            shimmer_logandstream_reconnect_plan_resume(a, b, c, d),
+            SHIMMER_ERROR_ARGUMENT,
+            "{} {} {} {}",
+            a, b, c, d
+        );
+    }
+}
+
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 25);
+    assert_eq!(shimmer_logandstream_abi_version(), 26);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

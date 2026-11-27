@@ -41,6 +41,7 @@ enum class Kind : uint8_t {
   VerisenseCalibration,
   FileRecords,
   RecordedSensor,
+  Reconnect,
 };
 
 const char* kindName(Kind kind);

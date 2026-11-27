@@ -380,12 +380,14 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
-### Reconnecting after a lost link (no session does it yet)
+### Reconnecting after a lost link (C ABI 26; no session does it yet)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
 means a new link to the same device, and a new session on it. The core says when and what
-(`src/reconnect.rs`, DEV-1484). It is not yet in the C ABI, so no binding offers it. When a
-session does, it does this:
+(`src/reconnect.rs`, DEV-1484), through the C ABI from 26 (`reconnect_*`, DEV-1542): every binding
+has a `Reconnector` (`reconnector()` on the library) and `plan_stream_resume`, and TypeScript also
+`autoReconnect`, which runs one over timers. No session reconnects by itself yet: an app that
+does (TypeScript's Capture app) makes the new link and session itself and does this:
 
 - **It is optional, and off unless asked for.** Only a loss counts, never `close()`: the device out
   of range, switched off, the port gone. A host that needs the device to drop the link (a reboot,
@@ -399,6 +401,18 @@ session does, it does this:
   stops the stream on a lost link and leaves an SD log running, so the session reads the status
   and starts the stream, and starts the log too only if the status says it ended.
 - **Samples the device sent while the link was down are lost;** only an SD log has them.
+- **A recording to a file closed with the link,** whole. An app that was recording goes on in a new
+  file once the stream is back; one that cannot ask for a file without a click (a browser's picker)
+  holds it and saves it at the end.
+
+The calls, in the order a host makes them. `reconnect_new` at the loss, with the monotonic time and
+the policy (the defaults are `SHIMMER_RECONNECT_DEFAULT_*`). Then, until it ends: `reconnect_tick`
+when `reconnect_next_deadline` is due, `reconnect_attempt_succeeded` or `_failed` with a try's number
+when it ends, `reconnect_cancel` when the user stops it. After each, drain `reconnect_next_step`: a
+START is a try to make (open a new link, run the handshake), an ABANDON a try to release (BLE:
+disconnect the device), a CLOSE_LATE_LINK a link an abandoned try made, to close, a FAILED says how
+long until the next, and FINISHED ends it as connected, cancelled or gave up. Once connected,
+`reconnect_plan_resume` says what to send. The trace format is in `conformance/README.md`.
 
 ## Where each binding stands
 

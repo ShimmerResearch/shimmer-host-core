@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 25
+ABI_VERSION = 26
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -191,6 +191,7 @@ _VERISENSE_STREAM = c_void_p  # a Verisense's stream of data payloads, decoded
 _VERISENSE_FILES = c_void_p  # the files a Verisense logs, read
 _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
+_RECONNECT = c_void_p  # one reconnect after a lost link
 _DOCK = c_void_p  # a serial port's dock protocol
 _SMART_DOCK = c_void_p  # a multi-slot dock's command port
 _SESSION = c_void_p  # an SD session's reader
@@ -624,6 +625,24 @@ _SIGNATURES = {
     "shimmer_logandstream_if820_unsupported": (c_char_p, [_PROTOCOL]),
     "shimmer_logandstream_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
     "shimmer_logandstream_if820_update_available": (c_int32, [c_char_p, c_char_p]),
+    # Reconnecting after a lost link (ABI 26)
+    "shimmer_logandstream_reconnect_new": (
+        _RECONNECT,
+        [c_uint64, c_uint64, c_uint64, c_double, c_uint64, c_uint64, c_uint64, c_uint32, c_uint64],
+    ),
+    "shimmer_logandstream_reconnect_free": (None, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_tick": (c_int32, [_RECONNECT, c_uint64]),
+    "shimmer_logandstream_reconnect_attempt_succeeded": (c_int32, [_RECONNECT, c_uint32, c_uint64]),
+    "shimmer_logandstream_reconnect_attempt_failed": (c_int32, [_RECONNECT, c_uint32, c_uint64]),
+    "shimmer_logandstream_reconnect_cancel": (c_int32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_next_deadline": (c_int64, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_attempts": (c_uint32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_outcome": (c_int32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_next_step": (c_int32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_step_attempt": (c_uint32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_step_code": (c_int32, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_step_delay_ms": (c_int64, [_RECONNECT]),
+    "shimmer_logandstream_reconnect_plan_resume": (c_int32, [c_int32, c_int32, c_int32, c_int32]),
     # The dock protocol (ABI 17)
     "shimmer_logandstream_dock_new": (_DOCK, []),
     "shimmer_logandstream_dock_free": (None, [_DOCK]),

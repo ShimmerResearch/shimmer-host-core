@@ -47,6 +47,7 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("audio_")).length >= 10);
   assert.ok(names.filter((n) => n.startsWith("file_records_")).length >= 3);
   assert.ok(names.includes("button_mode_parts.trace"));
+  assert.ok(names.filter((n) => n.startsWith("reconnect_")).length >= 11);
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {

@@ -105,6 +105,8 @@ use crate::verisense::session::{
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
+pub mod reconnect;
+pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
 
@@ -161,7 +163,9 @@ pub use recorded::*;
 /// offers (sr_board_count, sr_board_id, sr_board_name, sr_board_label). 25: the recorded
 /// sensor, one for every binding (recorded_*, `ffi::recorded`): a device answering from the
 /// conformance traces, with its test hooks, its update channel and the state a replay cannot give.
-pub const ABI_VERSION: u32 = 25;
+/// 26: the reconnect policy (reconnect_*, `ffi::reconnect`): when to try again after a lost link and
+/// when to give up, the tries as steps, and what to send once back (reconnect_plan_resume).
+pub const ABI_VERSION: u32 = 26;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

@@ -9,6 +9,7 @@
  *     const volts = (await session.readBattery()).volts;
  */
 
+import { boardValues } from "./core.ts";
 import type { Configuration } from "./configuration.ts";
 import type { DockProtocol } from "./dock.ts";
 import { NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
@@ -27,8 +28,9 @@ import {
   type Names,
   type NamesResult,
   type Output,
+  type SrBoard,
 } from "./types.ts";
-import type { ConfigurationResult } from "./session.ts";
+import type { CommandResult, ConfigurationResult } from "./session.ts";
 
 export interface DockSessionHandlers {
   /** Every event, as it happens. */
@@ -54,6 +56,7 @@ interface Pending {
 export class DockSession {
   readonly link: Link;
   readonly protocol: DockProtocol;
+  private readonly lib: LogAndStream;
   /** What connecting said of the device, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016,
    * MAC E747AA7D2F31". */
   identity: string | null = null;
@@ -73,6 +76,7 @@ export class DockSession {
 
   /** A session over `link`, which `start()` opens. */
   constructor(lib: LogAndStream, link: Link, handlers: DockSessionHandlers = {}) {
+    this.lib = lib;
     this.link = link;
     this.handlers = handlers;
     this.protocol = lib.dock();
@@ -151,6 +155,22 @@ export class DockSession {
   async readRealTimeClock(): Promise<number> {
     await this.complete(this.request(() => this.protocol.readRealTimeClock()));
     return this.clockMs!;
+  }
+
+  /** The boards to offer when programming this device's SR number, for its hardware
+   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+  srBoards(): SrBoard[] {
+    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+  }
+
+  /** Programs the board's SR number, its identity page, then reads it back
+   * (`DockProtocol.writeExpansionBoard`); resolves with its result, complete only if the board read
+   * back is the one written. Factory work: the device keeps what it decided from its old board
+   * until it restarts. */
+  async writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    boardValues(boardId, revision, specialRevision); // a RangeError before the request is queued
+    const r = await this.request(() => this.protocol.writeExpansionBoard(boardId, revision, specialRevision));
+    return { complete: r.complete, message: r.message };
   }
 
   /** Sets the device's clock from this host's. */

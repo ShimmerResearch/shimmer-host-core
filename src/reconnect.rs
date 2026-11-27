@@ -1,5 +1,5 @@
 //! Reconnecting after a lost link (DEV-1484): when to try, when to give up, and what to send once
-//! the link is back. Not yet in the C ABI.
+//! the link is back. In the C ABI from 26 (`reconnect_*`).
 //!
 //! A device that goes out of range, or is switched off, ends the link. Over BLE a host reconnects
 //! by the platform's id for the device it already had, and over Bluetooth Classic by reopening the

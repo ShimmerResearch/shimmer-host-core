@@ -1,0 +1,581 @@
+/**
+ * The rules Shimmer Capture applies to what it tells the person (DEV-1542, src/capture.ts): why the
+ * clock is held, why SD logging would not start, the stale KXTC9 calibration, the platform advice,
+ * the battery's text and the messages for a failed Apply or recording. Pure functions, no sensor;
+ * the stale default is also checked against the calibrations the recorded Shimmer3R reports.
+ */
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
+import {
+  STALE_LN_ACCEL_DEFAULT_WARNING,
+  STOP_FINISHING_REASON,
+  applyStoppedText,
+  batteryText,
+  calibrationFileName,
+  calibrationFileText,
+  parseCalibrationFile,
+  UnixClock,
+  parseCsvLayout,
+  platformOf,
+  recordingColumns,
+  recordingHeader,
+  recordingLayout,
+  recordingLayoutCaptureWeb,
+  recordingRow,
+  calibrationSummary,
+  clockSetHeldReason,
+  configurationImageName,
+  configurationImageProblem,
+  hexRows,
+  readBackVerdict,
+  isStaleLnAccelDefault,
+  platformSupport,
+  EXG_MODES,
+  exgModeOn,
+  exgModesOf,
+  hzOfLabel,
+  rateCoverage,
+  recordingFailedText,
+  sensorGroups,
+  streamClockText,
+  sdDownloadStoppedText,
+  sdLinkLost,
+  sdTransferRefusal,
+  sdLogBlockedReason,
+  transportAdvice,
+} from "../src/capture.ts";
+import { ShimmerSession, TraceSensor, type Calibration, type DeviceStatus } from "../src/index.ts";
+import { Format, type Channel } from "../src/types.ts";
+import { loadWasm } from "../src/wasm.ts";
+
+const root = new URL("../../../", import.meta.url);
+const wasm =
+  process.env.SHIMMER_LOGANDSTREAM_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+const lib = await loadWasm(await readFile(wasm));
+const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+
+const status = (over: Partial<DeviceStatus> = {}): DeviceStatus => ({
+  docked: false,
+  sensing: false,
+  rtcSet: true,
+  sdLogging: false,
+  streaming: false,
+  sdPresent: true,
+  sdError: false,
+  redLedOn: false,
+  usbPluggedIn: false,
+  audioRecording: null,
+  audioFault: null,
+  ...over,
+});
+
+test("the clock is held while the sensor streams or logs, and while a stop finishes", () => {
+  assert.equal(clockSetHeldReason(false, false, false), null);
+  assert.equal(clockSetHeldReason(false, false, true), STOP_FINISHING_REASON);
+  assert.match(clockSetHeldReason(true, false, false)!, /^Stop the stream first, or set the clock before you start\./);
+  // The case DEV-1542 found open: logging on its own, which the streaming gate did not hold.
+  assert.match(clockSetHeldReason(false, true, false)!, /^Stop SD logging first, or set the clock before you start\./);
+  assert.match(clockSetHeldReason(true, true, false)!, /^Stop the stream and SD logging first/);
+  assert.match(clockSetHeldReason(false, true, true)!, /SD logging/, "sensing wins over a stop that is finishing");
+});
+
+test("SD logging's blockers, in the order the firmware checks them, and nothing inferred", () => {
+  assert.equal(sdLogBlockedReason(null, null), null, "no status read: nothing known");
+  assert.equal(sdLogBlockedReason(status(), false), null);
+  assert.match(sdLogBlockedReason(status({ docked: true }), false)!, /docked/);
+  assert.match(sdLogBlockedReason(status({ usbPluggedIn: true }), false)!, /USB power/);
+  assert.equal(sdLogBlockedReason(status({ usbPluggedIn: null }), false), null, "a firmware that does not say is not blamed");
+  assert.match(sdLogBlockedReason(status({ sdPresent: false }), false)!, /no SD card/);
+  assert.match(sdLogBlockedReason(status({ sdError: true }), false)!, /SD file error/);
+  assert.match(sdLogBlockedReason(status(), true)!, /turned off in the sensor's configuration/);
+  assert.match(sdLogBlockedReason(status({ docked: true, sdPresent: false }), true)!, /docked/, "the first reason only");
+});
+
+const calibration = (over: Partial<Calibration> & { inForce?: Partial<Calibration["inForce"]> }): Calibration => ({
+  sensorId: 2,
+  range: 0,
+  sensor: "accel_ln",
+  rangeLabel: "+/- 2g",
+  own: true,
+  source: 3,
+  calibratedAtMs: 0,
+  defaults: { offset: [2047, 2047, 2047], sensitivity: [83, 83, 83], alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1] },
+  ...over,
+  inForce: {
+    offset: [2253, 2253, 2253],
+    sensitivity: [92, 92, 92],
+    alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1],
+    ...over.inForce,
+  } as Calibration["inForce"],
+});
+
+test("the pre-2025 KXTC9 default is told from a real calibration, on a Shimmer3 only", () => {
+  assert.equal(isStaleLnAccelDefault(calibration({}), 3), true);
+  assert.equal(isStaleLnAccelDefault(calibration({}), 10), false, "a Shimmer3R's accelerometer is another part");
+  assert.equal(isStaleLnAccelDefault(calibration({ sensor: "gyro" }), 3), false, "only the low-noise accelerometer");
+  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { offset: [2253, 2253, 2252] } as never }), 3), false);
+  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { sensitivity: [92, 92, 93] } as never }), 3), false);
+  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { alignment: [1, 0, 0, 0, 1, 0, 0, 0, 1] } as never }), 3), false);
+  assert.match(STALE_LN_ACCEL_DEFAULT_WARNING, /offset 2253, sensitivity 92.*17 %/);
+});
+
+test("the calibration summary names each group the stream carries, whose calibration it is, and the stale default", () => {
+  const gyro = calibration({ sensor: "gyro", rangeLabel: "+/- 500dps", own: true, source: 3 });
+  const ln = calibration({ rangeLabel: "+/- 2g", own: false, source: 0 });
+  const wr = calibration({ sensor: "accel_wr", rangeLabel: "+/- 4g", own: false, source: 3 });
+  const names = ["Timestamp", "Gyro_X", "Gyro_Y", "Gyro_Z", "Accel_LN_X", "Mag_X"];
+  assert.equal(
+    calibrationSummary([gyro, ln, wr], names, 10),
+    "calibration: gyroscope +/- 500dps (the device's own) · low-noise accelerometer +/- 2g (the part's defaults)",
+    "only the groups the stream carries; the wide-range one is not in it",
+  );
+  assert.match(calibrationSummary([wr], [...names, "Accel_WR_X"], 10)!, /the device's own for some parts, defaults for the rest/);
+  assert.match(calibrationSummary([ln], names, 3)!, /pre-2025 default, reads about 17 % high/, "a Shimmer3 on the stale KXTC9 default");
+  assert.doesNotMatch(calibrationSummary([ln], names, 10)!, /pre-2025/, "a Shimmer3R's accelerometer is another part");
+  const g250 = calibration({ sensor: "gyro", rangeLabel: "+/- 250dps", range: 1, own: true, source: 3 });
+  const g500 = calibration({ sensor: "gyro", rangeLabel: "+/- 500dps", range: 2, own: true, source: 3 });
+  assert.equal(
+    calibrationSummary([g250, g500], names, 10, (sensor) => (sensor === "gyro" ? 2 : null)),
+    "calibration: gyroscope +/- 500dps (the device's own)",
+    "one entry per group: the range in use",
+  );
+  assert.equal(calibrationSummary([g250, g500], names, 10), "calibration: gyroscope +/- 250dps (the device's own)", "range in use unknown: the first");
+  assert.equal(calibrationSummary([gyro], ["Timestamp", "Batt_Percentage"], 10), null, "no inertial channel, no line");
+  assert.equal(calibrationSummary([calibration({ sensor: "mag", rangeLabel: "+/- 1.3Ga" })], ["Mag_Alt_X"], 10), null, "Mag_Alt is the second magnetometer, not this one");
+});
+
+test("the recorded Shimmer3R's calibrations are never the stale default", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    const hw = s.deviceIdentity!.hardwareVersion;
+    assert.equal(hw, 10);
+    assert.ok(s.calibrations.length > 0);
+    assert.ok(s.calibrations.every((c) => !isStaleLnAccelDefault(c, hw)));
+    // Even on a Shimmer3's hardware id: the values alone decide, and a real unit's are not these.
+    assert.ok(s.calibrations.every((c) => !isStaleLnAccelDefault(c, 3)));
+  } finally {
+    await s.close();
+  }
+});
+
+test("platform advice: iOS, Android's pairing, a browser without the API, and nothing where nothing is needed", () => {
+  const chromeDesktop = platformSupport("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130", 0, true, true);
+  for (const need of ["ble", "classic", "usb"] as const) assert.equal(transportAdvice(chromeDesktop, need), null, need);
+
+  const iphone = platformSupport("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/605", 5, false, false);
+  assert.equal(iphone.isIOS, true);
+  assert.match(transportAdvice(iphone, "ble")!, /Bluefy or WebBLE/);
+  assert.match(transportAdvice(iphone, "classic")!, /cannot be reached from iOS at all.*only Classic Bluetooth cannot be used/s);
+  assert.match(transportAdvice(iphone, "usb")!, /Web Serial is not available on iOS/);
+  const ipadOs = platformSupport("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605", 5, false, false);
+  assert.equal(ipadOs.isIOS, true, "iPadOS says Macintosh, with touch");
+  assert.equal(platformSupport("Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/130", 0, true, true).isIOS, false);
+  // Inside Bluefy, Web Bluetooth is there: no advice to install what is running.
+  const bluefy = platformSupport("Mozilla/5.0 (iPhone) Bluefy", 5, true, false);
+  assert.doesNotMatch(transportAdvice(bluefy, "classic")!, /with Bluefy or WebBLE/);
+  assert.equal(transportAdvice(bluefy, "ble"), null);
+
+  const android = platformSupport("Mozilla/5.0 (Linux; Android 14) Chrome/138", 5, true, true);
+  assert.match(transportAdvice(android, "classic")!, /Pair the sensor in Android Settings.*BLE radio/s);
+  assert.match(transportAdvice(android, "usb")!, /paired Bluetooth devices only/);
+  assert.equal(transportAdvice(android, "ble"), null);
+
+  const firefox = platformSupport("Mozilla/5.0 (Windows NT 10.0) Firefox/130", 0, false, false);
+  assert.match(transportAdvice(firefox, "ble")!, /Use Chrome or Edge/);
+  assert.match(transportAdvice(firefox, "classic")!, /Chrome 138 or later on Android/);
+  assert.match(transportAdvice(firefox, "usb")!, /USB connection cannot be used/);
+});
+
+test("the battery as volts and percent, with the charger", () => {
+  assert.equal(batteryText({ volts: 3.947, percent: 71.6, chargerStatus: 0 }), "3.95 V, 72 %");
+  assert.equal(batteryText({ volts: 4.1, percent: 90, chargerStatus: 0x80 }), "4.10 V, 90 %, charging");
+  assert.equal(batteryText({ volts: 4.2, percent: 100, chargerStatus: 0x40 }), "4.20 V, 100 %, fully charged");
+  assert.equal(batteryText({ volts: 5.0, percent: -1, chargerStatus: 0 }), "5.00 V, not a battery");
+});
+
+test("what a failed Apply and a failed recording say", () => {
+  const apply = applyStoppedText(2, 3, "the ExG registers were not written");
+  assert.match(apply, /^Apply stopped at step 2 of 3: the ExG registers were not written\./);
+  assert.match(apply, /may disagree/);
+  assert.match(apply, /Connect again to read the sensor's own/);
+  assert.match(recordingFailedText("Shimmer3R_2F31_x.csv", "disk full"), /Shimmer3R_2F31_x\.csv is INCOMPLETE.*disk full.*rows after the failure were lost/);
+});
+
+test("an SD download that the link ended names the file and the unit's habit of dropping the link", () => {
+  const lost = sdDownloadStoppedText("data/T/S/000", 1536, 3000, "SD download of data/T/S/000: not finished; the link was lost", true);
+  assert.match(lost, /^SD download stopped at data\/T\/S\/000 \(1.5 KB of 2.9 KB held\): the link ended while reading it/);
+  assert.match(lost, /damaged card or file/);
+  assert.match(lost, /Resume carries on/);
+  // The message alone says it too, with no session flag.
+  assert.match(sdDownloadStoppedText("a", 0, 10, "not finished; the link was lost", false), /the link ended while reading it/);
+  assert.equal(sdLinkLost("not finished; the link was lost"), true);
+  // An abort is not the unit's doing.
+  const aborted = sdDownloadStoppedText("a", 5, 10, "SD download of a: aborted", false);
+  assert.doesNotMatch(aborted, /the link ended while reading it/);
+  assert.match(aborted, /aborted$/);
+});
+
+test("the SD refusal reads as shimmer-capture-web's, one sentence per cause", () => {
+  assert.match(sdTransferRefusal(3, { major: 1, minor: 1, internal: 3 })!, /^Wireless transfer of SD-logged files is only supported on Shimmer3R\. Dock this Shimmer3 and import the card with Consensys instead\.$/);
+  assert.match(sdTransferRefusal(null, null)!, /did not report its hardware version.*v1\.01\.011 or later\. Reconnect to ask again\.$/);
+  assert.equal(sdTransferRefusal(7, null), "This sensor reports hardware version 7, and only a Shimmer3R serves SD file transfer.");
+  assert.match(sdTransferRefusal(10, null)!, /did not report its firmware version/);
+  assert.equal(sdTransferRefusal(10, { major: 1, minor: 1, internal: 8 }), "LogAndStream v1.01.008 does not serve SD file transfer. It needs LogAndStream v1.01.011 or later.");
+  for (const internal of [9, 10]) {
+    assert.match(sdTransferRefusal(10, { major: 1, minor: 1, internal })!, /cannot transfer SD files intact.*corrupt every block they send\.$/);
+  }
+  assert.equal(sdTransferRefusal(10, { major: 1, minor: 1, internal: 11 }), null);
+  assert.equal(sdTransferRefusal(10, { major: 1, minor: 2, internal: 0 }), null);
+});
+
+test("the SD refusal agrees with the library: a Shimmer3 is refused by both, the recorded Shimmer3R by neither", async () => {
+  const three = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3_session")]));
+  try {
+    await three.start();
+    const id = three.deviceIdentity!;
+    assert.equal(id.hardwareVersion, 3);
+    const r = await three.sdFreeSpace();
+    assert.equal(r.complete, false);
+    assert.match(r.message, /a Shimmer3 has no SD file transfer/);
+    assert.notEqual(sdTransferRefusal(id.hardwareVersion, { major: id.firmwareMajor, minor: id.firmwareMinor, internal: id.firmwareInternal }), null);
+  } finally {
+    await three.close();
+  }
+  const r3 = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await r3.start();
+    const id = r3.deviceIdentity!;
+    assert.equal(sdTransferRefusal(id.hardwareVersion, { major: id.firmwareMajor, minor: id.firmwareMinor, internal: id.firmwareInternal }), null);
+  } finally {
+    await r3.close();
+  }
+});
+
+test("the configuration image as a hex view: rows of 16, the changed bytes marked, unset bytes dim", () => {
+  const image = Uint8Array.from({ length: 35 }, (_, i) => (i === 3 ? 0xab : i === 20 ? 0xff : i === 34 ? 7 : 0));
+  const device = image.slice();
+  device[3] = 0xaa;
+  const rows = hexRows(image, device);
+  assert.deepEqual(rows.map((r) => [r.address, r.bytes.length]), [["0000", 16], ["0010", 16], ["0020", 3]]);
+  assert.deepEqual(rows[0]!.bytes[3], { at: 3, hex: "ab", changed: true, blank: false });
+  assert.equal(rows[1]!.bytes[4]!.blank, true, "0xFF is unset");
+  assert.equal(rows[0]!.bytes[0]!.blank, true, "0x00 is unset");
+  assert.equal(rows[2]!.bytes[2]!.hex, "07");
+  assert.equal(rows.flatMap((r) => r.bytes).filter((b) => b.changed).length, 1);
+  assert.equal(hexRows(image).flatMap((r) => r.bytes).filter((b) => b.changed).length, 0, "with no device image, nothing is marked");
+  assert.deepEqual(hexRows(new Uint8Array(0)), []);
+  assert.equal(hexRows(new Uint8Array(256))[15]!.address, "00F0", "addresses are upper case, four digits");
+});
+
+test("a configuration image's file name and the lengths that fit", () => {
+  const ms = new Date(2026, 10, 26, 14, 25, 1).getTime();
+  assert.equal(configurationImageName("Shimmer3R GSR+, LogAndStream v1.01.026", "E747AA7D2F31", ms), "Shimmer3R_2F31_config_20261126_142501.bin");
+  assert.equal(configurationImageName("Shimmer3, x", null, ms), "Shimmer3_0000_config_20261126_142501.bin");
+  assert.equal(configurationImageProblem(384, 384), null);
+  assert.equal(
+    configurationImageProblem(10, 384),
+    "this file holds 10 byte(s), and this sensor's configuration is 384: it is not a configuration image for this sensor",
+  );
+});
+
+test("the read-back is verified apart from the bytes the firmware rewrites, and nothing else", () => {
+  const written = new Uint8Array(384).fill(1);
+  const back = written.slice();
+  assert.equal(readBackVerdict(written, back).tone, "ok");
+  // The MAC (224 to 229) and the configuration-file flag (230) are the firmware's.
+  for (const at of [224, 227, 229, 230]) back[at] = 0x55;
+  const ok = readBackVerdict(written, back);
+  assert.equal(ok.tone, "ok");
+  assert.deepEqual(ok.differing, []);
+  assert.ok(ok.text.startsWith("Verified: "));
+  // Any other byte is a difference, and the first is named.
+  back[231] = 9;
+  back[40] = 2;
+  const bad = readBackVerdict(written, back);
+  assert.equal(bad.tone, "err");
+  assert.deepEqual(bad.differing, [40, 231]);
+  assert.ok(bad.text.startsWith("2 bytes read back differently from what was written (first at offset 40, 0x28)"));
+  assert.equal(readBackVerdict(written, new Uint8Array(383)).tone, "err");
+  assert.ok(readBackVerdict(written, new Uint8Array(383)).text.includes("383 byte(s)"));
+  const one = written.slice();
+  one[0] = 0;
+  assert.ok(readBackVerdict(written, one).text.startsWith("1 byte read back differently"));
+});
+
+test("on the recorded Shimmer3R, an edited configuration written and read back verifies", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    const edit = s.editConfiguration()!;
+    assert.equal(readBackVerdict(edit.bytes, s.configuration).tone, "ok");
+    assert.equal(edit.bytes.length, s.configuration.length);
+    // A file of the device's own length loads through the library as an image of its own.
+    const again = lib.configuration(edit.bytes, s.deviceIdentity!);
+    assert.deepEqual([...again.bytes], [...edit.bytes]);
+    again.close();
+    edit.close();
+  } finally {
+    await s.close();
+  }
+});
+
+test("a calibration file: written, read back whole, and each way a file is not one refused with why", async () => {
+  const entries = [
+    { sensorId: 38, range: 2, sensor: "gyro", offset: [1, -2, 3.5], sensitivity: [114, 114.5, 115], alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1] },
+    { sensorId: 30, range: 0, sensor: "accel_ln", offset: [2047, 2047, 2047], sensitivity: [83, 83, 83], alignment: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+  ];
+  const text = calibrationFileText(entries, "Shimmer3R GSR+", Date.UTC(2026, 10, 26, 14, 25, 1));
+  assert.match(text, /"format": "shimmer-capture-calibration"/);
+  assert.match(text, /"savedAt": "2026-11-26T14:25:01.000Z"/);
+  const back = parseCalibrationFile(text);
+  assert.equal(back.problem, null);
+  assert.deepEqual(back.entries, entries);
+  assert.equal(calibrationFileName("Shimmer3R, x", "E747AA7D2F31", new Date(2026, 10, 26, 14, 25, 1).getTime()), "Shimmer3R_2F31_calibration_20261126_142501.json");
+  const refused = (t: string) => parseCalibrationFile(t).problem;
+  assert.match(refused("not json")!, /not JSON; a calibration dump .bin cannot be loaded here/);
+  assert.match(refused("{}")!, /not a calibration file saved by this page/);
+  assert.match(refused('{"format":"shimmer-capture-calibration","version":2,"calibrations":[]}')!, /version 2/);
+  assert.match(refused('{"format":"shimmer-capture-calibration","version":1}')!, /no list/);
+  const one = (patch: object) => JSON.stringify({ format: "shimmer-capture-calibration", version: 1, calibrations: [{ ...entries[0], ...patch }] });
+  assert.match(refused(one({ offset: [1, 2] }))!, /calibration 1 is not/);
+  assert.match(refused(one({ alignment: [1, 2, 3, 4, 5, 6, 7, 8, "9"] }))!, /calibration 1 is not/);
+  assert.match(refused(one({ sensorId: 1.5 }))!, /calibration 1 is not/);
+  assert.match(refused(one({ sensitivity: [1, null, 3] }))!, /calibration 1 is not/);
+  // The values are the library's own shape: the recorded Shimmer3R's calibrations go through a file unchanged.
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    const own = s.calibrations.map((c) => ({ sensorId: c.sensorId, range: c.range, sensor: c.sensor, ...c.inForce }));
+    const parsed = parseCalibrationFile(calibrationFileText(own, s.identity, 0));
+    assert.equal(parsed.problem, null);
+    assert.equal(parsed.entries.length, s.calibrations.length);
+    assert.deepEqual(parsed.entries.map((e) => [e.offset, e.sensitivity, e.alignment]), s.calibrations.map((c) => [[...c.inForce.offset], [...c.inForce.sensitivity], [...c.inForce.alignment]]));
+  } finally {
+    await s.close();
+  }
+});
+
+test("the stream clock line says what the axis is anchored to and the sensor's offset, if one was read", () => {
+  const unread = streamClockText(true, null, 1000);
+  assert.match(unread, /^stream clock: this host's clock, set from the first packet received/);
+  assert.match(unread, /real-world clock is not used; the sensor's offset from this host has not been read/);
+  const ahead = streamClockText(true, { offsetMs: 35.4, readAtMs: 1000 }, 13_000);
+  assert.match(ahead, /the sensor's real-time clock was 35 ms ahead of this host's when read 12 s ago$/);
+  assert.match(streamClockText(true, { offsetMs: -1200.6, readAtMs: 5000 }, 5000), /was 1201 ms behind this host's when read 0 s ago$/);
+  assert.match(streamClockText(false, null, 0), /^stream clock: not anchored: the axis shows elapsed time only; /);
+  assert.match(streamClockText(true, { offsetMs: NaN, readAtMs: 0 }, 0), /has not been read/);
+});
+
+test("the recorded Shimmer3R's stream carries the plot time the line describes", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    assert.ok(s.channels.some((c) => c.name === "System_Timestamp_Plot"));
+  } finally {
+    await s.close();
+  }
+});
+
+test("sensors in groups: the device's own, in order, none left out, an empty group not shown", async () => {
+  const recorded = "accel_ln,gyro,mag,accel_wr,pressure,battery,ext_exp_adc_a7,ext_exp_adc_a6,ext_exp_adc_a15,int_exp_adc_a12,int_exp_adc_a13,gsr,ppg".split(",");
+  const groups = sensorGroups(recorded);
+  assert.deepEqual(groups.map((g) => g.id), ["inertial", "environment", "bio", "external", "internal"]);
+  assert.deepEqual(groups[0]!.keys, ["accel_ln", "accel_wr", "gyro", "mag"]);
+  assert.deepEqual(groups.flatMap((g) => g.keys).sort(), [...recorded].sort(), "every sensor once");
+  const odd = sensorGroups(["gyro", "a_sensor_from_a_later_library"]);
+  assert.deepEqual(odd.map((g) => [g.id, g.keys.join()]), [["inertial", "gyro"], ["other", "a_sensor_from_a_later_library"]]);
+  assert.deepEqual(sensorGroups([]), []);
+  // The page's list is the library's: the recorded Shimmer3R's sensors are exactly these.
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    const c = s.editConfiguration()!;
+    assert.deepEqual([...c.sensors].sort(), [...recorded].sort());
+    assert.deepEqual(sensorGroups(c.sensors).flatMap((g) => g.keys).sort(), [...c.sensors].sort());
+    c.close();
+  } finally {
+    await s.close();
+  }
+});
+
+test("the ExG picker: Off and each mode the board has, the mode that is on found from the sensors", () => {
+  assert.deepEqual(exgModesOf(["gyro", "gsr"]), [], "no ExG, no picker");
+  const modes = exgModesOf(["gyro", "ecg", "emg", "exg_test", "exg_custom"]);
+  assert.deepEqual(modes.map((m) => m.key), ["", "ecg", "emg", "exg_test", "exg_custom"]);
+  assert.equal(modes[0]!.label, "Off");
+  assert.equal(exgModeOn(modes, () => false), "");
+  assert.equal(exgModeOn(modes, (k) => k === "emg"), "emg");
+  assert.equal(exgModeOn(modes, (k) => k === "gyro"), "", "a sensor outside the picker is not a mode");
+  assert.equal(EXG_MODES.length, 6);
+});
+
+test("the rate helper reads hertz from the option labels and compares them with the sampling rate", () => {
+  assert.equal(hzOfLabel("102.4 Hz"), 102.4);
+  assert.equal(hzOfLabel("<b>1 Hz</b>"), 1);
+  assert.equal(hzOfLabel("Power-down"), null);
+  const rows = rateCoverage(100, [
+    { sensor: "Gyroscope", label: "51.2 Hz" },
+    { sensor: "Magnetometer", label: "100 Hz" },
+    { sensor: "Wide-range accelerometer", label: "Power-down" },
+  ]);
+  assert.deepEqual(rows, [
+    { sensor: "Gyroscope", hz: 51.2, covers: false },
+    { sensor: "Magnetometer", hz: 100, covers: true },
+  ]);
+});
+
+// --- The recording in shimmer-capture-web's layout (DEV-1542, row 18) -----------------------------
+
+// The header of a real recording of a Shimmer3R's gyroscope, made by shimmer-capture-web (1,026 rows).
+const OLD_PAGE_GYRO_HEADER =
+  "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL\r\n" +
+  "ms,ticks,ms,ms,no_units,no_units,no_units,deg/s,deg/s,deg/s\r\n";
+
+const channel = (name: string, format: Format, units: string): Channel => ({ name, format, units });
+
+test("capture-web layout: a gyroscope-only stream's header and units rows are the real recording's", () => {
+  const gyro = ["X", "Y", "Z"].flatMap((a) => [channel(`Gyro_${a}`, Format.CALIBRATED, "deg/s"), channel(`Gyro_${a}`, Format.RAW, "no_units")]);
+  const channels = [
+    channel("Clock 3_LSB", Format.CALIBRATED, "Ticks"),
+    channel("Clock 3_LSB", Format.RAW, "Ticks"),
+    channel("Timestamp", Format.CALIBRATED, "ms"),
+    channel("Timestamp", Format.RAW, "Ticks"),
+    ...gyro,
+    channel("Batt_Percentage", Format.CALIBRATED, "%"),
+    channel("Packet_Reception_Rate_Current", Format.CALIBRATED, "%"),
+    channel("Packet_Reception_Rate_Trial", Format.CALIBRATED, "%"),
+    channel("System_Timestamp", Format.CALIBRATED, "ms"),
+    channel("Event_Marker", Format.CALIBRATED, "no_units"),
+    channel("System_Timestamp_Plot", Format.CALIBRATED, "ms"),
+    channel("System_Timestamp_Plot_Zeroed", Format.CALIBRATED, "ms"),
+  ];
+  const layout = recordingLayoutCaptureWeb(channels, "Shimmer3R", true);
+  assert.equal(recordingHeader(layout), OLD_PAGE_GYRO_HEADER);
+  assert.deepEqual(layout.unmapped, []);
+  // The row: the host time, the raw ticks, the calibrated time, the clock's, the raw then the calibrated gyro.
+  const values = channels.map((_, i) => 100 + i);
+  const row = recordingRow(layout, values, 1795684512257, 1795684512221.5881).trim().split(",");
+  assert.equal(row.length, 10);
+  assert.deepEqual(row.slice(0, 4), ["1795684512257", String(values[3]), String(values[2]), "1795684512221.5881"]);
+  assert.deepEqual(row.slice(4, 7), [values[5], values[7], values[9]].map(String), "raw gyro first");
+  assert.deepEqual(row.slice(7), [values[4], values[6], values[8]].map(String), "then calibrated");
+  // Without a clock read the column is left out.
+  const without = recordingLayoutCaptureWeb(channels, "Shimmer3R", false);
+  assert.equal(recordingHeader(without).split("\r\n")[0], OLD_PAGE_GYRO_HEADER.split("\r\n")[0]!.replace("Timestamp_Unix_CAL,", ""));
+});
+
+const SESSION_WEB_HEADER =
+  "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,BATTERY_RAW,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,BATTERY_CAL,LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL\r\n" +
+  "ms,ticks,ms,ms,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,mV,m/(s^2),m/(s^2),m/(s^2),deg/s,deg/s,deg/s,local_flux,local_flux,local_flux\r\n";
+
+test("capture-web layout: the recorded Shimmer3R's and Shimmer3's header and units rows", async () => {
+  for (const [name, platform] of [
+    ["shimmer3r_session", "Shimmer3R"],
+    ["shimmer3_session", "Shimmer3"],
+  ] as const) {
+    const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace(name)]));
+    try {
+      await s.start();
+      assert.equal(platformOf(s.identity), platform);
+      const layout = recordingLayoutCaptureWeb(s.channels, platform, true);
+      // The SDK's names and order: raw in the sensor's channel order, then single-value channels, then the inertial groups; none of the library-only columns.
+      assert.equal(recordingHeader(layout), SESSION_WEB_HEADER, name);
+      assert.deepEqual(layout.unmapped, [], name);
+      // The library's layout is as it was.
+      const library = recordingHeader(recordingLayout("library", s.channels, platform, true));
+      assert.equal(library, recordingHeader(recordingColumns(s.channels)), name);
+      assert.ok(library.includes("Clock 3_LSB_CAL,Clock 3_LSB_RAW,Timestamp_CAL,Accel_LN_X_CAL,Accel_LN_X_RAW"), name);
+      // Each column carries the value of the channel it names.
+      const values = s.channels.map((_, i) => 1000 + i);
+      const cells = recordingRow(layout, values, 1, 2).trim().split(",");
+      const at = (n: string, f: Format) => String(values[s.channels.findIndex((c) => c.name === n && c.format === f)]);
+      const names = SESSION_WEB_HEADER.split("\r\n")[0]!.split(",");
+      assert.equal(cells[names.indexOf("GYRO_Y_CAL")], at("Gyro_Y", Format.CALIBRATED));
+      assert.equal(cells[names.indexOf("MAG_Z_RAW")], at("Mag_Z", Format.RAW));
+      assert.equal(cells[names.indexOf("BATTERY_CAL")], at("Battery", Format.CALIBRATED));
+      assert.equal(cells[names.indexOf("TIMESTAMP")], at("Timestamp", Format.RAW));
+      assert.equal(cells[names.indexOf("TIMESTAMP_CAL")], at("Timestamp", Format.CALIBRATED));
+      assert.equal(cells[names.indexOf("Timestamp_Unix_CAL")], "2");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+test("capture-web layout: the platform's ADC names, the GSR trio, pressure and the ExG names", () => {
+  const both = (n: string, units: string, raw = "no_units") => [channel(n, Format.CALIBRATED, units), channel(n, Format.RAW, raw)];
+  const channels = [
+    channel("Timestamp", Format.CALIBRATED, "ms"),
+    channel("Timestamp", Format.RAW, "Ticks"),
+    ...both("Gyro_X", "deg/s"),
+    ...both("Ext_Exp_A0", "mV"),
+    ...both("Int_Exp_A3", "mV"),
+    ...both("Int_Exp_A1", "mV"),
+    ...both("ECG_EMG_Status1", "no_units"),
+    ...both("ECG_LL-RA_24BIT", "mV"),
+    ...both("ECG_LA-RA_24BIT", "mV"),
+    ...both("Pressure_BMP390", "kPa"),
+    ...both("Temperature_BMP390", "Degrees Celsius"),
+    ...both("GSR_Range", "no_units"),
+    ...both("GSR_Skin_Resistance", "kOhms"),
+    ...both("GSR_Skin_Conductance", "uS", "uS"),
+    channel("ECGtoHR_FW", Format.CALIBRATED, "BPM"),
+    ...both("Something_New", "x"),
+  ];
+  const layout = recordingLayoutCaptureWeb(channels, "Shimmer3R", false);
+  assert.equal(
+    recordingHeader(layout).split("\r\n")[0],
+    "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,GYRO_X_RAW,EXT_ADC_0_RAW,INT_ADC_3_RAW,PPG_RAW,TEMPERATURE_RAW,PRESSURE_RAW,Exg1_Status_RAW,Exg1_CH1_24Bit_RAW,Exg1_CH2_24Bit_RAW,Something_New_RAW," +
+      "EXT_ADC_0_CAL,INT_ADC_3_CAL,PPG_CAL,Exg1_Status_CAL,Exg1_CH1_24Bit_CAL,Exg1_CH2_24Bit_CAL,GSR_CAL,GSR_RESISTANCE_CAL,GSR_RANGE_CAL,PRESSURE_CAL,TEMPERATURE_CAL,GYRO_X_CAL,Something_New_CAL",
+  );
+  assert.deepEqual(layout.unmapped, ["Something_New"]);
+  // On a Shimmer3 the same library name is another line: Int_Exp_A1 is ADC 0x10, and the first ADC is A7's.
+  const three = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks"), ...both("Ext_Exp_A7", "mV"), ...both("Int_Exp_A1", "mV")];
+  assert.equal(
+    recordingHeader(recordingLayoutCaptureWeb(three, "Shimmer3", false)).split("\r\n")[0],
+    "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,EXT_EXP_ADC_A7_RAW,INT_EXP_ADC_A1_RAW,EXT_EXP_ADC_A7_CAL,INT_EXP_ADC_A1_CAL",
+  );
+});
+
+test("the CSV layout setting: capture-web unless it says library", () => {
+  assert.equal(parseCsvLayout(null), "capture-web");
+  assert.equal(parseCsvLayout("nonsense"), "capture-web");
+  assert.equal(parseCsvLayout("library"), "library");
+  assert.equal(parseCsvLayout("capture-web"), "capture-web");
+});
+
+test("Timestamp_Unix_CAL: a Shimmer3R's rows are the real recording's, from a clock read taken before the stream", () => {
+  // The first rows of the real recording: calibrated ms, Timestamp_Unix_CAL, host time.
+  const rows = [
+    { cal: 160221.58813476562, unix: 1795684512221.5881, host: 1795684512257 },
+    { cal: 160229.40063476562, unix: 1795684512229.4006, host: 1795684512258 },
+    { cal: 160237.21313476562, unix: 1795684512237.2131, host: 1795684512265 },
+  ];
+  // The sensor read 50 ms ahead of this host, twelve seconds before the first sample.
+  const clock = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, true);
+  for (const r of rows) assert.equal(clock.stamp(r.cal, r.host), r.unix);
+  // The place is the one the counter's low bits give: a whole number of 512 s counter periods from the device time.
+  assert.equal((rows[0]!.unix - rows[0]!.cal) % (2 ** 24 / 32.768), 0);
+  // A read 100 s stale still picks the right counter period.
+  const stale = new UnixClock({ deviceMs: 1795684500050 - 100000, hostMs: 1795684500000 - 100000 }, true);
+  assert.equal(stale.stamp(rows[0]!.cal, rows[0]!.host), rows[0]!.unix);
+  // The counter wraps every 512 s: the unwrapped time goes on, and so does the clock's.
+  const wrap = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, true);
+  wrap.stamp(rows[0]!.cal, rows[0]!.host);
+  assert.equal(wrap.stamp(rows[0]!.cal + 600000, rows[0]!.host + 600000), rows[0]!.unix + 600000);
+});
+
+test("Timestamp_Unix_CAL: a Shimmer3's is the clock read taken forward, and a stamp it cannot place repeats the last", () => {
+  const clock = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, false);
+  // (The clock's ticks are whole, so the place is the read's to within half a tick, 15 microseconds.)
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.016, `${a} is not ${b}`);
+  const first = clock.stamp(160221.58813476562, 1795684512257);
+  near(first, 1795684500050 + 12257);
+  near(clock.stamp(160221.58813476562 + 7.8125, 1795684512264), first + 7.8125);
+  assert.equal(clock.stamp(NaN, 1795684512270), first + 7.8125);
+});

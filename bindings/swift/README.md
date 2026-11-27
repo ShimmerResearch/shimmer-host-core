@@ -191,6 +191,15 @@ folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the
 `LogAndStreamError.refused` with its reason; a number out of its field's range throws
 `LogAndStreamError.invalidArgument`.
 
+C ABI 26's reconnect policy, the core's (`bindings/HOST.md`): `Reconnector(nowMs:policy:)` plans
+what to do after a lost link, on the host's monotonic clock and with no I/O or timers of its own: the
+host calls `tick(_:)` at `nextDeadline` and reports each try with `attemptSucceeded(_:_:)` and
+`attemptFailed(_:_:)`, and does the `Step`s each call returns (`.start`, `.abandon`, `.failed`,
+`.closeLateLink`, `.finished`); `cancel()` stops it. `ReconnectPolicy` has the library's defaults
+(tries at 1 s, then 2, 4, 8 and every 15 s, each allowed 30 s). `planStreamResume(_:streaming:sdLogging:)`
+says what to send once back, from what ran at the drop (`ActivityAtDrop`) and the status read
+after the handshake: the firmware stops the stream on a lost link and leaves an SD log running.
+
 C ABI 25's recorded sensor, the core's (`bindings/HOST.md`): a Shimmer3 or Shimmer3R, a dock, a base
 or a Verisense that answers from the conformance traces, for trying a host with no hardware.
 `RecordedSensor(traces:name:minReplyMs:)` is one device (`answers`, a `RecordedProtocol`), which

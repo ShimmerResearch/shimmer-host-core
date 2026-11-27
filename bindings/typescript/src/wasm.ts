@@ -485,6 +485,35 @@ export interface Exports {
   shimmer_logandstream_verisense_connect_retry_failed(r: Handle, cause: number): number;
   shimmer_logandstream_verisense_connect_retry_again(r: Handle): number;
   shimmer_logandstream_verisense_connect_retry_reason(r: Handle): Ptr;
+  shimmer_logandstream_reconnect_new(
+    now: Time,
+    initialDelay: Time,
+    retryDelay: Time,
+    backoffFactor: number,
+    maxDelay: Time,
+    attemptTimeout: Time,
+    settle: Time,
+    maxAttempts: number,
+    maxDuration: Time,
+  ): Handle;
+  shimmer_logandstream_reconnect_free(r: Handle): void;
+  shimmer_logandstream_reconnect_tick(r: Handle, mono: Time): number;
+  shimmer_logandstream_reconnect_attempt_succeeded(r: Handle, attempt: number, mono: Time): number;
+  shimmer_logandstream_reconnect_attempt_failed(r: Handle, attempt: number, mono: Time): number;
+  shimmer_logandstream_reconnect_cancel(r: Handle): number;
+  shimmer_logandstream_reconnect_next_deadline(r: Handle): bigint;
+  shimmer_logandstream_reconnect_attempts(r: Handle): number;
+  shimmer_logandstream_reconnect_outcome(r: Handle): number;
+  shimmer_logandstream_reconnect_next_step(r: Handle): number;
+  shimmer_logandstream_reconnect_step_attempt(r: Handle): number;
+  shimmer_logandstream_reconnect_step_code(r: Handle): number;
+  shimmer_logandstream_reconnect_step_delay_ms(r: Handle): bigint;
+  shimmer_logandstream_reconnect_plan_resume(
+    wasStreaming: number,
+    wasSdLogging: number,
+    nowStreaming: number,
+    nowSdLogging: number,
+  ): number;
   shimmer_logandstream_verisense_dfu_new(
     transport: number,
     writeSize: number,
@@ -2376,6 +2405,82 @@ export class WasmCore implements Core {
 
   verisenseConnectRetryReason(r: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_verisense_connect_retry_reason(r));
+  }
+
+  reconnectNew(
+    nowMs: number,
+    initialDelayMs: number,
+    retryDelayMs: number,
+    backoffFactor: number,
+    maxDelayMs: number,
+    attemptTimeoutMs: number,
+    settleMs: number,
+    maxAttempts: number,
+    maxDurationMs: number,
+  ): Handle {
+    return this.x.shimmer_logandstream_reconnect_new(
+      BigInt(nowMs),
+      BigInt(initialDelayMs),
+      BigInt(retryDelayMs),
+      backoffFactor,
+      BigInt(maxDelayMs),
+      BigInt(attemptTimeoutMs),
+      BigInt(settleMs),
+      maxAttempts,
+      BigInt(maxDurationMs),
+    );
+  }
+
+  reconnectFree(r: Handle): void {
+    this.x.shimmer_logandstream_reconnect_free(r);
+  }
+
+  reconnectTick(r: Handle, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_reconnect_tick(r, BigInt(monotonicMs));
+  }
+
+  reconnectAttemptSucceeded(r: Handle, attempt: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_reconnect_attempt_succeeded(r, attempt, BigInt(monotonicMs));
+  }
+
+  reconnectAttemptFailed(r: Handle, attempt: number, monotonicMs: number): number {
+    return this.x.shimmer_logandstream_reconnect_attempt_failed(r, attempt, BigInt(monotonicMs));
+  }
+
+  reconnectCancel(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_cancel(r);
+  }
+
+  reconnectNextDeadline(r: Handle): number {
+    return Number(this.x.shimmer_logandstream_reconnect_next_deadline(r));
+  }
+
+  reconnectAttempts(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_attempts(r);
+  }
+
+  reconnectOutcome(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_outcome(r);
+  }
+
+  reconnectNextStep(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_next_step(r);
+  }
+
+  reconnectStepAttempt(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_step_attempt(r);
+  }
+
+  reconnectStepCode(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnect_step_code(r);
+  }
+
+  reconnectStepDelayMs(r: Handle): number {
+    return Number(this.x.shimmer_logandstream_reconnect_step_delay_ms(r));
+  }
+
+  reconnectPlanResume(wasStreaming: number, wasSdLogging: number, nowStreaming: number, nowSdLogging: number): number {
+    return this.x.shimmer_logandstream_reconnect_plan_resume(wasStreaming, wasSdLogging, nowStreaming, nowSdLogging);
   }
 
   verisenseDfuNew(

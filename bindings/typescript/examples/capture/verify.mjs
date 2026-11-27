@@ -3,15 +3,17 @@
 //
 //   node examples/capture/serve.mjs &
 //   chrome --headless=new --remote-debugging-port=9333 --user-data-dir=<a new folder> about:blank &
-//   node examples/capture/verify.mjs [9333] [http://localhost:8129/?mock=1&sdFolder=private]
+//   node examples/capture/verify.mjs [9333] [http://localhost:8129/?mock=1&sdFolder=private&factory=1&stopLimitMs=3000&reconnectMs=50]
 //
 // Node's own fetch and WebSocket, nothing installed. It prints a line per check and exits 1 if
 // one fails; it writes nothing to disk. The hardware run is common/dev/hil.mjs's.
 
 const port = Number(process.argv[2] ?? 9333);
+// factory=1: the SR number card is shown. stopLimitMs: how long a stop's wait for the sensor to say it
+// has stopped sensing may last, for the recorded sensor.
 // sdFolder=private: the SD card's downloads go to the browser's own storage, as no folder picker can
 // be answered here.
-const pageUrl = process.argv[3] ?? "http://localhost:8129/?mock=1&sdFolder=private";
+const pageUrl = process.argv[3] ?? "http://localhost:8129/?mock=1&sdFolder=private&factory=1&stopLimitMs=3000&reconnectMs=50";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
@@ -81,7 +83,7 @@ function click(id) {
       `if (b.disabled) throw new Error("${id} is disabled"); b.click(); })()`,
   );
 }
-const clickById = (id) => evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); if (b.disabled) throw new Error("${id} is disabled"); b.click(); })()`);
+const clickById = (id) => evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); if (b.disabled) throw new Error("${id} is disabled: " + JSON.stringify({busy: capture.busy, state: capture.state, held: capture.held, title: b.title, ev: capture.markers.eventChannel, r: (() => { try { capture.setStatusForTest({}); return "ok:" + b.disabled } catch (e) { return String(e.stack) } })()})); b.click(); })()`);
 const text = (id) => evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
 const idle = (state) => `capture.state === "${state}" && !capture.busy`;
 function check(ok, detail) {
@@ -111,6 +113,13 @@ const checks = [
       const asked = await evaluate(`capture.markers`);
       check(asked.eventChannel === true && asked.audio === true, `the probes: ${JSON.stringify(asked)}`);
       check((await text("idEvents")) === "yes" && (await text("idAudio")) === "yes", `the Sensor card: ${await text("idEvents")}, ${await text("idAudio")}`);
+      // The module's version is read with the rest of the identity, with no button pressed.
+      check(/CYW20820/.test(await text("idBt")) && /Bluetooth module: .*CYW20820/.test(await text("log")), `the module, read on connect: ${await text("idBt")}`);
+      // The connection strip mirrors the link pill, the name and the battery.
+      await waitFor(`capture.held.strip.link === "ready" && capture.held.strip.battery !== ""`, 5000, "the strip");
+      const strip = await evaluate(`capture.held.strip`);
+      check(strip.link === (await text("statePill")) && strip.name === (await text("idName")) && strip.battery === (await text("idBatt")), `the strip: ${JSON.stringify(strip)}`);
+      check((await evaluate(`document.getElementById("stripLink").className`)) === (await evaluate(`document.getElementById("statePill").className`)), "the strip's pill has the link pill's colour");
     },
   ],
   [
@@ -129,6 +138,42 @@ const checks = [
     },
   ],
   [
+    "the raw byte log: off at first (the handshake left no bytes), then every chunk as TX and RX hex, picked out by the TX / RX filter; streaming frames counted until asked for",
+    async () => {
+      // One line to a row: the log's text alone runs its lines together.
+      const logText = () => evaluate(`[...document.querySelectorAll("#log .log-line")].map((l) => l.textContent).join("\\n")`);
+      check(!/ (TX|RX) [0-9a-f]{2}( |$)/m.test(await logText()), "bytes in the log with the tap off");
+      await click("chkRawBytes");
+      check(await evaluate(`!document.getElementById("chkRawData").disabled`), "include data packets stays off until the log is on");
+      await click("btnBattery");
+      await waitFor(`/(^| )TX [0-9a-f]{2}/m.test(document.getElementById("log").textContent) && /(^| )RX [0-9a-f]{2}/m.test(document.getElementById("log").textContent)`, 10000, "TX and RX lines");
+      await waitFor(idle("READY"), 5000, "READY");
+      const t = await logText();
+      check(/(^| )TX [0-9a-f]{2}( [0-9a-f]{2})*$/m.test(t) && /(^| )RX [0-9a-f]{2}( [0-9a-f]{2})*$/m.test(t), `a write and a read, as hex: ${t.slice(-300)}`);
+      // The log's TX / RX filter shows these lines alone.
+      await evaluate(`(() => { const s = document.getElementById("logSeverity"); s.value = "txrx"; s.dispatchEvent(new Event("change")); })()`);
+      await waitFor(`document.querySelectorAll("#log .log-line").length >= 2`, 5000, "the filtered lines");
+      const shown = await evaluate(`[...document.querySelectorAll("#log .log-line")].map((l) => l.textContent)`);
+      check(shown.every((l) => /(^|[^A-Za-z])(TX|RX)([^A-Za-z]|$)/.test(l)), `only TX and RX lines: ${shown.slice(0, 3).join(" | ")}`);
+      await evaluate(`(() => { const s = document.getElementById("logSeverity"); s.value = "all"; s.dispatchEvent(new Event("change")); })()`);
+      // A stream's frames are counted, not printed, until asked for.
+      await click("btnStreamStart");
+      await waitFor(idle("STREAMING"), 10000, "STREAMING");
+      await waitFor(`/RX - [0-9]+ data packets? not shown/.test(document.getElementById("log").textContent)`, 10000, "the count of data packets not shown");
+      await click("chkRawData");
+      await waitFor(`/(^| )RX 00 [0-9a-f]{2}/m.test(document.getElementById("log").textContent)`, 10000, "a data packet as hex");
+      await click("btnStreamStop");
+      await waitFor(idle("READY"), 10000, "READY");
+      await click("chkRawData");
+      await click("chkRawBytes");
+      check(await evaluate(`document.getElementById("chkRawData").disabled`), "include data packets held with the log off");
+      const before = (await logText()).length;
+      await click("btnStatus");
+      await waitFor(idle("READY"), 5000, "READY");
+      check(!/ TX [0-9a-f]{2}/.test((await logText()).slice(before)), "bytes logged after it was turned off");
+    },
+  ],
+  [
     "streams, plots and counts",
     async () => {
       await click("btnStreamStart");
@@ -140,6 +185,9 @@ const checks = [
       check(shown > 0, `the statistics show ${shown} samples`);
       const received = await evaluate(`capture.received`);
       check(received > 99, `${received} % of the samples due were received`);
+      // The stream's start said what the axis is anchored to; the sensor's clock was read just before it, so it gives its offset.
+      const clockLine = await evaluate(`document.getElementById("log").textContent.includes("stream clock: this host's clock, set from the first packet received") && /the sensor's real-time clock was \\d+ ms (ahead of|behind) this host's when read \\d+ s ago/.test(document.getElementById("log").textContent)`);
+      check(clockLine === true, "the stream clock line");
     },
   ],
   [
@@ -169,21 +217,43 @@ const checks = [
       check(csv.endsWith("\r\n") && !/[^\r]\n/.test(csv), "lines end CRLF");
       const lines = csv.trimEnd().split("\r\n").map((l) => l.split(","));
       const [names, units] = lines;
-      check(names[0] === "HostTime_ms" && names[1] === "TIMESTAMP", `the leading columns: ${names.slice(0, 2)}`);
-      check(names.includes("Accel_LN_X_CAL") && names.includes("Accel_LN_X_RAW") && names.includes("Timestamp_CAL"), `names: ${names.slice(0, 8).join(",")}…`);
-      check(!names.includes("Timestamp_RAW"), "the raw timestamp only as TIMESTAMP");
-      check(units[0] === "ms" && units[1] === "ticks" && units.length === names.length, `units: ${units.slice(0, 6).join(",")}…`);
+      // The default layout is shimmer-capture-web's: its names, the raw channels, then the calibrated, and the sensor's clock.
+      check(names.slice(0, 4).join() === "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL", `the leading columns: ${names.slice(0, 4)}`);
+      check(names.includes("LN_ACCEL_X_CAL") && names.includes("GYRO_Z_RAW") && names.indexOf("GYRO_Z_RAW") < names.indexOf("LN_ACCEL_X_CAL"), `names: ${names.slice(0, 8).join(",")}…`);
+      check(!names.some((n) => /Clock 3|Batt_Percentage|Packet_Reception|System_Timestamp|Event_Marker|^Timestamp_(RAW|CAL)$/.test(n)), "the library's own columns are left out");
+      check(units.slice(0, 4).join() === "ms,ticks,ms,ms", `units: ${units.slice(0, 4)}`);
+      {
+        const col = (n) => lines.slice(2).map((r) => Number(r[names.indexOf(n)]));
+        const unix = col("Timestamp_Unix_CAL");
+        const cal = col("TIMESTAMP_CAL");
+        check(unix.every((u, i) => i === 0 || Math.abs(u - unix[0] - (cal[i] - cal[0])) < 0.01), "Timestamp_Unix_CAL moves with the device's time");
+      }
+      check(units.length === names.length, "a unit for every name");
       const rows = lines.slice(2);
       check(rows.length > 30, `${rows.length} rows`);
       check(rows.every((r) => r.length === names.length && r.every((v) => v !== "" && !Number.isNaN(Number(v)))), "a row that is not one number per column");
       check(Math.abs(Number(rows[0][0]) - Date.now()) < 60000, "HostTime_ms is this computer's time");
-      // Without the File System Access API: held, then saved when it stops.
+      // Without the File System Access API: held, then saved when it stops. In the library's layout, chosen on the card and remembered.
       await evaluate(`delete globalThis.showSaveFilePicker`);
+      check((await evaluate(`document.getElementById("selCsvLayout").value`)) === "capture-web", "the layout defaults to shimmer-capture-web's");
+      await evaluate(`(() => { const s = document.getElementById("selCsvLayout"); s.value = "library"; s.dispatchEvent(new Event("change")); })()`);
+      check((await evaluate(`localStorage.getItem("shimmerCaptureCsvLayout")`)) === "library", "the layout choice is remembered");
       await click("btnRecStart");
       await waitFor(`capture.recording > 5`, 5000, "5 recorded samples");
       await click("btnRecStop");
       const held = await waitFor(`savedBlobs[0]?.text()`, 5000, "the saved file");
-      check(held.startsWith("HostTime_ms,TIMESTAMP,") && held.split("\r\n").length > 7, "the file held, then saved");
+      check(held.startsWith("HostTime_ms,TIMESTAMP,Clock 3_LSB_CAL,Clock 3_LSB_RAW,Timestamp_CAL,Accel_LN_X_CAL,Accel_LN_X_RAW,") && held.split("\r\n").length > 7, "the file held, then saved, in the library's layout");
+      await evaluate(`(() => { const s = document.getElementById("selCsvLayout"); s.value = "capture-web"; s.dispatchEvent(new Event("change")); })()`);
+      // A file that stops taking writes mid-recording: a toast says rows were lost, and the recording ends.
+      await evaluate(`(() => {
+        globalThis.showSaveFilePicker = async (o) => ({ createWritable: async () => ({ write: async () => { throw new Error("disk full"); }, close: async () => {} }) });
+      })()`);
+      await click("btnRecStart");
+      await waitFor(`[...document.querySelectorAll(".toast")].some((t) => /INCOMPLETE/.test(t.textContent))`, 5000, "the toast for the failed write");
+      const toast = await evaluate(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).find((t) => /INCOMPLETE/.test(t))`);
+      check(/^Recording stopped: Shimmer3R_2F31_.*\.csv is INCOMPLETE \(a write failed: disk full\)/.test(toast), `the toast: ${toast}`);
+      await waitFor(`capture.recording === null`, 5000, "the recording ended");
+      await evaluate(`delete globalThis.showSaveFilePicker`);
     },
   ],
   [
@@ -212,20 +282,24 @@ const checks = [
       await set("audio_mode", 1);
       check((await evaluate(`capture.configuration.changed`)) === 2, `the edit: ${await text("cfgChanges")}`);
       // A fingerprint keeps no raw audio: Write does not ask. The firmware's checks change nothing.
-      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), false); })()`);
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), !/keeps raw audio, which records speech/.test(q)); })()`);
       await click("btnCfgWrite");
       await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the write's result");
       await waitFor(idle("READY"), 5000, "READY");
       check((await text("cfgResult")) === "written", `the write: ${await text("cfgResult")}`);
       check((await evaluate(`capture.firmwareChecks`)) === 0, `the firmware's checks: ${await text("cfgChecks")}`);
-      check((await evaluate(`questions.length`)) === 0, "asked about a mode that keeps no raw audio");
+      // Write puts the whole change to the person first: what changes, in how many steps.
+      const apply = await evaluate(`questions`);
+      check(apply.length === 1 && /^Write these changes to the sensor\?/.test(apply[0]), `the apply question: ${JSON.stringify(apply)}`);
+      check(/-> /.test(apply[0]) && /2 configuration byte\(s\) change, in 2 step\(s\): the firmware's checks, the configuration/.test(apply[0]), `the change list: ${apply[0]}`);
+      check(!apply.some((q) => /keeps raw audio, which records speech/.test(q)), "asked about a mode that keeps no raw audio");
       const kept = await evaluate(`["button_mode", "ttl_input", "audio_mode"].map((k) => document.querySelector('#cfgSettings [data-setting="' + k + '"]').value).join()`);
       check(kept === "5,1,1" && (await evaluate(`capture.configuration.changed`)) === 0, `read back: ${kept}`);
       // Raw audio records speech: Write asks first, and a no writes nothing.
       await set("audio_mode", 2);
       await click("btnCfgWrite");
       await waitFor(`document.getElementById("cfgResult").textContent === "not written" && !capture.busy`, 5000, "the write declined");
-      const questions = await evaluate(`questions`);
+      const questions = (await evaluate(`questions`)).filter((q) => /keeps raw audio, which records speech/.test(q));
       check(questions.length === 1 && /raw audio, which records speech/.test(questions[0]), `the question: ${JSON.stringify(questions)}`);
       check((await evaluate(`capture.configuration.changed`)) === 1, "the edit kept, and nothing written");
       await click("btnCfgRevert");
@@ -321,6 +395,128 @@ const checks = [
     },
   ],
   [
+    "holds the clock while the sensor logs or a stop finishes; says why a log would not start",
+    async () => {
+      const set = (o) => evaluate(`capture.setStatusForTest(${JSON.stringify(o)})`);
+      const held = () => evaluate(`capture.held`);
+      const clockButton = () => evaluate(`({ disabled: document.getElementById("btnClockSet").disabled, hint: document.getElementById("clockHeld").hidden ? "" : document.getElementById("clockHeld").textContent })`);
+      let h = await held();
+      check(h.clock === null && /docked/.test(h.sdLog ?? "") && h.stale === 0 && !h.stopping, `idle (the recording is of a docked unit, and says so): ${JSON.stringify(h)}`);
+      check(!(await clockButton()).disabled, "Set from this computer is on when the sensor senses nothing");
+      // The sensor says it logs: the clock waits (the streaming gate alone did not hold this).
+      await set({ sdLogging: true, sensing: true });
+      h = await held();
+      check(/^Stop SD logging first, or set the clock before you start\./.test(h.clock ?? ""), `logging: ${h.clock}`);
+      const b = await clockButton();
+      check(b.disabled && /^Stop SD logging first/.test(b.hint), `the button and its hint: ${JSON.stringify(b)}`);
+      check(/^Stop SD logging first/.test(await evaluate(`document.getElementById("btnClockSet").title`)), "the reason in the button's tooltip");
+      await set({ sdLogging: false, sensing: false });
+      check((await held()).clock === null && !(await clockButton()).disabled, "released with the log");
+      // Why a log would not start, each from the sensor's own status.
+      for (const [over, re] of [
+        [{ docked: true }, /docked/],
+        [{ usbPluggedIn: true }, /USB power/],
+        [{ sdPresent: false }, /no SD card/],
+        [{ sdError: true }, /SD file error/],
+      ]) {
+        await set(over);
+        h = await held();
+        check(re.test(h.sdLog ?? ""), `${JSON.stringify(over)}: ${h.sdLog}`);
+        check(await evaluate(`!document.getElementById("sdLogBlocked").hidden && ${re}.test(document.getElementById("sdLogBlocked").textContent)`), "the reason shown by the log buttons");
+        await set({ docked: false, usbPluggedIn: false, sdPresent: true, sdError: false });
+      }
+      check((await held()).sdLog === null, "no reason once the status is clear");
+      // SD transfer: the recorded Shimmer3R takes it; another unit's identity is refused up front,
+      // in the log's words from shimmer-capture-web, with the card's buttons held and the reason shown.
+      check((await held()).sdTransfer === null && (await evaluate(`document.getElementById("sdTransferBlocked").hidden`)), "the recorded Shimmer3R transfers SD files");
+      const sdUi = () => evaluate(`({ open: document.getElementById("btnSdOpen").disabled, hint: document.getElementById("sdTransferBlocked").hidden ? "" : document.getElementById("sdTransferBlocked").textContent, title: document.getElementById("btnSdOpen").title })`);
+      for (const [identity, re] of [
+        [{ hardwareVersion: 3, firmwareMajor: 1, firmwareMinor: 1, firmwareInternal: 3 }, /^Wireless transfer of SD-logged files is only supported on Shimmer3R\. Dock this Shimmer3 and import the card with Consensys instead\.$/],
+        [{ hardwareVersion: 10, firmwareMajor: 1, firmwareMinor: 1, firmwareInternal: 10 }, /v1\.01\.010 cannot transfer SD files intact.*corrupt every block they send/],
+        [{ hardwareVersion: 10, firmwareMajor: 1, firmwareMinor: 1, firmwareInternal: 8 }, /v1\.01\.008 does not serve SD file transfer/],
+      ]) {
+        await evaluate(`capture.setSdIdentityForTest(${JSON.stringify(identity)})`);
+        const u = await sdUi();
+        check(u.open && re.test(u.hint) && u.title === u.hint, `${identity.hardwareVersion}/${identity.firmwareInternal}: ${JSON.stringify(u)}`);
+      }
+      await evaluate(`capture.setSdIdentityForTest(null)`);
+      check(!(await sdUi()).open && (await held()).sdTransfer === null, "the card's buttons back with the sensor's own identity");
+      // A stop this page sent holds the clock until the sensor says it has stopped, with no warning on the way.
+      await evaluate(`capture.stopForTest()`);
+      h = await held();
+      check(h.stopping && /^The sensor is still finishing the stop\./.test(h.clock ?? ""), `a stop finishing: ${JSON.stringify(h)}`);
+      await waitFor(`!capture.held.stopping`, 10000, "the wait for the stop to end");
+      check((await held()).clock === null, "the clock released when the sensor says it stopped");
+      check(!/still reports it is sensing/.test(await text("log")), "no false 'still sensing' warning");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "streams and logs together, then stops both; the clock held meanwhile",
+    async () => {
+      await click("btnStreamLogStart");
+      await waitFor(`capture.state === "STREAMING" && !capture.busy`, 15000, "streaming");
+      check(/Stop the stream first/.test((await evaluate(`capture.held`)).clock ?? ""), "the clock held while it streams");
+      check(/streaming at .* and logging to the SD card/.test(await text("log")), "the log says it streams and logs");
+      check(/calibration: .*gyroscope .*\((the device's own|the part's defaults|the device's own for some parts)/.test(await text("log")), "the log says which calibration the stream's numbers use");
+      await click("btnStreamLogStop");
+      await waitFor(idle("READY"), 15000, "READY");
+      check(/stopped the stream and the log after \d+ samples/.test(await text("log")), "stopped both, in the log");
+      await waitFor(`!capture.held.stopping`, 10000, "the wait for the stop to end");
+    },
+  ],
+  [
+    "the battery: volts and percent, Refresh all, and an interval of its own; the link's checksum",
+    async () => {
+      await evaluate(`document.getElementById("idBatt").textContent = ""; document.getElementById("clockDevice").textContent = "–"`);
+      await click("btnRefreshDevice");
+      await waitFor(`/ V, \\d+ %/.test(document.getElementById("idBatt").textContent) && document.getElementById("clockDevice").textContent !== "–" && !capture.busy`, 10000, "the battery, the status and the clock");
+      await waitFor(idle("READY"), 5000, "READY");
+      // The interval: a one-second option (the page offers seconds in tens), the title says when it was read.
+      await evaluate(`(() => { const s = document.getElementById("selBatteryEvery"); s.append(new Option("1 s", "1")); s.value = "1"; s.dispatchEvent(new Event("change")); document.getElementById("idBatt").title = ""; })()`);
+      await waitFor(`/^Read at /.test(document.getElementById("idBatt").title)`, 6000, "a battery read of the page's own");
+      await evaluate(`(() => { const s = document.getElementById("selBatteryEvery"); s.value = "0"; s.dispatchEvent(new Event("change")); })()`);
+      await waitFor(idle("READY"), 5000, "READY");
+      // The checksum: set to 2 bytes, shown, then back.
+      check(/^1 byte, 0 failed$/.test(await text("crcPill")), `the checksum: ${await text("crcPill")}`);
+      await evaluate(`(() => { const s = document.getElementById("selCrc"); s.value = "2"; })()`);
+      await click("btnCrc");
+      await waitFor(`/^2 bytes/.test(document.getElementById("crcPill").textContent) && !capture.busy`, 10000, "2 bytes of checksum");
+      await evaluate(`document.getElementById("selCrc").value = "1"`);
+      await click("btnCrc");
+      await waitFor(`/^1 byte/.test(document.getElementById("crcPill").textContent) && !capture.busy`, 10000, "1 byte of checksum");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "the SR number (factory page): the library's boards, the sensor's own filled in, one programmed and read back",
+    async () => {
+      check(await evaluate(`!document.getElementById("srCard").hidden`), "the card is shown with ?factory=1");
+      const boards = await evaluate(`[...document.querySelectorAll("#selSrBoard option")].map((o) => o.textContent)`);
+      check(boards.length === 5 && boards.every((t) => /\(SR\d+\)$/.test(t)) && boards.some((t) => /SR48/.test(t)), `the boards: ${boards.join(" | ")}`);
+      check((await text("srCurrent")) === "SR48-8-1", `on the sensor: ${await text("srCurrent")}`);
+      check((await evaluate(`document.getElementById("inSrId").value + "-" + document.getElementById("inSrRev").value + "-" + document.getElementById("inSrSpecial").value`)) === "48-8-1", "the form filled with the sensor's own");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), true); })()`);
+      await evaluate(`(() => { const s = document.getElementById("selSrBoard"); s.value = "47"; s.dispatchEvent(new Event("change")); document.getElementById("inSrRev").value = "8"; document.getElementById("inSrSpecial").value = "0"; })()`);
+      check((await evaluate(`document.getElementById("inSrId").value`)) === "47", "choosing a board fills its number");
+      await click("btnSrWrite");
+      await waitFor(`/read back/.test(document.getElementById("srResult").textContent) && !capture.busy`, 10000, "the programmed result");
+      check((await evaluate(`questions`)).length === 1 && /Program SR47-8-0 on this sensor, which has SR48-8-1\?/.test((await evaluate(`questions`))[0]), "the confirmation names the old and the new number");
+      check((await text("srCurrent")) === "SR47-8-0", `on the sensor now: ${await text("srCurrent")}`);
+      // A sensing sensor refuses it, and says so.
+      await evaluate(`capture.setStatusForTest({ sdLogging: true })`);
+      check(/refuses the write while it is/.test((await evaluate(`capture.held`)).sr ?? "") && (await evaluate(`document.getElementById("btnSrWrite").disabled`)), "held while the sensor logs");
+      await evaluate(`capture.setStatusForTest({ sdLogging: false })`);
+      // The recorded sensor keeps what is programmed, and its calibrations follow its board: put the
+      // recording's own number back for the checks after this one.
+      await evaluate(`document.getElementById("btnSrFromSensor").click()`);
+      await evaluate(`(() => { const s = document.getElementById("selSrBoard"); s.value = "48"; s.dispatchEvent(new Event("change")); document.getElementById("inSrRev").value = "8"; document.getElementById("inSrSpecial").value = "1"; })()`);
+      await click("btnSrWrite");
+      await waitFor(`document.getElementById("srCurrent").textContent === "SR48-8-1" && !capture.busy`, 10000, "the number put back");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
     "writes a sampling rate",
     async () => {
       await evaluate(`document.getElementById("selRate").value = "102.4"`);
@@ -337,11 +533,23 @@ const checks = [
       const settings = await evaluate(`document.querySelectorAll("#cfgSettings [data-setting]").length`);
       check(sensors >= 10 && settings >= 20, `${sensors} sensors, ${settings} settings`);
       check(/Gyroscope/.test(await text("cfgSensors")), "the sensors under their names");
+      // The sensors in groups, each saying how many are on, none outside a group; no banner while the rules have nothing to say.
+      const groups = await evaluate(`[...document.querySelectorAll("#cfgSensors [data-group]")].map((g) => g.dataset.group + ":" + g.querySelectorAll("input").length + ":" + g.querySelector(".cfg-group-title .muted").textContent)`);
+      check(groups.length >= 4 && groups[0].startsWith("inertial:") && /^inertial:[0-9]+:[0-9]+ of [0-9]+ on$/.test(groups[0]), `the groups: ${groups.join(" | ")}`);
+      check((await evaluate(`document.querySelectorAll("#cfgSensors input").length === document.querySelectorAll("#cfgSensors [data-group] input").length`)) === true, "every sensor in a group");
+      check(await evaluate(`document.getElementById("cfgProblems").hidden`), "no problem banner for the recording's own configuration");
+      const envBefore = groups.find((g) => g.startsWith("environment:"));
+      // Each enabled sensor's own rate against the stream's (the recording has the gyroscope, magnetometer on).
+      const rates = await evaluate(`[...document.querySelectorAll("#cfgRates [data-rate]")].map((r) => r.textContent)`);
+      check(rates.length >= 2 && rates.every((t) => / Hz, (keeps up with|slower than) the [0-9.]+ Hz stream$/.test(t)) && rates.some((t) => t.startsWith("Gyroscope: ")), `the rates: ${rates.join(" | ")}`);
+      const gyroRangeBefore = await evaluate(`document.querySelector('#cfgSettings [data-setting="gyro_range"]').value`);
       await evaluate(`document.querySelector('#cfgSensors [data-sensor="pressure"]').click()`);
       await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = "2"; s.dispatchEvent(new Event("change")); })()`);
       const edited = await evaluate(`capture.configuration`);
       check(edited.sensors.includes("pressure") && edited.changed > 0, `the edit: ${JSON.stringify(edited)}`);
       check(/bytes changed/.test(await text("cfgChanges")), `the changes shown: ${await text("cfgChanges")}`);
+      const envAfter = (await evaluate(`[...document.querySelectorAll("#cfgSensors [data-group]")].map((g) => g.dataset.group + ":" + g.querySelectorAll("input").length + ":" + g.querySelector(".cfg-group-title .muted").textContent)`)).find((g) => g.startsWith("environment:"));
+      check(envAfter !== envBefore, `turning pressure on changed its group's count: ${envBefore} -> ${envAfter}`);
       await click("btnCfgWrite");
       await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the write's result");
       await waitFor(idle("READY"), 5000, "READY");
@@ -354,6 +562,82 @@ const checks = [
       check((await evaluate(`capture.configuration.changed`)) > 0, "a change before Revert");
       await click("btnCfgRevert");
       check((await evaluate(`capture.configuration.changed`)) === 0, "Revert takes it afresh");
+      // The recorded sensor keeps what was written (it is stateful), so put the edit back for the
+      // checks after this one, which expect the recording's own gyro range and no pressure sensor.
+      await evaluate(`document.querySelector('#cfgSensors [data-sensor="pressure"]').click()`);
+      await evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = ${JSON.stringify(gyroRangeBefore)}; s.dispatchEvent(new Event("change")); })()`);
+      await click("btnCfgWrite");
+      await waitFor(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 25000, "the restoring write's result");
+      await waitFor(idle("READY"), 5000, "READY");
+    },
+  ],
+  [
+    "the ExG picker (the recording's board has no ExG, so the edit is taken as an SR47 board's, nothing written): Off, each mode, one at a time by the library's rules",
+    async () => {
+      check((await evaluate(`document.querySelectorAll('#cfgSensors [data-exg-mode]').length`)) === 0, "no picker on a board without ExG");
+      check((await evaluate(`capture.useExgBoardForTest()`)) === true, "the SR47 edit");
+      const modes = await evaluate(`[...document.querySelectorAll('#cfgSensors [data-exg-mode]')].map((r) => r.dataset.exgMode + (r.checked ? "*" : ""))`);
+      check(modes.length === 7 && modes[0] === "*", `Off, and six modes, Off chosen: ${modes.join()}`);
+      const pick = (mode) => evaluate(`(() => { const r = document.querySelector('#cfgSensors [data-exg-mode="${mode}"]'); r.checked = true; r.dispatchEvent(new Event("change")); })()`);
+      const on = () => evaluate(`capture.configuration.sensors.filter((k) => k === "ecg" || k === "emg" || k.startsWith("exg_"))`);
+      await pick("ecg");
+      check((await on()).join() === "ecg", `ECG: ${(await on()).join()}`);
+      await pick("emg");
+      check((await on()).join() === "emg", `EMG, ECG off by the rules: ${(await on()).join()}`);
+      check((await evaluate(`document.querySelector('#cfgSensors [data-exg-mode="emg"]').checked`)) === true, "the picker shows EMG");
+      await pick("");
+      check((await on()).length === 0, `Off: ${(await on()).join()}`);
+      await click("btnCfgRevert");
+      check((await evaluate(`document.querySelectorAll('#cfgSensors [data-exg-mode]').length`)) === 0, "Revert takes the recording's own board again");
+    },
+  ],
+  [
+    "the configuration image: its hex view, the changed bytes marked, Save .bin, Load .bin (a file of the wrong length refused), and the read-back verified after a write",
+    async () => {
+      const hexText = () => evaluate(`[...document.querySelectorAll("#hexview .hexview-byte")].map((b) => b.textContent).join(" ")`);
+      const gyro = (v) => evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="gyro_range"]'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event("change")); })()`);
+      const rows = await evaluate(`document.querySelectorAll("#hexview .hexview-row").length`);
+      const bytes = (await hexText()).split(" ").length;
+      check(rows === Math.ceil(bytes / 16) && bytes >= 128, `the hex view: ${rows} rows, ${bytes} bytes`);
+      check((await evaluate(`document.querySelector("#hexview .hexview-addr").textContent`)) === "0000", "the first row's address");
+      check(new RegExp("^" + bytes + " bytes, none changed").test(await text("imPill")), `the pill: ${await text("imPill")}`);
+      // The write in the last step was read back and compared.
+      const banner = await evaluate(`({ hidden: document.getElementById("imBanner").hidden, cls: document.getElementById("imBanner").className, text: document.getElementById("imBanner").textContent })`);
+      check(!banner.hidden && /ok/.test(banner.cls) && /^Verified: /.test(banner.text), `the verification banner: ${JSON.stringify(banner)}`);
+      // A changed setting marks its bytes, as many as the change counts.
+      const was = await evaluate(`document.querySelector('#cfgSettings [data-setting="gyro_range"]').value`);
+      await gyro(was === "2" ? "1" : "2");
+      const changed = await evaluate(`capture.configuration.changed`);
+      check(changed > 0 && (await evaluate(`document.querySelectorAll("#hexview .hexview-byte.changed").length`)) === changed, `${changed} bytes changed, as many marked`);
+      // Save .bin: the working image, named for the sensor.
+      await evaluate(`(() => { globalThis.savedNames = []; globalThis.savedBlobs = []; HTMLAnchorElement.prototype.click = function () { savedNames.push(this.download); }; })()`);
+      await click("btnImSave");
+      await waitFor(`savedNames.length === 1 && savedBlobs.length === 1`, 5000, "the file saved");
+      const name = await evaluate(`savedNames[0]`);
+      check(/^Shimmer3R_[0-9A-F]{4}_config_[0-9]{8}_[0-9]{6}[.]bin$/.test(name), `the name: ${name}`);
+      const saved = await evaluate(`(async () => [...new Uint8Array(await savedBlobs[0].arrayBuffer())].map((x) => x.toString(16).padStart(2, "0")).join(" "))()`);
+      check(saved === (await hexText()), "the file holds the bytes the hex view shows");
+      // Revert, then Load the file back: the edit is the saved one again, nothing written.
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "reverted before the load");
+      const load = (len, fill) =>
+        evaluate(`(async () => {
+          const data = ${fill ? "new Uint8Array(" + len + ").fill(0)" : "new Uint8Array(await savedBlobs[0].arrayBuffer())"};
+          const dt = new DataTransfer();
+          dt.items.add(new File([data], "image.bin"));
+          const input = document.getElementById("fileImLoad");
+          input.files = dt.files;
+          input.dispatchEvent(new Event("change"));
+        })()`);
+      await load(10, true);
+      await waitFor(`/is not a configuration image for this sensor/.test(document.getElementById("log").textContent)`, 5000, "the wrong-length file refused");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "a refused file changed nothing");
+      await load(0, false);
+      await waitFor(`/bytes loaded as the working image/.test(document.getElementById("log").textContent)`, 5000, "the file loaded");
+      check((await evaluate(`capture.configuration.changed`)) === changed, "the loaded image differs from the sensor's by the saved change");
+      check((await evaluate(`document.querySelector('#cfgSettings [data-setting="gyro_range"]').value`)) === (was === "2" ? "1" : "2"), "the setting shows the loaded value");
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "reverted: the sensor itself was never written");
     },
   ],
   [
@@ -373,6 +657,105 @@ const checks = [
       await waitFor(idle("READY"), 5000, "READY");
       await click("btnCalDefaults");
       check((await evaluate(`capture.calibration.inputs.sensitivity[0]`)) === 114, "the gyro's default sensitivity at ±250 dps");
+    },
+  ],
+  [
+    "the calibration file: saved as the card shows it, loaded onto the card with nothing written, a bad file refused, written only through a question",
+    async () => {
+      const results = () => evaluate(`document.getElementById("calResult").textContent`);
+      const firstOffset = () => evaluate(`document.querySelector("#calOffset input").value`);
+      const loadText = (text) =>
+        evaluate(`(() => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([${JSON.stringify(text)}], "calibration.json"));
+          const input = document.getElementById("fileCalLoad");
+          input.files = dt.files;
+          input.dispatchEvent(new Event("change"));
+        })()`);
+      await evaluate(`(() => { globalThis.savedNames = []; globalThis.savedBlobs = []; HTMLAnchorElement.prototype.click = function () { savedNames.push(this.download); }; })()`);
+      await click("btnCalSave");
+      await waitFor(`savedNames.length === 1 && savedBlobs.length === 1`, 5000, "the file saved");
+      check(/^Shimmer3R_[0-9A-F]{4}_calibration_[0-9]{8}_[0-9]{6}[.]json$/.test(await evaluate(`savedNames[0]`)), `the name: ${await evaluate(`savedNames[0]`)}`);
+      const saved = JSON.parse(await evaluate(`savedBlobs[0].text()`));
+      check(saved.format === "shimmer-capture-calibration" && saved.calibrations.length === 15, `the file: ${saved.calibrations?.length} calibrations`);
+      // Load it with one value changed, for the entry the card shows: the card shows the file's, unwritten.
+      const sensorId = Number(await evaluate(`document.getElementById("selCalSensor").value`));
+      const range = Number(await evaluate(`document.getElementById("selCalRange").value`));
+      const entry = saved.calibrations.find((c) => c.sensorId === sensorId && c.range === range);
+      check(entry !== undefined, "the shown calibration is in the file");
+      const was = await firstOffset();
+      entry.offset[0] = 4321;
+      const log0 = await evaluate(`document.getElementById("log").textContent.length`);
+      await loadText(JSON.stringify(saved));
+      await waitFor(`/calibration[(]s[)] loaded onto the card/.test(document.getElementById("log").textContent)`, 5000, "the file loaded");
+      check((await firstOffset()) === "4321" && /loaded from calibration.json: not written/.test(await text("calState")), `the card: ${await firstOffset()}, ${await text("calState")}`);
+      check(!/the calibration was written|written/.test((await evaluate(`document.getElementById("log").textContent.slice(${log0})`)).replace("Nothing is written until Write", "")), "loading wrote nothing");
+      // A file that is not one is refused, and changes nothing.
+      await loadText("not a calibration file");
+      await waitFor(`/is not a calibration file/.test(document.getElementById("log").textContent)`, 5000, "the bad file refused");
+      check((await firstOffset()) === "4321", "a refused file changed nothing");
+      // Write asks, because the values came from a file; a no writes nothing.
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = () => false; })()`);
+      await click("btnCalWrite");
+      await waitFor(`/the question was declined/.test(document.getElementById("log").textContent)`, 5000, "the declined question");
+      await waitFor(idle("READY"), 5000, "READY");
+      check((await firstOffset()) === "4321", "declined: the card still shows the file's values");
+      await evaluate(`(() => { globalThis.questions = []; globalThis.confirm = (q) => (questions.push(q), true); })()`);
+      await click("btnCalWrite");
+      await waitFor(`/written/.test(document.getElementById("calResult").textContent) && !capture.busy`, 25000, "the write's result");
+      await waitFor(idle("READY"), 5000, "READY");
+      const asked = await evaluate(`questions`);
+      check(asked.length === 1 && /^Write the calibration loaded from calibration.json to the sensor, for .* at /.test(asked[0]), `the question: ${asked[0]}`);
+      check((await firstOffset()) === "4321", "written: the sensor now holds the file's value");
+      // Put the first value back, written the ordinary way (no file, so no question).
+      await evaluate(`document.querySelector("#calOffset input").value = ${JSON.stringify(was)}`);
+      await click("btnCalWrite");
+      await waitFor(`/written/.test(document.getElementById("calResult").textContent) && !capture.busy`, 25000, "the restoring write");
+      await waitFor(idle("READY"), 5000, "READY");
+      check((await evaluate(`questions.length`)) === 1, "a write of the card's own values asks nothing");
+      // Revert drops what a file put on the card.
+      await loadText(JSON.stringify(saved));
+      await waitFor(`document.querySelector("#calOffset input").value === "4321"`, 5000, "the file loaded again");
+      await click("btnCalRevert");
+      check((await firstOffset()) === was, `Revert: ${await firstOffset()}`);
+    },
+  ],
+  [
+    "SD download dropped by the unit: one line from the library, one naming the file and the cause; Resume works after the automatic reconnect",
+    async () => {
+      const trial = "data/DefaultTrial_1790927000";
+      const sessionDir = `${trial}/Shimmer_2F31-000`;
+      const open = (name) =>
+        evaluate(`[...document.querySelectorAll("#sdTree .sd-open")].find((b) => b.textContent === ${JSON.stringify(name + "/")}).click()`);
+      await click("btnSdOpen");
+      await waitFor(`capture.sd.entries.includes("data") && !capture.busy`, 10000, "the card's root");
+      await open("data");
+      await waitFor(`capture.sd.at === "data" && !capture.busy`, 10000, "data listed");
+      await open("DefaultTrial_1790927000");
+      await waitFor(`capture.sd.at === ${JSON.stringify(trial)} && !capture.busy`, 10000, "the trial listed");
+      await open("Shimmer_2F31-000");
+      await waitFor(`capture.sd.at === ${JSON.stringify(sessionDir)} && !capture.busy`, 10000, "the session listed");
+      await evaluate(`document.querySelectorAll("#sdTree input[type=checkbox]").forEach((b) => { b.checked = true; b.dispatchEvent(new Event("change")); })`);
+      const logged = await evaluate(`document.getElementById("log").textContent.length`);
+      await evaluate(`capture.dropSdDownloadAfter(1)`);
+      await click("btnSdDownload");
+      await waitFor(`/SD download stopped at/.test(document.getElementById("log").textContent)`, 20000, "the stop line");
+      const lines = (await evaluate(`document.getElementById("log").textContent.slice(${logged})`)).split("\n");
+      const lost = lines.filter((l) => /SD download of .*: not finished; the link was lost/.test(l));
+      check(lost.length === 1, `the library's line once, not twice: ${lost.length}`);
+      const stop = lines.find((l) => /SD download stopped at/.test(l)) ?? "";
+      check(/stopped at data\/DefaultTrial_1790927000\/Shimmer_2F31-000\/000 /.test(stop) && /the link ended while reading it/.test(stop) && /damaged card or file/.test(stop), `names the file and the cause: ${stop}`);
+      await waitFor(`!capture.reconnecting && capture.state === "READY" && !capture.busy`, 30000, "reconnected");
+      check(await evaluate(`!document.getElementById("btnSdResume").disabled`), "Resume is not usable after the reconnect");
+      await click("btnSdResume");
+      // The recorded sensor answers a read from the start of the file only, so it cannot finish a
+      // resumed download (the library discards the misplaced window); that Resume starts, asking for
+      // the bytes held, is what it can show. The end of a resumed download is Unverified here.
+      await waitFor(`capture.busy`, 5000, "Resume starting a download");
+      await waitFor(`/asked again from byte/.test(document.getElementById("log").textContent.slice(${logged}))`, 10000, "the download asking from the bytes held");
+      await click("btnSdAbort");
+      await waitFor(`!capture.busy`, 20000, "the resumed download aborted");
+      await waitFor(idle("READY"), 5000, "READY");
     },
   ],
   [
@@ -555,8 +938,9 @@ const checks = [
       await click("btnDriftStart");
       await waitFor(`capture.drift?.samples >= 3`, 10000, "3 samples");
       const d = await evaluate(`capture.drift`);
-      // The recorded sensor's clock reads the recorded time each time: it stands still.
-      check(d.running && Math.abs(d.slope + 1) < 0.01, `the fit: ${JSON.stringify(d)}`);
+      // Before the General tab set the recorded sensor's clock it stood still (slope -1); the sensor
+      // now keeps what was set and runs from it, so only a finite fit is asserted.
+      check(d.running && Number.isFinite(d.slope), `the fit: ${JSON.stringify(d)}`);
       check(/ppm/.test(await text("driftPpm")), `the drift shown: ${await text("driftPpm")}`);
       await click("btnDriftStop");
       await waitFor(`capture.drift.running === false && !capture.busy`, 5000, "stopped");
@@ -581,9 +965,21 @@ const checks = [
       check(m.result.complete && m.result.chunk === 512 && m.result.bytes === 1300, `the result: ${JSON.stringify(m.result)}`);
       check(m.pill === "taken: the module restarts", `the pill: ${m.pill}`);
       check((await evaluate(`document.getElementById("moduleProgress").value`)) === 1300, "the progress at the end");
-      await waitFor(`capture.state === "DISCONNECTED" && !document.getElementById("btnMock").disabled`, 10000, "the session ended");
-      await click("btnMock");
+      // The restart ends the session. With the automatic reconnect on, the page connects again itself
+      // (the shortened waits of ?reconnectMs); with it off, the person does.
+      await waitFor(`capture.state === "READY" || (capture.state === "DISCONNECTED" && !document.getElementById("btnMock").disabled)`, 15000, "the session ended and came back, or ended");
+      if ((await evaluate(`capture.state`)) === "DISCONNECTED") await click("btnMock");
       await waitFor(idle("READY"), 30000, "READY again");
+    },
+  ],
+  [
+    "the SD download folder is remembered: a handle kept and recalled is the same folder, and the SD tab says where a download goes",
+    async () => {
+      const r = await evaluate(`capture.destinationRoundTrip()`);
+      check(r.remembered && r.same, `the handle recalled: ${JSON.stringify(r)}`);
+      check(r.permission === "granted", `write access: ${r.permission}`);
+      check(/browser's own storage/.test(r.label), `the label: ${r.label}`);
+      check(!(await evaluate(`document.getElementById("btnSdDest").disabled`)), "Choose folder is available");
     },
   ],
   [
@@ -596,6 +992,97 @@ const checks = [
       await waitFor(idle("READY"), 30000, "READY again");
       await click("btnDisconnect");
       await waitFor(`capture.state === "DISCONNECTED"`, 10000, "DISCONNECTED");
+    },
+  ],
+  [
+    "Disconnect while connecting reads Cancel, and ends quietly: no error, no toast (DEV-1524)",
+    async () => {
+      await evaluate(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
+      await click("btnMock");
+      await waitFor(`!document.getElementById("btnDisconnect").disabled`, 5000, "a session to cancel");
+      check((await text("btnDisconnect")) === "Cancel", `the button while connecting: ${await text("btnDisconnect")}`);
+      await sleep(400);
+      check((await evaluate(`capture.busy`)) === true && (await evaluate(`capture.state`)) !== "READY", "still connecting");
+      await click("btnDisconnect");
+      await waitFor(`capture.state === "DISCONNECTED" && !capture.busy`, 10000, "DISCONNECTED");
+      await sleep(500);
+      check((await evaluate(`document.querySelectorAll(".toast").length`)) === 0, `a toast: ${await evaluate(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join("|")`)}`);
+      const log = await text("log");
+      check(/connecting was cancelled/.test(log) && !/could not connect|the session ended|failed:/.test(log.split("connecting was cancelled").pop() ?? ""), "cancelled, and no error in the log after it");
+      check((await text("btnDisconnect")) === "Disconnect", "the button reads Disconnect again");
+      // And a connect after a cancel works.
+      await click("btnMock");
+      await waitFor(idle("READY"), 30000, "READY after a cancel");
+      await click("btnDisconnect");
+      await waitFor(`capture.state === "DISCONNECTED"`, 10000, "DISCONNECTED");
+    },
+  ],
+  [
+    "reconnects after a drop mid-stream and mid-recording: the banner and its Cancel, two refused tries, then the stream and a new recording come back",
+    async () => {
+      await click("btnMock");
+      await waitFor(idle("READY"), 30000, "READY");
+      await evaluate(`capture.refuseTries(2)`);
+      await click("btnStreamStart");
+      await waitFor(idle("STREAMING"), 10000, "STREAMING");
+      await waitFor(`capture.samples > 30`, 10000, "30 samples");
+      await click("btnRecStart"); // held: the picker was removed above
+      await waitFor(`capture.recording > 10`, 5000, "10 recorded samples");
+      const blobs = await evaluate(`savedBlobs.length`);
+      check((await evaluate(`capture.dropLink()`)) === true, "the link was not dropped");
+      const banner = await waitFor(`capture.reconnectBanner`, 5000, "the reconnect banner");
+      check(/Reconnecting over the recorded sensor/.test(banner), `the banner: ${banner}`);
+      check((await text("btnDisconnect")) === "Cancel", `Disconnect reads: ${await text("btnDisconnect")}`);
+      check(await evaluate(`document.getElementById("btnMock").disabled && document.getElementById("btnBle").disabled`), "the connect buttons were not held");
+      await waitFor(`/Reconnecting over the recorded sensor/.test(capture.held.strip.reconnect)`, 5000, "the strip's reconnect note");
+      check(await evaluate(`!document.getElementById("btnReconnectCancel").disabled`), "the banner's Cancel is not usable");
+      await waitFor(`!capture.reconnecting && capture.state === "STREAMING" && !capture.busy`, 30000, "streaming again");
+      check((await evaluate(`document.getElementById("reconnectBanner").hidden`)) === true, "the banner stayed up");
+      check((await text("btnDisconnect")) === "Disconnect", "Disconnect still reads Cancel");
+      await waitFor(`/streaming/.test(capture.held.strip.activity) && capture.held.strip.reconnect === ""`, 5000, "the strip's activity back");
+      check((await evaluate(`savedBlobs.length`)) === blobs + 1, "the recording closed at the drop was not saved");
+      await waitFor(`capture.recording > 5`, 10000, "the new recording");
+      await waitFor(`capture.samples > 30`, 10000, "samples again");
+      await click("btnRecStop");
+      await waitFor(`savedBlobs.length === ${blobs + 2}`, 5000, "the new recording saved");
+      // The new file is held under the layout chosen, here shimmer-capture-web's, with the clock read again for the new link.
+      const again = await evaluate(`savedBlobs[${blobs + 1}].text()`);
+      check(again.startsWith("HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,"), `the held new file's header: ${again.slice(0, 90)}`);
+      await click("btnStreamStop");
+      await waitFor(idle("READY"), 10000, "READY");
+    },
+  ],
+  [
+    "a drop while nothing runs reconnects and starts nothing; Cancel on the banner stops a reconnect and ends it for good",
+    async () => {
+      await evaluate(`capture.dropLink()`);
+      await waitFor(`capture.reconnecting`, 5000, "the reconnect");
+      await waitFor(`!capture.reconnecting && capture.state === "READY" && !capture.busy`, 30000, "READY again");
+      await sleep(300);
+      check((await evaluate(`capture.state`)) === "READY" && (await evaluate(`capture.samples`)) === 0, "it started a stream nobody had running");
+      await evaluate(`capture.refuseTries(1000)`);
+      await evaluate(`capture.dropLink()`);
+      await waitFor(`capture.reconnecting`, 5000, "the reconnect");
+      await sleep(300);
+      await click("btnReconnectCancel");
+      await waitFor(`!capture.reconnecting && !document.getElementById("btnMock").disabled`, 5000, "the reconnect cancelled");
+      await sleep(300);
+      check(!(await evaluate(`capture.reconnecting`)) && (await evaluate(`capture.state`)) === "DISCONNECTED", "Cancel did not end it");
+      check(await evaluate(`document.getElementById("reconnectBanner").hidden`), "the banner stayed up");
+      await evaluate(`capture.refuseTries(0)`);
+    },
+  ],
+  [
+    "with Reconnect automatically off, a drop is reported and nothing reconnects",
+    async () => {
+      await evaluate(`document.getElementById("chkAutoReconnect").checked = false`);
+      await click("btnMock");
+      await waitFor(idle("READY"), 30000, "READY");
+      await evaluate(`capture.dropLink()`);
+      await waitFor(`capture.state === "DISCONNECTED"`, 5000, "DISCONNECTED");
+      await sleep(300);
+      check(!(await evaluate(`capture.reconnecting`)), "it reconnected with the setting off");
+      await evaluate(`document.getElementById("chkAutoReconnect").checked = true`);
     },
   ],
   [
@@ -748,6 +1235,7 @@ try {
     } catch (e) {
       failed++;
       console.log(`not ok - ${name}: ${e instanceof Error ? e.message : e}`);
+      if (problems.length) console.log("  the page reported:\n  " + problems.join("\n  "));
       break; // each check starts where the last one left the page
     }
   }

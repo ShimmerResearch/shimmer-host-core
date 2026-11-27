@@ -24,6 +24,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string Header = "shimmer-logandstream-trace\t1";
         private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
         private const string If820Header = "shimmer-logandstream-if820-trace\t1";
+        private const string ReconnectHeader = "shimmer-logandstream-reconnect-trace\t1";
         private const string DockHeader = "shimmer-logandstream-dock-trace\t1";
         private const string SmartDockHeader = "shimmer-logandstream-smart-dock-trace\t1";
         private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
@@ -55,6 +56,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
+            Assert.True(names.Count(n => n.StartsWith("reconnect_", StringComparison.Ordinal)) >= 11);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
@@ -78,6 +80,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 case SdHeader: ReplaySdDataFile(lines); return;
                 case If820Header: ReplayIf820Update(lines); return;
+                case ReconnectHeader: ReplayReconnect(lines); return;
                 case DockHeader: ReplayDock(lines); return;
                 case SmartDockHeader: ReplaySmartDock(lines); return;
                 case SdSessionHeader: ReplaySdSession(lines); return;
@@ -663,6 +666,56 @@ namespace ShimmerResearch.LogAndStream.Tests
                 var deadline = u.NextDeadline;
                 got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
                 var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
+            }
+        }
+
+        private static string ReconnectOutcomeName(ReconnectOutcome o) => o == ReconnectOutcome.GaveUp ? "gaveup" : o.ToString().ToLowerInvariant();
+
+        private static void ReplayReconnect(string[] lines)
+        {
+            var h = lines[1].Split('\t');
+            Assert.Equal("new", h[0]);
+            var policy = new ReconnectPolicy(long.Parse(h[2]), long.Parse(h[3]), double.Parse(h[4], System.Globalization.CultureInfo.InvariantCulture),
+                long.Parse(h[5]), long.Parse(h[6]), long.Parse(h[7]), int.Parse(h[8]), long.Parse(h[9]));
+            using var r = new Reconnector(long.Parse(h[1]), policy);
+            var i = 2;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                long N(int k) => long.Parse(f[k]);
+                var expected = Expected(lines, i, out var end);
+                List<string> got;
+                if (f[1] == "plan")
+                {
+                    bool? Known(long v) => v < 0 ? (bool?)null : v == 1;
+                    var plan = Reconnector.PlanStreamResume(new ActivityAtDrop(N(2) == 1, N(3) == 1), Known(N(4)), Known(N(5)));
+                    got = new List<string> { "plan" + "\t" + (plan == StreamResume.None ? "none" : plan == StreamResume.StartStreaming ? "stream" : "streamlog") };
+                }
+                else
+                {
+                    var steps = f[1] switch
+                    {
+                        "tick" => r.Tick(N(2)),
+                        "succeeded" => r.AttemptSucceeded((int)N(2), N(3)),
+                        "failed" => r.AttemptFailed((int)N(2), N(3)),
+                        "cancel" => r.Cancel(),
+                        _ => throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}"),
+                    };
+                    got = steps.Select(s => s.Kind switch
+                    {
+                        ReconnectStepKind.Start => $"step" + "\t" + $"start" + "\t" + $"{s.Attempt}",
+                        ReconnectStepKind.Abandon => $"step" + "\t" + $"abandon" + "\t" + $"{s.Attempt}" + "\t" + (s.Reason == AbandonReason.Timeout ? "timeout" : "cancelled"),
+                        ReconnectStepKind.Failed => $"step" + "\t" + $"failed" + "\t" + $"{s.Attempt}" + "\t" + $"{(s.TimedOut ? 1 : 0)}" + "\t" + (s.NextDelayMs == null ? "none" : s.NextDelayMs.ToString()),
+                        ReconnectStepKind.CloseLateLink => $"step" + "\t" + $"latelink" + "\t" + $"{s.Attempt}",
+                        _ => $"step" + "\t" + $"finished" + "\t" + ReconnectOutcomeName(s.Outcome!.Value),
+                    }).ToList();
+                    got.Add("deadline" + "\t" + (r.NextDeadline == null ? "none" : r.NextDeadline.ToString()));
+                    got.Add("attempts" + "\t" + r.Attempts);
+                    got.Add("outcome" + "\t" + (r.Outcome == null ? "none" : ReconnectOutcomeName(r.Outcome.Value)));
+                }
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
                 i = end;
             }

@@ -43,8 +43,12 @@ export const SHIMMER_TRACE_PALETTE = Object.freeze([
 export const PLOT_GROUPS = Object.freeze([
   { id: "LN_ACCEL", label: "Low-noise accelerometer" },
   { id: "WR_ACCEL", label: "Wide-range accelerometer" },
+  /* A Shimmer3R's ADXL371: its own panel, as its range (up to 200 g) would flatten the others. */
+  { id: "HIGHG_ACCEL", label: "High-g accelerometer" },
   { id: "GYRO", label: "Gyroscope" },
   { id: "MAG", label: "Magnetometer" },
+  /* A Shimmer3R's second magnetometer, drawn apart so that two magnetometers are not read as one. */
+  { id: "ALT_MAG", label: "Second magnetometer" },
   { id: "EXG", label: "ExG" },
   { id: "GSR", label: "GSR" },
   { id: "PPG", label: "PPG" },
@@ -122,7 +126,9 @@ export function groupForField(name) {
   const n = String(name ?? "");
   if (n.startsWith("Accel_LN_")) return "LN_ACCEL";
   if (n.startsWith("Accel_WR_")) return "WR_ACCEL";
+  if (n.startsWith("Accel_HighG_")) return "HIGHG_ACCEL";
   if (n.startsWith("Gyro_")) return "GYRO";
+  if (n.startsWith("Mag_Alt_")) return "ALT_MAG";
   if (n.startsWith("Mag_")) return "MAG";
   if (n === "Battery") return "BATTERY";
   if (n.startsWith("Pressure_")) return "PRESSURE";

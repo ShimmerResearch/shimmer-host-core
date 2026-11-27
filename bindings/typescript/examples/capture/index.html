@@ -28,6 +28,63 @@
     <!-- Defines the global `Chart`, which common/plot.js reads. -->
     <script src="./common/vendor/chart.umd.min.js"></script>
     <style>
+      .conn-strip {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        padding: 7px 16px;
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        box-shadow: var(--shadow-card);
+        font-size: 13px;
+        transform: translateY(-100%);
+        visibility: hidden;
+        transition: transform 0.15s, visibility 0s 0.15s;
+      }
+      .conn-strip.show {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.15s;
+      }
+      .conn-strip > * {
+        flex: 0 0 auto;
+      }
+      /* .pill sets a display of its own, which would beat [hidden]. */
+      .conn-strip [hidden] {
+        display: none;
+      }
+      .conn-strip-name,
+      .conn-strip-note {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .conn-strip-name {
+        font-weight: 600;
+      }
+      .conn-strip-note {
+        color: var(--warn);
+      }
+      @media (max-width: 560px) {
+        .conn-strip-batt,
+        .conn-strip #stripActivity {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .conn-strip,
+        .conn-strip.show {
+          transition: none;
+        }
+      }
       .cfg-head {
         font-weight: 600;
         margin: 12px 0 6px;
@@ -47,6 +104,16 @@
       }
       .sd-open {
         font-weight: 600;
+      }
+      .cfg-slow {
+        color: var(--warn);
+      }
+      .cfg-group {
+        margin: 8px 0;
+      }
+      .cfg-group-title {
+        font-weight: 600;
+        margin-bottom: 4px;
       }
       .cfg-sensors {
         display: grid;
@@ -178,6 +245,17 @@
     </style>
   </head>
   <body>
+    <!-- A slim strip that slides in once the Sensor link card has scrolled out of view, so which
+         sensor this is, whether it is connected, its battery, what it is doing and a reconnect
+         under way stay in sight deep in the page. Mirrored from the fields in the cards by
+         updateConnStrip() (app.js); aria-hidden because it repeats them. -->
+    <div id="connStrip" class="conn-strip" aria-hidden="true">
+      <span class="pill" id="stripLink">disconnected</span>
+      <span class="conn-strip-name" id="stripName"></span>
+      <span class="muted conn-strip-batt" id="stripBatt"></span>
+      <span class="pill on" id="stripActivity" hidden></span>
+      <span class="conn-strip-note" id="stripReconnect" hidden></span>
+    </div>
     <div class="page">
       <header class="page-head">
         <div>
@@ -210,6 +288,16 @@
             <button id="btnMockUsb" type="button" hidden disabled>Connect (recorded, USB)</button>
             <button id="btnDisconnect" class="secondary" type="button" disabled>Disconnect</button>
             <span class="pill" id="statePill">disconnected</span>
+          </div>
+          <div class="row">
+            <label for="chkAutoReconnect">
+              <input type="checkbox" id="chkAutoReconnect" checked />
+              Reconnect automatically if the link drops (BLE and Bluetooth Classic)
+            </label>
+          </div>
+          <div class="banner info" id="reconnectBanner" hidden>
+            <span id="reconnectText"></span>
+            <button id="btnReconnectCancel" type="button">Cancel</button>
           </div>
           <div class="field-hint" id="linkHint">
             BLE: the browser's chooser lists the Shimmers near this host. A Shimmer that
@@ -249,6 +337,27 @@
           <div class="row" style="margin-top: 8px">
             <button id="btnBattery" type="button" data-requires="connected">Read battery</button>
             <button id="btnStatus" type="button" data-requires="connected">Read status</button>
+            <button id="btnRefreshDevice" type="button" data-requires="idle">Refresh all</button>
+            <label
+              >Also read the battery every
+              <select id="selBatteryEvery">
+                <option value="0" selected>– (the library reads every 60 s)</option>
+                <option value="10">10 s</option>
+                <option value="30">30 s</option>
+                <option value="120">2 min</option>
+                <option value="300">5 min</option>
+              </select></label
+            >
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <span class="muted">Link checksum</span>
+            <span class="pill" id="crcPill">–</span>
+            <select id="selCrc">
+              <option value="0">off</option>
+              <option value="1">1 byte</option>
+              <option value="2">2 bytes</option>
+            </select>
+            <button id="btnCrc" type="button" data-requires="idle">Set</button>
           </div>
         </div>
       </div>
@@ -297,6 +406,8 @@
               Start stream
             </button>
             <button id="btnStreamStop" type="button" data-requires="streaming">Stop stream</button>
+            <button id="btnStreamLogStart" type="button" data-requires="idle">Start stream and log</button>
+            <button id="btnStreamLogStop" type="button" data-requires="streaming">Stop stream and log</button>
             <label
               >Window
               <select id="selWindow">
@@ -312,6 +423,7 @@
                 <option value="raw">Raw</option>
               </select></label
             >
+            <button id="btnPause" type="button">Pause plot</button>
             <button id="btnClearPlots" type="button">Clear plots</button>
           </div>
           <div id="stats" class="stats"></div>
@@ -327,6 +439,7 @@
             </button>
             <span class="pill" id="sdLogPill">–</span>
           </div>
+          <div class="field-hint" id="sdLogBlocked" hidden></div>
           <div class="field-hint">
             The sensor logs to its own SD card, on its own: stream meanwhile (start
             logging, then the stream), disconnect, and come back later to stop it.
@@ -342,7 +455,7 @@
         <div class="card">
           <div class="card-title">Record to CSV</div>
           <div class="row">
-            <button id="btnRecStart" class="primary" type="button" data-requires="streaming">
+            <button id="btnRecStart" class="primary" type="button" data-requires="streamingUnrecorded">
               Start recording
             </button>
             <button id="btnRecStop" type="button" data-requires="recording">
@@ -350,15 +463,31 @@
             </button>
             <span class="pill" id="recPill">not recording</span>
           </div>
+          <div class="row" style="margin-top: 8px">
+            <label for="selCsvLayout" class="muted">CSV layout</label>
+            <select id="selCsvLayout">
+              <option value="capture-web" selected>as shimmer-capture-web</option>
+              <option value="library">the library's</option>
+            </select>
+          </div>
           <div class="field-hint">
             As shimmer-capture-web records, so one script reads either page's files:
-            Shimmer3R_&lt;last four of the MAC&gt;_&lt;date_time&gt;.csv, a row of
-            names (HostTime_ms, when this computer received each sample; TIMESTAMP,
-            the device's raw clock in ticks; then every channel the library decodes,
-            each _CAL and _RAW, under the Java driver's names) and a row of units,
-            then a row per sample. Written to the file you pick as it records where
-            the browser can (Chrome, Edge), otherwise held and saved when it stops;
-            closed, with what it holds, when the stream stops or the link drops.
+            &lt;Shimmer3 or Shimmer3R&gt;_&lt;last four of the MAC&gt;_&lt;date_time&gt;.csv, a row of
+            names and a row of units, then a row per sample, with CRLF line ends. In
+            shimmer-capture-web's layout (the default) the names are its own:
+            HostTime_ms (when this computer received each sample), TIMESTAMP (the
+            device's raw clock in ticks), TIMESTAMP_CAL (its time in ms, unwrapped),
+            Timestamp_Unix_CAL (that time on the sensor's real-time clock, read before
+            the stream; left out when it was not read), then every channel's _RAW,
+            then every _CAL, upper case (GYRO_X_RAW, LN_ACCEL_X_CAL, BATTERY_CAL): not
+            the clock channel, the battery percentage, the packet reception rates, the
+            system timestamps or the event marker, which the library adds and
+            shimmer-capture-web does not write. The library's layout has every channel
+            the library decodes, each _CAL and _RAW, under the Java driver's names.
+            The layout is chosen when a recording starts. Written to the file you pick
+            as it records where the browser can (Chrome, Edge), otherwise held and
+            saved when it stops; closed, with what it holds, when the stream stops or
+            the link drops.
           </div>
         </div>
 
@@ -380,6 +509,7 @@
             <button id="btnClockRead" type="button" data-requires="idle">Read</button>
             <button id="btnClockSet" type="button" data-requires="idle">Set from this computer</button>
           </div>
+          <div class="field-hint" id="clockHeld" hidden></div>
           <div class="field-hint">
             The sensor keeps its clock in UTC, as Consensys and the dock software write
             it; both clocks are shown in this computer's local time. The difference is
@@ -400,6 +530,34 @@
             the lower LED red above the sensor's own lights. It stays on across a
             disconnect, until it is toggled again or the sensor loses power. The pill
             says what the sensor's status says, read after each toggle.
+          </div>
+        </div>
+
+        <!-- Factory only: shown when the page is opened with ?factory=1. A wrong SR number changes how
+             the firmware drives the board (a misprogrammed GSR+ once stuck at boot), so the page does
+             not offer it by default. -->
+        <div class="card" id="srCard" hidden>
+          <div class="card-title">SR number</div>
+          <div class="row">
+            <span class="muted">On the sensor</span>
+            <span class="pill" id="srCurrent">–</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <label>Board <select id="selSrBoard"></select></label>
+            <label>SR number <input id="inSrId" type="number" min="1" max="254" step="1" style="width: 5em" /></label>
+            <label>Revision <input id="inSrRev" type="number" min="0" max="255" step="1" value="0" style="width: 5em" /></label>
+            <label>Special revision <input id="inSrSpecial" type="number" min="0" max="255" step="1" value="0" style="width: 5em" /></label>
+            <button id="btnSrFromSensor" type="button" data-requires="connected">Use the sensor's number</button>
+            <button id="btnSrWrite" class="primary" type="button" data-requires="idle">Program SR number</button>
+            <span class="pill" id="srResult">not written</span>
+          </div>
+          <div class="field-hint" id="srNote"></div>
+          <div class="field-hint">
+            The SR number (board, revision and special revision, as printed on the board) is what the
+            firmware decides the sensor's hardware from: which sensors are fitted, which pressure chip,
+            whether ExG is there. It writes the board's whole identity page and reads it back, which
+            has to match. The firmware chooses its sensors when it starts, so restart the sensor after
+            programming. Over Bluetooth or USB.
           </div>
         </div>
 
@@ -566,6 +724,7 @@
             <span class="pill" id="cfgChecks">not checked</span>
             <span class="pill" id="cfgResult">not written</span>
           </div>
+          <div class="banner warn" id="cfgStopped" hidden></div>
           <div class="field-hint">
             Every setting the library lists for this sensor, and every sensor it can
             turn on, edited as the Java driver edits them: turning a sensor on turns
@@ -583,12 +742,34 @@
           <div id="cfgEmpty" class="muted">Connect a sensor to configure it.</div>
           <div id="cfgBody" hidden>
             <div class="cfg-head">Sensors</div>
-            <div id="cfgSensors" class="cfg-sensors"></div>
-            <div id="cfgNotes" class="cfg-notes"></div>
-            <div id="cfgProblems" class="cfg-problems"></div>
+            <div id="cfgNotes" class="banner info cfg-notes" hidden></div>
+            <div id="cfgProblems" class="banner warn cfg-problems" hidden></div>
+            <div id="cfgSensors"></div>
+            <div class="cfg-head">Rates</div>
+            <div id="cfgRates" class="cfg-rates" hidden></div>
             <div class="cfg-head">Settings</div>
             <div id="cfgSettings" class="kv cfg-settings"></div>
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Configuration image</div>
+          <div class="row">
+            <button id="btnImSave" type="button" disabled>Save .bin</button>
+            <button id="btnImLoad" type="button" disabled>Load .bin</button>
+            <input id="fileImLoad" type="file" accept=".bin,application/octet-stream" hidden />
+            <span class="pill" id="imPill">–</span>
+          </div>
+          <div class="banner" id="imBanner" hidden></div>
+          <div class="field-hint">
+            The configuration's bytes as they stand in the edit, in hex, the ones that differ from the
+            sensor's own marked. Save .bin writes them to a file; Load .bin takes a file of the same
+            length in place of the edit (it is edited and written like any other, and nothing reaches
+            the sensor until Write, which asks). After a write the sensor's configuration is read back
+            and compared with what was written, apart from the bytes the firmware rewrites on purpose
+            (the MAC address and the configuration-file flag); the result is shown here.
+          </div>
+          <div class="hexview" id="hexview"></div>
         </div>
       </section>
 
@@ -600,6 +781,7 @@
             <label>Range <select id="selCalRange"></select></label>
             <span class="pill" id="calState">–</span>
           </div>
+          <div class="field-hint" id="calStale" hidden></div>
           <div id="calEmpty" class="muted">Connect a sensor to see its calibration.</div>
           <div id="calBody" class="cal-body" hidden>
             <div class="muted">Offset</div>
@@ -613,6 +795,9 @@
             <button id="btnCalWrite" class="primary" type="button" data-requires="idle">Write</button>
             <button id="btnCalDefaults" type="button" data-requires="connected">Put the defaults in</button>
             <button id="btnCalRevert" type="button" data-requires="connected">Revert</button>
+            <button id="btnCalSave" type="button" data-requires="connected">Save to a file</button>
+            <button id="btnCalLoad" type="button" data-requires="connected">Load from a file</button>
+            <input id="fileCalLoad" type="file" accept=".json,application/json" hidden />
             <span class="pill" id="calResult">not written</span>
           </div>
           <div class="field-hint">
@@ -626,6 +811,10 @@
             The sensor rebuilds its calibrations from its configuration when a
             configuration is written, so write a calibration after a configuration,
             not before. The sensor refuses a write while it is logging.
+            Save to a file keeps every calibration as the card shows it, in a JSON file of this
+            page's (not the calibration dump's raw bytes, which the library does not hand out);
+            Load from a file puts a file's calibrations on the card in place of the sensor's, and
+            nothing is written until Write, which then asks.
           </div>
         </div>
       </section>
@@ -637,6 +826,7 @@
             <button id="btnSdOpen" type="button" data-requires="idle">Read the card</button>
             <span class="pill" id="sdFreePill">not read</span>
           </div>
+          <div class="field-hint" id="sdTransferBlocked" hidden></div>
           <div class="row sd-crumbs" id="sdCrumbs"></div>
           <div class="sd-tree" id="sdTree"><div class="muted">Read the card to see its files.</div></div>
           <div class="row" style="margin-top: 8px">
@@ -645,6 +835,8 @@
             <button id="btnSdAbort" type="button" disabled>Abort</button>
             <button id="btnSdDelete" type="button" data-requires="idle" disabled>Delete verified from the card</button>
             <label><input type="checkbox" id="chkSdConsensys" checked /> Consensys backup layout</label>
+            <button id="btnSdDest" type="button">Choose folder…</button>
+            <span class="muted" id="sdDestLabel"></span>
           </div>
           <progress class="sd-progress" id="sdProgress" max="1" value="0" hidden></progress>
           <div class="muted mono" id="sdProgressText"></div>
@@ -771,11 +963,22 @@
             <option value="all">All</option>
             <option value="err">Errors</option>
             <option value="warnup">Warnings+</option>
+            <option value="txrx">TX / RX</option>
           </select>
           <button id="btnLogClear" type="button">Clear</button>
           <button id="btnLogCopy" type="button">Copy</button>
           <button id="btnLogDownload" type="button">Download</button>
           <span class="log-count" id="logCount"></span>
+        </div>
+        <div class="row">
+          <label for="chkRawBytes">
+            <input type="checkbox" id="chkRawBytes" />
+            Log raw bytes (every chunk written to the sensor and read from it, as hex)
+          </label>
+          <label for="chkRawData">
+            <input type="checkbox" id="chkRawData" disabled />
+            include data packets
+          </label>
         </div>
         <div class="log" id="log"></div>
       </div>
