@@ -29,3 +29,32 @@
   cannot be answered over DevTools.
 - No Classic, USB-C or power-switch walk-away run.
 - The `Shimmer3_` vs `Shimmer3R_` file prefix is left as it is.
+
+## Addendum: all three units, after a BLE open timeout was added
+- `GattLink.open` now abandons one attempt that never returns after 20 s (`openTimeoutMs`) and begins
+  the next; a late-finishing abandoned attempt is refused. Before it, a connect left pending by Windows
+  held the open until the caller's own 60 s ran out with no retry (seen on a Shimmer3R, cycle 5).
+  A stand-in test covers it (TypeScript 540 passed).
+- Shimmer3R 5A9A (SR47-8-1, v1.01.027) over BLE, `hil:capture`: before the change one run failed
+  `web.stream` at 123.8 Hz against 128 Hz (0 missing) and another stalled in the reconnect loop; after
+  it, two runs passed 8 of 8.
+- Shimmer3 813F and B7ED over BLE, after the change: still failing at the handshake or the reconnect
+  loop. Control: the web baseline checkout run on B7ED the same hour failed the same way (no ACK to
+  GET_SHIMMER_VERSION, `Connection attempt failed`), as it did on 813F. Shimmer3 BLE on this laptop is
+  not dependable with either code; not a DEV-1542 regression.
+- Android: not built. The disk holding the SDK had under 1 GB free; the NDK (several GB) would not
+  unpack. The command-line tools, platform 35, build-tools 35, three Rust Android targets and cargo-ndk
+  are installed; the NDK step is the one left.
+
+## Addendum: the same Shimmer3 over Classic, the live page against this page (ac54287)
+Two recordings of unit 813F over Bluetooth Classic, default CSV layout, one from each page, a person at
+the browser:
+- **Header row and units row: identical**, all 28 columns, in the same order (the raw gyro now follows the
+  low-noise accel, as the live page writes it). Both files: CRLF throughout, no byte order mark.
+- Cell formats match (long floats; `Timestamp_Unix_CAL` to four decimals).
+- Sample spacing: the live page's file 19.70 ms mean with 6 gaps over 25 ms (the longest 97.7 ms, four
+  packets) in 34.6 s; this page's file a constant 19.531 ms (51.2 Hz) with none in 18.2 s.
+- `Timestamp_Unix_CAL` against `HostTime_ms`: the live page -398 ms at the first row and -147 ms at the
+  last; this page -71.5 ms and -72.9 ms (steady).
+- Values are not diffed: the unit was moved differently in each take.
+- File name: the live page writes `Shimmer3R_813F_...` for this Shimmer3; this page `Shimmer3_813F_...`.

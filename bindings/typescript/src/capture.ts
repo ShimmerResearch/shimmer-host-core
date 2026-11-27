@@ -268,7 +268,9 @@ const axes = (lib: string, sdk: string, id: number, group: number): [string, Sdk
 const INERTIAL_NAMES: [string, SdkChannel][] = [
   ...axes("Accel_LN", "LN_ACCEL", 0x00, 0),
   ...axes("Accel_WR", "WR_ACCEL", 0x04, 1),
-  ...axes("Gyro", "GYRO", 0x0a, 2),
+  // The live page lists a Shimmer3's raw gyro right after the low-noise accel, ahead of the wide-range accel
+  // and the magnetometer (recorded from a Shimmer3 GSR+ over Classic), so its sort position is not 0x0a's.
+  ...axes("Gyro", "GYRO", 0x0a, 2).map(([n, c], k): [string, SdkChannel] => [n, { ...c, id: 3.1 + k * 0.01 }]),
   ...axes("Mag", "MAG", 0x07, 3),
   ...axes("Accel_HighG", "HG_ACCEL", 0x14, 4),
   ...axes("Mag_Alt", "ALT_MAG", 0x17, 5),

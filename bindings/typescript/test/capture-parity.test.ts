@@ -516,8 +516,28 @@ test("capture-web layout: a gyroscope-only stream's header and units rows are th
   assert.equal(recordingHeader(without).split("\r\n")[0], OLD_PAGE_GYRO_HEADER.split("\r\n")[0]!.replace("Timestamp_Unix_CAL,", ""));
 });
 
+// A Shimmer3 GSR+ recorded by the live page over Classic Bluetooth (low-noise accel, gyro, wide-range accel and
+// magnetometer on): its raw columns run low-noise accel, gyro, wide-range accel, magnetometer, and its calibrated
+// columns low-noise accel, wide-range accel, gyro, magnetometer.
+const OLD_PAGE_SHIMMER3_HEADER =
+  "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,WR_ACCEL_X_RAW,WR_ACCEL_Y_RAW,WR_ACCEL_Z_RAW,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,WR_ACCEL_X_CAL,WR_ACCEL_Y_CAL,WR_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL";
+
+test("capture-web layout: a Shimmer3's four inertial sensors in the live page's raw and calibrated order", () => {
+  const group = (lib: string) => ["X", "Y", "Z"].flatMap((a) => [channel(`${lib}_${a}`, Format.CALIBRATED, "x"), channel(`${lib}_${a}`, Format.RAW, "no_units")]);
+  const channels = [
+    channel("Timestamp", Format.CALIBRATED, "ms"),
+    channel("Timestamp", Format.RAW, "Ticks"),
+    ...group("Accel_LN"),
+    ...group("Accel_WR"),
+    ...group("Mag"),
+    ...group("Gyro"),
+  ];
+  const layout = recordingLayoutCaptureWeb(channels, "Shimmer3", true);
+  assert.equal(layout.columns.map((c) => c.header).join(","), OLD_PAGE_SHIMMER3_HEADER.replace("HostTime_ms,TIMESTAMP,", ""));
+});
+
 const SESSION_WEB_HEADER =
-  "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,BATTERY_RAW,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,BATTERY_CAL,LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL\r\n" +
+  "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,BATTERY_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,BATTERY_CAL,LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL\r\n" +
   "ms,ticks,ms,ms,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,no_units,mV,m/(s^2),m/(s^2),m/(s^2),deg/s,deg/s,deg/s,local_flux,local_flux,local_flux\r\n";
 
 test("capture-web layout: the recorded Shimmer3R's and Shimmer3's header and units rows", async () => {

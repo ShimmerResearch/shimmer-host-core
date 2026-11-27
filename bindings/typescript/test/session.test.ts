@@ -449,6 +449,19 @@ test("BleLink finds the Shimmer3R's service, retries a discovery that fails, and
   await assert.rejects(link.open(() => {}, () => {}), /opened once/);
 });
 
+test("BleLink abandons an attempt whose connect never returns, and tries again", async () => {
+  const fake = fakeDevice(0);
+  const server = fake.device.gatt!;
+  const connect = server.connect.bind(server);
+  let calls = 0;
+  server.connect = (() => (++calls === 1 ? new Promise(() => {}) : connect())) as typeof server.connect;
+  const retries: string[] = [];
+  const link = new BleLink(fake.device, { retryMs: 1, openTimeoutMs: 20, onRetry: (e) => retries.push(String(e instanceof Error ? e.message : e)) });
+  await link.open(() => {}, () => {});
+  assert.equal(calls, 2);
+  assert.match(retries[0] ?? "", /did not open within/);
+});
+
 test("BleLink gives up after its attempts", async () => {
   const fake = fakeDevice(5);
   await assert.rejects(new BleLink(fake.device, { attempts: 2, retryMs: 1 }).open(() => {}, () => {}), /GATT Server is disconnected/);
