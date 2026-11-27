@@ -149,6 +149,20 @@ jsi::Value doubles(jsi::Runtime& rt, const double* data, uint32_t count);
 /// [code, value], for a C function that returns a code and writes an int64_t out.
 jsi::Value pair(jsi::Runtime& rt, int32_t code, int64_t value);
 
+/// One out-parameter as a value: a number, or a string (null for NULL).
+inline jsi::Value output(jsi::Runtime&, int32_t value) { return number(value); }
+inline jsi::Value output(jsi::Runtime&, double value) { return number(value); }
+inline jsi::Value output(jsi::Runtime& rt, const char* value) { return text(rt, value); }
+/// [code, out...], for a C function that returns a code and writes int32_t, double or string outs.
+template <typename... Out>
+jsi::Value outputs(jsi::Runtime& rt, int32_t code, Out... values) {
+  jsi::Array result(rt, 1 + sizeof...(values));
+  size_t i = 0;
+  result.setValueAtIndex(rt, i++, jsi::Value(static_cast<double>(code)));
+  (result.setValueAtIndex(rt, i++, output(rt, values)), ...);
+  return jsi::Value(std::move(result));
+}
+
 /// One function of the `Core`.
 struct CoreFunction {
   const char* name;

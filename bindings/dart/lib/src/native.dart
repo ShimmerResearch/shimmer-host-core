@@ -122,6 +122,59 @@ external ffi.Pointer<ffi.Char> shimmer_logandstream_config_get_text(
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_config_message(ffi.Pointer<ShimmerConfiguration> config);
 
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_config_sensor_unavailable(
+  ffi.Pointer<ShimmerConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
+external int shimmer_logandstream_config_exg_mode_count(ffi.Pointer<ShimmerConfiguration> config);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_config_exg_mode_label(
+  ffi.Pointer<ShimmerConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_config_exg_mode_sensor(
+  ffi.Pointer<ShimmerConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>)>()
+external int shimmer_logandstream_config_exg_mode(ffi.Pointer<ShimmerConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Int32)>()
+external int shimmer_logandstream_config_set_exg_mode(ffi.Pointer<ShimmerConfiguration> config, int i);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
+external int shimmer_logandstream_config_rate_row_count(ffi.Pointer<ShimmerConfiguration> config);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerConfiguration>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Pointer<ffi.Char>>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external int shimmer_logandstream_config_rate_row(
+  ffi.Pointer<ShimmerConfiguration> config,
+  int i,
+  ffi.Pointer<ffi.Pointer<ffi.Char>> sensor,
+  ffi.Pointer<ffi.Double> hz,
+  ffi.Pointer<ffi.Int32> covers,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_config_setting_gate(
+  ffi.Pointer<ShimmerConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
 @ffi.Native<
   ffi.Pointer<ShimmerConfiguration> Function(
     ffi.Uint32,
@@ -2608,6 +2661,21 @@ external int shimmer_logandstream_config_rewritten_range_length(ffi.Pointer<Shim
 external int shimmer_logandstream_config_rewritten_range_mask(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
 
 @ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+  )
+>()
+external int shimmer_logandstream_stream_timeline(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Int32> source,
+  ffi.Pointer<ffi.Double> skew_ms,
+  ffi.Pointer<ffi.Double> uncertainty_ms,
+);
+
+@ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
 external int shimmer_logandstream_write_expansion_board(
@@ -2702,7 +2770,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 27;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 28;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

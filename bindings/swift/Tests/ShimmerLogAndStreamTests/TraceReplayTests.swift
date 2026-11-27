@@ -143,6 +143,16 @@ func replaysIdentically(_ trace: String) throws {
                 "audio\t\(probeAnswer(p.audio))",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "timeline" {
+            let t = p.streamTimeline
+            func b(_ v: Double) -> String { v.isNaN ? "none" : bits(v) }
+            got = [
+                "timeline\t\(t.source.rawValue)\t\(b(t.skewMs))\t\(b(t.uncertaintyMs))",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
+        } else if ["sensorunavailable", "exgmodes", "raterows", "settinggate"].contains(fields[1]) {
+            let line = try configViewLine(p, fields[1], args)
+            got = ["\(fields[1])\t\(line)", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "firmwarerules" {
             let line = try firmwareRulesLine(p, bytes(hex: args[0]))
             got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
@@ -269,6 +279,43 @@ enum TraceError: Error {
 func probeAnswer(_ answer: Bool?) -> Int {
     guard let answer else { return -1 }
     return answer ? 1 : 0
+}
+
+/// A configuration of the connected device with a trace's edits made, and the view `op` asks of it:
+/// the answer line without its op.
+func configViewLine(_ p: LogAndStreamProtocol, _ op: String, _ args: [String]) throws -> String {
+    guard let c = p.editConfiguration() else { throw LogAndStreamError.refused("no configuration after the handshake") }
+    if args[0] != "-" {
+        for edit in args[0].split(separator: ",") {
+            let parts = edit.split(separator: "=", maxSplits: 1).map(String.init)
+            let (name, value) = (parts[0], parts[1])
+            if name.hasPrefix("sensor:") {
+                try c.setSensorEnabled(String(name.dropFirst(7)), value != "0")
+            } else if name == "exgmode" {
+                try c.setExgMode(Int(value)!)
+            } else if name == "eventchannel" {
+                try c.setEventChannel(value != "0")
+            } else if name == "audio" {
+                try c.setAudio(value != "0")
+            } else if name == "sampling" {
+                try c.setSamplingRate(Double(value)!)
+            } else {
+                try c.set(name, to: Int64(value)!)
+            }
+        }
+    }
+    func join(_ parts: [String], _ separator: String) -> String {
+        parts.isEmpty ? "none" : parts.joined(separator: separator)
+    }
+    switch op {
+    case "sensorunavailable": return "\(args[1])\t\(c.sensorUnavailable(args[1]) ?? "none")"
+    case "settinggate": return "\(args[1])\t\(c.settingGate(args[1]) ?? "none")"
+    case "exgmodes":
+        return "\(c.exgMode)\t\(join(c.exgModes.map(\.label), "|"))\t\(hex(c.bytes))"
+    default:
+        let rows = c.rateRows.map { "\($0.sensor):\(bits($0.hz)):\($0.covers ? 1 : 0)" }
+        return "\(join(rows, " "))\t\(join(c.problems, "|"))"
+    }
 }
 
 /// A `firmwarerules` call's answer: a configuration of the bytes for the connected device, the

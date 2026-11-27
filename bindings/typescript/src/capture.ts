@@ -19,6 +19,7 @@ import {
   FactoryTestVerdict,
   Format,
   State,
+  TimelineSource,
   type Battery,
   type Calibration,
   type Channel,
@@ -30,6 +31,7 @@ import {
   type SdEntry,
   type SdResult,
   type RewrittenRange,
+  type StreamTimeline,
 } from "./types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
@@ -368,7 +370,8 @@ export interface CaptureWebLayout extends RecordingColumns {
  * battery percentage, the packet reception rates, the system timestamps, the event marker, and the
  * library's own ECG heart rate and derived lead (`LIBRARY_ONLY`). GSR has no `_RAW` column because
  * the library's raw GSR is the conductance, not the counts the SDK's is. `withUnix` adds the
- * `Timestamp_Unix_CAL` column, whose values `UnixClock` gives.
+ * `Timestamp_Unix_CAL` column, whose values are the library's plot time when the stream is placed
+ * on the sensor's clock (`LogAndStreamProtocol.streamTimeline`).
  */
 export function recordingLayoutCaptureWeb(channels: readonly Channel[], platform: "Shimmer3" | "Shimmer3R", withUnix: boolean): CaptureWebLayout {
   const isCal = (c: Channel) => c.format === Format.CALIBRATED;
@@ -411,56 +414,6 @@ export function recordingLayoutCaptureWeb(channels: readonly Channel[], platform
 /** The recording's columns in the layout asked for. */
 export function recordingLayout(layout: CsvLayout, channels: readonly Channel[], platform: "Shimmer3" | "Shimmer3R", withUnix: boolean): RecordingColumns {
   return layout === "capture-web" ? recordingLayoutCaptureWeb(channels, platform, withUnix) : recordingColumns(channels);
-}
-
-/** The sensor's ticks: its 32.768 kHz clock. */
-const TICKS_PER_MS = 32.768;
-
-/** A clock read: the sensor's real-time clock in milliseconds since the Unix epoch, and this host's
- * clock at the middle of the exchange (`(sent + received) / 2`). */
-export interface ClockRead {
-  readonly deviceMs: number;
-  readonly hostMs: number;
-}
-
-/**
- * `Timestamp_Unix_CAL`, as shimmer-capture-web's SDK works it out once the page has read the sensor's
- * real-time clock: the first sample of a stream is placed on the clock, and each after it is that
- * place plus the ticks since. A Shimmer3R's packet timestamp is the low 24 bits of the same counter,
- * so the first sample's place is the value those bits give nearest to the clock read taken forward by
- * the host time since it (exact to the tick, if the host clock is within 256 s); a Shimmer3's counter
- * and clock differ by an offset the host cannot read, so its place is the clock read taken forward.
- * `stampMs` is the unwrapped device time in milliseconds (the calibrated `Timestamp`), `arrivalMs` the
- * host clock as the sample arrived.
- */
-export class UnixClock {
-  private anchor: { unwrappedTicks: number; unixMs: number } | null = null;
-  private last = NaN;
-
-  private readonly read: ClockRead;
-  private readonly aligned: boolean;
-
-  constructor(read: ClockRead, aligned: boolean) {
-    this.read = read;
-    this.aligned = aligned;
-  }
-
-  stamp(stampMs: number, arrivalMs: number): number {
-    if (!Number.isFinite(stampMs)) return this.last;
-    const unwrapped = Math.round(stampMs * TICKS_PER_MS);
-    if (!this.anchor) {
-      const approx = Math.round(this.read.deviceMs * TICKS_PER_MS) + (arrivalMs - this.read.hostMs) * TICKS_PER_MS;
-      let absolute = approx;
-      if (this.aligned) {
-        const modulo = 2 ** 24;
-        const low = ((unwrapped % modulo) + modulo) % modulo;
-        absolute = Math.round((approx - low) / modulo) * modulo + low;
-      }
-      this.anchor = { unwrappedTicks: unwrapped, unixMs: absolute / TICKS_PER_MS };
-    }
-    this.last = this.anchor.unixMs + (unwrapped - this.anchor.unwrappedTicks) / TICKS_PER_MS;
-    return this.last;
-  }
 }
 
 // --- Tests and measurements ----------------------------------------------------------------------
@@ -1676,31 +1629,27 @@ export function calibrationDumpProblem(bytes: Uint8Array): string | null {
 
 // --- The stream clock line (DEV-1542, row 28's other half) --------------------------------------
 
-/** The offset a clock read gave, with when it was read. */
-export interface ClockReading {
-  /** The sensor's clock minus this host's, in milliseconds. */
-  readonly offsetMs: number;
-  readonly readAtMs: number;
-}
-
 /**
- * The line a stream's start logs about its time axis. What the library gives is the plot time:
- * each sample's device time (the 32.768 kHz timestamp, unwrapped) added to an offset that the first
- * packet sets from this host's clock (`System_Timestamp_Plot`). It does not use the sensor's own
- * real-world clock, so the axis is the host's, and the sensor's offset from the host is what a
- * clock read gave, if one was made. `xIsUnix` is whether the stream carries that plot time.
+ * The line a stream's start logs about its time axis, from what the library says places it
+ * (`LogAndStreamProtocol.streamTimeline`): the host's clock at the first packet with each sample's
+ * device time added, or, once the sensor's own real-time clock has been read, the sensor's clock (exact
+ * to the tick on a Shimmer3R, to half the read's round trip on a Shimmer3). `xIsUnix` is whether the
+ * stream carries that plot time at all.
  */
-export function streamClockText(xIsUnix: boolean, clock: ClockReading | null, nowMs: number): string {
-  const axis = xIsUnix
-    ? "this host's clock, set from the first packet received; each sample's own time is added to it, so it drifts from the host's by the sensor's clock error. The sensor's own real-world clock is not used"
-    : "not anchored: the axis shows elapsed time only";
-  let offset = "the sensor's offset from this host has not been read (Read the clock on the General tab)";
-  if (clock !== null && Number.isFinite(clock.offsetMs)) {
-    const ms = Math.round(clock.offsetMs);
-    const age = Math.max(0, Math.round((nowMs - clock.readAtMs) / 1000));
-    offset = `the sensor's real-time clock was ${Math.abs(ms)} ms ${ms >= 0 ? "ahead of" : "behind"} this host's when read ${age} s ago`;
+export function streamClockText(timeline: StreamTimeline, xIsUnix: boolean): string {
+  if (!xIsUnix) return "stream clock: not anchored: the axis shows elapsed time only";
+  const skew = (): string => {
+    const ms = Math.round(timeline.skewMs);
+    return `the sensor's clock was ${Math.abs(ms)} ms ${ms >= 0 ? "ahead of" : "behind"} this host's when read`;
+  };
+  switch (timeline.source) {
+    case TimelineSource.CLOCK_ALIGNED:
+      return `stream clock: the sensor's own real-time clock, read before the stream and aligned to its packet counter (exact to the tick); ${skew()}`;
+    case TimelineSource.CLOCK_ESTIMATED:
+      return `stream clock: the sensor's own real-time clock, read before the stream and taken forward (within ±${Math.round(timeline.uncertaintyMs)} ms); ${skew()}`;
+    default:
+      return "stream clock: this host's clock, set from the first packet received; each sample's own time is added to it, so it drifts from the host's by the sensor's clock error. The sensor's own real-world clock is not used; the sensor's offset from this host has not been read (Read the clock on the General tab)";
   }
-  return `stream clock: ${axis}; ${offset}`;
 }
 
 // --- The configuration form (DEV-1542, row 21) --------------------------------------------------
@@ -1724,6 +1673,26 @@ const SENSOR_GROUP_DEFS: readonly { id: string; title: string; keys: readonly st
   { id: "internal", title: "Internal ADC", keys: ["int_exp_adc_a1", "int_exp_adc_a12", "int_exp_adc_a13", "int_exp_adc_a14"] },
 ];
 
+/** The sensors each group lays out that this device does not offer (`Configuration.sensors` has not
+ * got them), by group, for the form to show held with the library's reason
+ * (`Configuration.sensorUnavailable`). A group none of whose sensors the device offers is still named,
+ * so that a board without ExG shows its ExG sensors held. */
+export function heldSensors(keys: readonly string[]): SensorGroup[] {
+  const have = new Set(keys);
+  return SENSOR_GROUP_DEFS.map((g) => ({ id: g.id, title: g.title, keys: g.keys.filter((k) => !have.has(k)) })).filter((g) => g.keys.length);
+}
+
+/** The settings a form shows as held, when the library says why (`Configuration.settingGate`), with the
+ * names they would have. The event channel's, the audio ones and the TCXO. */
+export const GATED_SETTINGS: readonly { readonly key: string; readonly name: string }[] = [
+  { key: "button_mode", name: "Button mode" },
+  { key: "log_triggers", name: "What else starts logging" },
+  { key: "ttl_input", name: "Record TTL input" },
+  { key: "audio_mode", name: "Audio recording" },
+  { key: "sound_level", name: "Sound level" },
+  { key: "tcxo", name: "TCXO" },
+];
+
 /** The device's sensors (`Configuration.sensors`) in groups, in the groups' order and each group's;
  * a sensor named in none lands in "Other sensors", so that none is ever left without a checkbox. A
  * group with none of the device's sensors is left out. */
@@ -1739,53 +1708,4 @@ export function sensorGroups(keys: readonly string[]): SensorGroup[] {
   const rest = keys.filter((k) => !placed.has(k));
   if (rest.length) groups.push({ id: "other", title: "Other sensors", keys: rest });
   return groups;
-}
-
-/** The ExG modes a board can be in, each a library sensor, for a picker in place of six checkboxes. */
-export const EXG_MODES: readonly { readonly key: string; readonly label: string }[] = [
-  { key: "ecg", label: "ECG" },
-  { key: "emg", label: "EMG" },
-  { key: "exg_test", label: "Test signal" },
-  { key: "exg_respiration", label: "Respiration" },
-  { key: "exg_three_unipolar", label: "Three unipolar inputs" },
-  { key: "exg_custom", label: "Custom" },
-];
-
-/** The picker's choices for a device's sensors: Off, then each ExG mode it has; none if it has no ExG. */
-export function exgModesOf(keys: readonly string[]): { key: string; label: string }[] {
-  const have = EXG_MODES.filter((m) => keys.includes(m.key));
-  return have.length ? [{ key: "", label: "Off" }, ...have] : [];
-}
-
-/** The mode that is on: the first of `modes` whose sensor is enabled, else "" (off). */
-export function exgModeOn(modes: readonly { key: string }[], enabled: (key: string) => boolean): string {
-  return modes.find((m) => m.key !== "" && enabled(m.key))?.key ?? "";
-}
-
-/** The hertz in an option's label ("102.4 Hz"), or null. */
-export function hzOfLabel(label: string): number | null {
-  const m = /([0-9]+(?:[.][0-9]+)?)\s*Hz/i.exec(plainLabel(label));
-  return m ? Number(m[1]) : null;
-}
-
-export interface RateRow {
-  readonly sensor: string;
-  readonly hz: number;
-  /** The sensor takes a sample at least as often as the stream's. */
-  readonly covers: boolean;
-}
-
-/** Each enabled sensor's own rate against the sampling rate: the gyroscope's from "imu_rate", the
- * wide-range accelerometer's and the magnetometer's from theirs. Only what the settings show; whether
- * a slower one is a fault is the library's (`problems`). */
-export function rateCoverage(
-  samplingHz: number,
-  rates: readonly { readonly sensor: string; readonly label: string }[],
-): RateRow[] {
-  const rows: RateRow[] = [];
-  for (const r of rates) {
-    const hz = hzOfLabel(r.label);
-    if (hz !== null) rows.push({ sensor: r.sensor, hz, covers: hz >= samplingHz });
-  }
-  return rows;
 }

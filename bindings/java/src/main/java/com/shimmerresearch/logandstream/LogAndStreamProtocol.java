@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 import com.sun.jna.Pointer;
+import com.sun.jna.ptr.DoubleByReference;
 import com.sun.jna.ptr.IntByReference;
 
 /**
@@ -790,6 +791,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					mLib.shimmer_logandstream_config_rewritten_range_mask(p, i)));
 		}
 		return Collections.unmodifiableList(out);
+	}
+
+	/**
+	 * What places this device's stream on the time axis (C ABI 28): the host's clock at the first
+	 * packet, or the device's own real-time clock once {@link #readRealTimeClock} has read it. The
+	 * source is the one the next packet, or the stream running, uses.
+	 */
+	public StreamTimeline getStreamTimeline() {
+		IntByReference source = new IntByReference();
+		DoubleByReference skew = new DoubleByReference();
+		DoubleByReference uncertainty = new DoubleByReference();
+		check(mLib.shimmer_logandstream_stream_timeline(protocol(), source, skew, uncertainty));
+		return new StreamTimeline(StreamTimeline.Source.values()[source.getValue()], skew.getValue(),
+				uncertainty.getValue());
 	}
 
 	/**

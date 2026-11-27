@@ -27,6 +27,8 @@ import {
   type Event,
   type MemoryRead,
   type RewrittenRange,
+  type StreamTimeline,
+  type TimelineSource,
   type NameField,
   type NameRecord,
   type Names,
@@ -633,6 +635,22 @@ export class LogAndStreamProtocol {
       });
     }
     return ranges;
+  }
+
+  /**
+   * What places the stream on the time axis (C ABI 28), and how far to trust it. Until the device's
+   * own real-time clock has been read (`readRealTimeClock`), it is the host's clock at the first
+   * packet, with the device's time added, so the axis drifts from the host's by the sensor's clock
+   * error. After a read the next stream's first sample is placed on the device's clock (taken
+   * forward by the host time since the read; on a Shimmer3R moved to the value its packet's 24-bit
+   * counter gives nearest), each sample after it that place plus the ticks since, and
+   * `System_Timestamp_Plot` is that time in milliseconds since 1970. A stream already running keeps
+   * the time it began with.
+   */
+  get streamTimeline(): StreamTimeline {
+    const [code, source, skewMs, uncertaintyMs] = this.core.streamTimeline(this.handle());
+    if (code !== 0) throw new Error(`stream_timeline failed (${code})`);
+    return { source: source as TimelineSource, skewMs, uncertaintyMs };
   }
 
   /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

@@ -651,6 +651,19 @@ public final class LogAndStreamProtocol {
         }
     }
 
+    /// What places this device's stream on the time axis, and how far to trust it (C ABI 28): the
+    /// host's clock at the first packet, or the device's own real-time clock once `readRealTimeClock`
+    /// has been answered (a read made while streaming changes the next stream only). The skew and the
+    /// uncertainty are NaN where there is no read.
+    public var streamTimeline: StreamTimeline {
+        var source: Int32 = 0
+        var skew = 0.0
+        var uncertainty = 0.0
+        _ = shimmer_logandstream_stream_timeline(p, &source, &skew, &uncertainty)
+        return StreamTimeline(
+            source: TimelineSource(rawValue: source) ?? .none, skewMs: skew, uncertaintyMs: uncertainty)
+    }
+
     /// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
     /// upper-case hex digits, e.g. "E747AA7D2F31". Nil before the handshake has read the
     /// configuration, and for a unit not provisioned (all 0xFF).

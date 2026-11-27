@@ -20,7 +20,6 @@ import {
   calibrationFileName,
   calibrationFileText,
   parseCalibrationFile,
-  UnixClock,
   parseCsvLayout,
   platformOf,
   recordingColumns,
@@ -36,12 +35,9 @@ import {
   readBackVerdict,
   isStaleLnAccelDefault,
   platformSupport,
-  EXG_MODES,
-  exgModeOn,
-  exgModesOf,
-  hzOfLabel,
-  rateCoverage,
   recordingFailedText,
+  GATED_SETTINGS,
+  heldSensors,
   sensorGroups,
   streamClockText,
   sdDownloadStoppedText,
@@ -51,7 +47,7 @@ import {
   transportAdvice,
 } from "../src/capture.ts";
 import { ShimmerSession, TraceSensor, type Calibration, type DeviceStatus } from "../src/index.ts";
-import { Format, type Channel } from "../src/types.ts";
+import { Format, TimelineSource, type Channel, type StreamTimeline } from "../src/types.ts";
 import { loadWasm } from "../src/wasm.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -413,15 +409,17 @@ test("a calibration file: written, read back whole, and each way a file is not o
   }
 });
 
-test("the stream clock line says what the axis is anchored to and the sensor's offset, if one was read", () => {
-  const unread = streamClockText(true, null, 1000);
-  assert.match(unread, /^stream clock: this host's clock, set from the first packet received/);
-  assert.match(unread, /real-world clock is not used; the sensor's offset from this host has not been read/);
-  const ahead = streamClockText(true, { offsetMs: 35.4, readAtMs: 1000 }, 13_000);
-  assert.match(ahead, /the sensor's real-time clock was 35 ms ahead of this host's when read 12 s ago$/);
-  assert.match(streamClockText(true, { offsetMs: -1200.6, readAtMs: 5000 }, 5000), /was 1201 ms behind this host's when read 0 s ago$/);
-  assert.match(streamClockText(false, null, 0), /^stream clock: not anchored: the axis shows elapsed time only; /);
-  assert.match(streamClockText(true, { offsetMs: NaN, readAtMs: 0 }, 0), /has not been read/);
+test("the stream clock line says what the library places the axis on, and the sensor's offset if its clock was read", () => {
+  const timeline = (source: StreamTimeline["source"], skewMs = NaN, uncertaintyMs = NaN): StreamTimeline => ({ source, skewMs, uncertaintyMs });
+  const host = streamClockText(timeline(TimelineSource.HOST), true);
+  assert.match(host, /^stream clock: this host's clock, set from the first packet received/);
+  assert.match(host, /real-world clock is not used; the sensor's offset from this host has not been read/);
+  const aligned = streamClockText(timeline(TimelineSource.CLOCK_ALIGNED, 35.4, 0), true);
+  assert.match(aligned, /^stream clock: the sensor's own real-time clock, read before the stream and aligned to its packet counter \(exact to the tick\); /);
+  assert.match(aligned, /the sensor's clock was 35 ms ahead of this host's when read$/);
+  const estimated = streamClockText(timeline(TimelineSource.CLOCK_ESTIMATED, -1200.6, 20), true);
+  assert.match(estimated, /taken forward \(within ±20 ms\); the sensor's clock was 1201 ms behind this host's when read$/);
+  assert.match(streamClockText(timeline(TimelineSource.NONE), false), /^stream clock: not anchored: the axis shows elapsed time only$/);
 });
 
 test("the recorded Shimmer3R's stream carries the plot time the line describes", async () => {
@@ -429,6 +427,28 @@ test("the recorded Shimmer3R's stream carries the plot time the line describes",
   try {
     await s.start();
     assert.ok(s.channels.some((c) => c.name === "System_Timestamp_Plot"));
+  } finally {
+    await s.close();
+  }
+});
+
+test("held sensors: each the device lacks has the library's reason, and none the device offers is held", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
+  try {
+    await s.start();
+    const c = s.editConfiguration()!;
+    const held = heldSensors(c.sensors);
+    assert.ok(held.some((g) => g.id === "exg" && g.keys.includes("ecg")), "a GSR+ board has no ExG");
+    for (const g of held) {
+      for (const key of g.keys) assert.ok(c.sensorUnavailable(key) !== null, `${key} is held for a reason`);
+    }
+    for (const key of c.sensors) assert.equal(c.sensorUnavailable(key), null, `${key} is offered`);
+    assert.equal(heldSensors(["ecg"]).find((g) => g.id === "exg")!.keys.includes("ecg"), false);
+    // The settings a form shows held: the TCXO always; the others as the library says.
+    for (const g of GATED_SETTINGS) {
+      assert.equal(c.settingGate(g.key) === null, g.key !== "tcxo" && c.settings.some((st) => st.key === g.key), g.key);
+    }
+    c.close();
   } finally {
     await s.close();
   }
@@ -454,32 +474,6 @@ test("sensors in groups: the device's own, in order, none left out, an empty gro
   } finally {
     await s.close();
   }
-});
-
-test("the ExG picker: Off and each mode the board has, the mode that is on found from the sensors", () => {
-  assert.deepEqual(exgModesOf(["gyro", "gsr"]), [], "no ExG, no picker");
-  const modes = exgModesOf(["gyro", "ecg", "emg", "exg_test", "exg_custom"]);
-  assert.deepEqual(modes.map((m) => m.key), ["", "ecg", "emg", "exg_test", "exg_custom"]);
-  assert.equal(modes[0]!.label, "Off");
-  assert.equal(exgModeOn(modes, () => false), "");
-  assert.equal(exgModeOn(modes, (k) => k === "emg"), "emg");
-  assert.equal(exgModeOn(modes, (k) => k === "gyro"), "", "a sensor outside the picker is not a mode");
-  assert.equal(EXG_MODES.length, 6);
-});
-
-test("the rate helper reads hertz from the option labels and compares them with the sampling rate", () => {
-  assert.equal(hzOfLabel("102.4 Hz"), 102.4);
-  assert.equal(hzOfLabel("<b>1 Hz</b>"), 1);
-  assert.equal(hzOfLabel("Power-down"), null);
-  const rows = rateCoverage(100, [
-    { sensor: "Gyroscope", label: "51.2 Hz" },
-    { sensor: "Magnetometer", label: "100 Hz" },
-    { sensor: "Wide-range accelerometer", label: "Power-down" },
-  ]);
-  assert.deepEqual(rows, [
-    { sensor: "Gyroscope", hz: 51.2, covers: false },
-    { sensor: "Magnetometer", hz: 100, covers: true },
-  ]);
 });
 
 // --- The recording in shimmer-capture-web's layout (DEV-1542, row 18) -----------------------------
@@ -602,33 +596,3 @@ test("the CSV layout setting: capture-web unless it says library", () => {
   assert.equal(parseCsvLayout("capture-web"), "capture-web");
 });
 
-test("Timestamp_Unix_CAL: a Shimmer3R's rows are the real recording's, from a clock read taken before the stream", () => {
-  // The first rows of the real recording: calibrated ms, Timestamp_Unix_CAL, host time.
-  const rows = [
-    { cal: 160221.58813476562, unix: 1795684512221.5881, host: 1795684512257 },
-    { cal: 160229.40063476562, unix: 1795684512229.4006, host: 1795684512258 },
-    { cal: 160237.21313476562, unix: 1795684512237.2131, host: 1795684512265 },
-  ];
-  // The sensor read 50 ms ahead of this host, twelve seconds before the first sample.
-  const clock = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, true);
-  for (const r of rows) assert.equal(clock.stamp(r.cal, r.host), r.unix);
-  // The place is the one the counter's low bits give: a whole number of 512 s counter periods from the device time.
-  assert.equal((rows[0]!.unix - rows[0]!.cal) % (2 ** 24 / 32.768), 0);
-  // A read 100 s stale still picks the right counter period.
-  const stale = new UnixClock({ deviceMs: 1795684500050 - 100000, hostMs: 1795684500000 - 100000 }, true);
-  assert.equal(stale.stamp(rows[0]!.cal, rows[0]!.host), rows[0]!.unix);
-  // The counter wraps every 512 s: the unwrapped time goes on, and so does the clock's.
-  const wrap = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, true);
-  wrap.stamp(rows[0]!.cal, rows[0]!.host);
-  assert.equal(wrap.stamp(rows[0]!.cal + 600000, rows[0]!.host + 600000), rows[0]!.unix + 600000);
-});
-
-test("Timestamp_Unix_CAL: a Shimmer3's is the clock read taken forward, and a stamp it cannot place repeats the last", () => {
-  const clock = new UnixClock({ deviceMs: 1795684500050, hostMs: 1795684500000 }, false);
-  // (The clock's ticks are whole, so the place is the read's to within half a tick, 15 microseconds.)
-  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.016, `${a} is not ${b}`);
-  const first = clock.stamp(160221.58813476562, 1795684512257);
-  near(first, 1795684500050 + 12257);
-  near(clock.stamp(160221.58813476562 + 7.8125, 1795684512264), first + 7.8125);
-  assert.equal(clock.stamp(NaN, 1795684512270), first + 7.8125);
-});

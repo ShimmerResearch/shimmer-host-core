@@ -284,3 +284,5 @@ update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
 
 C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(_:)` and `configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
+
+C ABI 28: `LogAndStreamProtocol.streamTimeline` (`StreamTimeline`, `TimelineSource`) and, on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`setExgMode(_:)`, `rateRows` and `settingGate(_:)`. Written on Windows, not compiled.

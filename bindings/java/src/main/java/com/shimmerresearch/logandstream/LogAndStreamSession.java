@@ -62,6 +62,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile byte[] mConfiguration = new byte[0];
 	private volatile byte[] mCalibrationDump = new byte[0];
 	private volatile List<RewrittenRange> mConfigRewrittenRanges = Collections.emptyList();
+	private volatile StreamTimeline mStreamTimeline = new StreamTimeline(StreamTimeline.Source.NONE, Double.NaN,
+			Double.NaN);
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
@@ -381,6 +383,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mCalibrationDump.clone();
 	}
 
+	/** See {@link LogAndStreamProtocol#getStreamTimeline()}. */
+	public StreamTimeline getStreamTimeline() {
+		return mStreamTimeline;
+	}
+
 	/** See {@link LogAndStreamProtocol#getConfigRewrittenRanges()}. */
 	public List<RewrittenRange> getConfigRewrittenRanges() {
 		return mConfigRewrittenRanges;
@@ -436,6 +443,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mConfiguration = mProtocol.getConfiguration();
 		mCalibrationDump = mProtocol.getCalibrationDump();
 		mConfigRewrittenRanges = mProtocol.getConfigRewrittenRanges();
+		mStreamTimeline = mProtocol.getStreamTimeline();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
 		mEventChannel = mProtocol.getEventChannel();

@@ -127,6 +127,30 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void TheTimelineIsNoneBeforeTheHandshakeAndTheHostViewsAnswerForTheGsrBoard()
+        {
+            using var p = new LogAndStreamProtocol();
+            var t = p.StreamTimeline;
+            Assert.Equal(TimelineSource.None, t.Source);
+            Assert.True(double.IsNaN(t.SkewMs) && double.IsNaN(t.UncertaintyMs));
+
+            Handshake(p);
+            Assert.Equal(TimelineSource.Host, p.StreamTimeline.Source);
+            using var c = p.EditConfiguration()!;
+            Assert.Contains("GSR+ (SR48)", c.SensorUnavailable("ecg"));
+            Assert.Null(c.SensorUnavailable("gsr"));
+            Assert.Empty(c.ExgModes);
+            Assert.Equal(-1, c.ExgMode);
+            Assert.Throws<ShimmerRefusedException>(() => c.SetExgMode(0));
+            Assert.Empty(c.SetExgMode(-1));
+            var row = Assert.Single(c.RateRows, r => r.Sensor == "gyro");
+            Assert.Equal(60.0, row.Hz);
+            Assert.True(row.Covers);
+            Assert.Contains("firmware clears", c.SettingGate("tcxo"));
+            Assert.Null(c.SettingGate("gyro_range"));
+        }
+
+        [Fact]
         public void TheClocksDefaultToNow()
         {
             using var p = new LogAndStreamProtocol();

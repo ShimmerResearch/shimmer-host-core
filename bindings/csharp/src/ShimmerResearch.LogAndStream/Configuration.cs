@@ -206,6 +206,75 @@ namespace ShimmerResearch.LogAndStream
             return notes;
         }
 
+        /// <summary>
+        /// Why a sensor cannot be turned on, or null when it can (C ABI 28): the board does not carry it
+        /// (the boards that do, and this one, are named), the hardware has no such part, or this release
+        /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
+        /// </summary>
+        public string? SensorUnavailable(string key) =>
+            Utf8.Read(Native.shimmer_logandstream_config_sensor_unavailable(Handle, Utf8.Z(key)));
+
+        /// <summary>The ExG modes this device has, in a picker's order (C ABI 28); none without ExG.</summary>
+        public IReadOnlyList<ExgMode> ExgModes
+        {
+            get
+            {
+                var c = Handle;
+                var count = Native.shimmer_logandstream_config_exg_mode_count(c);
+                var modes = new ExgMode[count];
+                for (uint i = 0; i < count; i++)
+                    modes[i] = new ExgMode(Utf8.Read(Native.shimmer_logandstream_config_exg_mode_label(c, i)) ?? "",
+                        Utf8.Read(Native.shimmer_logandstream_config_exg_mode_sensor(c, i)) ?? "");
+                return modes;
+            }
+        }
+
+        /// <summary>The index in <see cref="ExgModes"/> of the mode the chips are in; -1 for none.</summary>
+        public int ExgMode => Native.shimmer_logandstream_config_exg_mode(Handle);
+
+        /// <summary>
+        /// Puts the ExG chips in mode <paramref name="i"/> of <see cref="ExgModes"/>, or off for -1, as the
+        /// Java driver sets them when the mode's sensor is turned on; two modes are never on together.
+        /// Returns what else that changed, one note each.
+        /// </summary>
+        /// <exception cref="ShimmerRefusedException">A mode this device does not have.</exception>
+        public IReadOnlyList<string> SetExgMode(int i)
+        {
+            var c = Handle;
+            Check(Native.shimmer_logandstream_config_set_exg_mode(c, i));
+            var count = Native.shimmer_logandstream_config_note_count(c);
+            var notes = new string[count];
+            for (uint n = 0; n < count; n++) notes[n] = Utf8.Read(Native.shimmer_logandstream_config_note(c, n)) ?? "";
+            return notes;
+        }
+
+        /// <summary>
+        /// Each enabled sensor's own rate against the sampling rate (C ABI 28): the gyroscope, the
+        /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down has no row.
+        /// </summary>
+        public IReadOnlyList<RateRow> RateRows
+        {
+            get
+            {
+                var c = Handle;
+                var count = Native.shimmer_logandstream_config_rate_row_count(c);
+                var rows = new RateRow[count];
+                for (uint i = 0; i < count; i++)
+                {
+                    Library.Check(Native.shimmer_logandstream_config_rate_row(c, i, out var sensor, out var hz, out var covers), "config_rate_row");
+                    rows[i] = new RateRow(Utf8.Read(sensor) ?? "", hz, covers != 0);
+                }
+                return rows;
+            }
+        }
+
+        /// <summary>
+        /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 28): the
+        /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
+        /// </summary>
+        public string? SettingGate(string key) =>
+            Utf8.Read(Native.shimmer_logandstream_config_setting_gate(Handle, Utf8.Z(key)));
+
         /// <summary>What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an IMU slower than the sampling rate.</summary>
         public IReadOnlyList<string> Problems
         {

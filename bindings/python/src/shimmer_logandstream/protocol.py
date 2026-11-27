@@ -585,6 +585,30 @@ class RewrittenRange:
     """The bits of each byte that are the firmware's: 0xFF the whole byte."""
 
 
+class TimelineSource(enum.IntEnum):
+    """What places a stream on the time axis (``LogAndStreamProtocol.stream_timeline``)."""
+
+    NONE = 0
+    """The device is not known yet."""
+    HOST = 1
+    """The host's clock at the first packet, with the device's time added to it."""
+    CLOCK_ESTIMATED = 2
+    """The device's real-time clock as the last read gave it, taken forward by the host's time since."""
+    CLOCK_ALIGNED = 3
+    """As ``CLOCK_ESTIMATED``, aligned to the packet's own 24-bit counter (a Shimmer3R's)."""
+
+
+@dataclass(frozen=True)
+class StreamTimeline:
+    """Where the stream sits on the time axis, and how far to trust it."""
+
+    source: TimelineSource
+    skew_ms: float
+    """The device's clock minus the host's at the middle of the read's round trip; NaN for NONE and HOST."""
+    uncertainty_ms: float
+    """The most the placement can be out by; NaN for NONE and HOST."""
+
+
 @dataclass(frozen=True)
 class MemoryRead:
     """What the last read by address read (``LogAndStreamProtocol.memory_read``)."""
@@ -1666,6 +1690,18 @@ class LogAndStreamProtocol:
         n = ctypes.c_uint32()
         ptr = self._lib.shimmer_logandstream_calibration_dump(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    def stream_timeline(self) -> StreamTimeline:
+        """What places this device's stream on the time axis (C ABI 28): the host's clock at the
+        first packet, or the device's own real-time clock once ``read_real_time_clock`` has read it.
+        The source is the one the next packet, or the stream running, uses."""
+        source, skew, uncertainty = ctypes.c_int32(), ctypes.c_double(), ctypes.c_double()
+        rc = self._lib.shimmer_logandstream_stream_timeline(
+            self._protocol(), ctypes.byref(source), ctypes.byref(skew), ctypes.byref(uncertainty)
+        )
+        if rc != _native.OK:
+            raise ValueError(f"stream_timeline failed: {rc}")
+        return StreamTimeline(TimelineSource(source.value), skew.value, uncertainty.value)
 
     @property
     def config_rewritten_ranges(self) -> tuple[RewrittenRange, ...]:

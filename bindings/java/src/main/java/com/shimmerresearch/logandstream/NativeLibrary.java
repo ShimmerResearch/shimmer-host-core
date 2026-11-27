@@ -9,8 +9,10 @@ import java.util.Map;
 import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.ptr.DoubleByReference;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.LongByReference;
+import com.sun.jna.ptr.PointerByReference;
 
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
@@ -101,6 +103,30 @@ interface NativeLibrary extends Library {
 	int shimmer_logandstream_config_rewritten_range_length(Pointer protocol, int i);
 
 	int shimmer_logandstream_config_rewritten_range_mask(Pointer protocol, int i);
+
+	// The stream's time axis, and what a host shows beside a configuration (ABI 28)
+
+	int shimmer_logandstream_stream_timeline(Pointer protocol, IntByReference source, DoubleByReference skewMs,
+			DoubleByReference uncertaintyMs);
+
+	Pointer shimmer_logandstream_config_sensor_unavailable(Pointer config, String key);
+
+	int shimmer_logandstream_config_exg_mode_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_exg_mode_label(Pointer config, int i);
+
+	Pointer shimmer_logandstream_config_exg_mode_sensor(Pointer config, int i);
+
+	int shimmer_logandstream_config_exg_mode(Pointer config);
+
+	int shimmer_logandstream_config_set_exg_mode(Pointer config, int i);
+
+	int shimmer_logandstream_config_rate_row_count(Pointer config);
+
+	int shimmer_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
+			DoubleByReference hz, IntByReference covers);
+
+	Pointer shimmer_logandstream_config_setting_gate(Pointer config, String key);
 
 	// The ExG registers, a calibration and the device's clock (ABI 7)
 
@@ -1091,7 +1117,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 27;
+	int ABI_VERSION = 28;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -1101,7 +1101,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 27
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 28
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1114,6 +1114,12 @@ extern "C" {
                                      verisense_stream_refusal says why. ABI 20: also a
                                      Verisense calibration blob;
                                      verisense_calibration_refusal says why */
+
+/* ABI 28: what places the stream on the time axis (shimmer_logandstream_stream_timeline). */
+#define SHIMMER_TIMELINE_NONE 0            /* the device is not known yet */
+#define SHIMMER_TIMELINE_HOST 1            /* the host's clock at the first packet */
+#define SHIMMER_TIMELINE_CLOCK_ESTIMATED 2 /* the device's real-time clock, read, taken forward */
+#define SHIMMER_TIMELINE_CLOCK_ALIGNED 3   /* as 2, aligned to the packet's own 24-bit counter */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -1428,6 +1434,21 @@ uint32_t shimmer_logandstream_config_rewritten_range_count(ShimmerLogAndStream *
 int32_t shimmer_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i);
 int32_t shimmer_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i);
 int32_t shimmer_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i);
+/* ABI 28. What places this device's stream on the time axis, and how far to trust it. *source is
+ * a SHIMMER_TIMELINE_ value: NONE before the handshake has said what the device is; HOST, the
+ * host's clock at the first packet with the device's own time added to it (what the library did
+ * before ABI 28, and still does until the clock has been read); CLOCK_ESTIMATED, the device's
+ * real-time clock as the last read_real_time_clock gave it, taken forward by the host's time
+ * since, each sample then its place plus the ticks since (System_Timestamp_Plot is that time, in
+ * milliseconds since 1970); CLOCK_ALIGNED, the same on a Shimmer3R, moved to the nearest value the
+ * packet's own 24-bit counter gives, which is exact to the tick while the host's clock is within
+ * 256 s of the device's. *skew_ms is the device's clock minus the host's at the middle of the
+ * read's round trip, and *uncertainty_ms the most the placement can be out by (half the round
+ * trip for CLOCK_ESTIMATED, 0 for CLOCK_ALIGNED); both NaN for NONE and HOST. The source is the
+ * one the next packet, or the stream running, uses; a read made while streaming changes the next
+ * stream only. SHIMMER_ERROR_ARGUMENT for a null pointer. */
+int32_t shimmer_logandstream_stream_timeline(ShimmerLogAndStream *protocol, int32_t *source,
+                                             double *skew_ms, double *uncertainty_ms);
 /* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
  * unknown item */
 int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);
@@ -1545,6 +1566,41 @@ uint32_t shimmer_logandstream_config_problem_count(ShimmerConfiguration *config)
 const char *shimmer_logandstream_config_problem(ShimmerConfiguration *config, uint32_t i);
 /* Why the last change was refused; empty after one that was not */
 const char *shimmer_logandstream_config_message(ShimmerConfiguration *config);
+/* ABI 28. Why a sensor cannot be turned on, NULL when it can: the board does not carry it (the
+ * boards that do, and this one, are named), the hardware has no such part, this firmware release
+ * has no command that writes it, or the library has no such sensor. A sensor that conflicts with
+ * one that is on can be turned on (it turns the other off) and is not held here. Valid until the
+ * next call to this function on the handle. */
+const char *shimmer_logandstream_config_sensor_unavailable(ShimmerConfiguration *config,
+                                                           const char *key);
+/* ABI 28. The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration,
+ * three unipolar inputs, custom; none without ExG): each a label and the sensor key
+ * config_set_sensor_enabled takes. config_exg_mode is the mode the chips are in, -1 for none.
+ * config_set_exg_mode puts them in mode i, or off for -1: the mode's preset registers and the
+ * resolution's enable bits as the Java driver sets them, the other modes off with it (two are
+ * never on together); its notes are config_note's. SHIMMER_ERROR_REFUSED for an index the device
+ * does not have (config_message says why). */
+uint32_t shimmer_logandstream_config_exg_mode_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i);
+const char *shimmer_logandstream_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i);
+int32_t shimmer_logandstream_config_exg_mode(ShimmerConfiguration *config);
+int32_t shimmer_logandstream_config_set_exg_mode(ShimmerConfiguration *config, int32_t i);
+/* ABI 28. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
+ * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
+ * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
+ * sensor's key (valid for the life of the handle), its rate in hertz, and whether it takes a
+ * sample at least as often as the stream's (1) or not (0; config_problem then says so too).
+ * SHIMMER_ERROR_ARGUMENT for a null pointer or an i out of range. */
+uint32_t shimmer_logandstream_config_rate_row_count(ShimmerConfiguration *config);
+int32_t shimmer_logandstream_config_rate_row(ShimmerConfiguration *config, uint32_t i,
+                                             const char **sensor, double *hz, int32_t *covers);
+/* ABI 28. Why a setting is held or hidden on this configuration, NULL when it is free: the event
+ * channel's (button_mode, log_triggers, ttl_input) until the device has said its firmware has the
+ * channel; the audio ones (audio_mode, sound_level) on a Shimmer3, which has no microphone, and on
+ * a Shimmer3R until the device has said its firmware records audio (v1.01.026 and later); and
+ * "tcxo", which is no setting here, always, since the firmware clears it on every write. The text
+ * is valid for the life of the handle. */
+const char *shimmer_logandstream_config_setting_gate(ShimmerConfiguration *config, const char *key);
 
 /* SD data files (ABI 3) */
 ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void);

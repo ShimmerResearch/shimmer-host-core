@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 27
+ABI_VERSION = 28
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -650,6 +650,23 @@ _SIGNATURES = {
     "shimmer_logandstream_config_rewritten_range_start": (c_int32, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_config_rewritten_range_length": (c_int32, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_config_rewritten_range_mask": (c_int32, [_PROTOCOL, c_uint32]),
+    # The stream's time axis, and what a host shows beside a configuration (ABI 28)
+    "shimmer_logandstream_stream_timeline": (
+        c_int32,
+        [_PROTOCOL, POINTER(c_int32), POINTER(c_double), POINTER(c_double)],
+    ),
+    "shimmer_logandstream_config_sensor_unavailable": (c_char_p, [_CONFIG, c_char_p]),
+    "shimmer_logandstream_config_exg_mode_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_exg_mode_label": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_exg_mode_sensor": (c_char_p, [_CONFIG, c_uint32]),
+    "shimmer_logandstream_config_exg_mode": (c_int32, [_CONFIG]),
+    "shimmer_logandstream_config_set_exg_mode": (c_int32, [_CONFIG, c_int32]),
+    "shimmer_logandstream_config_rate_row_count": (c_uint32, [_CONFIG]),
+    "shimmer_logandstream_config_rate_row": (
+        c_int32,
+        [_CONFIG, c_uint32, POINTER(c_char_p), POINTER(c_double), POINTER(c_int32)],
+    ),
+    "shimmer_logandstream_config_setting_gate": (c_char_p, [_CONFIG, c_char_p]),
     # The dock protocol (ABI 17)
     "shimmer_logandstream_dock_new": (_DOCK, []),
     "shimmer_logandstream_dock_free": (None, [_DOCK]),

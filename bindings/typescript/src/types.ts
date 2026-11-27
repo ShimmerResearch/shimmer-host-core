@@ -487,6 +487,51 @@ export interface MemoryRead {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
+/** What places a stream on the time axis (C ABI 28): `LogAndStreamProtocol.streamTimeline`. */
+export const TimelineSource = {
+  /** The device is not known yet. */
+  NONE: 0,
+  /** The host's clock at the first packet, with the device's own time added to it. */
+  HOST: 1,
+  /** The device's real-time clock as a read of it gave it, taken forward by the host's time since:
+   * good to the read's round trip. */
+  CLOCK_ESTIMATED: 2,
+  /** As `CLOCK_ESTIMATED`, then moved to the nearest value the packet's own 24-bit counter gives (a
+   * Shimmer3R's): exact to the tick while the host's clock is within 256 s of the device's. */
+  CLOCK_ALIGNED: 3,
+} as const;
+export type TimelineSource = (typeof TimelineSource)[keyof typeof TimelineSource];
+
+/** Where the next packet, or the stream running, is placed on the time axis, and how far to trust
+ * it (C ABI 28): `LogAndStreamProtocol.streamTimeline`. With a source of `CLOCK_ESTIMATED` or
+ * `CLOCK_ALIGNED`, `System_Timestamp_Plot` is the device's clock in milliseconds since 1970. */
+export interface StreamTimeline {
+  readonly source: TimelineSource;
+  /** The device's clock minus the host's at the middle of the clock read's round trip, in
+   * milliseconds; NaN where no read was made (sources `NONE` and `HOST`). */
+  readonly skewMs: number;
+  /** The most the placement can be out by, in milliseconds: half the round trip for
+   * `CLOCK_ESTIMATED`, 0 for `CLOCK_ALIGNED`; NaN with no read. */
+  readonly uncertaintyMs: number;
+}
+
+/** An ExG mode a configuration offers (C ABI 28): `Configuration.exgModes`. */
+export interface ExgMode {
+  /** What a picker shows: "ECG", "EMG", "Test signal"... */
+  readonly label: string;
+  /** The sensor key `Configuration.setSensorEnabled` takes for the same mode. */
+  readonly sensor: string;
+}
+
+/** One enabled sensor's own rate against the sampling rate (C ABI 28): `Configuration.rateRows`. */
+export interface RateRow {
+  /** The sensor's key: "gyro", "accel_wr" or "mag". */
+  readonly sensor: string;
+  readonly hz: number;
+  /** The sensor takes a sample at least as often as the stream's. */
+  readonly covers: boolean;
+}
+
 /** A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
  * `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written
  * only there is no fault. */

@@ -37,6 +37,7 @@ import {
   SlotAccess,
   SmartDockSession,
   State,
+  TimelineSource,
   TraceSensor,
   autoReconnect,
   nameOf,
@@ -64,7 +65,6 @@ import {
   batteryText,
   clockSetHeldReason,
   changedBytes as changedBytesOf,
-  UnixClock,
   csvLine,
   driftSlope,
   factoryVerdict,
@@ -104,10 +104,9 @@ import {
   parseCalibrationFile,
   readBackVerdict,
   DOCK_READ_BACK_REWRITTEN,
-  exgModeOn,
-  rateCoverage,
-  exgModesOf,
   sdParent,
+  GATED_SETTINGS,
+  heldSensors,
   sensorGroups,
   sdTransferRefusal,
   sdDownloadStoppedText,
@@ -687,11 +686,11 @@ function logCalibrationSummary(s) {
   const hw = identityOf(s)?.hardwareVersion ?? (s?.identity?.startsWith("Shimmer3R") ? 10 : s?.identity?.startsWith("Shimmer3") ? 3 : undefined);
   const line = overUsb(s) ? null : calibrationSummary(s.calibrations, s.channels.map((c) => c.name), hw, rangeInUse);
   if (line) log.log(line);
-  // What the time axis is anchored to, and the sensor's offset from the host if a clock was read.
-  if (!overUsb(s) && stream) log.log(streamClockText(stream.xIsUnix, lastClock?.session === s ? lastClock : null, Date.now()));
+  // What the time axis is anchored to, and the sensor's offset from the host if a clock was read: the library's.
+  if (!overUsb(s) && stream) log.log(streamClockText(stream.timeline, stream.xIsUnix));
 }
 
-/** The last clock read of the session, for the stream clock line. */
+/** The last clock read of the session, for the General tab and to read it once per session. */
 let lastClock = null;
 
 function warnStaleCalibration(s) {
@@ -793,8 +792,8 @@ function onSample(values, s) {
   if (s !== session) return;
   const hostMs = Date.now();
   const st = stream;
-  // Every sample, so the first of the stream is the one the clock is placed on.
-  if (st?.unix) st.unixMs = st.unix.stamp(values[st.unixAt], hostMs);
+  // On the sensor's clock, the library's plot time is that clock's time: the recording's Timestamp_Unix_CAL.
+  if (st?.unix) st.unixMs = values[st.xAt];
   if (recorder) record(values, hostMs, st?.unixMs);
   if (!st) return;
   const now = performance.now();
@@ -1322,15 +1321,13 @@ async function resumeAfterReconnect(before) {
 
 function beginStream(s) {
   stream = planStream(s.channels, s.samplingRate);
-  // The sensor's clock, read before the stream, places each sample on it as shimmer-capture-web does
-  // (the recording's Timestamp_Unix_CAL); with no read of this session, there is no such column.
-  const at = s.channels.findIndex((c) => c.name === "Timestamp" && c.format === Format.CALIBRATED);
-  stream.unix = null;
-  stream.unixAt = at;
+  // The sensor's clock, read before the stream, places each sample on it, as shimmer-capture-web does:
+  // the library says so in its stream timeline, and its plot time is then the clock's (the recording's
+  // Timestamp_Unix_CAL); with no read of this session the library uses the host's clock and there is no
+  // such column.
+  stream.timeline = s.streamTimeline;
+  stream.unix = stream.xIsUnix && (stream.timeline.source === TimelineSource.CLOCK_ESTIMATED || stream.timeline.source === TimelineSource.CLOCK_ALIGNED);
   stream.unixMs = undefined;
-  if (at >= 0 && lastClock?.session === s && Number.isFinite(lastClock.deviceMs)) {
-    stream.unix = new UnixClock({ deviceMs: lastClock.deviceMs, hostMs: lastClock.hostMs }, platformOf(s.identity) === "Shimmer3R");
-  }
   plot.setSchema(stream.frame.fields, s.samplingRate);
   plot.setTimeAxis(stream.xIsUnix ? "clock" : "elapsed");
   plot.setKind($("selKind").value);
@@ -1433,7 +1430,7 @@ async function startRecording({ held = false } = {}) {
     return;
   }
   const layout = csvLayout();
-  const withUnix = layout === "capture-web" && stream?.unix != null;
+  const withUnix = layout === "capture-web" && stream?.unix === true;
   if (layout === "capture-web" && !withUnix) {
     log.warn("the recording has no Timestamp_Unix_CAL: the sensor's clock was not read before this stream, so there is no real wall-clock time to write");
   }
@@ -2731,23 +2728,23 @@ function renderConfig() {
   for (const group of sensorGroups(c.sensors)) {
     const boxes = el("div", { class: "cfg-sensors" });
     let on = 0;
-    const exg = group.id === "exg" ? exgModesOf(c.sensors) : [];
+    const modes = group.id === "exg" ? c.exgModes : [];
+    // Off, then each mode the library says the board has.
+    const exg = modes.length ? [{ key: "", label: "Off", at: -1 }, ...modes.map((m, at) => ({ key: m.sensor, label: m.label, at }))] : [];
     if (exg.length) {
-      // One ExG mode at a time, as a picker: the library's sensor rules turn the others off and apply
+      // One ExG mode at a time, as a picker: the library's mode call turns the others off and applies
       // the mode's registers (its notes say so above).
-      const current = exgModeOn(exg, (k) => c.sensorEnabled(k));
-      on = current ? 1 : 0;
+      const current = c.exgMode;
+      on = current >= 0 ? 1 : 0;
       for (const m of exg) {
         const label = document.createElement("label");
         const radio = document.createElement("input");
         radio.type = "radio";
         radio.name = "exgMode";
         radio.value = m.key;
-        radio.checked = m.key === current;
+        radio.checked = m.at === current;
         radio.dataset.exgMode = m.key;
-        radio.addEventListener("change", () =>
-          change(`ExG ${m.label}`, () => (m.key === "" ? (current ? c.setSensorEnabled(current, false) : []) : c.setSensorEnabled(m.key, true))),
-        );
+        radio.addEventListener("change", () => change(`ExG ${m.label}`, () => c.setExgMode(m.at)));
         label.append(radio, m.label);
         boxes.append(label);
       }
@@ -2766,6 +2763,25 @@ function renderConfig() {
     sensors.append(
       el("div", { class: "cfg-group", dataset: { group: group.id } }, el("div", { class: "cfg-group-title" }, `${group.title} `, el("span", { class: "muted" }, exg.length ? (on ? "on" : "off") : `${on} of ${group.keys.length} on`)), boxes),
     );
+  }
+  // What the board does not carry, held with the library's reason, in its group.
+  for (const group of heldSensors(c.sensors)) {
+    let host = sensors.querySelector(`[data-group="${group.id}"] .cfg-sensors`);
+    if (!host) {
+      host = el("div", { class: "cfg-sensors" });
+      sensors.append(el("div", { class: "cfg-group", dataset: { group: group.id } }, el("div", { class: "cfg-group-title" }, `${group.title} `, el("span", { class: "muted" }, "none on this board")), host));
+    }
+    for (const key of group.keys) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.disabled = true;
+      box.dataset.unavailable = key;
+      const label = document.createElement("label");
+      label.className = "muted";
+      label.title = c.sensorUnavailable(key) ?? "";
+      label.append(box, SENSOR_NAMES[key] ?? key);
+      host.append(label);
+    }
   }
   $("cfgNotes").hidden = editNotes.length === 0;
   $("cfgNotes").className = "banner info cfg-notes";
@@ -2801,6 +2817,11 @@ function renderConfig() {
     if (st.readOnly) control.title = st.readOnly;
     host.append(name, control);
   }
+  // The settings the library holds back, and why: the event channel, audio and the TCXO.
+  const offered = new Set(c.settings.map((st) => st.key));
+  const held = GATED_SETTINGS.filter((g) => !offered.has(g.key) && c.settingGate(g.key) !== null);
+  $("cfgHeld").hidden = held.length === 0;
+  $("cfgHeld").replaceChildren(...held.map((g) => el("div", { dataset: { held: g.key } }, `${g.name}: ${c.settingGate(g.key)}`)));
 }
 
 // ---------------------------------------------------------------------------
@@ -2889,29 +2910,17 @@ function loadImage(name, bytes) {
   log.log(`${name}: ${bytes.length} bytes loaded as the working image; ${changedBytes()} differ from the sensor's. Nothing is written until Write`);
 }
 
-/** Each enabled sensor's own rate against the sampling rate. Only the figures: whether a slower one
- * is a fault is the library's, and shows in the problems banner. */
-const RATE_SETTINGS = { gyro: "imu_rate", accel_wr: "wr_accel_rate", mag: "mag_rate" };
+/** Each enabled sensor's own rate against the sampling rate, as the library gives them. Only the
+ * figures: whether a slower one is a fault is the library's too, and shows in the problems banner. */
 function renderRateCoverage(c) {
-  const rates = [];
-  for (const [sensor, key] of Object.entries(RATE_SETTINGS)) {
-    try {
-      if (!c.sensorEnabled(sensor)) continue;
-      const st = c.settings.find((x) => x.key === key);
-      const value = c.get(key);
-      const option = st?.options.find((o) => o.value === value);
-      if (option) rates.push({ sensor: SENSOR_NAMES[sensor] ?? sensor, label: option.label });
-    } catch {
-      // a sensor or setting this board does not have
-    }
-  }
+  const rows = c.rateRows;
   const hz = c.samplingRate;
-  const rows = rateCoverage(hz, rates);
   $("cfgRates").hidden = rows.length === 0;
   $("cfgRates").replaceChildren(
-    ...rows.map((r) =>
-      el("div", { class: r.covers ? "muted" : "cfg-slow", dataset: { rate: r.sensor } }, `${r.sensor}: ${r.hz} Hz, ${r.covers ? "keeps up with" : "slower than"} the ${hz} Hz stream`),
-    ),
+    ...rows.map((r) => {
+      const name = SENSOR_NAMES[r.sensor] ?? r.sensor;
+      return el("div", { class: r.covers ? "muted" : "cfg-slow", dataset: { rate: name } }, `${name}: ${r.hz} Hz, ${r.covers ? "keeps up with" : "slower than"} the ${hz} Hz stream`);
+    }),
   );
 }
 

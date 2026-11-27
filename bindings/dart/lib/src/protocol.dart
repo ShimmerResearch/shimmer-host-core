@@ -569,6 +569,17 @@ final class LogAndStreamProtocol implements Finalizable {
       ),
   ];
 
+  /// What places this device's stream on the time axis, and how far to trust it (C ABI 28): the host's
+  /// clock at the first packet, or the device's own real-time clock once [readRealTimeClock] has been
+  /// answered (a read made while streaming changes the next stream only). The skew and the
+  /// uncertainty are NaN where there is no read.
+  StreamTimeline get streamTimeline => using((a) {
+    final source = a<Int32>(), skew = a<Double>(), uncertainty = a<Double>();
+    final rc = shimmer_logandstream_stream_timeline(_handle, source, skew, uncertainty);
+    if (rc != SHIMMER_OK) throw StateError('stream_timeline failed: $rc');
+    return StreamTimeline(source: TimelineSource.values[source.value], skewMs: skew.value, uncertaintyMs: uncertainty.value);
+  });
+
   /// The Bluetooth MAC address, 12 upper-case hex digits; null before the configuration is read,
   /// or for a unit not provisioned.
   String? get macAddress => string(shimmer_logandstream_mac_address(_handle));

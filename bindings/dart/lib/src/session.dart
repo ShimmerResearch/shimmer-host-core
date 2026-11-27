@@ -133,6 +133,9 @@ final class ShimmerSession {
   DeviceIdentity? get deviceIdentity => protocol.deviceIdentity;
   String? get macAddress => protocol.macAddress;
 
+  /// What places the stream on the time axis ([LogAndStreamProtocol.streamTimeline]).
+  StreamTimeline get streamTimeline => protocol.streamTimeline;
+
   /// The calibration dump the device holds ([LogAndStreamProtocol.calibrationDump]).
   Uint8List get calibrationDump => protocol.calibrationDump;
 

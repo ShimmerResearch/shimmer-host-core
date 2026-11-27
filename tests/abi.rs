@@ -407,7 +407,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" | "calibrationdump" | "rewrittenbytes" => SHIMMER_OK,
+            | "audio" | "firmwarerules" | "calibrationdump" | "rewrittenbytes" | "timeline"
+            | "sensorunavailable" | "exgmodes" | "raterows" | "settinggate" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -421,6 +422,93 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
 
 /// Replays one trace: each call is made through the ABI, and what it produced must be the
 /// trace's lines up to the next call.
+/// A connected device's configuration with a trace's `edits` made, and the view `call` asks of it
+/// (see `Traced::config_view`): the answer line without its op.
+fn config_view(p: *mut ShimmerLogAndStream, call: &[&str]) -> String {
+    let c = shimmer_logandstream_config_new_from_device(p);
+    assert!(!c.is_null(), "a configuration after the handshake");
+    let edits = call[4];
+    if edits != "-" {
+        for edit in edits.split(',') {
+            let (name, value) = edit.split_once('=').unwrap();
+            let number = || value.parse::<i64>().unwrap();
+            let key = |k: &str| CString::new(k).unwrap();
+            let rc = unsafe {
+                if let Some(sensor) = name.strip_prefix("sensor:") {
+                    shimmer_logandstream_config_set_sensor_enabled(
+                        c,
+                        key(sensor).as_ptr(),
+                        number() as i32,
+                    )
+                } else {
+                    match name {
+                        "exgmode" => shimmer_logandstream_config_set_exg_mode(c, number() as i32),
+                        "eventchannel" => {
+                            shimmer_logandstream_config_set_event_channel(c, number() as u32)
+                        }
+                        "audio" => shimmer_logandstream_config_set_audio(c, number() as u32),
+                        "sampling" => shimmer_logandstream_config_set_sampling_rate(
+                            c,
+                            value.parse().unwrap(),
+                        ),
+                        _ => shimmer_logandstream_config_set(c, key(name).as_ptr(), number()),
+                    }
+                }
+            };
+            assert_eq!(rc, SHIMMER_OK, "{}", edit);
+        }
+    }
+    let reason = |t: *const std::os::raw::c_char| if t.is_null() { "none".to_string() } else { text(t) };
+    let answer = match call[1] {
+        "sensorunavailable" => {
+            let key = CString::new(call[5]).unwrap();
+            let why = unsafe { shimmer_logandstream_config_sensor_unavailable(c, key.as_ptr()) };
+            format!("{}	{}", call[5], reason(why))
+        }
+        "settinggate" => {
+            let key = CString::new(call[5]).unwrap();
+            let why = unsafe { shimmer_logandstream_config_setting_gate(c, key.as_ptr()) };
+            format!("{}	{}", call[5], reason(why))
+        }
+        "exgmodes" => {
+            let labels: Vec<String> = (0..shimmer_logandstream_config_exg_mode_count(c))
+                .map(|i| text(shimmer_logandstream_config_exg_mode_label(c, i)))
+                .collect();
+            let mut len = 0;
+            let bytes = unsafe { shimmer_logandstream_config_bytes(c, &mut len) };
+            let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+            format!(
+                "{}	{}	{}",
+                shimmer_logandstream_config_exg_mode(c),
+                if labels.is_empty() { "none".to_string() } else { labels.join("|") },
+                hex(bytes)
+            )
+        }
+        _ => {
+            let rows: Vec<String> = (0..shimmer_logandstream_config_rate_row_count(c))
+                .map(|i| {
+                    let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
+                    let rc = unsafe {
+                        shimmer_logandstream_config_rate_row(c, i, &mut sensor, &mut hz, &mut covers)
+                    };
+                    assert_eq!(rc, SHIMMER_OK);
+                    format!("{}:{:016x}:{}", text(sensor), f64::to_bits(hz), covers)
+                })
+                .collect();
+            let problems: Vec<String> = (0..shimmer_logandstream_config_problem_count(c))
+                .map(|i| text(shimmer_logandstream_config_problem(c, i)))
+                .collect();
+            format!(
+                "{}	{}",
+                if rows.is_empty() { "none".to_string() } else { rows.join(" ") },
+                if problems.is_empty() { "none".to_string() } else { problems.join("|") }
+            )
+        }
+    };
+    unsafe { shimmer_logandstream_config_free(c) };
+    answer
+}
+
 fn replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], TRACE_HEADER, "{}", name);
@@ -563,6 +651,18 @@ fn replay(name: &str, trace: &str) {
                 unsafe { shimmer_logandstream_config_free(c) };
                 line
             });
+        }
+        if call[1] == "timeline" {
+            let (mut source, mut skew, mut uncertainty) = (0, 0.0, 0.0);
+            let rc = unsafe {
+                shimmer_logandstream_stream_timeline(p, &mut source, &mut skew, &mut uncertainty)
+            };
+            assert_eq!(rc, SHIMMER_OK);
+            let bits = |v: f64| if v.is_nan() { "none".to_string() } else { format!("{:016x}", v.to_bits()) };
+            got.push(format!("timeline	{}	{}	{}", source, bits(skew), bits(uncertainty)));
+        }
+        if matches!(call[1], "sensorunavailable" | "exgmodes" | "raterows" | "settinggate") {
+            got.push(format!("{}	{}", call[1], config_view(p, &call)));
         }
         if call[1] == "sdbackuppath" {
             let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
@@ -1006,7 +1106,7 @@ fn the_reconnect_calls_refuse_what_they_cannot_use() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 27);
+    assert_eq!(shimmer_logandstream_abi_version(), 28);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -6868,4 +6968,107 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
         lines
     );
     unsafe { shimmer_logandstream_free(p) };
+}
+
+// --- The host views and the stream timeline (ABI 28) -------------------------------------------
+
+#[test]
+fn the_header_gives_the_abi_28_timeline_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"),
+    )
+    .unwrap();
+    for (name, value) in [
+        ("SHIMMER_TIMELINE_NONE", SHIMMER_TIMELINE_NONE),
+        ("SHIMMER_TIMELINE_HOST", SHIMMER_TIMELINE_HOST),
+        ("SHIMMER_TIMELINE_CLOCK_ESTIMATED", SHIMMER_TIMELINE_CLOCK_ESTIMATED),
+        ("SHIMMER_TIMELINE_CLOCK_ALIGNED", SHIMMER_TIMELINE_CLOCK_ALIGNED),
+    ] {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        assert_eq!(line.split_whitespace().nth(2).unwrap().parse::<i32>().unwrap(), value, "{}", name);
+    }
+}
+
+#[test]
+fn the_timeline_and_host_view_calls_refuse_bad_arguments() {
+    let p = shimmer_logandstream_new();
+    let (mut source, mut skew, mut uncertainty) = (7, 1.0, 1.0);
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_stream_timeline(p, &mut source, &mut skew, &mut uncertainty),
+            SHIMMER_OK
+        );
+        assert_eq!(source, SHIMMER_TIMELINE_NONE, "before the handshake");
+        assert!(skew.is_nan() && uncertainty.is_nan());
+        for null in [
+            shimmer_logandstream_stream_timeline(p, std::ptr::null_mut(), &mut skew, &mut uncertainty),
+            shimmer_logandstream_stream_timeline(p, &mut source, std::ptr::null_mut(), &mut uncertainty),
+            shimmer_logandstream_stream_timeline(p, &mut source, &mut skew, std::ptr::null_mut()),
+            shimmer_logandstream_stream_timeline(std::ptr::null_mut(), &mut source, &mut skew, &mut uncertainty),
+        ] {
+            assert_eq!(null, SHIMMER_ERROR_ARGUMENT);
+        }
+        shimmer_logandstream_free(p);
+    }
+
+    // A configuration of the recorded unit (a GSR+ Shimmer3R) and the calls that take its handle.
+    let held = unhex(&repo_first_config_hex());
+    let c = unsafe { shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), held.len() as u32) };
+    assert!(!c.is_null());
+    let key = |k: &str| CString::new(k).unwrap();
+    unsafe {
+        let why = shimmer_logandstream_config_sensor_unavailable(c, key("ecg").as_ptr());
+        assert!(text(why).contains("GSR+ (SR48)"));
+        assert!(shimmer_logandstream_config_sensor_unavailable(c, key("gsr").as_ptr()).is_null());
+        assert!(shimmer_logandstream_config_sensor_unavailable(c, std::ptr::null()).is_null());
+        assert!(shimmer_logandstream_config_sensor_unavailable(std::ptr::null_mut(), key("ecg").as_ptr()).is_null());
+
+        assert_eq!(shimmer_logandstream_config_exg_mode_count(c), 0);
+        assert_eq!(shimmer_logandstream_config_exg_mode(c), -1);
+        assert!(shimmer_logandstream_config_exg_mode_label(c, 0).is_null());
+        assert!(shimmer_logandstream_config_exg_mode_sensor(c, 0).is_null());
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, 0), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_logandstream_config_message(c)).contains("no ExG mode 0"));
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, -1), SHIMMER_OK, "off is always allowed");
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, -2), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(std::ptr::null_mut(), 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_config_exg_mode_count(std::ptr::null_mut()), 0);
+        assert_eq!(shimmer_logandstream_config_exg_mode(std::ptr::null_mut()), -1);
+
+        let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
+        let rows = shimmer_logandstream_config_rate_row_count(c);
+        assert!(rows >= 1);
+        assert_eq!(shimmer_logandstream_config_rate_row(c, 0, &mut sensor, &mut hz, &mut covers), SHIMMER_OK);
+        assert_eq!((text(sensor), hz, covers), ("gyro".to_string(), 60.0, 1));
+        for bad in [
+            shimmer_logandstream_config_rate_row(c, rows, &mut sensor, &mut hz, &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, std::ptr::null_mut(), &mut hz, &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, &mut sensor, std::ptr::null_mut(), &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, &mut sensor, &mut hz, std::ptr::null_mut()),
+            shimmer_logandstream_config_rate_row(std::ptr::null_mut(), 0, &mut sensor, &mut hz, &mut covers),
+        ] {
+            assert_eq!(bad, SHIMMER_ERROR_ARGUMENT);
+        }
+        assert_eq!(shimmer_logandstream_config_rate_row_count(std::ptr::null_mut()), 0);
+
+        assert!(text(shimmer_logandstream_config_setting_gate(c, key("tcxo").as_ptr())).contains("firmware clears"));
+        assert!(shimmer_logandstream_config_setting_gate(c, key("gyro_range").as_ptr()).is_null());
+        assert!(shimmer_logandstream_config_setting_gate(c, std::ptr::null()).is_null());
+        assert!(shimmer_logandstream_config_setting_gate(std::ptr::null_mut(), key("tcxo").as_ptr()).is_null());
+        shimmer_logandstream_config_free(c);
+    }
+}
+
+/// The recorded Shimmer3R's configuration bytes, as its handshake trace reads them.
+fn repo_first_config_hex() -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_host_views_gsr.trace")).unwrap();
+    let line = trace
+        .lines()
+        .find(|l| l.starts_with("exgmodes	"))
+        .expect("the exgmodes answer");
+    line.rsplit('\t').next().unwrap().to_string()
 }

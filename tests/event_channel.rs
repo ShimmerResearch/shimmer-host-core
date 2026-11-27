@@ -1225,6 +1225,7 @@ fn the_probe_finds_the_event_channel_and_changes_nothing() {
     let c = Configuration::of(p.model()).unwrap();
     assert!(!c.event_channel());
     assert!(!keys(&c).contains(&"button_mode"));
+    assert!(c.setting_gate("button_mode").is_some(), "held until the device says so");
     let mut bytes = c.bytes().to_vec();
     bytes[232] = 0x7C; // a recorded double press, reserved log triggers, the TTL input, bit 6
     bytes[218] |= 0x90; // single touch and the TCXO
@@ -1246,6 +1247,7 @@ fn the_probe_finds_the_event_channel_and_changes_nothing() {
     let c = Configuration::of(p.model()).unwrap();
     assert!(c.event_channel());
     assert!(keys(&c).contains(&"button_mode"));
+    assert_eq!(c.setting_gate("button_mode"), None);
     // And the firmware's checks are made for it: the byte corrected (reserved log triggers leave
     // only the TTL input), single touch cleared with the TCXO.
     let (changed, after) = p.firmware_rules(&bytes, t + 2).unwrap();

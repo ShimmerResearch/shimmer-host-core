@@ -312,6 +312,34 @@ impl Configuration {
         changed
     }
 
+    /// Why a setting is held or hidden on this configuration, or None when it is free: what a host
+    /// shows beside it, where `apply_firmware_rules` and `set_event_channel`/`set_audio` only act.
+    ///
+    /// - `button_mode`, `log_triggers`, `ttl_input`: the event channel, until the device has said
+    ///   its firmware has byte 232 (`event_channel`).
+    /// - `audio_mode`, `sound_level`: audio, which a Shimmer3 never has (no microphone), and a
+    ///   Shimmer3R's firmware has from LogAndStream v1.01.026 (`audio::records_audio`), until the
+    ///   device has said its firmware has byte 233 (`audio`).
+    /// - `tcxo`, which is not a setting here: always held, because the firmware clears it on every
+    ///   write (`apply_tcxo_rule`).
+    pub fn setting_gate(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "button_mode" | "log_triggers" | "ttl_input" if !self.event_channel => Some(
+                "this firmware has no event channel (configuration byte 232), as far as the device has said: the settings come in once it reports one",
+            ),
+            "audio_mode" | "sound_level" if self.device.hardware_version != SHIMMER_3R => {
+                Some("a Shimmer3 has no microphone, so no audio recording")
+            }
+            "audio_mode" | "sound_level" if !self.audio => Some(
+                "this firmware does not record audio (configuration byte 233): a Shimmer3R's LogAndStream records it from v1.01.026, once the device has said so",
+            ),
+            "tcxo" => Some(
+                "the firmware clears the TCXO setting on every configuration it takes (no LogAndStream build supports a TCXO), so it cannot be kept",
+            ),
+            _ => None,
+        }
+    }
+
     /// The bytes as edited so far, to write to the device.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

@@ -318,6 +318,11 @@ const CALLS: Record<string, Call> = {
   eventchannel: () => ({ writes: [], events: [] }),
   audio: () => ({ writes: [], events: [] }),
   firmwarerules: () => ({ writes: [], events: [] }),
+  timeline: () => ({ writes: [], events: [] }),
+  sensorunavailable: () => ({ writes: [], events: [] }),
+  exgmodes: () => ({ writes: [], events: [] }),
+  raterows: () => ({ writes: [], events: [] }),
+  settinggate: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -339,6 +344,45 @@ function firmwareRules(lib: LogAndStream, p: LogAndStreamProtocol, bytes: Uint8A
   try {
     const changed = c.applyFirmwareRules(p);
     return `firmwarerules\t${changed}\t${hex(c.bytes)}`;
+  } finally {
+    c.close();
+  }
+}
+
+/** A double as the 16 hex digits of its IEEE bits, as the trace writes it; `none` for NaN. */
+const bitsOf = (v: number): string => {
+  if (Number.isNaN(v)) return "none";
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, v);
+  return view.getBigUint64(0).toString(16).padStart(16, "0");
+};
+
+/** The connected device's configuration with a trace's `edits` made, and the view `op` asks of it
+ * (conformance/README.md): the answer line without its op. */
+function configView(p: LogAndStreamProtocol, op: string, edits: string, key: string): string {
+  const c = p.editConfiguration();
+  if (c === null) throw new Error("a configuration after the handshake");
+  try {
+    if (edits !== "-") {
+      for (const edit of edits.split(",")) {
+        const [name = "", value = ""] = edit.split("=");
+        if (name.startsWith("sensor:")) c.setSensorEnabled(name.slice(7), value !== "0");
+        else if (name === "exgmode") c.setExgMode(Number(value));
+        else if (name === "eventchannel") c.setEventChannel(value !== "0");
+        else if (name === "audio") c.setAudio(value !== "0");
+        else if (name === "sampling") c.setSamplingRate(Number(value));
+        else c.set(name, Number(value));
+      }
+    }
+    if (op === "sensorunavailable") return `${key}\t${c.sensorUnavailable(key) ?? "none"}`;
+    if (op === "settinggate") return `${key}\t${c.settingGate(key) ?? "none"}`;
+    if (op === "exgmodes") {
+      const labels = c.exgModes.map((m) => m.label);
+      return [c.exgMode, labels.length ? labels.join("|") : "none", hex(c.bytes)].join("\t");
+    }
+    const rows = c.rateRows.map((r) => `${r.sensor}:${bitsOf(r.hz)}:${r.covers ? 1 : 0}`);
+    const problems = c.problems;
+    return [rows.length ? rows.join(" ") : "none", problems.length ? problems.join("|") : "none"].join("\t");
   } finally {
     c.close();
   }
@@ -378,6 +422,13 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     if (op === "eventchannel") got.push(`eventchannel\t${flag(p.eventChannel)}`);
     if (op === "audio") got.push(`audio\t${flag(p.audio)}`);
     if (op === "firmwarerules") got.push(firmwareRules(lib, p, unhex(arg)));
+    if (op === "timeline") {
+      const t = p.streamTimeline;
+      got.push(["timeline", t.source, bitsOf(t.skewMs), bitsOf(t.uncertaintyMs)].join("\t"));
+    }
+    if (["sensorunavailable", "exgmodes", "raterows", "settinggate"].includes(op!)) {
+      got.push(`${op}\t${configView(p, op!, arg, more[0] ?? "")}`);
+    }
     if (op === "names") {
       const r = p.names;
       got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));

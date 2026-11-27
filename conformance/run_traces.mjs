@@ -228,12 +228,78 @@ function call(p, op, mono, wall, arg, more) {
     case "eventchannel":
     case "audio":
     case "firmwarerules":
+    case "timeline":
+    case "sensorunavailable":
+    case "exgmodes":
+    case "raterows":
+    case "settinggate":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
     default:
       throw new Error(`unknown call ${op}`);
   }
+}
+
+/**
+ * A configuration of the connected device with a trace's `edits` made, and the view `op` asks of
+ * it (see conformance/README.md): the answer line without its op.
+ */
+function configView(p, op, edits, more) {
+  const c = x.shimmer_logandstream_config_new_from_device(p);
+  if (!c) throw new Error("a configuration after the handshake");
+  if (edits !== "-") {
+    for (const edit of edits.split(",")) {
+      const [name, value] = edit.split("=");
+      let rc;
+      if (name.startsWith("sensor:")) {
+        rc = withText(name.slice(7), (k) => x.shimmer_logandstream_config_set_sensor_enabled(c, k, Number(value)));
+      } else if (name === "exgmode") {
+        rc = x.shimmer_logandstream_config_set_exg_mode(c, Number(value));
+      } else if (name === "eventchannel") {
+        rc = x.shimmer_logandstream_config_set_event_channel(c, Number(value));
+      } else if (name === "audio") {
+        rc = x.shimmer_logandstream_config_set_audio(c, Number(value));
+      } else if (name === "sampling") {
+        rc = x.shimmer_logandstream_config_set_sampling_rate(c, Number(value));
+      } else {
+        rc = withText(name, (k) => x.shimmer_logandstream_config_set(c, k, BigInt(value)));
+      }
+      if (rc !== 0) throw new Error(`edit ${edit} refused: ${rc}`);
+    }
+  }
+  let answer;
+  const reason = (ptr) => text(ptr) ?? "none";
+  if (op === "sensorunavailable") {
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_sensor_unavailable(c, k)))}`;
+  } else if (op === "settinggate") {
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_setting_gate(c, k)))}`;
+  } else if (op === "exgmodes") {
+    const labels = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_exg_mode_count(c); i++) {
+      labels.push(text(x.shimmer_logandstream_config_exg_mode_label(c, i)));
+    }
+    const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+    answer = [x.shimmer_logandstream_config_exg_mode(c), labels.length ? labels.join("|") : "none", hex(memory().slice(bytes, bytes + lengthOut()))].join("	");
+  } else {
+    const out = x.shimmer_logandstream_buffer_alloc(32);
+    const at = Math.ceil(out / 8) * 8;
+    const rows = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_rate_row_count(c); i++) {
+      x.shimmer_logandstream_config_rate_row(c, i, at, at + 8, at + 16);
+      const sensor = text(view().getUint32(at, true));
+      const bits = view().getBigUint64(at + 8, true).toString(16).padStart(16, "0");
+      rows.push(`${sensor}:${bits}:${view().getInt32(at + 16, true)}`);
+    }
+    x.shimmer_logandstream_buffer_free(out, 32);
+    const problems = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_problem_count(c); i++) {
+      problems.push(text(x.shimmer_logandstream_config_problem(c, i)));
+    }
+    answer = [rows.length ? rows.join(" ") : "none", problems.length ? problems.join("|") : "none"].join("	");
+  }
+  x.shimmer_logandstream_config_free(c);
+  return answer;
 }
 
 /** The current event's values, as the 16 hex digits of their IEEE bits, separated by spaces. */
@@ -386,6 +452,20 @@ function replay(name, trace) {
         } else {
           got.push("firmwarerules\tnone");
         }
+      }
+      if (op === "timeline") {
+        const out = x.shimmer_logandstream_buffer_alloc(32);
+        const at = Math.ceil(out / 8) * 8;
+        x.shimmer_logandstream_stream_timeline(p, out, at + 8, at + 16);
+        const bits = (offset) => {
+          const v = view().getFloat64(offset, true);
+          return Number.isNaN(v) ? "none" : view().getBigUint64(offset, true).toString(16).padStart(16, "0");
+        };
+        got.push(["timeline", view().getInt32(out, true), bits(at + 8), bits(at + 16)].join("	"));
+        x.shimmer_logandstream_buffer_free(out, 32);
+      }
+      if (["sensorunavailable", "exgmodes", "raterows", "settinggate"].includes(op)) {
+        got.push(`${op}	${configView(p, op, arg, more)}`);
       }
       if (op === "names") {
         const valid = x.shimmer_logandstream_names_valid(p);

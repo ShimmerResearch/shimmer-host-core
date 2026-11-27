@@ -303,6 +303,11 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "macaddress":
                 case "calibrationdump":
                 case "rewrittenbytes":
+                case "timeline":
+                case "sensorunavailable":
+                case "exgmodes":
+                case "raterows":
+                case "settinggate":
                 case "calibrations":
                 case "sdbackuppath":
                 case "names":
@@ -316,6 +321,40 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "firmwarerules":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
+            }
+        }
+
+        /// <summary>
+        /// A configuration of the connected device with a trace's edits made, and the view the op asks of it
+        /// (the answer line without its op).
+        /// </summary>
+        private static string ConfigView(LogAndStreamProtocol p, string op, string[] a)
+        {
+            using var c = p.EditConfiguration() ?? throw new InvalidOperationException("a configuration after the handshake");
+            var edits = a.Length > 0 ? a[0] : "-";
+            if (edits != "-")
+            {
+                foreach (var edit in edits.Split(','))
+                {
+                    var eq = edit.IndexOf('=');
+                    var name = edit.Substring(0, eq);
+                    var value = edit.Substring(eq + 1);
+                    if (name.StartsWith("sensor:", StringComparison.Ordinal)) c.SetSensorEnabled(name.Substring(7), value != "0");
+                    else if (name == "exgmode") c.SetExgMode(int.Parse(value));
+                    else if (name == "eventchannel") c.SetEventChannel(value != "0");
+                    else if (name == "audio") c.SetAudio(value != "0");
+                    else if (name == "sampling") c.SetSamplingRate(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture));
+                    else c.Set(name, long.Parse(value));
+                }
+            }
+            string Join(IEnumerable<string> parts, string sep) { var j = string.Join(sep, parts); return j.Length == 0 ? "none" : j; }
+            switch (op)
+            {
+                case "sensorunavailable": return $"{a[1]}\t{c.SensorUnavailable(a[1]) ?? "none"}";
+                case "settinggate": return $"{a[1]}\t{c.SettingGate(a[1]) ?? "none"}";
+                case "exgmodes": return $"{c.ExgMode}\t{Join(c.ExgModes.Select(m => m.Label), "|")}\t{Hex(c.Bytes)}";
+                default:
+                    return $"{Join(c.RateRows.Select(r => $"{r.Sensor}:{Bits(r.Hz)}:{(r.Covers ? 1 : 0)}"), " ")}\t{Join(c.Problems, "|")}";
             }
         }
 
@@ -336,6 +375,19 @@ namespace ShimmerResearch.LogAndStream.Tests
                     got.Add($"rewrittenbytes	{(ranges.Length == 0 ? "none" : ranges)}");
                     break;
                 }
+                case "timeline":
+                {
+                    var t = p.StreamTimeline;
+                    string B(double v) => double.IsNaN(v) ? "none" : Bits(v);
+                    got.Add($"timeline\t{(int)t.Source}\t{B(t.SkewMs)}\t{B(t.UncertaintyMs)}");
+                    break;
+                }
+                case "sensorunavailable":
+                case "exgmodes":
+                case "raterows":
+                case "settinggate":
+                    got.Add($"{op}\t{ConfigView(p, op, a)}");
+                    break;
                 case "macaddress":
                     got.Add($"macaddress\t{p.MacAddress ?? "none"}");
                     break;

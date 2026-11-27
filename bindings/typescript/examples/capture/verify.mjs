@@ -185,8 +185,9 @@ const checks = [
       check(shown > 0, `the statistics show ${shown} samples`);
       const received = await evaluate(`capture.received`);
       check(received > 99, `${received} % of the samples due were received`);
-      // The stream's start said what the axis is anchored to; the sensor's clock was read just before it, so it gives its offset.
-      const clockLine = await evaluate(`document.getElementById("log").textContent.includes("stream clock: this host's clock, set from the first packet received") && /the sensor's real-time clock was \\d+ ms (ahead of|behind) this host's when read \\d+ s ago/.test(document.getElementById("log").textContent)`);
+      // The stream's start said what the library places the axis on: the sensor's clock was read just before it, so the stream
+      // sits on that clock (a Shimmer3R's, aligned to its counter), and the line gives the sensor's offset from this host.
+      const clockLine = await evaluate(`/stream clock: the sensor's own real-time clock, read before the stream and aligned to its packet counter \\(exact to the tick\\); the sensor's clock was \\d+ ms (ahead of|behind) this host's when read/.test(document.getElementById("log").textContent)`);
       check(clockLine === true, "the stream clock line");
     },
   ],
@@ -575,6 +576,15 @@ const checks = [
     "the ExG picker (the recording's board has no ExG, so the edit is taken as an SR47 board's, nothing written): Off, each mode, one at a time by the library's rules",
     async () => {
       check((await evaluate(`document.querySelectorAll('#cfgSensors [data-exg-mode]').length`)) === 0, "no picker on a board without ExG");
+      // The ExG sensors the GSR+ board does not carry are held, with the library's reason naming the boards that do.
+      const held = await evaluate(`(() => { const b = document.querySelector('#cfgSensors [data-unavailable="ecg"]'); return b ? [b.disabled, b.parentElement.title] : null; })()`);
+      check(held !== null && held[0] === true && /GSR\+ \(SR48\)/.test(held[1]) && /ECG\/EMG\/Resp \(SR47\)/.test(held[1]), `ecg is held with the boards named: ${held}`);
+      check((await evaluate(`document.querySelector('#cfgSensors [data-unavailable="gsr"]')`)) === null, "a sensor the board carries is not held");
+      // The settings the library holds back say why: the TCXO always, and the event channel and audio only until the device
+      // says it has them (the recorded sensor does, so they are in the grid); none held is also in the grid.
+      const gates = await evaluate(`[...document.querySelectorAll('#cfgHeld [data-held]')].map((d) => d.dataset.held + ": " + d.textContent)`);
+      const both = await evaluate(`[...document.querySelectorAll('#cfgHeld [data-held]')].filter((d) => document.querySelector('#cfgSettings [data-setting="' + d.dataset.held + '"]')).length`);
+      check(gates.some((g) => g.startsWith("tcxo: TCXO: the firmware clears")) && both === 0, `the held settings: ${gates.length}, ${both} also in the grid`);
       check((await evaluate(`capture.useExgBoardForTest()`)) === true, "the SR47 edit");
       const modes = await evaluate(`[...document.querySelectorAll('#cfgSensors [data-exg-mode]')].map((r) => r.dataset.exgMode + (r.checked ? "*" : ""))`);
       check(modes.length === 7 && modes[0] === "*", `Off, and six modes, Off chosen: ${modes.join()}`);

@@ -782,6 +782,8 @@ pub struct LogAndStreamProtocol {
     /// The device's clock as GET_RWC last read it, in milliseconds; None until then, and while
     /// a read is on its way.
     real_time_clock: Option<i64>,
+    /// The host's wall clock when the clock read was asked, for the round trip.
+    clock_asked_at: Option<u64>,
     /// Whether the device is logging to its SD card, as the Java driver's isSDLogging follows it:
     /// from every status, and from each logging start and stop once answered or given up.
     sd_logging: bool,
@@ -948,6 +950,7 @@ impl LogAndStreamProtocol {
             config_write: None,
             held_until: None,
             real_time_clock: None,
+            clock_asked_at: None,
             sd_logging: false,
             factory_test: None,
             sd_download: None,
@@ -1754,6 +1757,7 @@ impl LogAndStreamProtocol {
         }
         let mut out = out;
         self.real_time_clock = None;
+        self.clock_asked_at = Some(now.wall_ms);
         self.queue.push_back(Command::reply(
             "GET_RWC",
             vec![GET_RWC_COMMAND],
@@ -4800,7 +4804,7 @@ impl LogAndStreamProtocol {
 
     // --- Handshake steps ------------------------------------------------------------------------
 
-    fn handle_reply(&mut self, reply: Reply, payload: &[u8], _now: Time, out: &mut Output) {
+    fn handle_reply(&mut self, reply: Reply, payload: &[u8], now: Time, out: &mut Output) {
         match reply {
             Reply::Ack => {}
             Reply::EventChannelStatus => {
@@ -4903,6 +4907,13 @@ impl LogAndStreamProtocol {
                 let ticks = payload.try_into().expect("8 bytes");
                 let ms = crate::calibration::rtc_ms_from_ticks(ticks);
                 self.real_time_clock = Some(ms);
+                if let Some(asked) = self.clock_asked_at.take() {
+                    self.model.apply_clock_read(crate::model::ClockRead {
+                        device_ms: ms as f64,
+                        host_ms: (asked as f64 + now.wall_ms as f64) / 2.0,
+                        round_trip_ms: now.wall_ms.saturating_sub(asked) as f64,
+                    });
+                }
                 out.events.push(Event::RealTimeClock(ms));
             }
             Reply::Sd => {}

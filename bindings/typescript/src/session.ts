@@ -37,6 +37,7 @@ import {
   type EventStreamResult,
   type Calibration,
   type RewrittenRange,
+  type StreamTimeline,
   type FactoryTestResult,
   type Names,
   type NamesResult,
@@ -280,6 +281,11 @@ export class ShimmerSession {
    * (`LogAndStreamProtocol.configRewrittenRanges`). */
   get configRewrittenRanges(): RewrittenRange[] {
     return this.protocol.configRewrittenRanges;
+  }
+
+  /** What places the stream on the time axis (`LogAndStreamProtocol.streamTimeline`). */
+  get streamTimeline(): StreamTimeline {
+    return this.protocol.streamTimeline;
   }
 
   /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */

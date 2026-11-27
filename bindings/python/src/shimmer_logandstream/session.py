@@ -471,6 +471,10 @@ class Session:
         """The calibration dump the device holds (``LogAndStreamProtocol.calibration_dump``)."""
         return self._query(lambda: self._p.calibration_dump)
 
+    def stream_timeline(self):
+        """``LogAndStreamProtocol.stream_timeline``."""
+        return self._query(lambda: self._p.stream_timeline())
+
     @property
     def config_rewritten_ranges(self) -> tuple:
         """The configuration bytes the firmware rewrites on a write

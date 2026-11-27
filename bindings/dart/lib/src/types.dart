@@ -982,6 +982,54 @@ final class RewrittenRange {
   final int mask;
 }
 
+/// What places a stream on the time axis (C ABI 28, `SHIMMER_TIMELINE_`).
+enum TimelineSource {
+  /// The device is not known yet.
+  none,
+
+  /// The host's clock at the first packet, with the device's time added to it.
+  host,
+
+  /// The device's real-time clock as a read of it gave it, taken forward by the host's time since.
+  clockEstimated,
+
+  /// As [clockEstimated], aligned to the packet's own 24-bit counter (a Shimmer3R's).
+  clockAligned,
+}
+
+/// [LogAndStreamProtocol.streamTimeline] (C ABI 28): the source, the device's clock minus the host's
+/// at the middle of the read's round trip, and the most the placement can be out by, in
+/// milliseconds; the last two NaN where there is no read ([TimelineSource.none], [TimelineSource.host]).
+final class StreamTimeline {
+  const StreamTimeline({required this.source, required this.skewMs, required this.uncertaintyMs});
+
+  final TimelineSource source;
+  final double skewMs;
+  final double uncertaintyMs;
+}
+
+/// One ExG mode a device has (C ABI 28): [Configuration.exgModes].
+final class ExgMode {
+  const ExgMode({required this.label, required this.sensor});
+
+  /// What a picker shows.
+  final String label;
+
+  /// The sensor key that turns the mode on.
+  final String sensor;
+}
+
+/// One enabled sensor's own rate against the sampling rate (C ABI 28): [Configuration.rateRows].
+final class RateRow {
+  const RateRow({required this.sensor, required this.hz, required this.covers});
+
+  final String sensor;
+  final double hz;
+
+  /// The sensor takes a sample at least as often as the stream's.
+  final bool covers;
+}
+
 /// What a read by address read (C ABI 21): [LogAndStreamProtocol.memoryRead].
 final class MemoryRead {
   const MemoryRead({required this.command, required this.offset, required this.bytes});

@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 27 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 28 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -171,7 +171,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 26's reconnect functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor`, `TraceSensor` and `Reconnector` over them have not yet been compiled or run.
 
-The binding is at C ABI 27 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 28 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -262,3 +262,7 @@ the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `tes
 `test/abi_22_test.dart`, `test/abi_23_test.dart` and `test/abi_26_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
 runs `ShimmerSession` against the recorded sensor, and `test/recorded_sensor_test.dart` its test hooks
 and the state it keeps across links. CI runs them on Windows, macOS and Linux.
+
+C ABI 28 was written into `native.dart` by hand on Windows, as `tool/ffigen.dart` would write it, and has not been compiled or run
+(no Dart SDK here): `LogAndStreamProtocol.streamTimeline` (`StreamTimeline`, `TimelineSource`) and, on `Configuration`,
+`sensorUnavailable`, `exgModes`/`exgMode`/`setExgMode`, `rateRows` and `settingGate`.

@@ -142,6 +142,9 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The configuration bytes the firmware rewrites on a write (<see cref="LogAndStreamProtocol.ConfigRewrittenRanges"/>).</summary>
         public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges { get { lock (_gate) return _protocol.ConfigRewrittenRanges; } }
 
+        /// <summary>What places the stream on the time axis (<see cref="LogAndStreamProtocol.StreamTimeline"/>).</summary>
+        public StreamTimeline StreamTimeline { get { lock (_gate) return _protocol.StreamTimeline; } }
+
         public DeviceIdentity? DeviceIdentity { get { lock (_gate) return _protocol.DeviceIdentity; } }
 
         public string? MacAddress { get { lock (_gate) return _protocol.MacAddress; } }

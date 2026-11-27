@@ -587,6 +587,21 @@ namespace ShimmerResearch.LogAndStream
             }
         }
 
+        /// <summary>
+        /// What places this device's stream on the time axis, and how far to trust it (C ABI 28): the host's
+        /// clock at the first packet, or the device's own real-time clock once <see cref="ReadRealTimeClock"/>
+        /// has been answered (a read made while streaming changes the next stream only). The skew and the
+        /// uncertainty are NaN where there is no read.
+        /// </summary>
+        public StreamTimeline StreamTimeline
+        {
+            get
+            {
+                Library.Check(Native.shimmer_logandstream_stream_timeline(Handle, out var source, out var skew, out var uncertainty), "stream_timeline");
+                return new StreamTimeline((TimelineSource)source, skew, uncertainty);
+            }
+        }
+
         /// <summary>The device's Bluetooth MAC address, 12 upper-case hex digits; null before the handshake and for a unit not provisioned.</summary>
         public string? MacAddress => Utf8.Read(Native.shimmer_logandstream_mac_address(Handle));
 

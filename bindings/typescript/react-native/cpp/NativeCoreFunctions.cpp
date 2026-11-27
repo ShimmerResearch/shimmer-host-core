@@ -476,6 +476,17 @@ jsi::Value configRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Val
   return number(shimmer_logandstream_config_rewritten_range_mask(protocol_, args.u32(1)));
 }
 
+// int32_t shimmer_logandstream_stream_timeline(ShimmerLogAndStream *protocol, int32_t *source, double *skew_ms, double *uncertainty_ms)
+jsi::Value streamTimeline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "streamTimeline", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  int32_t out_source = 0;
+  double out_skew_ms = 0;
+  double out_uncertainty_ms = 0;
+  int32_t code = shimmer_logandstream_stream_timeline(protocol_, &out_source, &out_skew_ms, &out_uncertainty_ms);
+  return outputs(rt, code, out_source, out_skew_ms, out_uncertainty_ms);
+}
+
 // int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item)
 jsi::Value device(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "device", a, n, 2);
@@ -865,6 +876,75 @@ jsi::Value configMessage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   Args args(rt, "configMessage", a, n, 1);
   auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
   return text(rt, shimmer_logandstream_config_message(config_));
+}
+
+// const char *shimmer_logandstream_config_sensor_unavailable(ShimmerConfiguration *config, const char *key)
+jsi::Value configSensorUnavailable(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSensorUnavailable", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  std::string key_ = args.text(1);
+  return text(rt, shimmer_logandstream_config_sensor_unavailable(config_, key_.c_str()));
+}
+
+// uint32_t shimmer_logandstream_config_exg_mode_count(ShimmerConfiguration *config)
+jsi::Value configExgModeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeCount", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_exg_mode_count(config_));
+}
+
+// const char *shimmer_logandstream_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i)
+jsi::Value configExgModeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeLabel", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_logandstream_config_exg_mode_label(config_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i)
+jsi::Value configExgModeSensor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeSensor", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_logandstream_config_exg_mode_sensor(config_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_exg_mode(ShimmerConfiguration *config)
+jsi::Value configExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgMode", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_exg_mode(config_));
+}
+
+// int32_t shimmer_logandstream_config_set_exg_mode(ShimmerConfiguration *config, int32_t i)
+jsi::Value configSetExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSetExgMode", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_set_exg_mode(config_, args.i32(1)));
+}
+
+// uint32_t shimmer_logandstream_config_rate_row_count(ShimmerConfiguration *config)
+jsi::Value configRateRowCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRateRowCount", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_rate_row_count(config_));
+}
+
+// int32_t shimmer_logandstream_config_rate_row(ShimmerConfiguration *config, uint32_t i, const char **sensor, double *hz, int32_t *covers)
+jsi::Value configRateRow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRateRow", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  const char* out_sensor = nullptr;
+  double out_hz = 0;
+  int32_t out_covers = 0;
+  int32_t code = shimmer_logandstream_config_rate_row(config_, args.u32(1), &out_sensor, &out_hz, &out_covers);
+  return outputs(rt, code, out_sensor, out_hz, out_covers);
+}
+
+// const char *shimmer_logandstream_config_setting_gate(ShimmerConfiguration *config, const char *key)
+jsi::Value configSettingGate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSettingGate", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  std::string key_ = args.text(1);
+  return text(rt, shimmer_logandstream_config_setting_gate(config_, key_.c_str()));
 }
 
 // ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void)
@@ -3653,6 +3733,7 @@ const CoreFunction kCoreFunctions[] = {
     {"configRewrittenRangeStart", 2, configRewrittenRangeStart},
     {"configRewrittenRangeLength", 2, configRewrittenRangeLength},
     {"configRewrittenRangeMask", 2, configRewrittenRangeMask},
+    {"streamTimeline", 1, streamTimeline},
     {"device", 2, device},
     {"macAddress", 1, macAddress},
     {"calibrationCount", 1, calibrationCount},
@@ -3705,6 +3786,15 @@ const CoreFunction kCoreFunctions[] = {
     {"configProblemCount", 1, configProblemCount},
     {"configProblem", 2, configProblem},
     {"configMessage", 1, configMessage},
+    {"configSensorUnavailable", 2, configSensorUnavailable},
+    {"configExgModeCount", 1, configExgModeCount},
+    {"configExgModeLabel", 2, configExgModeLabel},
+    {"configExgModeSensor", 2, configExgModeSensor},
+    {"configExgMode", 1, configExgMode},
+    {"configSetExgMode", 2, configSetExgMode},
+    {"configRateRowCount", 1, configRateRowCount},
+    {"configRateRow", 2, configRateRow},
+    {"configSettingGate", 2, configSettingGate},
     {"sdDataFileNew", 0, sdDataFileNew},
     {"sdDataFileFree", 1, sdDataFileFree},
     {"sdDataFileReceive", 2, sdDataFileReceive},
@@ -4073,7 +4163,7 @@ const CoreFunction kCoreFunctions[] = {
     {"reconnectPlanResume", 4, reconnectPlanResume},
 };
 
-const size_t kCoreFunctionCount = 481;
+const size_t kCoreFunctionCount = 491;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

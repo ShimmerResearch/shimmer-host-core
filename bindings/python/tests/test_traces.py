@@ -225,6 +225,11 @@ CALLS = {
     "eventchannel": lambda p, m, w, arg: Output([], []),
     "audio": lambda p, m, w, arg: Output([], []),
     "firmwarerules": lambda p, m, w, data: Output([], []),
+    "timeline": lambda p, m, w, arg: Output([], []),
+    "sensorunavailable": lambda p, m, w, edits, key: Output([], []),
+    "exgmodes": lambda p, m, w, edits: Output([], []),
+    "raterows": lambda p, m, w, edits: Output([], []),
+    "settinggate": lambda p, m, w, edits, key: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -259,6 +264,49 @@ def firmware_rules_line(p: LogAndStreamProtocol, data: bytes) -> str:
     with c:
         changed = c.apply_firmware_rules(p)
         return f"firmwarerules\t{changed}\t{c.bytes.hex()}"
+
+
+def bits(value: float) -> str:
+    """A double as the 16 hex digits of its IEEE bits, as the trace writes it."""
+    return struct.pack(">d", value).hex()
+
+
+def config_view_line(p: LogAndStreamProtocol, op: str, edits: str, key: str) -> str:
+    """A configuration view's answer: a configuration of the connected device with the trace's
+    edits made, and what the view `op` asks of it."""
+    c = p.edit_configuration()
+    assert c is not None, "a configuration after the handshake"
+    with c:
+        if edits != "-":
+            for edit in edits.split(","):
+                name, value = edit.split("=")
+                if name.startswith("sensor:"):
+                    c.set_sensor_enabled(name[7:], value == "1")
+                elif name == "exgmode":
+                    c.set_exg_mode(int(value))
+                elif name == "eventchannel":
+                    c.set_event_channel(value == "1")
+                elif name == "audio":
+                    c.set_audio(value == "1")
+                elif name == "sampling":
+                    c.set_sampling_rate(float(value))
+                else:
+                    c.set(name, int(value))
+        if op == "sensorunavailable":
+            return f"{op}\t{key}\t{c.sensor_unavailable(key) or 'none'}"
+        if op == "settinggate":
+            return f"{op}\t{key}\t{c.setting_gate(key) or 'none'}"
+        if op == "exgmodes":
+            labels = "|".join(m.label for m in c.exg_modes) or "none"
+            return f"{op}\t{c.exg_mode}\t{labels}\t{c.bytes.hex()}"
+        rows = " ".join(f"{r.sensor}:{bits(r.hz)}:{int(r.covers)}" for r in c.rate_rows) or "none"
+        return f"{op}\t{rows}\t{'|'.join(c.problems) or 'none'}"
+
+
+def timeline_line(p: LogAndStreamProtocol) -> str:
+    t = p.stream_timeline()
+    text = lambda v: "none" if v != v else bits(v)
+    return f"timeline\t{int(t.source)}\t{text(t.skew_ms)}\t{text(t.uncertainty_ms)}"
 
 
 @pytest.mark.parametrize("trace", sorted(TRACES.glob("*.trace")), ids=lambda t: t.stem)
@@ -343,6 +391,10 @@ def test_replays_identically(trace: Path) -> None:
                 got.append(f"audio\t{answer(p.audio)}")
             if fields[1] == "firmwarerules":
                 got.append(firmware_rules_line(p, bytes.fromhex(args[0])))
+            if fields[1] == "timeline":
+                got.append(timeline_line(p))
+            if fields[1] in ("sensorunavailable", "exgmodes", "raterows", "settinggate"):
+                got.append(config_view_line(p, fields[1], args[0], args[1] if len(args) > 1 else ""))
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrations":
@@ -842,7 +894,7 @@ def replay_verisense_dfu(lines: list[str]) -> None:
 
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
-    assert len(traces) >= 329
+    assert len(traces) >= 332
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20

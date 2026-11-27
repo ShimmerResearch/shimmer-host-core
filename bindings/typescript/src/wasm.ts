@@ -178,6 +178,16 @@ export interface Exports {
   shimmer_logandstream_config_sensor_count(c: Handle): number;
   shimmer_logandstream_config_sensor_key(c: Handle, i: number): Ptr;
   shimmer_logandstream_config_sensor_enabled(c: Handle, key: Ptr): number;
+  shimmer_logandstream_stream_timeline(p: Handle, source: Ptr, skewMs: Ptr, uncertaintyMs: Ptr): number;
+  shimmer_logandstream_config_sensor_unavailable(c: Handle, key: Ptr): Ptr;
+  shimmer_logandstream_config_exg_mode_count(c: Handle): number;
+  shimmer_logandstream_config_exg_mode_label(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_exg_mode_sensor(c: Handle, i: number): Ptr;
+  shimmer_logandstream_config_exg_mode(c: Handle): number;
+  shimmer_logandstream_config_set_exg_mode(c: Handle, i: number): number;
+  shimmer_logandstream_config_rate_row_count(c: Handle): number;
+  shimmer_logandstream_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
+  shimmer_logandstream_config_setting_gate(c: Handle, key: Ptr): Ptr;
   shimmer_logandstream_config_set_sensor_enabled(c: Handle, key: Ptr, on: number): number;
   shimmer_logandstream_config_note_count(c: Handle): number;
   shimmer_logandstream_config_note(c: Handle, i: number): Ptr;
@@ -1062,6 +1072,14 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_device(p, item);
   }
 
+  streamTimeline(p: Handle): [code: number, source: number, skewMs: number, uncertaintyMs: number] {
+    return this.withBuffer(24, (out) => {
+      const code = this.x.shimmer_logandstream_stream_timeline(p, out, out + 8, out + 16);
+      const view = new DataView(this.x.memory.buffer);
+      return [code, view.getInt32(out, true), view.getFloat64(out + 8, true), view.getFloat64(out + 16, true)];
+    });
+  }
+
   macAddress(p: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_mac_address(p));
   }
@@ -1302,6 +1320,46 @@ export class WasmCore implements Core {
 
   configSetSensorEnabled(c: Handle, key: string, on: boolean): number {
     return this.withText(key, (k) => this.x.shimmer_logandstream_config_set_sensor_enabled(c, k, on ? 1 : 0));
+  }
+
+  configSensorUnavailable(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_logandstream_config_sensor_unavailable(c, k)));
+  }
+
+  configExgModeCount(c: Handle): number {
+    return this.x.shimmer_logandstream_config_exg_mode_count(c);
+  }
+
+  configExgModeLabel(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_config_exg_mode_label(c, i));
+  }
+
+  configExgModeSensor(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_config_exg_mode_sensor(c, i));
+  }
+
+  configExgMode(c: Handle): number {
+    return this.x.shimmer_logandstream_config_exg_mode(c);
+  }
+
+  configSetExgMode(c: Handle, i: number): number {
+    return this.x.shimmer_logandstream_config_set_exg_mode(c, i);
+  }
+
+  configRateRowCount(c: Handle): number {
+    return this.x.shimmer_logandstream_config_rate_row_count(c);
+  }
+
+  configRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number] {
+    return this.withBuffer(24, (out) => {
+      const code = this.x.shimmer_logandstream_config_rate_row(c, i, out, out + 8, out + 16);
+      const view = new DataView(this.x.memory.buffer);
+      return [code, this.text(view.getUint32(out, true)), view.getFloat64(out + 8, true), view.getInt32(out + 16, true)];
+    });
+  }
+
+  configSettingGate(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_logandstream_config_setting_gate(c, k)));
   }
 
   configNoteCount(c: Handle): number {

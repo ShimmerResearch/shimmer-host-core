@@ -808,6 +808,58 @@ struct StreamState {
     reception_trial: f64,
     first_offset: Option<f64>, // SystemTimestampPlot
     first_plot: Option<f64>,
+    /// With a clock read (`ClockRead`): the first sample's counter ticks, and where the clock
+    /// places them, in milliseconds since 1970.
+    anchor: Option<(f64, f64)>,
+    /// The clock read the stream began with, fixed at its first packet (None inside: no read).
+    clock: Option<Option<ClockRead>>,
+}
+
+/// Where a stream's plot time comes from (`DeviceModel::timeline`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineSource {
+    /// The device is not known yet: no stream can be placed.
+    None = 0,
+    /// The host's clock at the first packet, with the device's time added to it.
+    Host = 1,
+    /// The device's own real-time clock as a read of it gave it, taken forward by the host's time
+    /// since: good to the read's round trip.
+    ClockEstimated = 2,
+    /// As `ClockEstimated`, then moved to the nearest value the packet's own 24-bit counter gives
+    /// (a Shimmer3R's): exact to the tick if the host's clock is within 256 s of the device's.
+    ClockAligned = 3,
+}
+
+/// A read of the device's real-time clock (`LogAndStreamProtocol::read_real_time_clock`), as the
+/// stream's time axis is placed on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClockRead {
+    /// The clock, in milliseconds since 1970, as the reply gave it.
+    pub device_ms: f64,
+    /// The host's wall clock at the middle of the round trip, in milliseconds since 1970.
+    pub host_ms: f64,
+    /// The host's wall clock from the request to the reply, in milliseconds.
+    pub round_trip_ms: f64,
+}
+
+/// The counter's ticks in a millisecond (32768 Hz).
+const TICKS_PER_MS: f64 = 32.768;
+
+impl ClockRead {
+    /// Where the clock puts a stream's first sample, as (its unwrapped ticks, milliseconds since
+    /// 1970): the clock read taken forward by the host time since it, and for a counter whose low
+    /// 24 bits are the packet's (`aligned`) moved to the value those bits give nearest to it.
+    fn anchor(&self, unwrapped_ticks: f64, arrival_ms: f64, aligned: bool) -> (f64, f64) {
+        let approx = (self.device_ms * TICKS_PER_MS + 0.5).floor()
+            + (arrival_ms - self.host_ms) * TICKS_PER_MS;
+        let mut absolute = approx;
+        if aligned {
+            let modulo = 16_777_216.0;
+            let low = ((unwrapped_ticks % modulo) + modulo) % modulo;
+            absolute = ((approx - low) / modulo + 0.5).floor() * modulo + low;
+        }
+        (unwrapped_ticks, absolute / TICKS_PER_MS)
+    }
 }
 
 /// Where the samples come from: streamed over Bluetooth, or read from an SD data file.
@@ -1096,6 +1148,7 @@ pub struct DeviceModel {
     /// What each packet decodes to; fixed with `channels`.
     decoding: Decoding,
     battery_percentage: f64,
+    clock_read: Option<ClockRead>,
     stream: StreamState,
     sd: SdClock,
 }
@@ -2350,6 +2403,38 @@ impl DeviceModel {
         };
     }
 
+    /// Takes in a read of the device's clock: the next stream's samples are placed on it
+    /// (`System_Timestamp_Plot` is then the device's clock, not the host's at the first packet).
+    /// A stream already running keeps the time it began with.
+    pub fn apply_clock_read(&mut self, read: ClockRead) {
+        self.clock_read = Some(read);
+    }
+
+    /// What places a stream on the time axis, and by how much to believe it: the source, the
+    /// device's clock minus the host's at the read (milliseconds, NaN with no read), and the most
+    /// the placement can be out by (half the read's round trip for `ClockEstimated`, 0 for
+    /// `ClockAligned`, NaN for the host's clock, whose own error nothing here knows). The source
+    /// is the one the next packet, or the stream running, uses: the host's until the device's
+    /// clock has been read.
+    pub fn timeline(&self) -> (TimelineSource, f64, f64) {
+        if self.hardware_version == 0 {
+            return (TimelineSource::None, f64::NAN, f64::NAN);
+        }
+        match self.stream.clock.unwrap_or(self.clock_read) {
+            None => (TimelineSource::Host, f64::NAN, f64::NAN),
+            Some(read) if self.hardware_version == SHIMMER_3R => (
+                TimelineSource::ClockAligned,
+                read.device_ms - read.host_ms,
+                0.0,
+            ),
+            Some(read) => (
+                TimelineSource::ClockEstimated,
+                read.device_ms - read.host_ms,
+                read.round_trip_ms / 2.0,
+            ),
+        }
+    }
+
     /// The battery's charge in percent, as the Batt_Percentage channel reports it; -1 if unknown.
     pub fn battery_percentage(&self) -> f64 {
         self.battery_percentage
@@ -2385,14 +2470,24 @@ impl DeviceModel {
 
         let gyro_values = self.decode_sensors(packet, &mut v);
 
+        let aligned = self.hardware_version == SHIMMER_3R;
         let s = &mut self.stream;
+        let clock_read = *s.clock.get_or_insert(self.clock_read);
         v.push(self.battery_percentage);
         v.push(0.0); // Packet_Reception_Rate_Current: set only by a manager's timer
         v.push(s.reception_trial);
         v.push(pc_time_ms as f64); // System_Timestamp
         v.push(-1.0); // Event_Marker
-        let offset = *s.first_offset.get_or_insert(pc_time_ms as f64 - ms);
-        let plot = ms + offset;
+        let plot = match clock_read {
+            Some(read) => {
+                let ticks = (ms * TICKS_PER_MS + 0.5).floor();
+                let (anchor_ticks, anchor_ms) = *s
+                    .anchor
+                    .get_or_insert_with(|| read.anchor(ticks, pc_time_ms as f64, aligned));
+                anchor_ms + (ticks - anchor_ticks) / TICKS_PER_MS
+            }
+            None => ms + *s.first_offset.get_or_insert(pc_time_ms as f64 - ms),
+        };
         let first_plot = *s.first_plot.get_or_insert(plot);
         v.extend([plot, plot - first_plot]); // System_Timestamp_Plot, and zeroed
         debug_assert_eq!(v.len(), self.channels.len());

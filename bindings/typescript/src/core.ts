@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 27;
+export const ABI_VERSION = 28;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -187,6 +187,10 @@ export interface Core {
   configRewrittenRangeStart(p: Handle, i: number): number;
   configRewrittenRangeLength(p: Handle, i: number): number;
   configRewrittenRangeMask(p: Handle, i: number): number;
+  /** ABI 28: what places the stream on the time axis: the return code, the source (0 none, 1 host,
+   * 2 clock estimated, 3 clock aligned), the device's clock minus the host's, and the uncertainty;
+   * the last two NaN for sources 0 and 1. */
+  streamTimeline(p: Handle): [code: number, source: number, skewMs: number, uncertaintyMs: number];
   device(p: Handle, item: number): number;
   /** Null when there is none. */
   macAddress(p: Handle): string | null;
@@ -271,6 +275,20 @@ export interface Core {
   configProblem(c: Handle, i: number): string | null;
   configMessage(c: Handle): string | null;
   /** ABI 22: configuration bytes 232 and 233. */
+  /** ABI 28: why a sensor cannot be turned on; null when it can. */
+  configSensorUnavailable(c: Handle, key: string): string | null;
+  configExgModeCount(c: Handle): number;
+  configExgModeLabel(c: Handle, i: number): string | null;
+  configExgModeSensor(c: Handle, i: number): string | null;
+  /** The ExG mode the chips are in: its index, -1 for none. */
+  configExgMode(c: Handle): number;
+  /** Puts the chips in mode `i`, or off for -1. */
+  configSetExgMode(c: Handle, i: number): number;
+  configRateRowCount(c: Handle): number;
+  /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
+  configRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
+  /** Why a setting is held or hidden; null when it is free. */
+  configSettingGate(c: Handle, key: string): string | null;
   configSetEventChannel(c: Handle, on: boolean): number;
   configSetAudio(c: Handle, on: boolean): number;
   /** How many bytes the connected device's firmware's checks changed. */

@@ -11,6 +11,43 @@ public struct RewrittenRange: Equatable, Sendable {
     public var mask: Int
 }
 
+/// What places a stream on the time axis (C ABI 28): `LogAndStreamProtocol.streamTimeline`.
+public enum TimelineSource: Int32, Sendable {
+    /// The device is not known yet.
+    case none = 0
+    /// The host's clock at the first packet, with the device's time added to it.
+    case host = 1
+    /// The device's real-time clock as a read of it gave it, taken forward by the host's time since.
+    case clockEstimated = 2
+    /// As `clockEstimated`, aligned to the packet's own 24-bit counter (a Shimmer3R's).
+    case clockAligned = 3
+}
+
+/// `LogAndStreamProtocol.streamTimeline` (C ABI 28): the source, the device's clock minus the host's
+/// at the middle of the read's round trip, and the most the placement can be out by, in
+/// milliseconds; the last two NaN where there is no read (`none`, `host`).
+public struct StreamTimeline: Equatable, Sendable {
+    public var source: TimelineSource
+    public var skewMs: Double
+    public var uncertaintyMs: Double
+}
+
+/// One ExG mode a device has (C ABI 28): `Configuration.exgModes`.
+public struct ExgMode: Equatable, Sendable {
+    /// What a picker shows.
+    public var label: String
+    /// The sensor key that turns the mode on.
+    public var sensor: String
+}
+
+/// One enabled sensor's own rate against the sampling rate (C ABI 28): `Configuration.rateRows`.
+public struct RateRow: Equatable, Sendable {
+    public var sensor: String
+    public var hz: Double
+    /// The sensor takes a sample at least as often as the stream's.
+    public var covers: Bool
+}
+
 /// What a read by address read (C ABI 21): `LogAndStreamProtocol.memoryRead`.
 public struct MemoryRead: Equatable, Sendable {
     /// GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the

@@ -31,7 +31,8 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
 func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
-        "calibrations", "eventchannel", "audio", "firmwarerules", "calibrationdump", "rewrittenbytes",
+        "calibrations", "eventchannel", "audio", "firmwarerules", "calibrationdump", "rewrittenbytes", "timeline",
+        "sensorunavailable", "exgmodes", "raterows", "settinggate",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -48,7 +49,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 27)
+        #expect(libraryAbiVersion() == 28)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -246,6 +247,27 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 }
 
 /// The event channel and audio recording (C ABI 22), against the devices the traces script: what
+/// The calls of C ABI 28: the stream's time axis and the host views of a configuration.
+@Suite struct HostViewTests {
+    @Test func theTimelineIsNoneBeforeTheHandshakeAndTheViewsAnswerForTheGsrBoard() throws {
+        let p = LogAndStreamProtocol()
+        #expect(p.streamTimeline.source == .none)
+        #expect(p.streamTimeline.skewMs.isNaN && p.streamTimeline.uncertaintyMs.isNaN)
+        try handshake(p, from: "config_host_views_gsr.trace", until: "sensorunavailable")
+        #expect(p.streamTimeline.source == .host)
+        let c = try #require(p.editConfiguration())
+        #expect(c.sensorUnavailable("ecg")?.contains("GSR+ (SR48)") == true)
+        #expect(c.sensorUnavailable("gsr") == nil)
+        #expect(c.exgModes.isEmpty && c.exgMode == -1)
+        #expect(throws: LogAndStreamError.self) { try c.setExgMode(0) }
+        #expect(try c.setExgMode(-1).isEmpty)
+        let gyro = try #require(c.rateRows.first { $0.sensor == "gyro" })
+        #expect(gyro.hz == 60.0 && gyro.covers)
+        #expect(c.settingGate("tcxo")?.contains("firmware clears") == true)
+        #expect(c.settingGate("gyro_range") == nil)
+    }
+}
+
 /// the traces replay as values, read here into the binding's own types.
 @Suite struct EventChannelAndAudioTests {
     @Test func aProbeAnsweredBringsByte232sSettingsAndItsFirmwaresChecks() throws {

@@ -115,7 +115,7 @@ session's operations, the button mode in two parts and a host's Verisense utilit
 428 functions; C ABI 24 the SR number (`write_expansion_board`, `dock_write_expansion_board` and
 `sr_board_*`, no new Kind): 434 functions, likewise called on the WebAssembly core only, not yet on a
 device. C ABI 25 adds the recorded sensor (`recorded_*`, Kind::RecordedSensor): 461 functions; C ABI 26
-the reconnect policy (`reconnect_*`, Kind::Reconnect): 475 functions, regenerated with
+the reconnect policy (`reconnect_*`, Kind::Reconnect): 491 functions, regenerated with
 `node scripts/generate-core.mjs`, checked by `npm test` against the header and `Core`, and not yet
 run on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,

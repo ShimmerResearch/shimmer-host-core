@@ -90,12 +90,13 @@ the library does not hand out the dump's bytes (see `bindings/CAPTURE.md`, row 2
 **The configuration form.** The sensors are in groups (Inertial, Environment and power, Biophysical, ExG,
 the two ADC groups), each saying how many are on. What the library's rules did to the edit (a sensor
 turned off for a conflict, defaults applied) and what the bytes still break show as banners above the
-grid. On a board with ExG the six ExG sensors are a picker: Off, or one mode, the library turning the
-others off. Under Rates, each enabled sensor's own rate is set beside the sampling rate, and a slower
-one is marked; whether that is a fault is the library's (the problems banner). Not here, because the
-library has no call for them: a reason a sensor cannot be turned on, ExG presets, rate coverage as a
-rule, and the gating of the TCXO, event-channel and audio settings with reasons (`bindings/CAPTURE.md`,
-row 21). `capture.useExgBoardForTest()` takes the recorded sensor's edit as an ECG/EMG/Resp board's, to
+grid. On a board with ExG the six ExG sensors are a picker: Off, or one mode, from the library's
+`exgModes` and `setExgMode`, which turns the others off. Under Rates, each enabled sensor's own rate
+(`rateRows`) is set beside the sampling rate, and a slower one is marked; whether that is a fault is the
+library's (the problems banner). A sensor the board does not carry is shown held, the library's reason
+(`sensorUnavailable`) as its tooltip, and the settings the library holds back (the event channel's and
+audio's until the device says it has them, the TCXO always) are listed under the settings with
+`settingGate`'s reason (`bindings/CAPTURE.md`, row 21). `capture.useExgBoardForTest()` takes the recorded sensor's edit as an ECG/EMG/Resp board's, to
 exercise the picker; it has not been seen on a real ExG board.
 
 **The SD card.** Over Bluetooth only. A sensor that cannot transfer files (a Shimmer3, or a Shimmer3R

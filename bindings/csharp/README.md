@@ -274,3 +274,5 @@ On real Shimmers, over BLE and Bluetooth Classic on Windows, the HIL runner in `
 (`hil/csharp/README.md`) runs the HIL suite's items through this binding's session.
 
 C ABI 27: `LogAndStreamProtocol.CalibrationDump`, `WriteCalibrationDump` and `ConfigRewrittenRanges` (`RewrittenRange(Start, Length, Mask)`), and `ShimmerSession.WriteCalibrationDumpAsync`: a whole calibration dump as bytes, and the configuration bytes the firmware rewrites on a write.
+
+C ABI 28: `LogAndStreamProtocol.StreamTimeline` (`StreamTimeline(Source, SkewMs, UncertaintyMs)`, `TimelineSource`: what places the stream on the time axis, the host's clock or the sensor's own once read), and on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMode`, `RateRows` and `SettingGate`.

@@ -833,6 +833,17 @@ whole calibration dump with the safety of `write_calibration`, and `config_rewri
 configuration bytes the firmware rewrites on a write (the MAC, the configuration-file flag's bit), so a
 read-back comparison ignores exactly those. Every binding has them.
 
+**The stream's time anchor, and what a host shows beside a configuration** (DEV-1542; the C ABI from 28;
+`bindings/HOST.md`): `stream_timeline` says what places a stream on the time axis: the host's clock at the
+first packet, as before, or, once the device's real-time clock has been read before the stream, that clock
+(exact to the tick on a Shimmer3R, to half the round trip on a Shimmer3), with the clock's skew from the
+host; `System_Timestamp_Plot` is then the device's time in milliseconds since 1970. A stream with no read
+is unchanged. `config_sensor_unavailable` says why a sensor cannot be turned on (the board does not carry
+it, with the boards that do named); `config_exg_mode*` and `config_set_exg_mode` are the ExG modes as a
+picker's choices; `config_rate_row*` give each enabled sensor's rate against the sampling rate; and
+`config_setting_gate` says why the event-channel, audio and TCXO settings are held. Every binding has
+them.
+
 **Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; the C ABI from 26, DEV-1542:
 `reconnect_*`, a `Reconnector` in every binding; TypeScript's Capture app reconnects with it, and the
 other apps and the sessions are still to come). A device out of range or switched off ends the link; a host reconnects by the

@@ -392,6 +392,39 @@ on a write (the Bluetooth MAC at 224, 6 bytes; the SD configuration-file flag at
 read-back comparison ignores exactly those. Every binding has them: `calibrationDump`,
 `writeCalibrationDump`, `configRewrittenRanges`. The dock has no such calls.
 
+### The stream's time anchor (C ABI 28)
+
+`stream_timeline` says what places the next packet, or the stream running, on the time axis:
+`SHIMMER_TIMELINE_HOST`, the host's clock at the first packet with the device's own time added to it (as
+before ABI 28, and still until the clock has been read); `_CLOCK_ESTIMATED`, the device's real-time clock as
+the last `read_real_time_clock` gave it, taken forward by the host's time since the middle of the round
+trip (a Shimmer3's counter and clock differ by an offset the host cannot read); or `_CLOCK_ALIGNED`, the same
+on a Shimmer3R, moved to the value its packet's own 24-bit counter gives nearest, exact to the tick while the
+host's clock is within 256 s of the device's. With a clock source `System_Timestamp_Plot` is the device's
+clock in milliseconds since 1970, each sample the first sample's place plus the ticks since; a stream that
+has begun keeps the time it began with, and a read made after its first packet changes the next stream only.
+The call also gives the clock's skew from the host (the device's minus the host's at the read) and how far
+the placement can be out by (half the round trip, 0 for aligned), NaN with no read. The Java driver has no
+such placement (SystemTimestampPlot is the host's clock alone), so the rule is the library's own, held by
+`tests/stream_timeline.rs` against the first rows of a real recording's clock times to the bit. Every
+binding has it: `streamTimeline`.
+
+### What a host shows beside a configuration (C ABI 28)
+
+Four views of a `Configuration`, for a form that says why: `config_sensor_unavailable` (why a sensor cannot
+be turned on: the board does not carry it, with the boards that do and this one named; the hardware has no
+such part; the release has no command that writes it; a sensor that conflicts with one on is *not* held,
+turning it on turns the other off); `config_exg_mode_count`, `_label`, `_sensor`, `config_exg_mode` and
+`config_set_exg_mode` (the ExG modes a board has as a picker's choices, and the mode the chips are in,
+-1 for none; setting one sets the Java driver's registers for its sensor and turns the others off, so two
+are never on together, held to `tests/data/java_config_sensors.txt`); `config_rate_row_count` and
+`config_rate_row` (each enabled gyroscope, wide-range accelerometer and magnetometer: its rate in hertz and
+whether it takes a sample at least as often as the stream's; `config_problem` says the same where a slower
+one is a fault); and `config_setting_gate` (why `button_mode`, `log_triggers` and `ttl_input`, or
+`audio_mode` and `sound_level`, are held until the device has said it has them, why audio is out on a
+Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every binding has them:
+`sensorUnavailable`, `exgModes`, `exgMode`, `setExgMode`, `rateRows`, `settingGate`.
+
 ### Reconnecting after a lost link (C ABI 26; no session does it yet)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting

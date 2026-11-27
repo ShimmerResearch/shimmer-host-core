@@ -1,6 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -287,6 +288,11 @@ public class TraceReplayTest {
 				case "eventchannel":
 				case "audio":
 				case "firmwarerules":
+				case "timeline":
+				case "sensorunavailable":
+				case "exgmodes":
+				case "raterows":
+				case "settinggate":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -381,6 +387,15 @@ public class TraceReplayTest {
 							c.close();
 						}
 					}
+				}
+				if (call[1].equals("timeline")) {
+					StreamTimeline t = p.getStreamTimeline();
+					got.add("timeline\t" + t.source.ordinal() + "\t" + doubleBits(t.skewMs) + "\t"
+							+ doubleBits(t.uncertaintyMs));
+				}
+				if (call[1].equals("sensorunavailable") || call[1].equals("exgmodes") || call[1].equals("raterows")
+						|| call[1].equals("settinggate")) {
+					got.add(call[1] + "\t" + configView(p, call[1], call[4], call.length > 5 ? call[5] : ""));
 				}
 				if (call[1].equals("sdbackuppath")) {
 					got.add("sdbackuppath\t" + p.sdBackupPath(call[5], call[4]));
@@ -1477,6 +1492,68 @@ public class TraceReplayTest {
 	}
 
 	/** Doubles as the 16 hex digits of their IEEE bits, separated by spaces. */
+	/** A double as the 16 hex digits of its IEEE bits, as the trace writes it; "none" for NaN. */
+	static String doubleBits(double value) {
+		return Double.isNaN(value) ? "none" : bits(new double[] { value });
+	}
+
+	/**
+	 * A configuration of the connected device with the trace's edits made, and what the view asks of
+	 * it: the answer line without its op.
+	 */
+	static String configView(LogAndStreamProtocol p, String op, String edits, String key) {
+		try (Configuration c = p.editConfiguration()) {
+			assertNotNull("a configuration after the handshake", c);
+			if (!edits.equals("-")) {
+				for (String edit : edits.split(",")) {
+					String[] nv = edit.split("=");
+					if (nv[0].startsWith("sensor:")) {
+						c.setSensorEnabled(nv[0].substring(7), nv[1].equals("1"));
+					} else if (nv[0].equals("exgmode")) {
+						c.setExgMode(Integer.parseInt(nv[1]));
+					} else if (nv[0].equals("eventchannel")) {
+						c.setEventChannel(nv[1].equals("1"));
+					} else if (nv[0].equals("audio")) {
+						c.setAudio(nv[1].equals("1"));
+					} else if (nv[0].equals("sampling")) {
+						c.setSamplingRate(Double.parseDouble(nv[1]));
+					} else {
+						c.set(nv[0], Long.parseLong(nv[1]));
+					}
+				}
+			}
+			switch (op) {
+			case "sensorunavailable": {
+				String why = c.sensorUnavailable(key);
+				return key + "\t" + (why == null ? "none" : why);
+			}
+			case "settinggate": {
+				String why = c.settingGate(key);
+				return key + "\t" + (why == null ? "none" : why);
+			}
+			case "exgmodes": {
+				StringBuilder labels = new StringBuilder();
+				for (Configuration.ExgMode m : c.getExgModes()) {
+					labels.append(labels.length() == 0 ? "" : "|").append(m.label);
+				}
+				return c.getExgMode() + "\t" + (labels.length() == 0 ? "none" : labels) + "\t" + hex(c.getBytes());
+			}
+			default: {
+				StringBuilder rows = new StringBuilder();
+				for (Configuration.RateRow r : c.getRateRows()) {
+					rows.append(rows.length() == 0 ? "" : " ").append(r.sensor).append(':').append(doubleBits(r.hz))
+							.append(':').append(r.covers ? 1 : 0);
+				}
+				StringBuilder problems = new StringBuilder();
+				for (String problem : c.getProblems()) {
+					problems.append(problems.length() == 0 ? "" : "|").append(problem);
+				}
+				return (rows.length() == 0 ? "none" : rows) + "\t" + (problems.length() == 0 ? "none" : problems);
+			}
+			}
+		}
+	}
+
 	static String bits(double[] values) {
 		StringBuilder sb = new StringBuilder();
 		for (double v : values) {
