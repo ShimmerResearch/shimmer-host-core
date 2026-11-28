@@ -335,8 +335,10 @@ none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_dir
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
 quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
-of an earlier window passed over by their session; `sd_abort` stops it. The first read waits for a
-command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
+of an earlier window passed over by their session; `sd_abort` stops it, once the window's status
+frame and the abort's own ACK have both come, in either order (or 2 s). A download keeps the link
+until every ACK owed to it has come, so that none is taken for the next command's reply. The first
+read waits for a command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
 `<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose

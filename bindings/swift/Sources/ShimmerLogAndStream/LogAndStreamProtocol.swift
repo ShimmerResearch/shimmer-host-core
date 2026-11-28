@@ -448,7 +448,8 @@ public final class LogAndStreamProtocol {
         }
     }
 
-    /// Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it.
+    /// Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's
+    /// ACK, in either order, or 2 s, end it.
     public func sdAbort(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { shimmer_logandstream_sd_abort($0, $1, $2) }
     }

@@ -14,6 +14,12 @@
 //! checks every frame's CRC and sequence, and on a bad frame, a gap or a stall asks again from the
 //! last byte it holds, which supersedes the window under way.
 //!
+//! The device ACKs every SD_FILE_READ and SD_TRANSFER_ABORT on its command path, while a window's
+//! frames come from its transfer task, so an ACK can come after the frame that ends the window: an
+//! abort's always does when it crosses a window's last frame, as the device, idle by then, only
+//! ACKs it. A download keeps the link until every ACK it is owed has come, so that none is left
+//! for the next command to take as its own reply.
+//!
 //! Only a Shimmer3R on LogAndStream v1.01.011 or later: v1.01.009 and v1.01.010 speak the protocol
 //! and corrupt every block, and a Shimmer3 compiles the commands out and ignores them.
 
@@ -63,7 +69,9 @@ pub const BLOCK_BYTES_MAX: usize = 1024;
 pub const STALL_MS: u64 = 6000;
 /// Re-reads in a row, with no window completed between them, before a download gives up.
 pub const MAX_REREADS: u32 = 3;
-/// How long an abort waits for the window's status frame before the download ends anyway.
+/// How long an abort waits for the window's status frame and its own ACK before the download ends
+/// anyway; and how long a download whose end has come waits, from the last command it sent, for an
+/// ACK still owed to it.
 pub const ABORT_WAIT_MS: u64 = 2000;
 /// The free space mounts and interrogates the filesystem, which can take seconds on a large card.
 pub const FREE_SPACE_TIMEOUT_MS: u64 = 20_000;
@@ -633,8 +641,11 @@ enum Phase {
     /// the host asked to stop meanwhile.
     Asking { abort: bool },
     Reading,
-    /// SD_TRANSFER_ABORT sent: the window's status frame, or the wait, ends it.
+    /// SD_TRANSFER_ABORT sent: the window's status frame and the abort's ACK, or the wait, end it.
     Aborting { since: u64 },
+    /// The download's result is known (`ended`) and it waits for the ACKs it is still owed, until
+    /// `until` at most, taking nothing else as its own meanwhile.
+    Closing { until: u64 },
 }
 
 /// A file's download, from its first window to its end.
@@ -659,6 +670,13 @@ pub struct SdDownload {
     dropped: usize,
     /// Whether event record frames may come among the window's: the link has opted in.
     event_frames: bool,
+    /// ACKs owed to the commands this download sent itself (each read after the first, whose ACK
+    /// is the protocol's, and the abort) and not yet come.
+    acks_owed: u32,
+    /// When the download last sent a command.
+    sent_at: u64,
+    /// The result, once known, while the download waits for the ACKs it is owed.
+    ended: Option<SdResult>,
 }
 
 impl SdDownload {
@@ -688,6 +706,9 @@ impl SdDownload {
             in_a_row: 0,
             dropped: 0,
             event_frames: false,
+            acks_owed: 0,
+            sent_at: 0,
+            ended: None,
         }
     }
 
@@ -723,10 +744,7 @@ impl SdDownload {
     pub fn acknowledged(&mut self, now: u64) -> Option<Vec<u8>> {
         self.last_activity = now;
         match self.phase {
-            Phase::Asking { abort: true } => {
-                self.phase = Phase::Aborting { since: now };
-                Some(vec![SD_TRANSFER_ABORT_COMMAND])
-            }
+            Phase::Asking { abort: true } => Some(self.send_abort(now)),
             _ => {
                 self.phase = Phase::Reading;
                 None
@@ -740,12 +758,49 @@ impl SdDownload {
         !matches!(self.phase, Phase::Asking { .. })
     }
 
-    /// When `due` must be called: the stall's, or the abort's wait.
+    /// When `due` must be called: the stall's, the abort's wait, or the wait for an ACK owed.
     pub fn deadline(&self) -> u64 {
         match self.phase {
             Phase::Asking { .. } | Phase::Reading => self.last_activity + STALL_MS,
             Phase::Aborting { since } => since + ABORT_WAIT_MS,
+            Phase::Closing { until } => until,
         }
+    }
+
+    /// A command the download sends itself, to be ACKed.
+    fn sent(&mut self, now: u64) {
+        self.acks_owed += 1;
+        self.sent_at = now;
+    }
+
+    /// SD_TRANSFER_ABORT, sent now.
+    fn send_abort(&mut self, now: u64) -> Vec<u8> {
+        self.phase = Phase::Aborting { since: now };
+        self.sent(now);
+        vec![SD_TRANSFER_ABORT_COMMAND]
+    }
+
+    /// Whether an abort has been sent and the download has not ended.
+    fn aborting(&self) -> bool {
+        matches!(self.phase, Phase::Aborting { .. })
+    }
+
+    /// Whether the result is known and the download waits only for the ACKs it is owed.
+    fn closing(&self) -> bool {
+        matches!(self.phase, Phase::Closing { .. })
+    }
+
+    /// The download's result has come: it ends now if no ACK is owed to it (or the wait for one
+    /// is over), else once they have come. Whether it ended.
+    fn finish(&mut self, result: SdResult, now: u64, steps: &mut Vec<Step>) -> bool {
+        let until = self.sent_at + ABORT_WAIT_MS;
+        if self.acks_owed == 0 || now >= until {
+            steps.push(Step::Finished(result));
+            return true;
+        }
+        self.ended = Some(result);
+        self.phase = Phase::Closing { until };
+        false
     }
 
     /// Asks for the next window, from the offset held: it supersedes one under way.
@@ -759,41 +814,47 @@ impl SdDownload {
         read_command(&self.path, self.offset as u32, WINDOW_BYTES, BLOCK_BYTES)
     }
 
-    /// The window failed (a bad frame, a gap, a stall): asked for again, or the download ends.
-    fn reread(&mut self, why: &str, now: u64, steps: &mut Vec<Step>) -> bool {
+    /// The window failed (a bad frame, a gap, a stall): asked for again, or the download's result
+    /// if it gives up. Not once it is aborting: a read then would start the window again on a
+    /// device that has stopped it.
+    fn reread(&mut self, why: &str, now: u64, steps: &mut Vec<Step>) -> Option<SdResult> {
+        let what = command_name(SD_FILE_READ_COMMAND, &self.path);
+        if self.aborting() {
+            steps.push(Step::Discarded(format!(
+                "{}: {}; not asked again, the download being aborted",
+                what, why
+            )));
+            return None;
+        }
         self.rereads += 1;
         self.in_a_row += 1;
         if self.in_a_row > MAX_REREADS {
-            steps.push(Step::Finished(self.result(
+            return Some(self.result(
                 None,
                 format!("not finished; {} after {} re-reads in a row", why, MAX_REREADS),
-            )));
-            return true;
+            ));
         }
         steps.push(Step::Discarded(format!(
             "{}: {}; asked again from byte {}",
-            command_name(SD_FILE_READ_COMMAND, &self.path),
-            why,
-            self.offset
+            what, why, self.offset
         )));
-        steps.push(Step::Write(self.window(now)));
-        false
+        let read = self.window(now);
+        self.sent(now);
+        steps.push(Step::Write(read));
+        None
     }
 
-    /// Asks the device to stop: the window's status frame, or a wait, ends the download. The
-    /// command to send, if one is to be sent now: none before the first window's ACK (it goes
-    /// then), or once asked.
+    /// Asks the device to stop: the window's status frame and the abort's ACK, in either order, or
+    /// a wait, end the download. The command to send, if one is to be sent now: none before the
+    /// first window's ACK (it goes then), once asked, or once the download's result has come.
     pub fn abort(&mut self, now: u64) -> Option<Vec<u8>> {
         match self.phase {
             Phase::Asking { .. } => {
                 self.phase = Phase::Asking { abort: true };
                 None
             }
-            Phase::Reading => {
-                self.phase = Phase::Aborting { since: now };
-                Some(vec![SD_TRANSFER_ABORT_COMMAND])
-            }
-            Phase::Aborting { .. } => None,
+            Phase::Reading => Some(self.send_abort(now)),
+            Phase::Aborting { .. } | Phase::Closing { .. } => None,
         }
     }
 
@@ -820,9 +881,13 @@ impl SdDownload {
         }
     }
 
-    /// The result of a download cut short by the link or the protocol.
+    /// The result of a download cut short by the link or the protocol: the one it had, if it was
+    /// waiting only for an ACK.
     pub fn unfinished(&self, why: &str) -> SdResult {
-        self.result(None, format!("not finished; {}", why))
+        match &self.ended {
+            Some(result) => result.clone(),
+            None => self.result(None, format!("not finished; {}", why)),
+        }
     }
 
     /// Takes what it can from `rx`; what it did. Once it returns a `Finished`, it is over.
@@ -851,6 +916,13 @@ impl SdDownload {
                     }
                     *at += 1 + self.crc_bytes;
                     self.last_activity = now;
+                    self.acks_owed = self.acks_owed.saturating_sub(1);
+                    if self.closing() && self.acks_owed == 0 {
+                        if let Some(result) = self.ended.take() {
+                            steps.push(Step::Finished(result));
+                        }
+                        return steps;
+                    }
                 }
                 INSTREAM_CMD_RESPONSE => {
                     let Some(&kind) = rx.get(1) else { break };
@@ -877,8 +949,11 @@ impl SdDownload {
                                     // The window's other frames are on their way: its session,
                                     // as the frame gives it, is an old one now.
                                     self.remember(session);
-                                    if self.reread("a data frame failed its CRC", now, &mut steps) {
-                                        return steps;
+                                    let why = "a data frame failed its CRC";
+                                    if let Some(done) = self.reread(why, now, &mut steps) {
+                                        if self.finish(done, now, &mut steps) {
+                                            return steps;
+                                        }
                                     }
                                 }
                                 continue;
@@ -893,8 +968,10 @@ impl SdDownload {
                             if seq != self.seq {
                                 let why =
                                     format!("block {} came where {} was due", seq, self.seq);
-                                if self.reread(&why, now, &mut steps) {
-                                    return steps;
+                                if let Some(done) = self.reread(&why, now, &mut steps) {
+                                    if self.finish(done, now, &mut steps) {
+                                        return steps;
+                                    }
                                 }
                                 continue;
                             }
@@ -916,9 +993,11 @@ impl SdDownload {
                                 self.drop(at, 1);
                                 if current {
                                     self.remember(session);
-                                    if self.reread("a status frame failed its CRC", now, &mut steps)
-                                    {
-                                        return steps;
+                                    let why = "a status frame failed its CRC";
+                                    if let Some(done) = self.reread(why, now, &mut steps) {
+                                        if self.finish(done, now, &mut steps) {
+                                            return steps;
+                                        }
                                     }
                                 }
                                 continue;
@@ -937,8 +1016,9 @@ impl SdDownload {
                             }
                             self.last_activity = now;
                             if let Some(done) = self.window_ended(status, next, now, &mut steps) {
-                                steps.push(Step::Finished(done));
-                                return steps;
+                                if self.finish(done, now, &mut steps) {
+                                    return steps;
+                                }
                             }
                         }
                         EVENT_RECORD_RESPONSE if self.event_frames => {
@@ -982,8 +1062,11 @@ impl SdDownload {
         self.dropped += n;
     }
 
-    /// Whether a frame of `session` would be this window's.
+    /// Whether a frame of `session` would be this window's: none once the result is known.
     fn is_current(&self, session: u8) -> bool {
+        if self.closing() {
+            return false;
+        }
         match self.session {
             Some(s) => s == session,
             None => !self.old_sessions.contains(&session),
@@ -991,8 +1074,11 @@ impl SdDownload {
     }
 
     /// Takes `session` for the window under way if it has none yet and it is not an earlier
-    /// window's; whether a frame of it is this window's.
+    /// window's; whether a frame of it is this window's (none once the result is known).
     fn adopt(&mut self, session: u8) -> bool {
+        if self.closing() {
+            return false;
+        }
         if self.session.is_none() && !self.old_sessions.contains(&session) {
             self.session = Some(session);
         }
@@ -1001,21 +1087,16 @@ impl SdDownload {
 
     /// The window under way ended with `status`, the device saying to go on from `next`.
     fn window_ended(&mut self, status: u8, next: u64, now: u64, steps: &mut Vec<Step>) -> Option<SdResult> {
-        let aborting = matches!(self.phase, Phase::Aborting { .. });
+        let aborting = self.aborting();
         match status {
-            XFER_WINDOW_COMPLETE | XFER_EOF if next != self.offset => {
+            XFER_WINDOW_COMPLETE | XFER_EOF if next != self.offset && !aborting => {
                 let why = format!(
                     "the window ended at byte {} where the bytes held end at {}",
                     next, self.offset
                 );
-                if self.reread(&why, now, steps) {
-                    if let Some(Step::Finished(r)) = steps.pop() {
-                        return Some(r);
-                    }
-                }
-                None
+                self.reread(&why, now, steps)
             }
-            XFER_EOF => Some(self.result(
+            XFER_EOF if next == self.offset => Some(self.result(
                 Some(status),
                 format!(
                     "{} bytes from byte {}, in {} window(s), {} re-read(s)",
@@ -1025,13 +1106,16 @@ impl SdDownload {
                     self.rereads
                 ),
             )),
-            XFER_WINDOW_COMPLETE if aborting => Some(self.result(
+            // Aborting, a window that ended short of the end of the file ends the download there.
+            XFER_WINDOW_COMPLETE | XFER_EOF if aborting => Some(self.result(
                 Some(XFER_HOST_ABORT),
                 format!("aborted by the host at byte {}", self.offset),
             )),
             XFER_WINDOW_COMPLETE => {
                 self.in_a_row = 0;
-                steps.push(Step::Write(self.window(now)));
+                let read = self.window(now);
+                self.sent(now);
+                steps.push(Step::Write(read));
                 None
             }
             XFER_HOST_ABORT if aborting => Some(self.result(
@@ -1049,7 +1133,7 @@ impl SdDownload {
         }
     }
 
-    /// The stall's or the abort's time has come: asked again, or ended.
+    /// The stall's, the abort's or the ACK's time has come: asked again, or ended.
     pub fn due(&mut self, now: u64) -> Vec<Step> {
         let mut steps = Vec::new();
         if now < self.deadline() {
@@ -1057,10 +1141,18 @@ impl SdDownload {
         }
         match self.phase {
             Phase::Aborting { .. } => steps.push(Step::Finished(self.aborted())),
+            Phase::Closing { .. } => {
+                let result = self.ended.take().unwrap_or_else(|| self.aborted());
+                steps.push(Step::Finished(result));
+            }
             Phase::Asking { .. } => {}
             Phase::Reading => {
+                // Nothing for that long: an ACK still owed is not coming.
+                self.acks_owed = 0;
                 let why = format!("nothing came for {} ms", STALL_MS);
-                self.reread(&why, now, &mut steps);
+                if let Some(done) = self.reread(&why, now, &mut steps) {
+                    self.finish(done, now, &mut steps);
+                }
             }
         }
         steps
