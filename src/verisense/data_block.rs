@@ -88,7 +88,9 @@ pub struct Lsm6dsv {
 
 /// The PPG: the channels on, in the order a first-generation block holds them (red, IR, green,
 /// blue: setupEnabledLedChannels, hal_max86xxx.c), its ADC range code (0-3) and its rate. On a
-/// second-generation board the block is the MAX86176's, three channels whichever are on.
+/// second-generation board (`hub`) the block is the MAX86176's, through the algorithm hub: from
+/// firmware v2.02.000 a count and the green, IR and red channels on, before it all three whichever
+/// are on (`hub_ppg_counted`); blue is never among them, as the board has no blue LED.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ppg {
     pub red: bool,
@@ -175,6 +177,65 @@ pub(super) const PPG_RATES: [f64; 8] = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0
 /// The samples the MAX86916 averages into each one in its FIFO, by SMP_AVE (MAX86916 datasheet,
 /// FIFO Configuration register): 1 to 32, and 32 for the codes past it.
 pub(super) const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
+
+/// The firmware from which a second-generation PPG block (the MAX86176's, through the algorithm
+/// hub) starts with its sample count and holds only the green, IR and red channels on, and from
+/// which PPG_SR can run it at 200 Hz: v2.02.000 (verisense-firmware:
+/// docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4; hal_algoHubStream.c,
+/// copyAlgoPpgSampleBufferAndReset).
+pub const HUB_PPG_COUNTED: FirmwareVersion = FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+};
+
+/// The hub PPG's rate, one sample per MAX86176 frame: 25 Hz, or 200 Hz from PPG_SR's code 2 (the
+/// doc, §4.4).
+const HUB_PPG_RATE_HZ: f64 = 25.0;
+const HUB_PPG_FAST_RATE_HZ: f64 = 200.0;
+const HUB_PPG_FAST_CODE: i64 = 2;
+
+/// Whether a second-generation PPG block is the counted layout, `[count][count samples of the
+/// channels on]`, by the firmware that wrote it (`HUB_PPG_COUNTED`); before it, the block is
+/// samples of green, IR and red with no count.
+pub fn hub_ppg_counted(firmware: FirmwareVersion) -> bool {
+    firmware >= HUB_PPG_COUNTED
+}
+
+/// Whether the PPG records, from its channel enables (GEN_CFG_1, or a payload header's byte 17):
+/// any of them on a first-generation board. On a second-generation one blue is ignored from
+/// v2.02.000, which has no blue LED to record and records no hub PPG for blue alone (the doc,
+/// §4.4); before it, any of the four started the hub's PPG.
+pub(super) fn ppg_records(
+    hub: bool,
+    firmware: FirmwareVersion,
+    red: bool,
+    ir: bool,
+    green: bool,
+    blue: bool,
+) -> bool {
+    red || ir || green || (blue && !(hub && hub_ppg_counted(firmware)))
+}
+
+/// The PPG's rate from its PPG_SR and SMP_AVE codes. The MAX86916's is its sample rate over the
+/// samples it averages into each (`PPG_RATES`, `PPG_AVERAGING`). The hub's MAX86176 runs at 25 Hz,
+/// or from v2.02.000 at 200 Hz where PPG_SR is 2 (200 Hz) or above; it averages nothing, and
+/// earlier firmware ignored PPG_SR for it (the doc, §4.4; hal_algoHubStream.c,
+/// algoHubStream_ppgRateHzForConfig).
+pub(super) fn ppg_rate_hz(
+    hub: bool,
+    firmware: FirmwareVersion,
+    sample_rate_code: i64,
+    average_code: i64,
+) -> f64 {
+    if !hub {
+        at(&PPG_RATES, sample_rate_code) / at(&PPG_AVERAGING, average_code)
+    } else if hub_ppg_counted(firmware) && sample_rate_code >= HUB_PPG_FAST_CODE {
+        HUB_PPG_FAST_RATE_HZ
+    } else {
+        HUB_PPG_RATE_HZ
+    }
+}
 
 /// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
 /// past 42 reads as 42, as the driver reads it.
@@ -271,15 +332,21 @@ impl DataConfig {
             mag_rate_hz: mag.then(|| at(&MAG_RATES, get("mag_rate"))),
         });
         let (red, ir, green, blue) = (on("ppg_red"), on("ppg_ir"), on("ppg_green"), on("ppg_blue"));
-        let ppg = (red || ir || green || blue).then(|| Ppg {
+        let firmware = config.firmware();
+        let hub = second_generation;
+        let ppg = ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
             red,
             ir,
             green,
             blue,
             adc_range: get("ppg_adc_resolution") as u8,
-            rate_hz: at(&PPG_RATES, get("ppg_sample_rate"))
-                / at(&PPG_AVERAGING, get("ppg_sample_average")),
-            hub: second_generation,
+            rate_hz: ppg_rate_hz(
+                hub,
+                firmware,
+                get("ppg_sample_rate"),
+                get("ppg_sample_average"),
+            ),
+            hub,
         });
         let (battery, gsr, vprog) = (on("vbatt"), on("gsr"), on("vprog"));
         let adc = (battery || gsr || vprog).then(|| Adc {
@@ -313,15 +380,16 @@ impl DataConfig {
             adc,
             light,
             skin_temperature,
-            ..DataConfig::new(hardware, config.firmware())
+            ..DataConfig::new(hardware, firmware)
         }
     }
 
     /// The rate a sensor's samples are timed at (`getSamplingRateForSensor`): the LSM6DSV's
-    /// accel's, or its gyro's without it, or its mag's without either; the PPG's divided by the
-    /// samples it averages into each (the driver takes the undivided rate); the ambient light's as
-    /// `light_rate_hz` gives it. None for a sensor that is off, and for the IDs no block of a
-    /// sensor here carries.
+    /// accel's, or its gyro's without it, or its mag's without either; the PPG's as `ppg_rate_hz`
+    /// gives it, the MAX86916's divided by the samples it averages into each (the driver takes the
+    /// undivided rate) and the hub's 25 or 200 Hz (the driver takes the MAX86916's table); the
+    /// ambient light's as `light_rate_hz` gives it. None for a sensor that is off, and for the IDs
+    /// no block of a sensor here carries.
     pub fn sampling_rate(&self, sensor_id: u8) -> Option<f64> {
         match sensor_id {
             ADC => self.adc.map(|a| a.rate_hz),
@@ -582,7 +650,8 @@ fn end_ticks(block: &[u8]) -> u32 {
 /// and any past them: the firmware emits no BioZ or flicker blocks, and the algorithm hub's
 /// values are not yet confirmed, the doc, §9.8), for a sensor the configuration has off, for a
 /// sensor whose rate is off (its samples cannot be timed: the driver times them at an infinite
-/// period), and for samples that are not whole.
+/// period), and for samples that are not whole or not the count a block starts with (the
+/// LSM6DSV's, and the hub PPG's from firmware v2.02.000).
 pub fn decode_data_block(
     config: &DataConfig,
     block: &[u8],
@@ -693,15 +762,15 @@ fn decode(
         }
         PPG => {
             let p = config.ppg.as_ref().ok_or_else(|| off("PPG"))?;
-            let channels = if p.hub {
-                3
+            if p.hub {
+                hub_ppg(p, config.firmware, data, rate, at)?
             } else {
-                [p.red, p.ir, p.green, p.blue]
+                let channels = [p.red, p.ir, p.green, p.blue]
                     .iter()
                     .filter(|&&c| c)
-                    .count()
-            };
-            timed(data, 3 * channels, rate, at, |s| ppg(p, s))?
+                    .count();
+                timed(data, 3 * channels, rate, at, |s| ppg(p, s))?
+            }
         }
         ADC => {
             let a = config.adc.ok_or_else(|| off("ADC"))?;
@@ -1029,30 +1098,11 @@ pub(super) fn lsm6dsv_reference_count(d: &Lsm6dsv, data: &[u8]) -> usize {
 const PPG_ADC_SHIFT: [f64; 4] = [128.0, 64.0, 32.0, 16.0];
 const PPG_ADC_LSB: [f64; 4] = [7.8125, 15.625, 31.25, 62.5];
 
-/// A PPG sample. A first-generation block holds each channel on, in turn, as 24 bits, most
-/// significant first, of which the low 19 are the MAX86916's ADC count (SensorMAX86916's
-/// processDataCustom; the doc, §4.4; the doc's §9.2 reads them least significant first, against
-/// its own §4.4 and the chip's FIFO), calibrated to nA (`calibratePpg`). A second-generation block
-/// is the MAX86176's, from the algorithm hub: green, IR and red, each 24 bits least significant
-/// first, whichever channels are on, its counts as they are (the doc, §4.4 and §9.2). The driver
-/// reads that block as a first-generation one.
+/// A first-generation PPG sample: each channel on, in turn, as 24 bits, most significant first, of
+/// which the low 19 are the MAX86916's ADC count (SensorMAX86916's processDataCustom; the doc,
+/// §4.4; the doc's §9.2 reads them least significant first, against its own §4.4 and the chip's
+/// FIFO), calibrated to nA (`calibratePpg`).
 fn ppg(p: &Ppg, bytes: &[u8]) -> Vec<Value> {
-    if p.hub {
-        return ["PPG_Green", "PPG_IR", "PPG_Red"]
-            .iter()
-            .enumerate()
-            .map(|(i, &channel)| {
-                let b = &bytes[3 * i..3 * i + 3];
-                let count = u32::from_le_bytes([b[0], b[1], b[2], 0]) as f64;
-                Value {
-                    channel,
-                    units: NO_UNITS,
-                    raw: Some(count),
-                    calibrated: count,
-                }
-            })
-            .collect();
-    }
     let range = p.adc_range as usize & 3;
     [
         (p.red, "PPG_Red"),
@@ -1074,6 +1124,78 @@ fn ppg(p: &Ppg, bytes: &[u8]) -> Vec<Value> {
         }
     })
     .collect()
+}
+
+/// The channels a second-generation PPG block holds, in its order: green, IR and red (the hub's
+/// LED1, LED2 and LED3). From v2.02.000 those of the three that are on, blue ignored; before it,
+/// all three whichever are on (the doc, §4.4; hal_algoHubStream.c,
+/// algoHubStream_ppgChannelsForConfig).
+fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
+    let counted = hub_ppg_counted(firmware);
+    [(p.green, "PPG_Green"), (p.ir, "PPG_IR"), (p.red, "PPG_Red")]
+        .iter()
+        .filter(|(on, _)| *on || !counted)
+        .map(|&(_, channel)| channel)
+        .collect()
+}
+
+/// A second-generation PPG block: the MAX86176's, from the algorithm hub (the doc, §4.4 and §9.2;
+/// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset). From v2.02.000 it is its sample count,
+/// one byte, then that many samples of the channels on (`hub_ppg_channels`), 3, 6 or 9 bytes each,
+/// and is refused where its bytes are not its count's, or where none of green, IR and red is on, as
+/// the firmware records no such block. Before it, it is samples of green, IR and red, 9 bytes each,
+/// with no count. Each channel is 24 bits least significant first, its count as it is, unmasked.
+/// The driver reads the block as a first-generation one.
+fn hub_ppg(
+    p: &Ppg,
+    firmware: FirmwareVersion,
+    data: &[u8],
+    rate: Option<f64>,
+    at: BlockTime,
+) -> Result<Vec<Sample>, String> {
+    let channels = hub_ppg_channels(p, firmware);
+    let values = |s: &[u8]| -> Vec<Value> {
+        channels
+            .iter()
+            .enumerate()
+            .map(|(i, &channel)| {
+                let b = &s[3 * i..3 * i + 3];
+                let count = u32::from_le_bytes([b[0], b[1], b[2], 0]) as f64;
+                Value {
+                    channel,
+                    units: NO_UNITS,
+                    raw: Some(count),
+                    calibrated: count,
+                }
+            })
+            .collect()
+    };
+    if !hub_ppg_counted(firmware) {
+        return timed(data, 9, rate, at, values);
+    }
+    if channels.is_empty() {
+        return Err(
+            "a hub PPG block, but the configuration has none of green, IR and red on".to_string(),
+        );
+    }
+    let Some(&count) = data.first() else {
+        return Err(format!(
+            "a hub PPG block from firmware {} starts with its sample count; this one holds no bytes",
+            HUB_PPG_COUNTED
+        ));
+    };
+    let size = 3 * channels.len();
+    let expected = 1 + count as usize * size;
+    if data.len() != expected {
+        return Err(format!(
+            "a hub PPG block of {} samples of {} bytes is {} bytes; this one holds {}",
+            count,
+            size,
+            expected,
+            data.len()
+        ));
+    }
+    timed(&data[1..], size, rate, at, values)
 }
 
 // --- The ADC ---------------------------------------------------------------------------------------

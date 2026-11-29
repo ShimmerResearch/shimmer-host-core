@@ -577,6 +577,9 @@ impl<'a> Header<'a> {
 ///   ADC's rate; byte 29 the mag (2), ambient light (3) and skin temperature (4); bytes 30-32 their
 ///   settings.
 ///
+/// On a second-generation board the PPG is the hub's, its rate 25 or 200 Hz and from firmware
+/// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`).
+///
 /// The LSM6DS3's rate is its gyro's ODR, where streaming takes the FIFO's. The LSM6DS3 or the
 /// LSM6DSV is the board's, as the firmware has it (ShimBrd_isLsm6dsvSupported, shimmer_boards.c);
 /// the parser takes the LSM6DSV from firmware v2.00.004 on whatever the board, and drops the
@@ -639,15 +642,20 @@ fn data_config(
         cfg2 & 0x40 != 0,
         cfg2 & 0x04 != 0,
     );
-    d.ppg = (red || ir || green || blue).then(|| Ppg {
+    let hub = second_generation;
+    d.ppg = data_block::ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
         red,
         ir,
         green,
         blue,
         adc_range: ((byte(CFG6) >> 5) & 0x03) as u8,
-        rate_hz: data_block::at(&data_block::PPG_RATES, (byte(CFG6) >> 2) & 0x07)
-            / data_block::at(&data_block::PPG_AVERAGING, (byte(CFG7) >> 5) & 0x07),
-        hub: second_generation,
+        rate_hz: data_block::ppg_rate_hz(
+            hub,
+            firmware,
+            (byte(CFG6) >> 2) & 0x07,
+            (byte(CFG7) >> 5) & 0x07,
+        ),
+        hub,
     });
     let (battery, gsr, vprog) = (cfg2 & 0x02 != 0, cfg2 & 0x80 != 0, cfg2 & 0x01 != 0);
     d.adc = (design >= 12 && (battery || gsr || vprog)).then(|| Adc {
@@ -674,9 +682,16 @@ fn data_config(
 /// processCurrentPayloadRecBuffer): the LIS2DW12's FIFO (32 samples), the ADC's buffer (96 words),
 /// the LSM6DS3's FIFO threshold in words, the PPG's 17 samples of each channel on, the ambient
 /// light's 10 samples and the skin temperature's 16; the LSM6DSV's entries and the algorithm hub's
-/// samples, each counted at the block's start. The second-generation PPG block is the hub's 32
-/// samples of three channels (hal_algoHubStream.c, NUM_ALGO_PPG_SAMPLES_PER_BLOCK), which the parser
-/// takes for the MAX86916's 17.
+/// samples, each counted at the block's start. The parser takes the second-generation PPG block for
+/// the MAX86916's 17 samples.
+///
+/// The second-generation PPG block is the algorithm hub's (hal_algoHubStream.c,
+/// copyAlgoPpgSampleBufferAndReset; the doc, §4.4). From firmware v2.02.000 it is counted at its
+/// start, each sample 3 bytes for each of the header's green, IR and red that is on, and a header
+/// with none of them on has no such block. Before it, the block holds no count: it is taken here as
+/// the most the hub's staging holds, 32 samples of three channels
+/// (NUM_ALGO_PPG_SAMPLES_PER_BLOCK). That firmware writes whatever one drain of the hub read, so a
+/// block of fewer samples cannot be walked by its length.
 fn block_data_length(header: &Header, contents: &[u8], at: usize) -> Result<usize, String> {
     let id = contents[at];
     let count = |n: usize| {
@@ -691,6 +706,17 @@ fn block_data_length(header: &Header, contents: &[u8], at: usize) -> Result<usiz
         ADC => Ok(192),
         ACCEL_1 => Ok(192),
         GYRO_ACCEL2 if !header.hardware.is_second_generation() => Ok(2 * header.lsm6ds3_words),
+        PPG if header.hardware.is_second_generation()
+            && data_block::hub_ppg_counted(header.firmware) =>
+        {
+            match channels(&[0x40, 0x10, 0x20]) {
+                0 => Err(format!(
+                    "block {} is a hub PPG block, but the header has none of green, IR and red on",
+                    at
+                )),
+                n => Ok(1 + 3 * n * count(1)?),
+            }
+        }
         PPG if header.hardware.is_second_generation() => Ok(32 * 9),
         PPG if header.max86150 => Ok(17 * 3 * channels(&[0x20, 0x10, 0x08])),
         PPG => Ok(17 * 3 * channels(&[0x20, 0x10, 0x40, 0x04])),

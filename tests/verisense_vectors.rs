@@ -1135,6 +1135,59 @@ fn streamed_data_payloads_are_written_as_vectors() {
         p.resize(4 + 192 + 2, 0);
         v.decode(&mut s, &p);
     }
+
+    // The second generation's PPG through the hub from firmware v2.02.000
+    // (tests/verisense_data_block_cases.rs, the_hub_ppg_block_from_v2_02_000_*): its count, then
+    // the green, IR and red channels GEN_CFG_1 has on, at 25 Hz, or 200 Hz from PPG_SR's code 2.
+    // Green and red, two samples, red's top nibble set; refused, a count its bytes are not and a
+    // block with no count. IR alone at 200 Hz, three samples. All three on an SR68-10 with PPG_SR at
+    // 100 Hz, which is 25 Hz here, one sample. Then firmware v2.01.005, which ignores PPG_SR: the
+    // same one-sample block refused, and two samples of all three with no count.
+    let hub_op = |enables: u8, sample_rate: u8| {
+        let mut op = vec![0u8; 92];
+        op[0] = 0x5A;
+        op[1] = 0x18;
+        op[2] = enables;
+        op[9] = 9;
+        op[60] = sample_rate << 2;
+        op
+    };
+    let hub_payload = |ticks: u32, data: &[u8]| {
+        let mut p = vec![0x04];
+        p.extend_from_slice(&ticks.to_le_bytes()[..3]);
+        p.extend_from_slice(data);
+        p.extend_from_slice(&[0, 0]);
+        p
+    };
+    let mut s = v.stream(hw(68, 9), fw(2, 2, 0), &hub_op(0x40 | 0x20, 0));
+    v.decode(
+        &mut s,
+        &hub_payload(
+            100_000,
+            &[
+                2, 0x01, 0x02, 0x03, 0x04, 0x05, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+            ],
+        ),
+    );
+    v.decode(&mut s, &hub_payload(102_000, &[2, 1, 2, 3, 4, 5, 6]));
+    v.decode(&mut s, &hub_payload(104_000, &[]));
+    let mut s = v.stream(hw(68, 9), fw(2, 2, 0), &hub_op(0x10, 2));
+    v.decode(
+        &mut s,
+        &hub_payload(200_000, &[3, 1, 0, 0, 2, 0, 0, 3, 0, 0]),
+    );
+    let all_three = [1, 0x21, 0x22, 0x23, 0x31, 0x32, 0x33, 0x41, 0x42, 0x13];
+    let mut s = v.stream(hw(68, 10), fw(2, 2, 0), &hub_op(0x70, 1));
+    v.decode(&mut s, &hub_payload(300_000, &all_three));
+    let mut s = v.stream(hw(68, 9), fw(2, 1, 5), &hub_op(0x70, 2));
+    v.decode(&mut s, &hub_payload(400_000, &all_three));
+    v.decode(
+        &mut s,
+        &hub_payload(
+            401_000,
+            &[1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 6, 0, 0x10],
+        ),
+    );
 }
 
 /// Logged files read (tests/verisense_data_file*.rs), from ASM_PC's reference: several payloads,
@@ -1146,7 +1199,8 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
     let mut files = v.files();
     for name in [
         // A GSR+'s LIS2DW12, GSR and battery over three payloads; the first generation's PPG; the
-        // second generation's LSM6DSV, ambient light and skin temperature; its PPG through the hub.
+        // second generation's LSM6DSV, ambient light and skin temperature; its PPG through the hub
+        // before firmware v2.02.000, with no count.
         "lis2dw12_gsr_sr62",
         "ppg_sr63",
         "gen2_lsm6dsv_light_skin_sr68_9",
@@ -1170,6 +1224,11 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
         "unknown_block",
         "algo_hub_block",
         "light_rate_reserved",
+        // The hub's PPG from firmware v2.02.000, each block counted: green and red at 25 Hz; IR
+        // alone at 200 Hz, the battery's block found after it; all three, blue's bit ignored.
+        "gen2_ppg_hub_counted_sr68_9",
+        "gen2_ppg_hub_ir_200hz_sr68_10",
+        "gen2_ppg_hub_all_sr68_9",
     ] {
         v.read(&mut files, &data_file(name));
     }
