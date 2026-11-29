@@ -111,6 +111,40 @@ def missing_near(stream, platform: str, at, within_s: float) -> list[int]:
     return [sum(n for arrived, n in gaps if t <= arrived <= t + within_s) for t in at]
 
 
+def sd_frames(received: bytes, crc_bytes: int) -> list[tuple[int, str]]:
+    """The frames a Shimmer3R sends during an SD download, from the start of `received`: (where,
+    kind), kind "ack" (0xFF and the link's checksum), "data" (0x8A 0xC5, a block and its CRC-16) or
+    "status" (0x8A 0xC6, SD_FILE_STATUS, 10 bytes). A byte that starts none of them is passed over;
+    this is for saying what came in what order, not for checking the frames."""
+    out, i = [], 0
+    while i < len(received):
+        kind, n = None, 1
+        if received[i] == 0xFF and i + 1 + crc_bytes <= len(received):
+            kind, n = "ack", 1 + crc_bytes
+        elif received[i] == 0x8A and i + 1 < len(received):
+            if received[i + 1] == 0xC5 and i + 7 <= len(received):
+                length = received[i + 5] | received[i + 6] << 8
+                if 0 < length <= 1024 and i + 9 + length <= len(received):
+                    kind, n = "data", 9 + length
+            elif received[i + 1] == 0xC6 and i + 10 <= len(received):
+                kind, n = "status", 10
+        if kind is not None:
+            out.append((i, kind))
+        i += n
+    return out
+
+
+def sd_abort_order(received: bytes, abort_at: int, crc_bytes: int) -> str:
+    """What came first after an SD download's abort: "ack" (an ACK: the abort's, or a window read's
+    sent just before it) or "status" (the window's closing frame), with the data frames still in
+    flight passed over; "" if neither. `received` is everything the device sent from the
+    download's start, and `abort_at` how much of it had come when the abort was sent."""
+    for at, kind in sd_frames(received, crc_bytes):
+        if at >= abort_at and kind in ("ack", "status"):
+            return kind
+    return ""
+
+
 def failures(f: Figures, *, max_loss_percent: float = 1.0, rate_tolerance: float = 0.01,
              max_silence_s: float = 1.0, accel_tolerance_ms2: float | None = 1.0) -> list[str]:
     """What the figures fail, in words; empty if nothing."""

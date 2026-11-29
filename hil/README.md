@@ -51,6 +51,7 @@ through a multi-slot base's slot, a USB link.
 | `stream.in_stream` | BLE, Classic | – | – | – | BLE | – | Classic | – | BLE, Classic | – | – | Classic | BLE | BLE |
 | `stream.in_stream_overlap` | BLE, Classic | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `link.start_on_connected` | BLE, Classic | – | – | – | BLE | – | Classic | – | – | – | – | – | – | – |
+| `sd.abort` | BLE, Classic | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | `usb.connect` | – | – | – | USB | – | – | – | – | – | – | – | – | – | – |
 | `usb.reads` | – | – | – | USB | – | USB | – | – | – | USB | USB | – | – | – |
 | `usb.greyed_out` | – | – | – | USB | – | – | – | – | – | – | – | – | – | – |
@@ -181,6 +182,7 @@ replace a failure with a retry. Recovery probing is diagnostic only, not a passi
 | `stream.in_stream` | Streams 10 s, and halfway through reads the battery and the status (`read_battery`, `read_status`, DEV-1268), whose replies come among the packets | No battery reply, or one outside 3.0-4.5 V; no status reply, or one that does not say streaming; anything discarded while streaming; the stream fails the checks of `stream.rest` |
 | `stream.in_stream_overlap` | Streams 20 s, and three times, 5 s apart, asks for the battery and the status together: both commands go out before either reply, as the Java HIL's `inStream` overlaps them (DEV-1262) | A round's two commands do not both go out; a round has no battery reply, one outside 3.0-4.5 V, no status reply, or one that does not say streaming; anything discarded; more than one sample missing where a round's replies came (one is reported, not failed: a Shimmer3 gives up a sample slot to answer, DEV-1297); elsewhere, the checks of `stream.rest` |
 | `link.start_on_connected` | Starts streaming the moment the library says READY, as an app does that starts on that state change, and streams 10 s. The Java driver said CONNECTED with connect commands still queued (DEV-1275); this library says READY only once its handshake queue is empty, and fails the protocol on an earlier `start_streaming` | READY did not come with INITIALISED, or before the channels and rate were known; anything discarded or an error between READY and streaming; the stream fails the checks of `stream.rest` |
+| `sd.abort` | On a Shimmer3R, downloads a file of 144 KiB to 1 MiB from its card six times, aborting each partway: mid-window, and just short of a window's end and of the file's end, where the window's closing frame usually comes before the abort's ACK. After each, a second abort, and a status read at once. Notes which came first after each abort. Reads the card only | The abort's result, or READY, does not come within 3 s; the result is neither aborted nor complete at the file's size, or does not resume where the bytes delivered end; the second abort writes anything; the status read does not get its own reply (a host that ends the download on the closing frame takes the abort's late ACK as that reply, and fails on it); any error. A Shimmer3, a unit docked, on USB, logging or sensing, or a card with no such file is `not_covered` |
 | `link.reconnect_loop` | Connects, streams 5 s and closes, five times, the unit resting between links | A cycle does not connect or stream, or its link does not close cleanly; a cycle's stream fails the 1% loss/rate, 1 s silence or 1 m/s² at-rest checks |
 | `stream.rollover` | **Opt-in (`-m slow`):** streams 10 minutes, past the 512 s wrap of the unit's 3-byte timestamp wherever the stream starts. Once a unit, over Classic if the rig lists it | The checks of `stream.rest`; the counter never wrapped; the library's calibrated timestamps do not step as the raw ticks do (its unwrap: DEV-1023 was the same wrong rule in four APIs). A record the firmware never stamped (a tick of 0) is held at the last time, as the unwrap does, and noted |
 
@@ -226,6 +228,9 @@ cycle:
    the MAC in the port's hardware ID. BLE needs no pairing.
 5. Units lying still for `stream.rest`, and connected to nothing else: a Shimmer holds one link at
    a time, so close Consensys, the Android HIL and the firmware HIL first.
+6. For `sd.abort`, a Shimmer3R undocked, on its battery, with a card holding a logged file of
+   144 KiB to 1 MiB. A docked unit's card is the host's USB drive, so the unit refuses it, and the
+   item is `not_covered`. Nothing on the card is changed.
 
 Without a rig file, only the tests that need no hardware run (`test_checks.py`, `test_session.py`,
 `test_record.py`, `test_base_offline.py`, and the byte-230 rule's test in `test_usb_config.py`); CI
