@@ -51,6 +51,12 @@ external int shimmer_logandstream_button_mode_records_presses(int raw);
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_logandstream_calibration_count(ffi.Pointer<ShimmerLogAndStream> protocol);
 
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
 external int shimmer_logandstream_calibration_range(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
 
@@ -710,6 +716,18 @@ external int shimmer_logandstream_if820_update_written(
   int id,
   int ok,
   int monotonic_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_inquiry_channel_ids(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_inquiry_response(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Int32)>()
@@ -1439,6 +1457,15 @@ external int shimmer_logandstream_start_streaming_and_logging(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_logandstream_state(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_logandstream_status_bytes(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_status_pushed(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_stock_name(ffi.Pointer<ShimmerLogAndStream> protocol, int field);
@@ -2463,6 +2490,17 @@ external int shimmer_logandstream_write_calibration(
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
+external int shimmer_logandstream_write_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
 external int shimmer_logandstream_write_configuration(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   ffi.Pointer<ffi.Uint8> data,
@@ -2594,7 +2632,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 25;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 26;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

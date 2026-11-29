@@ -48,6 +48,9 @@ struct Device {
     /// The configuration bytes UPD_CALIB_DUMP changes, as the firmware's applying its dump to
     /// the configuration would: (offset, new value).
     applies: Vec<(usize, u8)>,
+    /// Calibration memory bytes it holds after a SET_CALIB_DUMP other than written: (offset,
+    /// value).
+    stores: Vec<(usize, u8)>,
     /// Commands it does not answer.
     silent: Vec<u8>,
 }
@@ -77,6 +80,7 @@ impl Device {
             clock: 0x0102030405060708,
             logging: false,
             applies: Vec::new(),
+            stores: Vec::new(),
             silent: Vec::new(),
         }
     }
@@ -99,6 +103,9 @@ impl Device {
             SET_CALIB_DUMP_COMMAND if self.logging => framed(vec![0xFE]),
             SET_CALIB_DUMP_COMMAND => {
                 self.calibration[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
+                for &(at, value) in &self.stores {
+                    self.calibration[at] = value;
+                }
                 framed(vec![0xFF])
             }
             GET_CALIB_DUMP_COMMAND => {
@@ -454,7 +461,11 @@ fn the_dump_applied_again_unanswered_fails_the_protocol() {
     let out = p.tick(deadline);
     let (complete, message) = result(&out.events);
     assert!(!complete);
-    assert!(message.starts_with("calibration dump update: not finished; no ACK to UPD_CALIB_DUMP"), "{}", message);
+    assert!(
+        message.starts_with("calibration dump update: not finished; no ACK to UPD_CALIB_DUMP"),
+        "{}",
+        message
+    );
     assert_eq!(p.state(), State::Failed);
 }
 
@@ -678,6 +689,174 @@ fn the_clock_calls_outside_ready_fail_and_send_nothing() {
         errors(&out.events),
         ["set_real_time_clock() called in state Disconnected"]
     );
+}
+
+// --- The dump and the inquiry as the protocol holds them (C ABI 26) -----------------------------
+
+/// The calibration dump a recorded session's handshake read: the reply to each GET_CALIB_DUMP,
+/// `[ACK][0x99][length][address LSB][address MSB][bytes]`, its bytes joined in order and cut to
+/// the length the first two give (which does not count those two).
+fn recorded_dump(session: &str) -> Vec<u8> {
+    let entries = load_session(session);
+    let mut dump = Vec::new();
+    for (i, e) in entries.iter().enumerate() {
+        if !(e.tx && e.data.first() == Some(&GET_CALIB_DUMP_COMMAND)) {
+            continue;
+        }
+        let reply: Vec<u8> = entries[i + 1..]
+            .iter()
+            .take_while(|e| !e.tx)
+            .flat_map(|e| e.data.clone())
+            .collect();
+        assert_eq!(reply[..2], [0xFF, 0x99], "{}", session);
+        let n = reply[2] as usize;
+        assert_eq!(reply[3..5], e.data[2..4], "the page asked for");
+        dump.extend_from_slice(&reply[5..5 + n]);
+    }
+    let length = u16::from_le_bytes([dump[0], dump[1]]) as usize + 2;
+    assert!(dump.len() >= length, "{}: the whole dump was read", session);
+    dump.truncate(length);
+    dump
+}
+
+/// What the protocol holds is the dump the handshake read, byte for byte as each recorded unit
+/// sent it, its two length bytes first; nothing before.
+#[test]
+fn the_dump_held_is_the_handshake_s_as_the_device_sent_it() {
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        let mut p = Traced::untraced();
+        assert_eq!(
+            p.calibration_dump(),
+            None,
+            "{}: before the handshake",
+            session
+        );
+        handshake(&mut p, session, START_MS);
+        let expected = recorded_dump(session);
+        assert!(expected.len() > 128, "{}: more than one page", session);
+        assert_eq!(p.calibration_dump(), Some(&expected[..]), "{}", session);
+    }
+}
+
+/// A Shimmer3 from LogAndStream v0.6.7 serves its dump, held as served; one before it has none to
+/// read, and none is held.
+#[test]
+fn the_dump_held_on_older_shimmer3_releases_is_the_one_served_or_none() {
+    use common::older_shimmer3::{handshake_older, OlderShimmer3};
+    for (release, held) in [((0, 6, 7), true), ((0, 6, 5), false), ((0, 5, 3), false)] {
+        let mut dev = OlderShimmer3::new(release);
+        let mut p = Traced::untraced();
+        handshake_older(&mut p, &mut dev, START_MS);
+        assert_eq!(p.state(), State::Ready, "{:?}", release);
+        let expected = held.then_some(&dev.calib_dump[..]);
+        assert_eq!(p.calibration_dump(), expected, "{:?}", release);
+    }
+}
+
+/// A dump whose first page gives its length as 0xFFFF, as an erased calibration memory does, is
+/// read no further and left unapplied, as the Java driver leaves it (its MAX_CALIB_DUMP_MAX
+/// ceiling), and no dump is held: here the read-back after UPD_CALIB_DUMP, whose result is
+/// complete; the calibrations in force stay as they were. Traced.
+#[test]
+fn a_dump_whose_length_reads_erased_is_not_held() {
+    let (mut p, t0, mut device) = ready_traced(SHIMMER3R_SESSION, "calibration_dump_erased");
+    assert_eq!(
+        p.calibration_dump_query(t0 + 5),
+        Some(recorded_dump(SHIMMER3R_SESSION))
+    );
+    let calibrations = CalibrationDump::of(p.model()).bytes();
+    device.calibration[..2].copy_from_slice(&[0xFF, 0xFF]);
+
+    let out = p.update_calibration_dump(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(
+        all.of(GET_CALIB_DUMP_COMMAND).len(),
+        1,
+        "its first page alone"
+    );
+    let (complete, message) = result(&all.events);
+    assert!(complete, "{}", message);
+    assert_eq!(p.state(), State::Ready);
+    let end = all.writes.last().unwrap().0 + 100;
+    assert_eq!(p.calibration_dump_query(end), None);
+    assert_eq!(CalibrationDump::of(p.model()).bytes(), calibrations);
+}
+
+/// After `write_calibration_dump`, the dump held is the device's read-back, not the bytes
+/// written: none from the write's start until the read-back has read it, then what the device
+/// holds, here a byte other than written, which the result counts. Traced: the dump asked before
+/// the handshake (none), after it, and after the write.
+#[test]
+fn after_a_dump_write_the_dump_held_is_the_device_s_read_back() {
+    let mut p = Traced::new("calibration_dump_written");
+    assert_eq!(p.calibration_dump_query(START_MS - 100), None);
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    assert_eq!(
+        p.calibration_dump_query(t0 + 5),
+        Some(recorded_dump(SHIMMER3R_SESSION))
+    );
+    let mut dump = CalibrationDump::of(p.model());
+    dump.set(
+        SENSOR_LSM6DSV_GYRO,
+        1,
+        [3.0, -2.0, 1.0],
+        [114.0, 115.0, 113.0],
+        GYRO_ALIGNMENT,
+    )
+    .unwrap();
+    let written = dump.bytes();
+    // A byte of the first record's time stamp, which the device holds otherwise.
+    let at = 20;
+    device.stores.push((at, written[at] ^ 0x01));
+
+    let out = p.write_calibration_dump(&written, t0 + 10);
+    assert_eq!(p.state(), State::Configuring);
+    assert_eq!(
+        p.calibration_dump(),
+        None,
+        "until the read-back has read it"
+    );
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(
+        result(&all.events),
+        (
+            true,
+            "calibration dump: 4 chunk(s) written and read back; the device holds 1 byte(s) \
+             other than written"
+                .to_string()
+        )
+    );
+    let end = all.writes.last().unwrap().0 + 100;
+    let held = p.calibration_dump_query(end).expect("read back");
+    assert_eq!(held, device.calibration[..written.len()]);
+    assert_eq!(held.len(), written.len());
+    assert_eq!(held[at], written[at] ^ 0x01);
+    assert_eq!(held[..at], written[..at]);
+    assert_eq!(held[at + 1..], written[at + 1..]);
+}
+
+/// The inquiry held is the last one read: after a write, the one its read-back asks for, here
+/// with the divider UPD_CALIB_DUMP changed in the device's configuration.
+#[test]
+fn the_inquiry_held_is_the_one_read_after_a_write() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let before = p.inquiry_response().expect("the handshake's").to_vec();
+    device.applies.push((0, device.config[0] ^ 0x01));
+    let out = p.update_calibration_dump(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    assert_eq!(all.of(INQUIRY_COMMAND).len(), 1);
+
+    let reply = device.answer(&[INQUIRY_COMMAND]);
+    let after = p.inquiry_response().expect("the read-back's");
+    assert_eq!(
+        after,
+        &reply[2..reply.len() - 1],
+        "after its opcode, without its checksum"
+    );
+    assert_eq!(after[0], before[0] ^ 0x01, "the new divider");
+    assert_eq!(after[1..], before[1..]);
+    assert_eq!(p.inquiry_channel_ids(), Some(&before[11..]));
 }
 
 // --- The traces a binding replays ---------------------------------------------------------------

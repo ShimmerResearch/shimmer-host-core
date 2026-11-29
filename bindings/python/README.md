@@ -211,6 +211,18 @@ result (a status that is not sent raises `SessionError`), `event_channel`, `audi
 `apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
 them (below).
 
+**The bytes the protocol last read** (C ABI 26), for a host with its own device model:
+`LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
+read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as
+they say), and `write_calibration_dump(data)` writes one in that form (chunks of 128 from address 0,
+then read back, ending as `write_calibration` ends). `calibration_dump` is None on a Shimmer3 before
+LogAndStream v0.6.7, before the handshake reads it, from a write's start until its read-back has
+read it again, and when its length reads 0xFFFF (erased). `inquiry_response` is the last inquiry
+reply's payload after its opcode, and `inquiry_channel_ids` its channel IDs in packet order (empty
+for none). `status_bytes` is the last status's bytes as received, and `status_pushed` whether the
+firmware pushed it unasked (True) or it answered a GET_STATUS the core sent (False), told by when it
+came. Each is None until read. `Session` has no call of its own for them yet.
+
 **The SR number** (C ABI 24): the board's identity, programmed as Consensys's factory build does.
 `LogAndStreamProtocol.write_expansion_board(board_id, revision, special_revision)` writes the whole
 16-byte page over Bluetooth and reads it back (one COMMAND_RESULT, command 0x64, complete only if

@@ -208,6 +208,61 @@ export class ShimmerSession {
     );
   }
 
+  /** Starts streaming and logging to the SD card together
+   * (`LogAndStreamProtocol.startStreamingAndLogging`, START_SDBT); resolves once the device is
+   * streaming. The device logs only if it can, so read its status (`readStatus`) to know. Firmware
+   * that refuses a start it cannot log for (a NACK) starts nothing, not even the stream, and the
+   * session is READY again: that rejects at once, with the LOGGING_RESULT's message. */
+  startStreamingAndLogging(): Promise<void> {
+    return this.step(
+      () =>
+        this.wait<void>(STEP_MS, "the stream and logging to start", (event, resolve, reject) => {
+          if (event?.type === EventType.LOGGING_RESULT) {
+            reject(new Error(event.message));
+            return true;
+          }
+          if (event !== null || this.protocol.state !== State.STREAMING) return false;
+          resolve();
+          return true;
+        }),
+      () => this.protocol.startStreamingAndLogging(),
+    );
+  }
+
+  /** Stops streaming and logging together (`LogAndStreamProtocol.stopStreamingAndLogging`,
+   * STOP_SDBT), whichever of the two runs. While streaming, resolves once the device is READY
+   * again, as `stopStreaming` does. From READY it stops logging alone, and resolves once the device
+   * has acknowledged that, or rejects with the LOGGING_RESULT's message if it did not (unanswered,
+   * or not sent). Rejects with the library's words when the firmware has no STOP_SDBT, and nothing
+   * is sent. */
+  stopStreamingAndLogging(): Promise<void> {
+    const streaming = this.state === State.STREAMING;
+    let refusal: Event | undefined;
+    return this.step(
+      () =>
+        this.wait<void>(STEP_MS, "the stream and logging to stop", (event, resolve, reject) => {
+          if (event?.type === EventType.DISCARDED && event === refusal) {
+            reject(new Error(event.message));
+            return true;
+          }
+          if (!streaming) {
+            if (event?.type !== EventType.LOGGING_RESULT) return false;
+            if (event.values[0] !== 0) resolve();
+            else reject(new Error(event.message));
+            return true;
+          }
+          if (event !== null || this.protocol.state !== State.READY) return false;
+          resolve();
+          return true;
+        }),
+      () => {
+        const out = this.protocol.stopStreamingAndLogging();
+        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
+        return out;
+      },
+    );
+  }
+
   /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
   setSamplingRate(rateHz: number): Promise<ConfigurationResult> {
     return this.configurationWrite(() => this.protocol.setSamplingRate(rateHz));
@@ -239,9 +294,22 @@ export class ShimmerSession {
     );
   }
 
+  /** Writes a calibration dump the host built, in `calibrationDump`'s form
+   * (`LogAndStreamProtocol.writeCalibrationDump`); resolves with what was written, as
+   * `writeCalibration` does. */
+  writeCalibrationDump(bytes: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeCalibrationDump(bytes));
+  }
+
   /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.protocol.configuration;
+  }
+
+  /** The device's calibration dump as last read (`LogAndStreamProtocol.calibrationDump`); null while
+   * none is held. */
+  get calibrationDump(): Uint8Array<ArrayBuffer> | null {
+    return this.protocol.calibrationDump;
   }
 
   /** The device's hardware, firmware and expansion board (`LogAndStreamProtocol.deviceIdentity`). */
@@ -426,6 +494,53 @@ export class ShimmerSession {
   /** Arms or disarms the reboot on disconnect (`LogAndStreamProtocol.setRebootOnDisconnect`). */
   setRebootOnDisconnect(arm: boolean): Promise<CommandResult> {
     return this.command(() => this.protocol.setRebootOnDisconnect(arm), "the reboot on disconnect");
+  }
+
+  /** Sets the link's checksum mode, 0 off, 1 or 2 bytes (`LogAndStreamProtocol.setCrcMode`);
+   * resolves with its result, which is not complete, and nothing sent, for a mode the firmware does
+   * not take. */
+  setCrcMode(mode: number): Promise<CommandResult> {
+    return this.command(() => this.protocol.setCrcMode(mode), "the checksum mode");
+  }
+
+  /** Reads `length` bytes of the configuration memory from `address` (0 its first byte;
+   * `LogAndStreamProtocol.readConfigurationMemory`); resolves with them. Rejects with the result's
+   * message if the read is not complete. */
+  readConfigurationMemory(address: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    return this.memoryRead(
+      () => this.protocol.readConfigurationMemory(address, length),
+      "the configuration memory read",
+    );
+  }
+
+  /** Reads `length` bytes of the expansion board's EEPROM from host `offset` (0 to 2031;
+   * `LogAndStreamProtocol.readExpansionBoardMemory`); resolves with them. Rejects with the
+   * result's message if the read is not complete. */
+  readExpansionBoardMemory(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    return this.memoryRead(
+      () => this.protocol.readExpansionBoardMemory(offset, length),
+      "the expansion board memory read",
+    );
+  }
+
+  /** Writes `data` to the expansion board's EEPROM at host `offset`
+   * (`LogAndStreamProtocol.writeExpansionBoardMemory`); resolves with its result, complete or not.
+   * Nothing is read back. */
+  writeExpansionBoardMemory(offset: number, data: Uint8Array): Promise<CommandResult> {
+    return this.command(
+      () => this.protocol.writeExpansionBoardMemory(offset, data),
+      "the expansion board memory write",
+    );
+  }
+
+  /** Programs the board's identity, its SR number (`LogAndStreamProtocol.writeExpansionBoard`);
+   * resolves with its result, complete only if the board read back is the one written. Throws for a
+   * value that is not a byte. */
+  writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    return this.command(
+      () => this.protocol.writeExpansionBoard(boardId, revision, specialRevision),
+      "the SR number write",
+    );
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
@@ -658,6 +773,22 @@ export class ShimmerSession {
     );
   }
 
+  /** A read by address: resolves with the bytes it read (`LogAndStreamProtocol.memoryRead`, a copy),
+   * or rejects with its COMMAND_RESULT's message if that is not complete. */
+  private memoryRead(call: () => Output, what: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.step(
+      () =>
+        this.wait<Uint8Array<ArrayBuffer>>(STEP_MS, what, (event, resolve, reject) => {
+          if (event?.type !== EventType.COMMAND_RESULT) return false;
+          const read = this.protocol.memoryRead;
+          if (event.values[0] === 0 || read === null) reject(new Error(event.message));
+          else resolve(read.bytes);
+          return true;
+        }),
+      call,
+    );
+  }
+
   private sdCall(call: () => Output, ms: number, what: string): Promise<SdResult> {
     return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => e.sd), call);
   }
@@ -701,13 +832,16 @@ export class ShimmerSession {
     );
   }
 
-  /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
+  /** Waits for a step's result, armed before the call's output is applied, so no reply can be
+   * missed. The call is made first, so that one that throws (a value it does not take) leaves
+   * nothing waiting to fail later. */
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
+    const out = call();
     const result = waitFor();
-    this.apply(call());
+    this.apply(out);
     return result;
   }
 

@@ -270,6 +270,18 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
   }
 
+  /** Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+   * writeCalibrationDump: the whole dump, in `calibrationDump`'s form (its two length bytes first),
+   * in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it has as many
+   * bytes as its first two say, to its configuration too, so the configuration and the dump are
+   * read back, as `writeCalibration` does: one CONFIGURATION_RESULT, saying how many bytes the
+   * device holds other than written. Not complete if the device refuses it (while logging);
+   * refused unsent on a Shimmer3 before LogAndStream v0.6.7. No bytes write nothing; more than
+   * 4097 fail the protocol. */
+  writeCalibrationDump(data: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.writeCalibrationDump(p, data, m, w), t);
+  }
+
   /** Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
    * of 128 (GET_INFOMEM), leaving `configuration` as it is: one COMMAND_RESULT, and the bytes are
    * then `memoryRead`. A range outside the configuration fails the protocol and is not sent. */
@@ -601,6 +613,50 @@ export class LogAndStreamProtocol {
    * empty before. See `writeConfiguration`. */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.core.configuration(this.handle()) ?? new Uint8Array(0);
+  }
+
+  /** The device's calibration dump as the handshake, or the read-back after a configuration or dump
+   * write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as the device
+   * sent them; a copy. What `writeCalibrationDump` takes. Null while no complete dump is held: on a
+   * Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads it; from a
+   * write's start until its read-back has read it again; and when its length reads 0xFFFF (an
+   * erased calibration memory) or more than is read, which leaves the dump unapplied. */
+  get calibrationDump(): Uint8Array<ArrayBuffer> | null {
+    return this.core.calibrationDump(this.handle());
+  }
+
+  /** The last inquiry reply, the handshake's or the one after a configuration write (C ABI 26): its
+   * payload after the response's opcode (0x02), without the link's checksum; a copy. That is the
+   * divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a Shimmer3,
+   * 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in packet order.
+   * Null before an inquiry is answered. */
+  get inquiryResponse(): Uint8Array<ArrayBuffer> | null {
+    return this.core.inquiryResponse(this.handle());
+  }
+
+  /** The last inquiry reply's channel IDs, in the order of the data packet, as the core read them
+   * (C ABI 26): empty for a device with no sensor on, null before an inquiry is answered. */
+  get inquiryChannelIds(): number[] | null {
+    const ids = this.core.inquiryChannelIds(this.handle());
+    return ids ? Array.from(ids) : null;
+  }
+
+  /** The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI 26):
+   * its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum (1
+   * byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024); a copy. Null before a
+   * status. */
+  get statusBytes(): Uint8Array<ArrayBuffer> | null {
+    return this.core.statusBytes(this.handle());
+  }
+
+  /** Whether the last status (`statusBytes`) was pushed by the firmware unasked (true), or answered a
+   * GET_STATUS the core sent (false): the handshake's, `readStatus`'s, the factory test's or the 5 s
+   * keep-alive's. Null before a status. The core tells them by when they come: a status that
+   * arrives while a GET_STATUS is awaited is taken as its reply, and one that arrives when none is
+   * awaited as pushed, even the late reply to a read the core gave up waiting for. */
+  get statusPushed(): boolean | null {
+    const pushed = this.core.statusPushed(this.handle());
+    return pushed < 0 ? null : pushed === 1;
   }
 
   /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

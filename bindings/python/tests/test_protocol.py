@@ -302,6 +302,22 @@ def test_the_last_small_commands_before_the_handshake() -> None:
             p.set_crc_mode(256, MONO, WALL)
 
 
+def test_the_bytes_read_and_the_dump_write_before_the_handshake() -> None:
+    """Before the handshake (C ABI 26): no calibration dump, inquiry or status is held, nor whether
+    a status was pushed; the calibration dump's write fails the protocol, as any call from the
+    wrong state does."""
+    with LogAndStreamProtocol() as p:
+        assert p.calibration_dump is None
+        assert (p.inquiry_response, p.inquiry_channel_ids) == (None, None)
+        assert (p.status_bytes, p.status_pushed) == (None, None)
+        p.connect(MONO, WALL)
+        out = p.write_calibration_dump(b"\x02\x00\x01\x02", MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].message == "write_calibration_dump() called in state Connecting"
+        assert p.state is State.FAILED
+        assert p.calibration_dump is None
+
+
 def test_the_sr_boards_are_listed_for_each_hardware() -> None:
     """The boards to offer for the SR number (C ABI 24): a Shimmer3R's five, the Shimmer3's twelve
     for any other hardware, with their names and labels."""

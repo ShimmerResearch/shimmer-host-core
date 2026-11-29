@@ -38,7 +38,8 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/verisense_factory_test_report.rs`, `tests/crc_mode.rs`, `tests/memory_by_address.rs`,
 `tests/older_firmware_configuration.rs`, `tests/event_channel.rs`, `tests/audio.rs`,
 `tests/sound_level.rs`, `tests/verisense_session_operations.rs`,
-`tests/verisense_factory_test_run.rs`, `tests/expansion_board.rs`),
+`tests/verisense_factory_test_run.rs`, `tests/expansion_board.rs`,
+`tests/inquiry_and_status_bytes.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -100,6 +101,8 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `verisense_session_factory_test_report*` | The Verisense factory test report run by the session (`tests/verisense_factory_test_run.rs`, C ABI 23), against a sensor scripted after the firmware (SR68-9, internal 0x0102), with the call `factorytestreport` and the events `factorytestreporttext`, `factorytestreport` and `operation`: a report of the chips, its ACK and banner in one read and the rest in 40-byte reads, its degree sign the byte 0xB0, a message after its last line discarded; a suite the firmware has none of, not sent; a report refused (NACK). `_given_up`: a report given up after a quiet period of 5 s counted from its last bytes, the device told to stop and its closing lines swallowed until its `TEST END` line, a message after it discarded; a start never ACKed, stopped all the same; and a quiet period of 10 ms taken as a second. `_link_lost`: control bytes left out of the text, then the link lost with the report under way, which ends it with what came and no stop |
 | `button_mode_parts` | The button mode in two parts (`tests/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
 | `expansion_board_written`, `expansion_board_not_read_back`, `expansion_board_no_board_refused` | The SR number (`tests/expansion_board.rs`, C ABI 24), after the recorded Shimmer3R handshake, against an identity page scripted after the firmware: SR47-8-1 written as the whole 16-byte page (SET_DAUGHTER_CARD_ID, `[0x64][16][0][page]`) and read back (GET_DAUGHTER_CARD_ID), a COMMAND_RESULT (0x64), complete; the same write acknowledged but not made, as the firmware acknowledges one outside the page, the read-back SR232-8-1 and the result not complete; and an ID of 0 refused, not sent |
+| `calibration_dump_written`, `calibration_dump_erased` | The calibration dump as the protocol holds it, and its write (`tests/session_calibration_writes.rs`, C ABI 26), after the recorded Shimmer3R handshake against a device scripted after the firmware: `calibdump` before the handshake (none) and after it (the dump the recorded unit sent, its length's two bytes first); the device's dump with the gyro's calibration at ±250 dps set, written whole (`writecalibdump`, four SET_CALIB_DUMP chunks) and read back, the device holding one byte other than written, which the result counts and `calibdump` then shows; and UPD_CALIB_DUMP's read-back of a dump whose length reads 0xFFFF, as an erased calibration memory's does: its first page alone read, the result complete, and `calibdump` none |
+| `inquiry_and_status_bytes` | The inquiry reply and the status as the protocol last read them (`tests/inquiry_and_status_bytes.rs`, C ABI 26): `inquiry` and `statusbytes` before the handshake (none of either); after the recorded Shimmer3R handshake, its inquiry's payload and channel IDs, and its status read (not pushed); then a status pushed while READY (pushed), one read on request (not), one pushed while streaming (pushed) and one read while streaming (not), each asked after it |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
 
 ## Replaying
@@ -121,8 +124,10 @@ values of every trace's status lines, are replayed by every binding above, each 
 traces C ABI 23 added (the Verisense session's operations, moved from `library-traces/`, its
 factory test report run, and `button_mode_parts`) and the `utilities` vectors are replayed by every
 binding above at C ABI 23. The traces C ABI 24 added (`expansion_board_*` and
-`dock_expansion_board_written`) are replayed by every binding above at C ABI 24. The Swift and Dart
-replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
+`dock_expansion_board_written`) are replayed by every binding above at C ABI 24. The traces C ABI 26
+added (`calibration_dump_written`, `calibration_dump_erased` and `inquiry_and_status_bytes`) are
+replayed by every binding above at C ABI 26. The Swift and Dart replays were written without their
+toolchains and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
@@ -168,6 +173,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
 | `crcmode` | `shimmer_logandstream_set_crc_mode` (ABI 21) | the mode, decimal |
 | `updatecalibdump` | `shimmer_logandstream_update_calibration_dump` (ABI 21) | |
+| `writecalibdump` | `shimmer_logandstream_write_calibration_dump` (ABI 26) | the dump, hex |
 | `readinfomem` | `shimmer_logandstream_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
 | `writeinfomem` | `shimmer_logandstream_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
 | `readcardmem` | `shimmer_logandstream_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |
@@ -200,6 +206,9 @@ digits each, no separators. Times are decimal milliseconds.
 | `olderconfig` | `shimmer_logandstream_config_new_from_older_device`, then its `config_bytes`, a query (ABI 21) | |
 | `eventchannel` | `shimmer_logandstream_event_channel`, a query (ABI 22) | |
 | `audio` | `shimmer_logandstream_audio`, a query (ABI 22) | |
+| `calibdump` | `shimmer_logandstream_calibration_dump`, a query (ABI 26) | |
+| `inquiry` | `shimmer_logandstream_inquiry_response` and `_inquiry_channel_ids`, a query (ABI 26) | |
+| `statusbytes` | `shimmer_logandstream_status_bytes` and `_status_pushed`, a query (ABI 26) | |
 | `firmwarerules` | `shimmer_logandstream_config_new` of the argument's bytes for the connected device (its hardware version, firmware major, minor and internal, and expansion board ID, revision and special revision, each as `shimmer_logandstream_device` gives it), then `shimmer_logandstream_config_apply_firmware_rules` on it with this protocol, then its `config_bytes`; the configuration freed. A query (ABI 22) | the configuration bytes, hex |
 | `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
 
@@ -275,7 +284,10 @@ them fails.
    `audio  <1, 0 or -1>`, as the query returned it. For a `firmwarerules` call:
    `firmwarerules  <changed>  <bytes>`, what `config_apply_firmware_rules` returned, decimal, and
    the configuration's bytes afterwards, hex; or `firmwarerules  none` where `config_new` gave no
-   configuration.
+   configuration. For a `calibdump` call: `calibdump  <bytes>`, hex, or `calibdump  none`. For an
+   `inquiry` call: `inquiry  <payload>  <channel IDs>`, both hex (the IDs empty for an inquiry that
+   lists none), or `inquiry  none`. For a `statusbytes` call: `statusbytes  <bytes>  <1 or 0>`, the
+   status bytes hex and whether the status was pushed, or `statusbytes  none`.
 4. The next deadline afterwards: `deadline  <monotonic_ms>`, or `deadline  none`.
 
 Event texts are the core's, in English, and are compared exactly.
