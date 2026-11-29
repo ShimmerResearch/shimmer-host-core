@@ -37,7 +37,8 @@ This replays every conformance trace and Verisense vector file (`../../conforman
 with the library built for its ABI, through the same replays as the desktop's `TraceReplayTest` and
 `VerisenseVectorsTest`. The Java binding's Verisense classes (`VerisenseMessages`,
 `VerisensePayload`, `VerisenseOperationalConfig`, and for its data `VerisenseDataStream`,
-`VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does.
+`VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does, C ABI 26's
+`ppgNeedsAlgorithmHub()` and `algorithmHubIssues()` among them.
 
 So do C ABI 19's: `SdSession`, which reads a logging session's files (`000`, `001`, ...) one after
 another as one recording, `SdSession.chooseFiles` choosing them from the folder's names, and returns

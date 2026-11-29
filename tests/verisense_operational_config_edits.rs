@@ -88,9 +88,11 @@ fn a_sensor_turned_on_while_its_rate_is_off_gets_a_rate() {
         let mut c = config(hardware, &bytes);
         c.set_sensor_enabled(key, true).unwrap();
         assert_eq!(c.bytes()[at] & mask, value, "{:?} {}", hardware, key);
-        // Every other byte as it was but the sensor's bit.
+        // Every other byte as it was but the sensor's bit, and the algorithm hub's report mode and
+        // automatic exposure control (tests/verisense_algorithm_hub.rs).
+        let hub = |i: usize| key == "algo_hub" && (i == 79 || i == 80);
         let others: Vec<usize> = (0..bytes.len())
-            .filter(|&i| bytes[i] != c.bytes()[i] && i != at)
+            .filter(|&i| bytes[i] != c.bytes()[i] && i != at && !hub(i))
             .collect();
         assert!(
             others.iter().all(|&i| i <= 4),
@@ -289,7 +291,7 @@ fn a_value_past_its_field_is_held_to_it() {
         ("led_mode", 7),
         ("data_compression_mode", 9),
         ("ppg_sample_average", 9),
-        ("algo_report_mode", -1),
+        ("algo_report_mode", 3),
     ] {
         let mut c = config(hw(68, 9), &bytes);
         assert!(c.set(key, value).is_err(), "{} = {}", key, value);

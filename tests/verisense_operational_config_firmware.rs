@@ -803,7 +803,9 @@ fn the_second_generation_block_is_bytes_72_to_91() {
         (b[86], b[87], b[88], b[89], b[90], b[91]),
         (0x34, 0x12, 85, 0, 42, 1)
     );
-    assert_eq!((b[74], b[76], b[79], b[80]), (0x02, 0x0E, 0xFC, 0x02));
+    // Bytes 79 and 80 also hold report mode Basic and the automatic exposure control, which
+    // turning algo_hub on gave them (tests/verisense_algorithm_hub.rs).
+    assert_eq!((b[74], b[76], b[79], b[80]), (0x02, 0x0E, 0xFD, 0x03));
 
     // In the 72-byte layout the block is not there: the sensors are, their settings are not.
     let mut short = bytes[..LENGTH].to_vec();

@@ -364,6 +364,16 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_config_refusal(Pointer config);
 
+	// A Verisense's algorithm hub (ABI 26)
+
+	int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(Pointer config);
+
+	int shimmer_logandstream_verisense_config_issue_count(Pointer config);
+
+	Pointer shimmer_logandstream_verisense_config_issue_key(Pointer config, int i);
+
+	Pointer shimmer_logandstream_verisense_config_issue(Pointer config, int i);
+
 	// A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
 
 	Pointer shimmer_logandstream_verisense_stream_new(Pointer config);
@@ -1046,7 +1056,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 25;
+	int ABI_VERSION = 26;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

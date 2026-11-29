@@ -791,6 +791,19 @@
  * refused (no such setting or sensor, a code the firmware reserves) returns SHIMMER_ERROR_REFUSED
  * and changes nothing; verisense_config_refusal says why.
  *
+ * A Verisense's algorithm hub (ABI 26). On a Pulse+ from revision 9 the PPG front end is behind the
+ * MAX32674C algorithm hub, and the firmware released so far measures the PPG only while the hub's
+ * algorithm runs: verisense_config_ppg_needs_algorithm_hub says whether this board and firmware
+ * need "algo_hub" on for the PPG. Turning "algo_hub" on gives it the WHRM operating mode, report
+ * mode Basic and the AFE's automatic exposure control where each is off, and off again with it.
+ * verisense_config_issue_count finds, in the bytes as they are, what leaves the hub sending
+ * nothing or the PPG empty or saturated: "ppg_without_algorithm_hub" (a PPG channel on without
+ * "algo_hub" where it is needed), "algorithm_report_mode_off" ("algo_hub" on with report mode 0)
+ * and "algorithm_afe_off" ("algo_hub" on with the control off); verisense_config_issue_key and
+ * verisense_config_issue read each, its key and what it means. Nothing is changed: a host shows
+ * them and the user decides. Firmware with the fix (DEV-1610), once released, needs none of this
+ * for the PPG.
+ *
  * A Verisense's data (ABI 12). Its sensors' data blocks, decoded into samples as the Java driver
  * decodes them, each value calibrated with its sensor's default calibration. A block is a
  * ShimmerVerisenseBlock, which the stream or files it came from own, read with the verisense_block_
@@ -1101,7 +1114,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 25
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 26
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1697,6 +1710,14 @@ uint32_t shimmer_logandstream_verisense_config_note_count(ShimmerVerisenseConfig
 const char *shimmer_logandstream_verisense_config_note(ShimmerVerisenseConfig *config, uint32_t i);
 /* Why the last change was refused; empty after one that was not */
 const char *shimmer_logandstream_verisense_config_refusal(ShimmerVerisenseConfig *config);
+/* A Verisense's algorithm hub (ABI 26, above) */
+/* 1 if this board and firmware stream the PPG only while the algorithm hub runs, 0 if not */
+int32_t shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(ShimmerVerisenseConfig *config);
+/* The issues the bytes as they are have, found afresh; then each one's key and message */
+uint32_t shimmer_logandstream_verisense_config_issue_count(ShimmerVerisenseConfig *config);
+const char *shimmer_logandstream_verisense_config_issue_key(ShimmerVerisenseConfig *config,
+                                                            uint32_t i);
+const char *shimmer_logandstream_verisense_config_issue(ShimmerVerisenseConfig *config, uint32_t i);
 
 /* A Verisense's streamed data (ABI 12) */
 /* A copy of the configuration's sensors, board and firmware; NULL for a NULL configuration */

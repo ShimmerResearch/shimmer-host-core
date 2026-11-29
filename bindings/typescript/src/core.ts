@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 25;
+export const ABI_VERSION = 26;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -331,6 +331,12 @@ export interface Core {
   verisenseConfigNoteCount(c: Handle): number;
   verisenseConfigNote(c: Handle, i: number): string | null;
   verisenseConfigRefusal(c: Handle): string | null;
+  /** 1 if this board and firmware stream the PPG only while the algorithm hub runs (ABI 26). */
+  verisenseConfigPpgNeedsAlgorithmHub(c: Handle): number;
+  /** The algorithm hub's issues in the bytes as they are, found afresh (ABI 26). */
+  verisenseConfigIssueCount(c: Handle): number;
+  verisenseConfigIssueKey(c: Handle, i: number): string | null;
+  verisenseConfigIssue(c: Handle, i: number): string | null;
 
   /** A stream from an operational configuration; 0 for none. */
   verisenseStreamNew(config: Handle): Handle;

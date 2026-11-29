@@ -738,6 +738,30 @@ impl Vectors {
         }
     }
 
+    /// Whether the board and firmware need the algorithm hub for the PPG (ABI 26).
+    fn ppg_needs_hub(&mut self, c: &OperationalConfig) {
+        self.push("call\tppgneedshub".to_string());
+        self.push(format!(
+            "ppgneedshub\t{}",
+            u8::from(c.ppg_needs_algorithm_hub())
+        ));
+    }
+
+    /// The algorithm hub's issues in the bytes as they are (ABI 26): their count, then each one's
+    /// key and message.
+    fn hub_issues(&mut self, c: &OperationalConfig) {
+        self.push("call\thubissues".to_string());
+        let issues = c.algorithm_hub_issues();
+        self.push(format!("issues\t{}", issues.len()));
+        for issue in issues {
+            self.push(format!(
+                "issue\t{}\t{}",
+                issue.key(),
+                text(issue.message())
+            ));
+        }
+    }
+
     /// Every setting set to the last of its options, or for a number past its field, and read
     /// back.
     fn every_setting(&mut self, c: &mut OperationalConfig) {
@@ -919,6 +943,36 @@ fn operational_configurations_and_their_edits_are_written_as_vectors() {
         ((61, 1), (2, 1, 65536), &bytes[..]),
     ] {
         v.config(board, firmware, b);
+    }
+
+    // The algorithm hub (ABI 26): on a Pulse+ from revision 9 on v2.01.005, the last release before
+    // DEV-1610, and of no known version, the PPG alone, then with the hub, its report mode and its
+    // automatic exposure control turned off in turn, and the hub off again; the boards without the
+    // hub, whose PPG needs none.
+    let defaults = defaults();
+    for (board, firmware) in [((68, 10), (2, 1, 5)), ((68, 9), (255, 255, 65535))] {
+        let mut c = v.config(board, firmware, &defaults).unwrap();
+        v.ppg_needs_hub(&c);
+        v.hub_issues(&c);
+        v.sensor(&mut c, "ppg_green", true);
+        v.hub_issues(&c);
+        v.sensor(&mut c, "algo_hub", true);
+        v.hub_issues(&c);
+        v.set(&mut c, "algo_report_mode", 0);
+        v.hub_issues(&c);
+        v.set(&mut c, "algo_afe_enabled", 0);
+        v.hub_issues(&c);
+        v.set(&mut c, "algo_report_mode", 3);
+        v.sensor(&mut c, "algo_hub", false);
+        v.hub_issues(&c);
+    }
+    for board in [(68, 8), (61, 5)] {
+        let mut c = v.config(board, (2, 1, 5), &defaults).unwrap();
+        v.ppg_needs_hub(&c);
+        if c.sensors().contains(&"ppg_green") {
+            v.sensor(&mut c, "ppg_green", true);
+        }
+        v.hub_issues(&c);
     }
 }
 

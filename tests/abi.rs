@@ -845,7 +845,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 25);
+    assert_eq!(shimmer_logandstream_abi_version(), 26);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3039,6 +3039,23 @@ unsafe fn verisense_call(
             let on = call[3].parse().unwrap();
             let rc = shimmer_logandstream_verisense_config_set_sensor_enabled(*c, key.as_ptr(), on);
             lines.extend(verisense_changed(*c, rc));
+        }
+        "ppgneedshub" => {
+            lines.push(format!(
+                "ppgneedshub\t{}",
+                shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(*c)
+            ));
+        }
+        "hubissues" => {
+            let count = shimmer_logandstream_verisense_config_issue_count(*c);
+            lines.push(format!("issues\t{}", count));
+            for i in 0..count {
+                lines.push(format!(
+                    "issue\t{}\t{}",
+                    text(shimmer_logandstream_verisense_config_issue_key(*c, i)),
+                    text(shimmer_logandstream_verisense_config_issue(*c, i))
+                ));
+            }
         }
         "stream" => {
             shimmer_logandstream_verisense_stream_free(*s);

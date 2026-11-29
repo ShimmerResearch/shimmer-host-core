@@ -1274,6 +1274,20 @@ function verisenseCall(m, state, call) {
       lines.push(...changed(c, rc));
       break;
     }
+    case "ppgneedshub":
+      lines.push(`ppgneedshub\t${x.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(state.config)}`);
+      break;
+    case "hubissues": {
+      const c = state.config;
+      const count = x.shimmer_logandstream_verisense_config_issue_count(c);
+      lines.push(`issues\t${count}`);
+      for (let i = 0; i < count; i++) {
+        lines.push(
+          `issue\t${text(x.shimmer_logandstream_verisense_config_issue_key(c, i))}\t${text(x.shimmer_logandstream_verisense_config_issue(c, i))}`,
+        );
+      }
+      break;
+    }
     case "stream": {
       x.shimmer_logandstream_verisense_stream_free(state.stream);
       const [major, minor, fwMajor, fwMinor, fwInternal] = call.slice(2, 7).map(Number);

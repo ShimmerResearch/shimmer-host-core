@@ -190,6 +190,17 @@ public class VerisenseVectorsTest {
 		case "sensor":
 			changed(lines, config[0], () -> config[0].setSensorEnabled(call[2], call[3].equals("1")));
 			break;
+		case "ppgneedshub":
+			lines.add("ppgneedshub	" + (config[0].ppgNeedsAlgorithmHub() ? 1 : 0));
+			break;
+		case "hubissues": {
+			List<VerisenseOperationalConfig.AlgorithmHubIssue> issues = config[0].algorithmHubIssues();
+			lines.add("issues	" + issues.size());
+			for (VerisenseOperationalConfig.AlgorithmHubIssue issue : issues) {
+				lines.add("issue	" + issue.key + "	" + issue.message);
+			}
+			break;
+		}
 		case "stream":
 			if (data.stream != null) {
 				data.stream.close();

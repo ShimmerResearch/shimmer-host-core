@@ -136,6 +136,42 @@ public final class VerisenseOperationalConfig implements AutoCloseable {
 		return notes();
 	}
 
+	/**
+	 * Whether this board and firmware stream the PPG only while the algorithm hub runs ({@code algo_hub} on): a
+	 * Pulse+ from revision 9 on every firmware released so far (C ABI 26).
+	 */
+	public boolean ppgNeedsAlgorithmHub() {
+		return mLib.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(config()) == 1;
+	}
+
+	/** One thing in a configuration that leaves the algorithm hub sending nothing, or the PPG empty or saturated. */
+	public static final class AlgorithmHubIssue {
+		/** {@code ppg_without_algorithm_hub}, {@code algorithm_report_mode_off} or {@code algorithm_afe_off}. */
+		public final String key;
+		/** What it means, and what to set. */
+		public final String message;
+
+		AlgorithmHubIssue(String key, String message) {
+			this.key = key;
+			this.message = message;
+		}
+	}
+
+	/**
+	 * What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or saturated (C ABI
+	 * 26). Nothing is changed: show them, and let the user decide.
+	 */
+	public List<AlgorithmHubIssue> algorithmHubIssues() {
+		Pointer c = config();
+		int count = mLib.shimmer_logandstream_verisense_config_issue_count(c);
+		List<AlgorithmHubIssue> issues = new ArrayList<AlgorithmHubIssue>(count);
+		for (int i = 0; i < count; i++) {
+			issues.add(new AlgorithmHubIssue(text(mLib.shimmer_logandstream_verisense_config_issue_key(c, i)),
+					text(mLib.shimmer_logandstream_verisense_config_issue(c, i))));
+		}
+		return Collections.unmodifiableList(issues);
+	}
+
 	/** Frees the core's configuration. Further calls throw IllegalStateException; closing again does nothing. */
 	@Override
 	public void close() {

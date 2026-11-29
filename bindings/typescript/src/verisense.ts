@@ -372,6 +372,25 @@ export class VerisenseOperationalConfig {
     return this.notes();
   }
 
+  /** Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
+   * on): a Pulse+ from revision 9 on every firmware released so far (C ABI 26). */
+  get ppgNeedsAlgorithmHub(): boolean {
+    return this.core.verisenseConfigPpgNeedsAlgorithmHub(this.handle()) === 1;
+  }
+
+  /** What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
+   * saturated: each issue's key (`ppg_without_algorithm_hub`, `algorithm_report_mode_off`,
+   * `algorithm_afe_off`) and what it means. Nothing is changed: show them, and let the user decide
+   * (C ABI 26). */
+  algorithmHubIssues(): { key: string; message: string }[] {
+    const c = this.handle();
+    const issues: { key: string; message: string }[] = [];
+    for (let i = 0, n = this.core.verisenseConfigIssueCount(c); i < n; i++) {
+      issues.push({ key: this.core.verisenseConfigIssueKey(c, i) ?? "", message: this.core.verisenseConfigIssue(c, i) ?? "" });
+    }
+    return issues;
+  }
+
   /** Frees the core's configuration. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.c) {

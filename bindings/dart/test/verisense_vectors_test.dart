@@ -173,6 +173,11 @@ final class VerisenseReplay {
       case 'sensor':
         final c = config!;
         return changedLines(c, () => c.setSensorEnabled(call[2], call[3] == '1'));
+      case 'ppgneedshub':
+        return ['ppgneedshub	${config!.ppgNeedsAlgorithmHub ? 1 : 0}'];
+      case 'hubissues':
+        final issues = config!.algorithmHubIssues();
+        return ['issues	${issues.length}', for (final i in issues) 'issue	${i.key}	${i.message}'];
       case 'stream':
         stream?.dispose();
         final made = VerisenseOperationalConfig(bytes(call[7]), board(call));

@@ -1424,6 +1424,34 @@ jsi::Value verisenseConfigRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value
   return text(rt, shimmer_logandstream_verisense_config_refusal(config_));
 }
 
+// int32_t shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(ShimmerVerisenseConfig *config)
+jsi::Value verisenseConfigPpgNeedsAlgorithmHub(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConfigPpgNeedsAlgorithmHub", a, n, 1);
+  auto* config_ = static_cast<ShimmerVerisenseConfig*>(h.get(args, 0, Kind::VerisenseConfig));
+  return number(shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(config_));
+}
+
+// uint32_t shimmer_logandstream_verisense_config_issue_count(ShimmerVerisenseConfig *config)
+jsi::Value verisenseConfigIssueCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConfigIssueCount", a, n, 1);
+  auto* config_ = static_cast<ShimmerVerisenseConfig*>(h.get(args, 0, Kind::VerisenseConfig));
+  return number(shimmer_logandstream_verisense_config_issue_count(config_));
+}
+
+// const char *shimmer_logandstream_verisense_config_issue_key(ShimmerVerisenseConfig *config, uint32_t i)
+jsi::Value verisenseConfigIssueKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConfigIssueKey", a, n, 2);
+  auto* config_ = static_cast<ShimmerVerisenseConfig*>(h.get(args, 0, Kind::VerisenseConfig));
+  return text(rt, shimmer_logandstream_verisense_config_issue_key(config_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_verisense_config_issue(ShimmerVerisenseConfig *config, uint32_t i)
+jsi::Value verisenseConfigIssue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseConfigIssue", a, n, 2);
+  auto* config_ = static_cast<ShimmerVerisenseConfig*>(h.get(args, 0, Kind::VerisenseConfig));
+  return text(rt, shimmer_logandstream_verisense_config_issue(config_, args.u32(1)));
+}
+
 // ShimmerVerisenseStream *shimmer_logandstream_verisense_stream_new(ShimmerVerisenseConfig *config)
 jsi::Value verisenseStreamNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisenseStreamNew", a, n, 1);
@@ -3636,6 +3664,10 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseConfigNoteCount", 1, verisenseConfigNoteCount},
     {"verisenseConfigNote", 2, verisenseConfigNote},
     {"verisenseConfigRefusal", 1, verisenseConfigRefusal},
+    {"verisenseConfigPpgNeedsAlgorithmHub", 1, verisenseConfigPpgNeedsAlgorithmHub},
+    {"verisenseConfigIssueCount", 1, verisenseConfigIssueCount},
+    {"verisenseConfigIssueKey", 2, verisenseConfigIssueKey},
+    {"verisenseConfigIssue", 2, verisenseConfigIssue},
     {"verisenseStreamNew", 1, verisenseStreamNew},
     {"verisenseStreamFree", 1, verisenseStreamFree},
     {"verisenseStreamDecode", 2, verisenseStreamDecode},
@@ -3909,7 +3941,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 461;
+const size_t kCoreFunctionCount = 465;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

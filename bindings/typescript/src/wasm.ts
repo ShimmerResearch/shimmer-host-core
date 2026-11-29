@@ -239,6 +239,10 @@ export interface Exports {
   shimmer_logandstream_verisense_config_note_count(c: Handle): number;
   shimmer_logandstream_verisense_config_note(c: Handle, i: number): Ptr;
   shimmer_logandstream_verisense_config_refusal(c: Handle): Ptr;
+  shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(c: Handle): number;
+  shimmer_logandstream_verisense_config_issue_count(c: Handle): number;
+  shimmer_logandstream_verisense_config_issue_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_issue(c: Handle, i: number): Ptr;
 
   shimmer_logandstream_verisense_stream_new(config: Handle): Handle;
   shimmer_logandstream_verisense_stream_free(s: Handle): void;
@@ -1501,6 +1505,22 @@ export class WasmCore implements Core {
 
   verisenseConfigRefusal(c: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_verisense_config_refusal(c));
+  }
+
+  verisenseConfigPpgNeedsAlgorithmHub(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(c);
+  }
+
+  verisenseConfigIssueCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_issue_count(c);
+  }
+
+  verisenseConfigIssueKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_issue_key(c, i));
+  }
+
+  verisenseConfigIssue(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_issue(c, i));
   }
 
   // --- A Verisense's data: its stream, its files, their blocks ------------------------------------

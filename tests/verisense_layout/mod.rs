@@ -202,7 +202,10 @@ pub fn reserved(key: &str) -> &'static [i64] {
         "data_compression_mode" | "accel1_mode" | "led_mode" => &[3],
         "accel1_fifo_mode" | "accel2_gyro_fifo_mode" => &[2, 5, 7],
         "ppg_sample_average" => &[6, 7],
-        "algo_report_mode" => &[0, 3],
+        // 0 is what a configuration holds until it is set, and the firmware hands it to the hub as
+        // it is (sensorhub_enable_algo, sensorhub_api.c): an option, "Off (no samples)". 3 is no
+        // sensorhub_report_mode_t.
+        "algo_report_mode" => &[3],
         _ => &[],
     }
 }
