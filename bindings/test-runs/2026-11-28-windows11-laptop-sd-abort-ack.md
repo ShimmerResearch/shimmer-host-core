@@ -48,4 +48,4 @@ Java, C# and Python loaded the library from `target/release` through `SHIMMER_LO
 |---|---|
 | Swift, Dart, Android | no Swift, Dart or Android toolchain on this machine. They replay the same traces, and their only change is `sd_abort`'s doc comment (Swift) or none |
 | The web page's recorded-sensor check | the Capture apps' recorded sensors answer from a fixed list of traces, none of them new or changed |
-| Any unit | not in this run. The defect was found against a mock sensor, not a unit; a Shimmer3R's download aborted mid-window is still to be run on the bench |
+| Any unit | not in this run. The defect was found against a mock sensor, not a unit. Shimmer3R-10E0 was run the next day ([run](2026-11-29-windows11-laptop-hil-sd-abort-10e0.md)): 20 of 20 over BLE and over Classic with this core, against 2 and 3 of 20 with main's |
