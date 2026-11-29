@@ -20,8 +20,8 @@ SIZES = (WINDOW + 16 * 1024, 1024 * 1024)
 # it has usually sent the whole window, and the closing frame comes first; at the file's end, that
 # frame says the file is complete.
 AIMS = (("mid-window", lambda size: 40 * 1024),
-        ("short of a window's end", lambda size: WINDOW - 2048),
-        ("short of the file's end", lambda size: size - 2048))
+        ("short of a window's end", lambda size: WINDOW - 2 * 1024),
+        ("short of the file's end", lambda size: size - 8 * 1024))
 ROUNDS = 2
 # The library ends an abort once it has the ACK and the closing frame, or 2 s after the abort.
 RESULT_WITHIN_S = 3.0
@@ -103,6 +103,11 @@ def test_sd_abort(case, host_run):
 
                 await h.apply(h.p.sd_download(path, 0))
                 await h.run(lambda: bytes_held() >= at or results(before), 60)
+                if results(before) and results(before)[-1].complete and h.p.state is State.READY:
+                    # The file's last bytes and its end came in one read: nothing left to abort.
+                    case.say(f"{where}: the download was complete before the abort could be sent")
+                    orders.append(None)
+                    continue
                 if results(before) or bytes_held() < at:
                     ended = results(before)[-1].message if results(before) else f"state {h.p.state.name}"
                     problems.append(f"{where}: the download did not reach byte {at}: {ended}")
@@ -161,9 +166,13 @@ def test_sd_abort(case, host_run):
     outcome = host_run(scenario)
     if "not_covered" in outcome:
         pytest.skip(f"not_covered: {outcome['not_covered']}")
-    orders = outcome["orders"]
+    orders = [o for o in outcome["orders"] if o is not None]
+    late = len(outcome["orders"]) - len(orders)
     case.note(f"{len(orders)} aborts: the closing frame first in {orders.count('status')}, "
               f"an ACK first in {orders.count('ack')}"
-              + (f", neither seen in {orders.count('')}" if "" in orders else ""))
+              + (f", neither seen in {orders.count('')}" if "" in orders else "")
+              + (f"; {late} download(s) complete before the abort could be sent" if late else ""))
+    if not orders and not outcome["problems"]:
+        pytest.fail("no download was still under way to abort")
     problems = outcome["problems"]
     assert not problems, "; ".join(problems)
