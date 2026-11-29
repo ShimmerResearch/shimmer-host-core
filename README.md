@@ -827,6 +827,20 @@ answers both: the first reply is taken, and the second, arriving where the next 
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
 
+**A firmware that will not serve the pressure sensor's coefficients** (DEV-1614): the handshake
+goes on without them. LogAndStream_Shimmer3R v1.01.006 refuses GET_PRESSURE_CALIBRATION_COEFFICIENTS
+(a NACK) on a board with a BMP581. The handshake does not ask it there when the SR-number rule
+finds one, as the Java driver does not, but a board the rule does not know is asked. A NACK to it
+is taken as the answer straight away, and no answer at all ends after the usual 2 s, the BMP180's
+and BMP280's commands on a Shimmer3 before version code 9 included. Either way a DISCARDED event
+says that pressure and temperature stream raw only, and their calibrated values are NaN for a
+BMP180, BMP280 or BMP390, rather than compensated with a BMP180's or BMP280's defaults or an
+earlier link's coefficients (`DeviceModel::pressure_coefficients_unserved`). A BMP581 compensates
+on-chip and is calibrated all the same. The Java driver drops the link instead, as it does for any
+command not answered while connecting (`NUMBER_OF_TX_RETRIES_LIMIT` 0). Checked on scripted
+devices and the recorded Shimmer3R's handshake (`tests/pressure_coefficients_unserved.rs`, the
+traces `pressure_raw_only_*`); not yet run on a unit that refuses it.
+
 **Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; not yet in the C ABI or any
 session). A device out of range or switched off ends the link; a host reconnects by the
 platform's id for the same device (BLE) or by reopening the same serial port (Classic), with no
