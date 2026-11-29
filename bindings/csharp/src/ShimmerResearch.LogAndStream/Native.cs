@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 26;
+        public const uint Version = 27;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -40,6 +40,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int EventSdResult = 16;
         public const int EventSdData = 17;
         public const int EventNamesResult = 18;
+        public const int EventFactoryTestReportText = 42;
         public const int EventExpansionBoardMemory = 19;
         public const int EventDockResult = 20;
         public const int EventOccupancy = 21;
@@ -429,6 +430,9 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_auto_clock(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_auto_clock(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
@@ -442,6 +446,8 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_inquire(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         // The bytes the protocol last read, and the calibration dump's write (ABI 26)
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern byte* shimmer_logandstream_calibration_dump(ProtocolHandle p, out uint len);

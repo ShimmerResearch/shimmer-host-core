@@ -164,8 +164,11 @@ pub use recorded::*;
 /// 26: the bytes the protocol last read, for a host to read itself: the calibration dump
 /// (calibration_dump) and its write (write_calibration_dump), the inquiry reply and its channel IDs
 /// (inquiry_response, inquiry_channel_ids), and the last status's bytes and whether it was pushed
-/// (status_bytes, status_pushed).
-pub const ABI_VERSION: u32 = 26;
+/// (status_bytes, status_pushed). 27: the factory test's report as it comes
+/// (FACTORY_TEST_REPORT_TEXT), the device's clock set to a given time (set_real_time_clock_at), the
+/// inquiry and the calibration dump read again on their own (inquire, read_calibration_dump), and
+/// the clock the core sets on its own made optional (set_auto_clock, auto_clock).
+pub const ABI_VERSION: u32 = 27;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -198,6 +201,9 @@ pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 15;
 pub const SHIMMER_EVENT_SD_RESULT: i32 = 16;
 pub const SHIMMER_EVENT_SD_DATA: i32 = 17;
 pub const SHIMMER_EVENT_NAMES_RESULT: i32 = 18;
+/// ABI 27: the factory test's report as it comes (`Event::FactoryTestReportText`): `event_text`
+/// the next part, no values. The parts, joined in order, are the FACTORY_TEST_RESULT's text.
+pub const SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT: i32 = 42;
 
 /// What `shimmer_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
@@ -329,6 +335,7 @@ impl Events {
             Some(Event::Battery(b)) => Some(c_string(&b.summary())),
             Some(Event::Status(s)) => Some(c_string(&s.summary())),
             Some(Event::FactoryTestResult(r)) => Some(c_string(&r.text)),
+            Some(Event::FactoryTestReportText(t)) => Some(c_string(t)),
             Some(Event::EventRecord(r)) => Some(c_string(&r.describe())),
             Some(Event::EventChannelStatus(s)) => Some(c_string(&s.summary())),
             Some(Event::AudioStatus(s)) => Some(c_string(&s.summary())),
@@ -406,6 +413,7 @@ impl Events {
             Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
             Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
             Some(Event::FactoryTestResult(_)) => SHIMMER_EVENT_FACTORY_TEST_RESULT,
+            Some(Event::FactoryTestReportText(_)) => SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT,
             Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
             Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
             Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
@@ -993,6 +1001,63 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock(
     input(p, |p| {
         p.set_real_time_clock(Time::new(monotonic_ms, wall_ms))
     })
+}
+
+/// ABI 27: sets the device's clock to `at_ms` milliseconds since the Unix epoch, from READY, as
+/// set_real_time_clock sets it to `wall_ms` (`LogAndStreamProtocol::set_real_time_clock_at`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_real_time_clock_at(
+    p: *mut ShimmerLogAndStream,
+    at_ms: u64,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.set_real_time_clock_at(at_ms, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// ABI 27: asks for the channels again, from READY (INQUIRY): CONFIGURING, then READY,
+/// INITIALISED and one COMMAND_RESULT (0x01) (`LogAndStreamProtocol::inquire`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_inquire(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.inquire(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// ABI 27: reads the calibration dump again, from READY (GET_CALIB_DUMP's pages): CONFIGURING,
+/// then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is now held
+/// (`LogAndStreamProtocol::read_calibration_dump`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| {
+        p.read_calibration_dump(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// ABI 27: whether the core sets the device's clock on its own, at the handshake and before a
+/// logging start from READY: `on` 0 never, any other value as the Java driver does (the default).
+/// Sends nothing, and takes effect at the next of those (`LogAndStreamProtocol::set_auto_clock`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_auto_clock(p: *mut ShimmerLogAndStream, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_auto_clock(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 27: 1 if the core sets the device's clock on its own, 0 if not, -1 for a null handle
+/// (`LogAndStreamProtocol::auto_clock`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_auto_clock(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.auto_clock()))
 }
 
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a

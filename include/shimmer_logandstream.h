@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 26).
+ * (ABI version 27).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -23,12 +23,13 @@
  *   set_sampling_rate / write_configuration
  *   write_exg_registers / write_calibration / write_calibration_dump
  *   read_battery / read_status
- *   read_real_time_clock / set_real_time_clock
+ *   read_real_time_clock / set_real_time_clock / set_real_time_clock_at
  *   start_logging / stop_logging
  *   start_streaming_and_logging / stop_streaming_and_logging
  *   start_factory_test
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
  *   set_crc_mode / update_calibration_dump
+ *   inquire / read_calibration_dump
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
@@ -36,6 +37,9 @@
  *   probe_event_channel / set_event_stream / read_event_channel_status
  *   probe_audio / read_audio_status
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
+ *
+ * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
+ * (ABI 27; see "The device's clock").
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
  *
@@ -51,7 +55,8 @@
  *   wall_ms       milliseconds since the Unix epoch. The device's clock is set from it (SET_RWC),
  *                 and it is each sample's PC timestamp. The handshake sets the clock only if its
  *                 status read (GET_STATUS) says the device is not logging to its SD card, as the
- *                 Java driver does, so that a log under way keeps its time.
+ *                 Java driver does, so that a log under way keeps its time; and not at all once a
+ *                 host has turned that off (set_auto_clock, ABI 27).
  *
  * Samples. Once the handshake has read the device's channel list (from the INITIALISED event on),
  * channel_count/_name/_units/_format describe the columns of every sample. They change only with a
@@ -142,10 +147,23 @@
  * (GET_RWC): a REAL_TIME_CLOCK event when the reply comes, its event_values one double, the clock
  * in milliseconds since the Unix epoch as the Java driver reads it. set_real_time_clock, from READY,
  * sets the clock to wall_ms (SET_RWC), as the handshake does for a device not logging.
+ * set_real_time_clock_at (ABI 27), from READY, sets it to a time the host gives, at_ms
+ * milliseconds since the Unix epoch, as the Java driver's writeRealWorldClock(long) does over the
+ * dock: the same command with that time in the device's ticks ((long) (at_ms * 32.768)), and it
+ * goes as set_real_time_clock goes. Neither ends with an event: acknowledged, the link stays READY;
+ * unanswered, the protocol fails. A device logging to its SD card holds either until it stops
+ * sensing, as the firmware holds any clock set then.
+ *
+ * The core also sets the clock on its own, as the Java driver does: at the handshake (above), and
+ * before a logging start from READY (start_logging, below). set_auto_clock (ABI 27) with on 0
+ * stops both, and the clock is then set only when the host asks; any other value restores them,
+ * the default. It sends nothing, can be called at any time (before connect, for the handshake),
+ * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null handle.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
- * (SET_RWC), unless the core knows the device is logging already, then START_LOGGING_ONLY (0x92).
+ * (SET_RWC), unless the core knows the device is logging already or the host has turned that off
+ * (set_auto_clock, ABI 27), then START_LOGGING_ONLY (0x92).
  * stop_logging, from READY or while streaming, tells it to stop (STOP_LOGGING_ONLY, 0x93). The
  * device then logs, or stops, on its own: the state stays as it was (READY, or STREAMING with the
  * stream going on), and the host can stream, disconnect, or come back later to stop it. While
@@ -206,6 +224,13 @@
  * been quiet for 10 s; one quiet for 10 s once started ends incomplete, and READY at once. A suite
  * the firmware does not run (above 3, and 3 on a Shimmer3R before LogAndStream v1.00.031) fails the
  * protocol, and nothing is sent; one that is not a byte is SHIMMER_ERROR_ARGUMENT.
+ * From ABI 27 the report also comes as it is collected: a FACTORY_TEST_REPORT_TEXT event for each
+ * part, its event_text the text the core took from that call's bytes (the TEST START line whole,
+ * once it has ended; then the bytes as they come, without those that are not text), no values.
+ * Joined in order, the parts are the FACTORY_TEST_RESULT's event_text, which follows them; none
+ * comes after it, so none for what is swallowed of a report given up. A host that stops waiting
+ * for a test (a Cancel) need do nothing: the core keeps the link FACTORY_TESTING until the report
+ * has ended, or gone quiet, as for a report given up, and READY then.
  *
  * Commands with a result (ABI 10). Each of these ends with exactly one COMMAND_RESULT: its
  * event_values are two doubles, complete (1 if the device answered, else 0) and the command's
@@ -286,6 +311,24 @@
  *     (SR47)"): for a Shimmer3R (10) its five fourth-generation boards (SR31, SR38, SR47, SR48,
  *     SR49); for any other value, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards,
  *     never a dock or the Span. They need no handle.
+ *
+ * Reading them again (ABI 27), each from READY, a call in another state failing the protocol:
+ *   inquire asks for the channels again (INQUIRY, 0x01), as a configuration write's read-back
+ *     ends and as the Java driver's inquiry asks: the reply is taken in as the handshake takes it
+ *     (inquiry_response, below). CONFIGURING meanwhile, so nothing else shares the link; then
+ *     READY, INITIALISED (read the channels again) and one COMMAND_RESULT (0x01), its text saying
+ *     whether the reply is the one held before.
+ *   read_calibration_dump reads the calibration dump again (GET_CALIB_DUMP, 0x9A, its pages from
+ *     address 0 for as long as its first two bytes say), as the handshake reads it and the Java
+ *     driver's readCalibrationDump does, and takes it in, the calibrations in use with it.
+ *     CONFIGURING meanwhile, calibration_dump NULL until the read is whole; then READY and one
+ *     COMMAND_RESULT (0x9A), complete (1) if a whole dump is now held (calibration_dump), not
+ *     when its length reads more than a dump holds (an erased calibration memory's 0xFFFF) or its
+ *     first reply is too short to say; its text says which. A Shimmer3 before LogAndStream v0.6.7,
+ *     without the dump, is not sent it: its COMMAND_RESULT comes at once, not complete.
+ *   The firmware answers both while it logs. Unanswered, the protocol fails, as for any command
+ *   from READY; if the link is lost or the protocol fails first, the COMMAND_RESULT comes, not
+ *   complete, before the LINK_LOST or ERROR.
  *
  * The bytes the protocol last read (ABI 26), for a host with its own device model to read itself.
  * Each points at the handle's own copy, NULL with *len 0 until it has been read.
@@ -1147,7 +1190,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 26
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 27
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1170,7 +1213,8 @@ extern "C" {
 #define SHIMMER_STATE_STOPPING 5
 #define SHIMMER_STATE_FAILED 6
 #define SHIMMER_STATE_TESTING 7 /* the data-rate test is running */
-#define SHIMMER_STATE_CONFIGURING 8 /* a configuration is being written and read back */
+#define SHIMMER_STATE_CONFIGURING 8 /* a configuration is being written and read back; from ABI
+                                       27, also an inquiry or calibration dump read again */
 #define SHIMMER_STATE_FACTORY_TESTING 9 /* ABI 9: the factory test is running */
 #define SHIMMER_STATE_TRANSFERRING 10   /* ABI 14: an SD file is downloading */
 
@@ -1200,6 +1244,7 @@ extern "C" {
 #define SHIMMER_EVENT_SD_RESULT 16 /* event_values, event_text, sd_entry_*: how an SD call ended (ABI 14) */
 #define SHIMMER_EVENT_SD_DATA 17   /* event_values (the offset), event_packet: a download's bytes (ABI 14) */
 #define SHIMMER_EVENT_NAMES_RESULT 18 /* event_values, event_text: how a names read or write ended (ABI 15) */
+#define SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT 42 /* event_text: the factory test report's next part (ABI 27) */
 
 /* An SD_RESULT's command, its second value (ABI 14). */
 #define SHIMMER_SD_COMMAND_FREE_SPACE 0xC8
@@ -1348,6 +1393,14 @@ int32_t shimmer_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_set_real_time_clock(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 27: at_ms milliseconds since the Unix epoch */
+int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protocol, uint64_t at_ms,
+                                                    uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 27: on 0 the core never sets the device's clock on its own, otherwise as the Java driver does
+ * (the default); at any time, sending nothing (see "The device's clock") */
+int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
+/* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null handle */
+int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol);
 /* ABI 8 */
 int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);
@@ -1373,6 +1426,11 @@ int32_t shimmer_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_
                                           uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 27: the inquiry and the calibration dump read again (see above) */
+int32_t shimmer_logandstream_inquire(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
+                                     uint64_t wall_ms);
+int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 26: a whole calibration dump, in calibration_dump's form (see above); 0 to 4097 bytes */
 int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol,
                                                     const uint8_t *data, uint32_t len,

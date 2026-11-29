@@ -158,6 +158,8 @@ pub(crate) struct FactoryTest {
     /// The `TEST START` line has come: the report runs from it.
     started: bool,
     text: String,
+    /// How much of `text` has gone out as `Event::FactoryTestReportText` (`new_text`).
+    told: usize,
     /// Bytes that are not text, and lines before `TEST START`.
     dropped: usize,
     /// Bytes swallowed after the result was given.
@@ -177,6 +179,7 @@ impl FactoryTest {
             line: Vec::new(),
             started: false,
             text: String::new(),
+            told: 0,
             dropped: 0,
             drained: 0,
             reported: false,
@@ -283,6 +286,20 @@ impl FactoryTest {
         self.drain_from = now_ms;
         self.last_rx_at = now_ms;
         self.line.clear();
+    }
+
+    /// The report's text collected since this was last asked, for an
+    /// `Event::FactoryTestReportText`; None if there is none. The `TEST START` line comes whole,
+    /// once its line has ended, and the rest as it arrives, so the pieces given, joined in order,
+    /// are the report's text (`FactoryTestReport::text`) as far as it has come.
+    pub(crate) fn new_text(&mut self) -> Option<String> {
+        if self.text.len() == self.told {
+            return None;
+        }
+        // The text is ASCII (`is_report_byte`), so any byte offset is a character boundary.
+        let piece = self.text[self.told..].to_string();
+        self.told = self.text.len();
+        Some(piece)
     }
 
     /// Bytes dropped from the report, and swallowed after its result.

@@ -169,6 +169,32 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.setRealTimeClock(p, m, w), t);
   }
 
+  /** Sets the device's clock to `atMs`, milliseconds since the Unix epoch, from READY (C ABI 27), as
+   * the Java driver's writeRealWorldClock(long) writes a time it is given: SET_RWC with that time in
+   * the device's ticks. It goes as `setRealTimeClock` goes: no event; unanswered, the protocol
+   * fails. Throws for a time that is not a whole number from 0, and sends nothing. */
+  setRealTimeClockAt(atMs: number, ...t: Times): Output {
+    if (!Number.isSafeInteger(atMs) || atMs < 0) {
+      throw new RangeError(`setRealTimeClockAt(${atMs}): a time is whole milliseconds since the Unix epoch, from 0`);
+    }
+    return this.call((p, m, w) => this.core.setRealTimeClockAt(p, atMs, m, w), t);
+  }
+
+  /** Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does: at
+   * the handshake (unless the device is logging) and before a logging start from READY. True unless
+   * turned off. */
+  get autoClock(): boolean {
+    return this.core.autoClock(this.handle()) === 1;
+  }
+
+  /** Turns the protocol's own clock setting off (false) or back on (C ABI 27). Off, the device's
+   * clock is set only by `setRealTimeClock` and `setRealTimeClockAt`. It sends nothing, can change
+   * at any time, and takes effect at the next handshake or logging start: before `connect`, for the
+   * handshake to leave the clock alone. */
+  setAutoClock(on: boolean): void {
+    check(this.core.setAutoClock(this.handle(), on), "protocol");
+  }
+
   /** Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
    * startSDLogging: from READY, the device's clock set first, unless the device is known to be
    * logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken from
@@ -268,6 +294,24 @@ export class LogAndStreamProtocol {
    * unsent on a Shimmer3 before LogAndStream v0.6.7. */
   updateCalibrationDump(...t: Times): Output {
     return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
+  }
+
+  /** Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+   * configuration write's read-back ends, taken in as the handshake takes it (`inquiryResponse`).
+   * CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
+   * COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first, not complete. */
+  inquire(...t: Times): Output {
+    return this.call((p, m, w) => this.core.inquire(p, m, w), t);
+  }
+
+  /** Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, taken in
+   * as the handshake takes them (`calibrationDump`, null until the read is whole). CONFIGURING
+   * meanwhile; then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is now held: not
+   * for one whose length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at
+   * once and not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol fails,
+   * the result first, not complete. */
+  readCalibrationDump(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readCalibrationDump(p, m, w), t);
   }
 
   /** Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
@@ -798,6 +842,8 @@ export class LogAndStreamProtocol {
         const report = this.message(p);
         return { type: kind, values, factoryTest: factoryTestFrom(values, report), message: report };
       }
+      case EventType.FACTORY_TEST_REPORT_TEXT:
+        return { type: kind, message: this.message(p) };
       case EventType.COMMAND_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.SD_RESULT: {

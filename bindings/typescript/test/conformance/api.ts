@@ -571,6 +571,9 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         const calls: [string, (p: Protocol) => ReturnType<Protocol["toggleLed"]>][] = [
           ["set_crc_mode", (p) => p.setCrcMode(0, 1010, 2010)],
           ["update_calibration_dump", (p) => p.updateCalibrationDump(1010, 2010)],
+          ["set_real_time_clock_at", (p) => p.setRealTimeClockAt(1767225600000, 1010, 2010)],
+          ["inquire", (p) => p.inquire(1010, 2010)],
+          ["read_calibration_dump", (p) => p.readCalibrationDump(1010, 2010)],
           ["read_configuration_memory", (p) => p.readConfigurationMemory(0, 4, 1010, 2010)],
           ["write_configuration_memory", (p) => p.writeConfigurationMemory(0, new Uint8Array([1]), 1010, 2010)],
           ["read_expansion_board_memory", (p) => p.readExpansionBoardMemory(0, 4, 1010, 2010)],

@@ -176,6 +176,41 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Sets the device's clock to {@code atMs}, milliseconds since the Unix epoch, from
+	 * {@link State#READY} (C ABI 27), as the Java driver's writeRealWorldClock(long) writes a time it
+	 * is given: SET_RWC with that time in the device's ticks. It goes as {@link #setRealTimeClock}
+	 * goes: no event; unanswered, the protocol fails.
+	 *
+	 * @throws IllegalArgumentException for a time before the epoch; nothing is sent
+	 */
+	public Output setRealTimeClockAt(long atMs, long monotonicMs, long wallMs) {
+		if (atMs < 0) {
+			throw new IllegalArgumentException("setRealTimeClockAt(" + atMs + "): a time is milliseconds since the Unix epoch, from 0");
+		}
+		check(mLib.shimmer_logandstream_set_real_time_clock_at(protocol(), atMs, monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does: at
+	 * the handshake (unless the device is logging) and before a logging start from READY. True unless
+	 * turned off.
+	 */
+	public boolean isAutoClock() {
+		return mLib.shimmer_logandstream_auto_clock(protocol()) == 1;
+	}
+
+	/**
+	 * Turns the protocol's own clock setting off (false) or back on (C ABI 27). Off, the device's clock
+	 * is set only by {@link #setRealTimeClock} and {@link #setRealTimeClockAt}. It sends nothing, can
+	 * change at any time, and takes effect at the next handshake or logging start: before
+	 * {@link #connect}, for the handshake to leave the clock alone.
+	 */
+	public void setAutoClock(boolean on) {
+		check(mLib.shimmer_logandstream_set_auto_clock(protocol(), on ? 1 : 0));
+	}
+
+	/**
 	 * Starts logging to the device's SD card, from {@link State#READY} or while streaming, as the
 	 * Java driver's startSDLogging: from READY, the device's clock set first, unless the device is
 	 * known to be logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its
@@ -313,6 +348,32 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public Output updateCalibrationDump(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_update_calibration_dump(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a configuration
+	 * write's read-back ends and as the Java driver's inquiry asks, taken in as the handshake takes it
+	 * ({@link #getInquiryResponse()}). CONFIGURING meanwhile; then READY, INITIALISED (the channels may
+	 * have changed) and one {@link Event.Type#COMMAND_RESULT} (0x01). Unanswered, the protocol fails,
+	 * the result first, not complete.
+	 */
+	public Output inquire(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_inquire(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, as the Java
+	 * driver's readCalibrationDump reads them, taken in as the handshake takes them
+	 * ({@link #getCalibrationDump()}, null until the read is whole). CONFIGURING meanwhile; then READY
+	 * and one {@link Event.Type#COMMAND_RESULT} (0x9A), complete if a whole dump is now held: not for one
+	 * whose length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at once and
+	 * not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol fails, the result
+	 * first, not complete.
+	 */
+	public Output readCalibrationDump(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_calibration_dump(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -996,6 +1057,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		case NativeLibrary.EVENT_FACTORY_TEST_RESULT:
 			return new Event(Event.Type.FACTORY_TEST_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+		case NativeLibrary.EVENT_FACTORY_TEST_REPORT_TEXT:
+			return new Event(Event.Type.FACTORY_TEST_REPORT_TEXT, null, text(mLib.shimmer_logandstream_event_text(p)),
+					null, null);
 		case NativeLibrary.EVENT_COMMAND_RESULT:
 			return new Event(Event.Type.COMMAND_RESULT, null, text(mLib.shimmer_logandstream_event_text(p)),
 					mLib.shimmer_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);

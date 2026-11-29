@@ -666,3 +666,124 @@ test("a read by address that is not complete rejects with its result's message",
     await s.close();
   }
 });
+
+// --- C ABI 27 ----------------------------------------------------------------------------------
+
+test("the factory test's report comes as it is collected, the parts making the result's report", async () => {
+  const link = new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const parts: string[] = [];
+    const result = await s.factoryTest(2, { onText: (text) => parts.push(text) });
+    assert.ok(parts.length > 1, `${parts.length} parts`);
+    assert.match(parts[0]!, /^\/\/\*+ TEST START \*+\/\/\r\n/, "from the TEST START line, whole");
+    assert.equal(parts.join(""), result.report);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a factory test whose wait is aborted rejects at once; the session is READY once the report ends", async () => {
+  const link = new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    await s.whenFactoryTestIdle();
+    const stop = new AbortController();
+    const parts: string[] = [];
+    const run = s.factoryTest(2, { onText: (text) => parts.push(text), signal: stop.signal });
+    assert.equal(s.state, State.FACTORY_TESTING);
+    stop.abort();
+    await assert.rejects(run, (e: unknown) => e instanceof Error && e.name === "AbortError");
+    assert.deepEqual(parts, [], "nothing after the abort");
+    await s.whenFactoryTestIdle();
+    assert.equal(s.state, State.READY, "the report swallowed to its end by the library");
+    assert.equal(link.writes.filter((w) => w[0] === 0xa8).length, 1, "SET_FACTORY_TEST, once");
+    await assert.rejects(
+      s.factoryTest(2, { signal: AbortSignal.abort() }),
+      (e: unknown) => e instanceof Error && e.name === "AbortError",
+      "an aborted signal sends nothing",
+    );
+    assert.equal(link.writes.filter((w) => w[0] === 0xa8).length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("sets the device's clock to a given time, and refuses one that is not a whole number from 0", async () => {
+  const link = new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("clock_set_to_a_given_time")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const at = 1767225600123;
+    await s.setRealTimeClock(at);
+    const ticks = BigInt(Math.trunc(at * 32.768));
+    const le = Array.from({ length: 8 }, (_, i) => Number((ticks >> BigInt(8 * i)) & 0xffn));
+    assert.deepEqual(Array.from(link.writes.at(-1)!), [0x8f, ...le], "SET_RWC with that time");
+    const read = await s.readRealTimeClock();
+    // Read back from 1 ms early: each way truncates, as the Java driver converts the two.
+    assert.ok(read - at >= -1 && read - at < 2000, `${new Date(read).toISOString()}`);
+    const sent = link.writes.length;
+    await assert.rejects(s.setRealTimeClock(-1), RangeError);
+    await assert.rejects(s.setRealTimeClock(1.5), RangeError);
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the library leaves the device's clock alone with autoClock off: no SET_RWC at the handshake or a log start", async () => {
+  const link = new TraceSensor(lib, [
+    await trace("shimmer3r_session"),
+    await trace("logging_started"),
+    await trace("auto_clock_off"),
+  ]);
+  const s = new ShimmerSession(lib, link, { autoClock: false });
+  try {
+    assert.equal(s.protocol.autoClock, false);
+    await s.start();
+    assert.ok(!link.writes.some((w) => w[0] === 0x8f), "no SET_RWC in the handshake");
+    const started = await s.startLogging();
+    assert.ok(started.complete, started.message);
+    assert.deepEqual(link.writes.at(-1), new Uint8Array([0x92]), "START_LOGGING_ONLY alone");
+    assert.ok(!link.writes.some((w) => w[0] === 0x8f));
+    await s.setRealTimeClock();
+    assert.equal(link.writes.at(-1)![0], 0x8f, "the host's own clock set");
+  } finally {
+    await s.close();
+  }
+  const on = new ShimmerSession(lib, await sensor());
+  try {
+    assert.equal(on.protocol.autoClock, true, "on by default");
+  } finally {
+    await on.close();
+  }
+});
+
+test("inquire and readCalibrationDump read again on their own and resolve with what they read", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const inquiry = s.protocol.inquiryResponse!;
+    const dump = s.calibrationDump!;
+    let sent = link.writes.length;
+    const again = await s.inquire();
+    assert.deepEqual(again, inquiry);
+    assert.deepEqual(link.writes.slice(sent).map((w) => w[0]), [0x01], "INQUIRY alone");
+    assert.equal(s.state, State.READY);
+
+    sent = link.writes.length;
+    const read = await s.readCalibrationDump();
+    assert.deepEqual(read, dump);
+    const pages = link.writes.slice(sent);
+    assert.ok(pages.length > 0 && pages.every((w) => w[0] === 0x9a), "GET_CALIB_DUMP's pages alone");
+    assert.equal(pages.length, Math.ceil(dump.length / 128));
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});

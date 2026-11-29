@@ -99,6 +99,14 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
 
+And C ABI 27's, shared with the Java binding: `setRealTimeClockAt(atMs, ...)`, the device's clock
+set to a time in milliseconds since the Unix epoch; `setAutoClock(false)` and `isAutoClock()`, the
+library kept from setting the clock on its own at the handshake and before a logging start;
+`inquire(...)` and `readCalibrationDump(...)`, the inquiry and the calibration dump read again, each
+ending with one COMMAND_RESULT (0x01, 0x9A); and `Event.Type.FACTORY_TEST_REPORT_TEXT`, the factory
+test's report as it comes. `LogAndStreamSession` has `setRealTimeClock(atMs)`, `setAutoClock`,
+`inquire()` and `readCalibrationDump()`.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

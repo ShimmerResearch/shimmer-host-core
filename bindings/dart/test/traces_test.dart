@@ -198,6 +198,13 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     }(),
     'readclock' => p.readRealTimeClock(monotonicMs: m, wallMs: w),
     'setclock' => p.setRealTimeClock(monotonicMs: m, wallMs: w),
+    'setclockat' => p.setRealTimeClockAt(int.parse(arg), monotonicMs: m, wallMs: w),
+    'autoclock' => () {
+      p.autoClock = arg == '1';
+      return Output(const [], const []);
+    }(),
+    'inquire' => p.inquire(monotonicMs: m, wallMs: w),
+    'readcalibdump' => p.readCalibrationDump(monotonicMs: m, wallMs: w),
     'startlogging' => p.startLogging(monotonicMs: m, wallMs: w),
     'stoplogging' => p.stopLogging(monotonicMs: m, wallMs: w),
     'startstreamingandlogging' => p.startStreamingAndLogging(monotonicMs: m, wallMs: w),
@@ -651,6 +658,8 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
         lines.add('event\tloggingresult\t$values\t$message');
       case EventType.factoryTestResult:
         lines.add('event\tfactorytest\t$values\t${hex(utf8.encode(message))}');
+      case EventType.factoryTestReportText:
+        lines.add('event\tfactorytestreporttext\t${hex(utf8.encode(e.factoryTestReportText!))}');
       case EventType.commandResult:
         lines.add('event\tcommandresult\t$values\t$message');
       case EventType.sdResult:

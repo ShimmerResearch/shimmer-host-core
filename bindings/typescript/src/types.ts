@@ -65,6 +65,10 @@ export const EventType = {
    * exactly one. See `factoryTest`; `values`: its five, as the C ABI gives them; `message`: the
    * report. */
   FACTORY_TEST_RESULT: 14,
+  /** The factory test's report as it comes (C ABI 27): `message` is the next part the protocol
+   * collected (the TEST START line whole, then the text as it arrives, without bytes that are not
+   * text). Joined in order, the parts are FACTORY_TEST_RESULT's report, which follows them. */
+  FACTORY_TEST_REPORT_TEXT: 42,
   /** How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
    * ended; each ends with exactly one. `values`: complete (1 if the device answered, else 0) and the
    * command's opcode (0xA1, 0x06 or 0x9C); `message`: the Bluetooth module's version text for a
@@ -825,6 +829,11 @@ export type Event =
       readonly values: Float64Array;
       readonly factoryTest: FactoryTestResult;
       /** The report. */
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.FACTORY_TEST_REPORT_TEXT;
+      /** The report's next part. */
       readonly message: string;
     }
   | {

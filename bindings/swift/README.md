@@ -150,6 +150,13 @@ why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configu
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
 
+C ABI 27's: `setRealTimeClockAt(_:)`, the device's clock set to a time in milliseconds since the
+Unix epoch; `autoClock`, false to keep the library from setting the clock on its own at the
+handshake and before a logging start; `inquire()` and `readCalibrationDump()`, the inquiry and the
+calibration dump read again, each ending with one COMMAND_RESULT (0x01, 0x9A); and
+`.factoryTestReportText`, the factory test's report as it comes. Written on Windows, not yet
+compiled.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as

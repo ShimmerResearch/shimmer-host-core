@@ -38,6 +38,7 @@ const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
 const LOGGING_RESULT = 13;
 const FACTORY_TEST_RESULT = 14;
+const FACTORY_TEST_REPORT_TEXT = 42;
 const COMMAND_RESULT = 15;
 const SD_RESULT = 16;
 const SD_DATA = 17;
@@ -137,6 +138,14 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_read_real_time_clock(p, mono, wall);
     case "setclock":
       return x.shimmer_logandstream_set_real_time_clock(p, mono, wall);
+    case "setclockat":
+      return x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(arg), mono, wall);
+    case "autoclock":
+      return x.shimmer_logandstream_set_auto_clock(p, Number(arg));
+    case "inquire":
+      return x.shimmer_logandstream_inquire(p, mono, wall);
+    case "readcalibdump":
+      return x.shimmer_logandstream_read_calibration_dump(p, mono, wall);
     case "readbattery":
       return x.shimmer_logandstream_read_battery(p, mono, wall);
     case "readstatus":
@@ -286,6 +295,9 @@ function drain(p) {
     } else if (kind === FACTORY_TEST_RESULT) {
       const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
       lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
+    } else if (kind === FACTORY_TEST_REPORT_TEXT) {
+      const part = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
+      lines.push(`event\tfactorytestreporttext\t${part}`);
     } else if (kind === SD_RESULT) {
       lines.push(`event\tsdresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
       for (let e = 0; e < x.shimmer_logandstream_sd_entry_count(p); e++) {

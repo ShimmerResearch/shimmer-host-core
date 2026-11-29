@@ -27,6 +27,9 @@ external ffi.Pointer<ShimmerFileRecords> shimmer_logandstream_audio_wav_header_p
   int file_length,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Uint32)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_buffer_alloc(int len);
 
@@ -718,6 +721,9 @@ external int shimmer_logandstream_if820_update_written(
   int monotonic_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_inquire(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_inquiry_channel_ids(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -820,6 +826,13 @@ external int shimmer_logandstream_read_battery(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_read_bluetooth_module_version(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_read_calibration_dump(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int monotonic_ms,
   int wall_ms,
@@ -1273,6 +1286,9 @@ external int shimmer_logandstream_sd_session_start_file(
   ffi.Pointer<ffi.Char> name,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_logandstream_set_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_set_crc_mode(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -1292,6 +1308,14 @@ external int shimmer_logandstream_set_event_stream(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_set_real_time_clock(
   ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_logandstream_set_real_time_clock_at(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int at_ms,
   int monotonic_ms,
   int wall_ms,
 );
@@ -2632,7 +2656,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 26;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 27;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -2671,6 +2695,7 @@ const int SHIMMER_EVENT_COMMAND_RESULT = 15;
 const int SHIMMER_EVENT_SD_RESULT = 16;
 const int SHIMMER_EVENT_SD_DATA = 17;
 const int SHIMMER_EVENT_NAMES_RESULT = 18;
+const int SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT = 42;
 const int SHIMMER_SD_COMMAND_FREE_SPACE = 0xC8;
 const int SHIMMER_SD_COMMAND_LIST_DIRECTORY = 0xCC;
 const int SHIMMER_SD_COMMAND_FILE_INFO = 0xC2;

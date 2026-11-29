@@ -124,11 +124,15 @@ class Session:
         on_event: Optional[Callable[[Event], None]] = None,
         handshake_s: float = HANDSHAKE_S,
         open_s: float = OPEN_S,
+        auto_clock: bool = True,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
         ``on_event`` every event, before the session acts on it. Both are called on the session's
-        thread, in order: keep them short. One that raises ends the session."""
+        thread, in order: keep them short. One that raises ends the session. ``auto_clock`` False
+        keeps the library from setting the device's clock on its own, at the handshake and before a
+        logging start (``LogAndStreamProtocol.set_auto_clock``, C ABI 27): it is then set only by
+        ``set_real_time_clock``."""
         self.link = link
         self.identity: Optional[str] = None
         """The handshake's summary: the device, its firmware, sampling rate and packet size."""
@@ -139,6 +143,7 @@ class Session:
         self._on_sample = on_sample
         self._on_event = on_event
         self._p = LogAndStreamProtocol()
+        self._p.set_auto_clock(auto_clock)
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False
@@ -223,10 +228,39 @@ class Session:
             "the device's clock",
         )
 
-    def set_real_time_clock(self) -> None:
-        """Sets the device's clock to now; returns once the command is sent. Its ACK is the
-        protocol's: one that never comes fails the protocol, and the session's next call raises."""
-        self._run(self._send(self._p.set_real_time_clock), STEP_S)
+    def set_real_time_clock(self, at_ms: Optional[int] = None) -> None:
+        """Sets the device's clock to now, or to ``at_ms``, milliseconds since the Unix epoch
+        (``LogAndStreamProtocol.set_real_time_clock_at``, C ABI 27); returns once the command is
+        sent. Its ACK is the protocol's: one that never comes fails the protocol, and the session's
+        next call raises. Raises ``ValueError`` for a time before the epoch, and sends nothing."""
+        if at_ms is None:
+            self._run(self._send(self._p.set_real_time_clock), STEP_S)
+        else:
+            if isinstance(at_ms, bool) or not isinstance(at_ms, int) or not 0 <= at_ms < 1 << 64:
+                raise ValueError(f"set_real_time_clock({at_ms!r}): a time is whole milliseconds since the Unix epoch, from 0")
+            self._run(self._send(lambda: self._p.set_real_time_clock_at(at_ms)), STEP_S)
+
+    def inquire(self) -> bytes:
+        """Asks the device for its channels again (``LogAndStreamProtocol.inquire``, C ABI 27):
+        returns the inquiry reply it gave (``LogAndStreamProtocol.inquiry_response``) once READY
+        again, with ``channels`` as it gives them. Raises SessionError with the result's message if
+        it did not finish."""
+        return self._read_again(self._p.inquire, 0x01, STEP_S, "the inquiry", lambda: self._p.inquiry_response)
+
+    def read_calibration_dump(self) -> bytes:
+        """Reads the device's calibration dump again (``LogAndStreamProtocol.read_calibration_dump``,
+        C ABI 27): returns it (its two length bytes, then the rest) once READY again, the
+        calibrations in use taken from it. Raises SessionError with the result's message when no
+        whole dump was read: its length reads more than a dump holds (an erased calibration memory),
+        the firmware has none (a Shimmer3 before LogAndStream v0.6.7, sent nothing), or it did not
+        finish."""
+        return self._read_again(
+            self._p.read_calibration_dump,
+            0x9A,
+            CONFIGURATION_S,
+            "the calibration dump read",
+            lambda: self._p.calibration_dump,
+        )
 
     def start_logging(self) -> LoggingResult:
         """``LogAndStreamProtocol.start_logging``, until its result. The device then logs on its
@@ -237,13 +271,17 @@ class Session:
         """``LogAndStreamProtocol.stop_logging``, until its result."""
         return self._logging_call(self._p.stop_logging)
 
-    def factory_test(self, suite: int) -> FactoryTestResult:
+    def factory_test(self, suite: int, on_text: Optional[Callable[[str], None]] = None) -> FactoryTestResult:
         """``LogAndStreamProtocol.start_factory_test``, until its result and the link is READY again:
         a report given up is swallowed to its end first. The everything and chips suites (0 and 2)
-        write a test file to the device's SD card, and delete it."""
+        write a test file to the device's SD card, and delete it. ``on_text`` hears each part of the
+        report as it comes (FACTORY_TEST_REPORT_TEXT, C ABI 27), on the session's thread; joined,
+        the parts are the result's report."""
         seen: list = []
 
         def settle(event: Optional[Event]) -> tuple:
+            if event is not None and event.type is EventType.FACTORY_TEST_REPORT_TEXT and on_text is not None:
+                on_text(event.message or "")
             if event is not None and event.type is EventType.FACTORY_TEST_RESULT:
                 seen.append(event.factory_test)
             done = bool(seen) and self._p.state is not State.FACTORY_TESTING
@@ -598,6 +636,25 @@ class Session:
             STEP_S,
             what,
         )
+
+    def _read_again(
+        self, call: Callable[[], Output], opcode: int, seconds: float, what: str, held: Callable[[], Optional[bytes]]
+    ) -> bytes:
+        """An inquiry or calibration dump read again: what ``held`` then gives, or SessionError with
+        its COMMAND_RESULT's message if that is not complete."""
+
+        def settle(event: Optional[Event]) -> tuple:
+            if event is None or event.type is not EventType.COMMAND_RESULT or event.values[1] != opcode:
+                return False, None
+            bytes_held = held()
+            if event.values[0] == 0 or bytes_held is None:
+                return True, SessionError(event.message)
+            return True, bytes_held
+
+        result = self._do(call, settle, seconds, what)
+        if isinstance(result, SessionError):
+            raise result
+        return result
 
     def _status_read(self, call: Callable[[], Output], kind: EventType, take: Callable, name: str, what: str) -> Any:
         """A read the protocol sends only to a device that has said it has what is read: its

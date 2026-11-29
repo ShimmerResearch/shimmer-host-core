@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 26;
+export const ABI_VERSION = 27;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -106,6 +106,12 @@ export interface Core {
   ): number;
   readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the clock set to `atMs`, milliseconds since the Unix epoch, a whole number. */
+  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: whether the core sets the device's clock on its own. */
+  setAutoClock(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  autoClock(p: Handle): number;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */
@@ -123,6 +129,9 @@ export interface Core {
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 26: a whole calibration dump, in `calibrationDump`'s form. */
   writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the inquiry and the calibration dump read again. */
+  inquire(p: Handle, monotonicMs: number, wallMs: number): number;
+  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
     p: Handle,

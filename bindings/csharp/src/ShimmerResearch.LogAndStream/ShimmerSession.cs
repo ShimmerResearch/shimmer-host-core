@@ -253,12 +253,29 @@ namespace ShimmerResearch.LogAndStream
                 () => _protocol.ReadRealTimeClock());
 
         /// <summary>
-        /// Sets the device's clock to now; completes once the command is written. Its ACK is the
-        /// protocol's: one that never comes fails it, and ends the session.
+        /// Whether the library sets the device's clock on its own, at the handshake and before a
+        /// logging start (<see cref="LogAndStreamProtocol.AutoClock"/>, C ABI 27); true unless turned
+        /// off. Set it before <see cref="OpenAsync"/> for the handshake to leave the clock alone.
         /// </summary>
-        public async Task SetRealTimeClockAsync()
+        public bool AutoClock
         {
-            await Step(() => Task.FromResult(true), () => _protocol.SetRealTimeClock()).ConfigureAwait(false);
+            get { lock (_gate) return _protocol.AutoClock; }
+            set { lock (_gate) _protocol.AutoClock = value; }
+        }
+
+        /// <summary>
+        /// Sets the device's clock to now, or to <paramref name="atMs"/>, milliseconds since the Unix
+        /// epoch (<see cref="LogAndStreamProtocol.SetRealTimeClockAt"/>, C ABI 27); completes once the
+        /// command is written. Its ACK is the protocol's: one that never comes fails it, and ends the
+        /// session.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A time before the epoch; nothing is sent.</exception>
+        public async Task SetRealTimeClockAsync(long? atMs = null)
+        {
+            if (atMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(atMs), atMs, "a time is milliseconds since the Unix epoch, from 0");
+            await Step(() => Task.FromResult(true),
+                () => atMs == null ? _protocol.SetRealTimeClock() : _protocol.SetRealTimeClockAt(atMs.Value)).ConfigureAwait(false);
             Task writing;
             lock (_gate) writing = _writing;
             await writing.ConfigureAwait(false);
@@ -275,11 +292,15 @@ namespace ShimmerResearch.LogAndStream
         /// operating states); completes with its result once the session is READY again. The everything
         /// and chips suites write a test file to the device's SD card, and delete it.
         /// </summary>
-        public Task<FactoryTestResult> FactoryTestAsync(uint suite)
+        /// <param name="suite">The suite.</param>
+        /// <param name="onText">Each part of the report as it comes (C ABI 27), in order; joined, the
+        /// result's report.</param>
+        public Task<FactoryTestResult> FactoryTestAsync(uint suite, Action<string>? onText = null)
         {
             FactoryTestResult? result = null;
             return Step(() => Wait<FactoryTestResult>(FactoryTestMs, "the factory test", (e, resolve) =>
             {
+                if (e?.Type == EventType.FactoryTestReportText) onText?.Invoke(e.Message ?? "");
                 if (e?.Type == EventType.FactoryTestResult) result = e.FactoryTest;
                 if (result == null || _protocol.State == State.FactoryTesting) return false;
                 resolve(result);
@@ -658,6 +679,35 @@ namespace ShimmerResearch.LogAndStream
         private Task<ConfigurationResult> ConfigurationWrite(Func<Output> call) =>
             Step(() => WaitForEvent(EventType.ConfigurationResult, StepMs * 2, "the configuration write",
                 e => new ConfigurationResult(e.Values![0] != 0, e.Values[1], e.Message ?? "")), call);
+
+        /// <summary>
+        /// Asks the device for its channels again (<see cref="LogAndStreamProtocol.Inquire"/>, C ABI
+        /// 27); completes with the inquiry reply it gave (<see cref="LogAndStreamProtocol.InquiryResponse"/>)
+        /// once READY again, with <see cref="Channels"/> as it gives them. Fails with the result's
+        /// message if it did not finish.
+        /// </summary>
+        public Task<byte[]> InquireAsync() =>
+            ReadAgain(() => _protocol.Inquire(), 0x01, StepMs, "the inquiry", () => _protocol.InquiryResponse);
+
+        /// <summary>
+        /// Reads the device's calibration dump again (<see cref="LogAndStreamProtocol.ReadCalibrationDump"/>,
+        /// C ABI 27); completes with it once READY again, the calibrations in use taken from it. Fails
+        /// with the result's message when no whole dump was read: its length reads more than a dump
+        /// holds (an erased calibration memory), the firmware has none, or it did not finish.
+        /// </summary>
+        public Task<byte[]> ReadCalibrationDumpAsync() =>
+            ReadAgain(() => _protocol.ReadCalibrationDump(), 0x9A, StepMs * 2, "the calibration dump read", () => _protocol.CalibrationDump);
+
+        private async Task<byte[]> ReadAgain(Func<Output> call, int opcode, int ms, string what, Func<byte[]?> held)
+        {
+            var (bytes, message) = await Step(() => Wait<(byte[]? Bytes, string Message)>(ms, what, (e, resolve) =>
+            {
+                if (e?.Type != EventType.CommandResult || (int)e.Values![1] != opcode) return false;
+                resolve((e.Values[0] != 0 ? held() : null, e.Message ?? ""));
+                return true;
+            }), call).ConfigureAwait(false);
+            return bytes ?? throw new ShimmerSessionException(message);
+        }
 
         private Task<CommandResult> Command(Func<Output> call, string what) =>
             Step(() => WaitForEvent(EventType.CommandResult, StepMs, what, e => new CommandResult(e.Values![0] != 0, e.Message ?? "")), call);

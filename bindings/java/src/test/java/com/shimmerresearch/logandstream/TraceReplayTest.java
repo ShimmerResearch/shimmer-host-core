@@ -172,6 +172,19 @@ public class TraceReplayTest {
 				case "setclock":
 					out = p.setRealTimeClock(mono, wall);
 					break;
+				case "setclockat":
+					out = p.setRealTimeClockAt(Long.parseLong(call[4]), mono, wall);
+					break;
+				case "autoclock":
+					p.setAutoClock(call[4].equals("1"));
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
+				case "inquire":
+					out = p.inquire(mono, wall);
+					break;
+				case "readcalibdump":
+					out = p.readCalibrationDump(mono, wall);
+					break;
 				case "startlogging":
 					out = p.startLogging(mono, wall);
 					break;
@@ -1323,6 +1336,9 @@ public class TraceReplayTest {
 				break;
 			case FACTORY_TEST_RESULT:
 				lines.add("event\tfactorytest\t" + bits(e.values) + "\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
+				break;
+			case FACTORY_TEST_REPORT_TEXT:
+				lines.add("event\tfactorytestreporttext\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
 				break;
 			case COMMAND_RESULT:
 				lines.add("event\tcommandresult\t" + bits(e.values) + "\t" + e.message);

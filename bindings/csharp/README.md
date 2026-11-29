@@ -39,7 +39,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 26 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 27 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -112,6 +112,15 @@ C ABI 22 adds the event channel and audio recording:
   its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
   `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
   read the library does not send fails with the library's reason.
+
+C ABI 27 adds `SetRealTimeClockAt(atMs)`, the device's clock set to a time in milliseconds since
+the Unix epoch; `AutoClock`, false to keep the library from setting the clock on its own at the
+handshake and before a logging start; `Inquire()` and `ReadCalibrationDump()`, the inquiry and the
+calibration dump read again, each ending with one CommandResult (0x01, 0x9A); and
+`EventType.FactoryTestReportText`, the factory test's report as it comes. The session has
+`AutoClock`, `SetRealTimeClockAsync(atMs)`, `InquireAsync()` and `ReadCalibrationDumpAsync()` (each
+completing with the bytes read, or failing with the result's message), and
+`FactoryTestAsync(suite, onText)`.
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the
@@ -266,7 +275,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 26.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 27.
 
 ## Build and test
 

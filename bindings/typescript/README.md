@@ -302,6 +302,34 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 27: the factory test's text, the clock, and reading again.** `protocol.setRealTimeClockAt(atMs)`
+sets the device's clock to a time in milliseconds since the Unix epoch, as `setRealTimeClock` sets
+it to now (it throws a `RangeError` for a time that is not a whole number from 0).
+`protocol.setAutoClock(false)` keeps the library from setting the clock on its own, at the
+handshake and before a logging start, and `protocol.autoClock` says which it does.
+`protocol.inquire()` asks for the channels again (CONFIGURING, then READY, "initialised" and one
+"commandResult", command 0x01), and `protocol.readCalibrationDump()` reads the calibration dump
+again (CONFIGURING, then READY and one "commandResult", command 0x9A, complete when a whole dump is
+held). A factory test's report also comes as FACTORY_TEST_REPORT_TEXT events, the next part in
+`message`; joined, they are the FACTORY_TEST_RESULT's report. The session has them as promises:
+
+```ts
+const session = new ShimmerSession(lib, link, { autoClock: false }); // the clock left alone
+await session.setRealTimeClock(Date.UTC(2026, 0, 1));  // or setRealTimeClock() for now
+const reply = await session.inquire();                 // the inquiry reply, as inquiryResponse
+const dump = await session.readCalibrationDump();      // the dump, as calibrationDump
+const stop = new AbortController();
+const result = session.factoryTest(2, { onText: (text) => show(text), signal: stop.signal });
+stop.abort();                                          // rejects at once with the signal's reason
+await session.whenFactoryTestIdle();                   // READY once the device has finished
+```
+
+`inquire()` and `readCalibrationDump()` reject with the result's message when it is not complete (a
+dump erased, or a Shimmer3 without one). The device cannot be stopped mid-test, so an aborted
+`factoryTest` leaves the session FACTORY_TESTING until the report ends or goes quiet for 10 s, and
+READY then by itself; a call that needs READY made before then fails the protocol, so await
+`whenFactoryTestIdle()` first.
+
 **C ABI 26: the bytes the protocol last read.** For a host with its own device model:
 `protocol.calibrationDump` is the device's calibration dump as the handshake, or the read-back
 after a configuration or dump write, read it (its two length bytes, then as many bytes as they say;

@@ -190,7 +190,8 @@ public class LogAndStreamProtocolTest {
 	@Test
 	public void theLastSmallCommandsBeforeTheHandshake() {
 		String[] calls = { "set_crc_mode", "update_calibration_dump", "read_configuration_memory",
-				"write_configuration_memory", "read_expansion_board_memory", "write_expansion_board_memory" };
+				"write_configuration_memory", "read_expansion_board_memory", "write_expansion_board_memory",
+				"set_real_time_clock_at", "inquire", "read_calibration_dump" };
 		for (int i = 0; i < calls.length; i++) {
 			try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 				assertEquals(0, p.getCrcMode());
@@ -206,7 +207,10 @@ public class LogAndStreamProtocolTest {
 				case 2: out = p.readConfigurationMemory(0, 4, m, w); break;
 				case 3: out = p.writeConfigurationMemory(0, new byte[] { 1 }, m, w); break;
 				case 4: out = p.readExpansionBoardMemory(0, 4, m, w); break;
-				default: out = p.writeExpansionBoardMemory(0, new byte[] { 1 }, m, w); break;
+				case 5: out = p.writeExpansionBoardMemory(0, new byte[] { 1 }, m, w); break;
+				case 6: out = p.setRealTimeClockAt(1767225600000L, m, w); break;
+				case 7: out = p.inquire(m, w); break;
+				default: out = p.readCalibrationDump(m, w); break;
 				}
 				assertTrue(out.getWrites().isEmpty());
 				assertEquals(calls[i] + "() called in state Connecting", out.getEvents().get(0).message);
@@ -329,7 +333,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(26, NativeLibrary.ABI_VERSION);
+		assertEquals(27, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

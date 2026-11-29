@@ -140,6 +140,27 @@ jsi::Value setRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, s
   return number(shimmer_logandstream_set_real_time_clock(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protocol, uint64_t at_ms, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value setRealTimeClockAt(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setRealTimeClockAt", a, n, 4);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_real_time_clock_at(protocol_, args.u64(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on)
+jsi::Value setAutoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setAutoClock", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_auto_clock(protocol_, args.i32(1)));
+}
+
+// int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol)
+jsi::Value autoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "autoClock", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_auto_clock(protocol_));
+}
+
 // int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startLogging", a, n, 3);
@@ -208,6 +229,20 @@ jsi::Value updateCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value*
   Args args(rt, "updateCalibrationDump", a, n, 3);
   auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   return number(shimmer_logandstream_update_calibration_dump(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_inquire(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value inquire(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "inquire", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_inquire(protocol_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readCalibrationDump", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_calibration_dump(protocol_, args.u64(1), args.u64(2)));
 }
 
 // int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
@@ -3515,6 +3550,9 @@ const CoreFunction kCoreFunctions[] = {
     {"writeCalibration", 8, writeCalibration},
     {"readRealTimeClock", 3, readRealTimeClock},
     {"setRealTimeClock", 3, setRealTimeClock},
+    {"setRealTimeClockAt", 4, setRealTimeClockAt},
+    {"setAutoClock", 2, setAutoClock},
+    {"autoClock", 1, autoClock},
     {"startLogging", 3, startLogging},
     {"stopLogging", 3, stopLogging},
     {"startStreamingAndLogging", 3, startStreamingAndLogging},
@@ -3525,6 +3563,8 @@ const CoreFunction kCoreFunctions[] = {
     {"updateSdLogConfig", 3, updateSdLogConfig},
     {"setCrcMode", 4, setCrcMode},
     {"updateCalibrationDump", 3, updateCalibrationDump},
+    {"inquire", 3, inquire},
+    {"readCalibrationDump", 3, readCalibrationDump},
     {"writeCalibrationDump", 4, writeCalibrationDump},
     {"readConfigurationMemory", 5, readConfigurationMemory},
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
@@ -3966,7 +4006,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 467;
+const size_t kCoreFunctionCount = 472;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

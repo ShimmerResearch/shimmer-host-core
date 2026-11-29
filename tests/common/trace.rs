@@ -213,6 +213,10 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
                 bits(&r.values()),
                 hex(r.text.as_bytes())
             )),
+            Event::FactoryTestReportText(text) => lines.push(format!(
+                "event\tfactorytestreporttext\t{}",
+                hex(text.as_bytes())
+            )),
             Event::CommandResult {
                 command,
                 complete,
@@ -587,6 +591,33 @@ impl Traced {
     pub fn read_real_time_clock(&mut self, t: u64) -> Output {
         let out = self.p.read_real_time_clock(time(t));
         self.record(Self::call_line("readclock", time(t)), out)
+    }
+
+    pub fn set_real_time_clock_at(&mut self, at_ms: u64, t: u64) -> Output {
+        let out = self.p.set_real_time_clock_at(at_ms, time(t));
+        let call = format!("{}\t{}", Self::call_line("setclockat", time(t)), at_ms);
+        self.record(call, out)
+    }
+
+    /// `set_auto_clock`, a call that sends nothing: `autoclock  <1 or 0>`.
+    pub fn set_auto_clock(&mut self, on: bool, t: u64) -> Output {
+        self.p.set_auto_clock(on);
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("autoclock", time(t)),
+            u8::from(on)
+        );
+        self.record(call, Output::default())
+    }
+
+    pub fn inquire(&mut self, t: u64) -> Output {
+        let out = self.p.inquire(time(t));
+        self.record(Self::call_line("inquire", time(t)), out)
+    }
+
+    pub fn read_calibration_dump(&mut self, t: u64) -> Output {
+        let out = self.p.read_calibration_dump(time(t));
+        self.record(Self::call_line("readcalibdump", time(t)), out)
     }
 
     pub fn set_real_time_clock(&mut self, t: u64) -> Output {

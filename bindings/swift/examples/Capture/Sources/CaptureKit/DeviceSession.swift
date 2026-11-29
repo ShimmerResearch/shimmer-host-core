@@ -882,6 +882,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             if let offset = e.sdOffset, let bytes = e.packet { sdOnData?(offset, bytes) }
         case .namesResult:
             say(e.names?.complete == true ? .info : .warning, e.message ?? "names")
+        case .factoryTestReportText:
+            // The report as it comes (C ABI 27); the app shows it whole, from the result.
+            break
         case .expansionBoardMemory, .dockResult, .occupancy, .activeSlot, .baseRestarted, .baseResult:
             // A dock's own (DockSession's) and a base's; a Bluetooth protocol makes none of them.
             break
