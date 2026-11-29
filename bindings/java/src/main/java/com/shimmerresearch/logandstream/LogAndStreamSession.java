@@ -174,6 +174,15 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> mProtocol.setAutoClock(on));
 	}
 
+	/**
+	 * See {@link LogAndStreamProtocol#setHandshakeCrcMode} (C ABI 28): the checksum mode the handshake
+	 * turns on, 0, 1 (the default) or 2. Call it before {@link #connect}, in place of a
+	 * {@link LogAndStreamProtocol#setCrcMode} after it.
+	 */
+	public void setHandshakeCrcMode(int mode) {
+		post(() -> mProtocol.setHandshakeCrcMode(mode));
+	}
+
 	/** See {@link LogAndStreamProtocol#inquire} (C ABI 27). */
 	public void inquire() {
 		post(() -> apply(mProtocol.inquire(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

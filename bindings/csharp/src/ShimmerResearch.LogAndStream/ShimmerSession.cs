@@ -264,6 +264,17 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
+        /// The checksum mode the handshake turns on, 0, 1 (the default) or 2
+        /// (<see cref="LogAndStreamProtocol.HandshakeCrcMode"/>, C ABI 28). Set it before
+        /// <see cref="OpenAsync"/>, in place of a checksum mode set after it.
+        /// </summary>
+        public int HandshakeCrcMode
+        {
+            get { lock (_gate) return _protocol.HandshakeCrcMode; }
+            set { lock (_gate) _protocol.HandshakeCrcMode = value; }
+        }
+
+        /// <summary>
         /// Sets the device's clock to now, or to <paramref name="atMs"/>, milliseconds since the Unix
         /// epoch (<see cref="LogAndStreamProtocol.SetRealTimeClockAt"/>, C ABI 27); completes once the
         /// command is written. Its ACK is the protocol's: one that never comes fails it, and ends the

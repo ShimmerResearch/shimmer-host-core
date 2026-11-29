@@ -125,6 +125,7 @@ class Session:
         handshake_s: float = HANDSHAKE_S,
         open_s: float = OPEN_S,
         auto_clock: bool = True,
+        handshake_crc_mode: int = 1,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
@@ -132,7 +133,9 @@ class Session:
         thread, in order: keep them short. One that raises ends the session. ``auto_clock`` False
         keeps the library from setting the device's clock on its own, at the handshake and before a
         logging start (``LogAndStreamProtocol.set_auto_clock``, C ABI 27): it is then set only by
-        ``set_real_time_clock``."""
+        ``set_real_time_clock``. ``handshake_crc_mode`` is the checksum mode the handshake turns on,
+        0 none, 1 (the default) or 2 bytes (``LogAndStreamProtocol.set_handshake_crc_mode``, C ABI
+        28), for a host that wants its own mode without a second SET_CRC after the handshake."""
         self.link = link
         self.identity: Optional[str] = None
         """The handshake's summary: the device, its firmware, sampling rate and packet size."""
@@ -144,6 +147,7 @@ class Session:
         self._on_event = on_event
         self._p = LogAndStreamProtocol()
         self._p.set_auto_clock(auto_clock)
+        self._p.set_handshake_crc_mode(handshake_crc_mode)
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False

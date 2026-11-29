@@ -203,6 +203,10 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
       p.autoClock = arg == '1';
       return Output(const [], const []);
     }(),
+    'handshakecrc' => () {
+      p.handshakeCrcMode = int.parse(arg);
+      return Output(const [], const []);
+    }(),
     'inquire' => p.inquire(monotonicMs: m, wallMs: w),
     'readcalibdump' => p.readCalibrationDump(monotonicMs: m, wallMs: w),
     'startlogging' => p.startLogging(monotonicMs: m, wallMs: w),

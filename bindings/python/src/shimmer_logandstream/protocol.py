@@ -1198,6 +1198,25 @@ class LogAndStreamProtocol:
         return self._lib.shimmer_logandstream_crc_mode(self._protocol())
 
     @property
+    def handshake_crc_mode(self) -> int:
+        """The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise."""
+        return self._lib.shimmer_logandstream_handshake_crc_mode(self._protocol())
+
+    def set_handshake_crc_mode(self, mode: int) -> None:
+        """Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the
+        link in its own mode from the start, without a second SET_CRC (``set_crc_mode``) after the
+        handshake: 1 byte by default, as the Java driver; 2; or 0 for none, the link left without
+        checksums as the device starts each connection. The handshake sends none where the firmware
+        does not keep checksums, and 1 byte where it refuses 2; ``crc_mode`` gives the mode in force.
+        It sends nothing, can change at any time, and takes effect at the next handshake: before
+        ``connect``. Anything but 0, 1 or 2 raises ValueError, the setting left as it was."""
+        if mode not in (0, 1, 2):
+            raise ValueError(f"the handshake's checksum mode is 0, 1 or 2, not {mode!r}")
+        self._check(
+            self._lib.shimmer_logandstream_set_handshake_crc_mode(self._protocol(), mode)
+        )
+
+    @property
     def crc_failures(self) -> int:
         """How many frames from the device failed their checksum on this link: data packets and
         in-stream replies, each dropped, and replies to commands, reported but not enforced; a

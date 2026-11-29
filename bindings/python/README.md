@@ -223,6 +223,11 @@ in `message`. `Session` has them: `Session(link, auto_clock=False)`,
 bytes read, or raising `SessionError` with the result's message), and `factory_test(suite,
 on_text=None)`.
 
+**The handshake's checksum mode** (C ABI 28): `LogAndStreamProtocol.set_handshake_crc_mode(mode)`
+chooses the checksum mode the handshake turns on, 0 none, 1 (the default) or 2 bytes, for a host
+that wants its own mode without a second `set_crc_mode` once READY; anything else raises
+`ValueError`. `handshake_crc_mode` gives it, and `Session(link, handshake_crc_mode=2)` sets it.
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

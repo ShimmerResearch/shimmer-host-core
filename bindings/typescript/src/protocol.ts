@@ -281,6 +281,25 @@ export class LogAndStreamProtocol {
     return this.core.crcMode(this.handle());
   }
 
+  /** The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise. */
+  get handshakeCrcMode(): number {
+    return this.core.handshakeCrcMode(this.handle());
+  }
+
+  /** Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in
+   * its own mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1 byte
+   * by default, as the Java driver; 2; or 0 for none, the link left without checksums as the device
+   * starts each connection. The handshake sends none where the firmware does not keep checksums, and
+   * 1 byte where it refuses 2; `crcMode` gives the mode in force. It sends nothing, can change at any
+   * time, and takes effect at the next handshake: before `connect`. It throws a `RangeError` for
+   * anything but 0, 1 or 2. */
+  setHandshakeCrcMode(mode: number): void {
+    if (mode !== 0 && mode !== 1 && mode !== 2) {
+      throw new RangeError(`the handshake's checksum mode is 0, 1 or 2, not ${mode}`);
+    }
+    check(this.core.setHandshakeCrcMode(this.handle(), mode), "protocol");
+  }
+
   /** How many frames from the device failed their checksum on this link: data packets and
    * in-stream replies, each dropped, and replies to commands, reported but not enforced; a damaged
    * frame once. With checksums off nothing is checked, and it does not move. */

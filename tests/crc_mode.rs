@@ -1,4 +1,5 @@
-//! The link's checksum mode (SET_CRC) set by the host, and the count of frames that failed it.
+//! The link's checksum mode (SET_CRC) set by the host, the mode the handshake turns on, and the
+//! count of frames that failed it.
 //!
 //! The Java driver is the reference for what is sent and which firmware takes which mode
 //! (ShimmerBluetooth.writeBtCommsCrcMode, isBtCrcModeSupported, isTwoByteCrcOverrunningStatusPush);
@@ -16,7 +17,8 @@ use common::*;
 use shimmer_logandstream::crc::crc;
 use shimmer_logandstream::model::{DeviceModel, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::protocol::{
-    Event, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_CRC_COMMAND,
+    Event, LogAndStreamProtocol, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_CRC_COMMAND,
+    START_STREAMING_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -218,9 +220,154 @@ fn not_while_streaming() {
 
 /// A data packet of the recorded Shimmer3R's 23 bytes, with one checksum byte.
 fn packet(fill: u8) -> Vec<u8> {
+    packet_with(fill, 1)
+}
+
+/// A data packet of the recorded Shimmer3R's 23 bytes, with `crc_bytes` of checksum.
+fn packet_with(fill: u8, crc_bytes: usize) -> Vec<u8> {
     let mut p = vec![0x00];
     p.extend(std::iter::repeat_n(fill, 23));
-    framed(&p, 1)
+    framed(&p, crc_bytes)
+}
+
+/// A recorded Shimmer3R handshake as the device answers it when the handshake turns `mode` on: its
+/// SET_CRC sent with that mode, or not at all for 0, and each reply after it, up to
+/// START_STREAMING, framed with that many checksum bytes in place of the one recorded. Each
+/// command's reply there is one frame (its ACK and response together, one checksum after them), so
+/// its notifications are joined, the recorded byte checked and taken off, and the frame given again
+/// in the new mode.
+fn handshake_in_mode(entries: Vec<Entry>, mode: u8) -> Vec<Entry> {
+    let set_crc = entries
+        .iter()
+        .position(|e| e.tx && e.data == [SET_CRC_COMMAND, 1])
+        .expect("the recorded handshake's SET_CRC");
+    let stream = entries
+        .iter()
+        .position(|e| e.tx && e.data.first() == Some(&START_STREAMING_COMMAND))
+        .expect("START_STREAMING");
+    let mut out = entries[..set_crc].to_vec();
+    let mut i = set_crc;
+    while i < stream {
+        assert!(entries[i].tx);
+        let rx: Vec<&Entry> = entries[i + 1..].iter().take_while(|e| !e.tx).collect();
+        let next = i + 1 + rx.len();
+        if i == set_crc && mode == 0 {
+            i = next;
+            continue;
+        }
+        let mut tx = entries[i].clone();
+        if i == set_crc {
+            tx.data = vec![SET_CRC_COMMAND, mode];
+        }
+        out.push(tx);
+        if let Some(last) = rx.last() {
+            let mut frame: Vec<u8> = rx.iter().flat_map(|e| e.data.clone()).collect();
+            let recorded = frame.pop().unwrap();
+            assert_eq!(recorded, crc(&frame)[0], "one frame per reply");
+            out.push(Entry {
+                time_ms: last.time_ms,
+                tx: false,
+                data: framed(&frame, mode as usize),
+            });
+        }
+        i = next;
+    }
+    out.extend_from_slice(&entries[stream..]);
+    out
+}
+
+fn crc_writes(p: &Traced) -> Vec<Vec<u8>> {
+    p.writes()
+        .into_iter()
+        .filter(|w| w[0] == SET_CRC_COMMAND)
+        .collect()
+}
+
+/// The handshake turns on the mode the host chose before it (C ABI 28), so that a host wanting its
+/// own mode need not send SET_CRC a second time: two bytes, SET_CRC sent once with 2 and every
+/// reply after it read with two; or none, no SET_CRC at all, the link left without checksums as the
+/// device starts each connection. READY either way, nothing failing its checksum, and a status read
+/// and a stream after it framed in that mode. Traced.
+#[test]
+fn the_handshake_turns_on_the_mode_the_host_chose() {
+    for (mode, name) in [(2u8, "handshake_crc_two_bytes"), (0, "handshake_crc_off")] {
+        let mut p = Traced::new(name);
+        assert_eq!(p.handshake_crc_mode(), 1, "one byte unless a host chooses");
+        p.set_handshake_crc_mode(mode, START_MS - 100);
+        let entries = handshake_in_mode(load_session(SHIMMER3R_SESSION), mode);
+        let t = handshake_with(&mut p, entries, START_MS);
+        let expected: Vec<Vec<u8>> = match mode {
+            0 => vec![],
+            _ => vec![vec![SET_CRC_COMMAND, mode]],
+        };
+        assert_eq!(crc_writes(&p), expected, "mode {}", mode);
+        assert_eq!(p.crc(t), (mode, 0), "mode {}", mode);
+
+        let crc_bytes = mode as usize;
+        let out = p.read_status(t + 10);
+        assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]]);
+        let out = p.receive(&status(crc_bytes), t + 30);
+        assert!(
+            out.events.iter().any(|e| matches!(e, Event::Status(_))),
+            "{:?}",
+            out.events
+        );
+        assert!(discarded(&out.events).is_empty(), "{:?}", out.events);
+
+        p.start_streaming(t + 100);
+        p.receive(&framed(&[0xFF], crc_bytes), t + 120);
+        assert_eq!(p.state(), State::Streaming);
+        let mut stream: Vec<u8> = (1..=3).flat_map(|n| packet_with(n, crc_bytes)).collect();
+        if crc_bytes == 0 {
+            // Without checksums a packet is taken once the next one starts.
+            stream.push(0x00);
+        }
+        let out = p.receive(&stream, t + 130);
+        let samples = out
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::Sample(_)))
+            .count();
+        assert_eq!(samples, 3, "mode {}: {:?}", mode, out.events);
+        assert_eq!(p.crc(t + 140), (mode, 0), "mode {}", mode);
+    }
+}
+
+/// The firmware still decides: two bytes chosen, a Shimmer3R from v1.00.024 to v1.00.049 (which
+/// refuses them) is given one, as the handshake always has; and one before v1.00.011 (which drops
+/// checksums when sensing stops) is given none.
+#[test]
+fn the_handshake_turns_on_one_byte_where_two_are_refused_and_none_where_none_are_kept() {
+    for (version, framed_in) in [((1, 0, 30), 1u8), ((1, 0, 10), 0)] {
+        let mut p = Traced::untraced();
+        p.set_handshake_crc_mode(2, START_MS - 100);
+        let entries = handshake_in_mode(session_on(SHIMMER3R_SESSION, version), framed_in);
+        let t = handshake_with(&mut p, entries, START_MS);
+        let expected: Vec<Vec<u8>> = match framed_in {
+            0 => vec![],
+            _ => vec![vec![SET_CRC_COMMAND, framed_in]],
+        };
+        assert_eq!(crc_writes(&p), expected, "{:?}", version);
+        assert_eq!(p.crc(t), (framed_in, 0), "{:?}", version);
+        assert_eq!(p.handshake_crc_mode(), 2, "the setting is kept");
+    }
+}
+
+/// A mode above 2 is not one: refused, saying so, and the setting left as it was. Changing it
+/// sends nothing.
+#[test]
+fn a_handshake_mode_above_2_is_refused_and_the_setting_kept() {
+    let mut p = LogAndStreamProtocol::new();
+    assert_eq!(p.handshake_crc_mode(), 1);
+    p.set_handshake_crc_mode(2).unwrap();
+    for mode in [3u8, 255] {
+        let why = p.set_handshake_crc_mode(mode).unwrap_err();
+        assert!(why.contains("is not one"), "{}", why);
+        assert_eq!(p.handshake_crc_mode(), 2);
+    }
+    p.set_handshake_crc_mode(0).unwrap();
+    assert_eq!(p.handshake_crc_mode(), 0);
+    assert_eq!(p.next_deadline(), None, "nothing sent, nothing awaited");
 }
 
 /// A damaged packet counts once, however many bytes are passed over to find the next; a reply

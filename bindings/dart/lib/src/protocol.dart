@@ -255,6 +255,20 @@ final class LogAndStreamProtocol implements Finalizable {
   /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
   int get crcMode => shimmer_logandstream_crc_mode(_handle);
 
+  /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its own
+  /// mode from the start, without a second SET_CRC ([setCrcMode]) after the handshake: 1 byte by
+  /// default, as the Java driver; 2; or 0 for none, the link left without checksums as the device
+  /// starts each connection. The handshake sends none where the firmware does not keep checksums,
+  /// and 1 byte where it refuses 2; [crcMode] gives the mode in force. Setting it sends nothing, and
+  /// takes effect at the next handshake: before [connect]. Anything but 0, 1 or 2 throws a
+  /// [RangeError], the setting left as it was.
+  int get handshakeCrcMode => shimmer_logandstream_handshake_crc_mode(_handle);
+
+  set handshakeCrcMode(int mode) {
+    RangeError.checkValueInInterval(mode, 0, 2, 'mode');
+    check(shimmer_logandstream_set_handshake_crc_mode(_handle, mode));
+  }
+
   /// How many frames from the device failed their checksum on this link: data packets and
   /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
   /// damaged frame once. With checksums off nothing is checked, and it does not move.

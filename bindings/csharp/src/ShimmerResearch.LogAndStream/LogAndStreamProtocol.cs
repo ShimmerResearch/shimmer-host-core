@@ -215,6 +215,26 @@ namespace ShimmerResearch.LogAndStream
         public int CrcMode => Native.shimmer_logandstream_crc_mode(Handle);
 
         /// <summary>
+        /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its
+        /// own mode from the start, without a second SET_CRC (<see cref="SetCrcMode"/>) after the
+        /// handshake: 1 byte by default, as the Java driver; 2; or 0 for none, the link left without
+        /// checksums as the device starts each connection. The handshake sends none where the
+        /// firmware does not keep checksums, and 1 byte where it refuses 2; <see cref="CrcMode"/>
+        /// gives the mode in force. Setting it sends nothing, and takes effect at the next handshake:
+        /// before <see cref="Connect"/>. Anything but 0, 1 or 2 throws, the setting left as it was.
+        /// </summary>
+        public int HandshakeCrcMode
+        {
+            get => Native.shimmer_logandstream_handshake_crc_mode(Handle);
+            set
+            {
+                if (value < 0 || value > 2)
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "the handshake's checksum mode is 0, 1 or 2");
+                Library.Check(Native.shimmer_logandstream_set_handshake_crc_mode(Handle, (uint)value), "protocol");
+            }
+        }
+
+        /// <summary>
         /// How many frames from the device failed their checksum on this link: data packets and
         /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
         /// damaged frame once. With checksums off nothing is checked, and it does not move.

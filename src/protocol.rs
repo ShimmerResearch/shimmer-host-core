@@ -36,7 +36,8 @@
 //! The host can read the Bluetooth module's version, flip the red LED, have the device rewrite
 //! its SD configuration file and set the link's checksum mode (`read_bluetooth_module_version`,
 //! `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with one
-//! `Event::CommandResult`.
+//! `Event::CommandResult`. The mode the handshake turns on can be chosen before it
+//! (`set_handshake_crc_mode`).
 //!
 //! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
 //! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`),
@@ -826,6 +827,8 @@ pub struct LogAndStreamProtocol {
     /// Whether the core sets the device's clock on its own (`set_auto_clock`): at the handshake,
     /// and before a logging start from READY.
     auto_clock: bool,
+    /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
+    handshake_crc: u8,
 }
 
 /// A command sent while streaming, at once, whose answer is a bare ACK between two packets (or a
@@ -1019,6 +1022,7 @@ impl LogAndStreamProtocol {
             memory_read: None,
             host_read: None,
             auto_clock: true,
+            handshake_crc: CRC_ONE_BYTE,
         }
     }
 
@@ -1046,8 +1050,9 @@ impl LogAndStreamProtocol {
     }
 
     /// The checksum mode the link is in, as the core last set it (SET_CRC): 0 off, or the bytes
-    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte,
-    /// where `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
+    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte
+    /// unless the host chose otherwise, `set_handshake_crc_mode`, and only where
+    /// `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
     /// firmware has no command to read it back, so this is the host's side, as the Java driver's
     /// getCurrentBtCommsCrcMode is.
     pub fn crc_mode(&self) -> u8 {
@@ -1141,6 +1146,34 @@ impl LogAndStreamProtocol {
     /// handshake to leave the clock alone. It can be changed at any time, and sends nothing.
     pub fn set_auto_clock(&mut self, on: bool) {
         self.auto_clock = on;
+    }
+
+    /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 1 unless a host chose
+    /// another.
+    pub fn handshake_crc_mode(&self) -> u8 {
+        self.handshake_crc
+    }
+
+    /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in a
+    /// mode of its own from the start rather than switching it after (`set_crc_mode`), which sends
+    /// SET_CRC a second time. 1 byte by default, as the Java driver's initializeShimmer3or3R
+    /// (enableBtCommsOneByteCrc); 2 bytes; or 0, for no SET_CRC at all, which leaves the link
+    /// without checksums, as a device starts each connection. Only where the firmware keeps them
+    /// (`DeviceModel::is_bt_crc_mode_supported`), as now: elsewhere the handshake sends none
+    /// whatever the mode. On firmware that refuses 2 bytes (`DeviceModel::crc_mode_refusal`: a
+    /// Shimmer3R from v1.00.024 to v1.00.049) it turns on 1, as it always has; `crc_mode` gives the
+    /// mode the link is in. It can be changed at any time, sends nothing, and takes effect at the
+    /// next handshake. A mode above 2 is not one (the firmware would take it as off) and is
+    /// refused, the setting left as it was.
+    pub fn set_handshake_crc_mode(&mut self, mode: u8) -> Result<(), String> {
+        if mode > 2 {
+            return Err(format!(
+                "checksum mode {} is not one (0 off, 1 or 2 bytes)",
+                mode
+            ));
+        }
+        self.handshake_crc = mode;
+        Ok(())
     }
 
     /// The device as configured by the handshake; complete once the state is READY.
@@ -5211,14 +5244,21 @@ impl LogAndStreamProtocol {
 
     /// The rest of the handshake depends on the firmware and, for the pressure sensor, on the
     /// expansion board, so it is queued only once both are known. As the Java driver's
-    /// initializeShimmer3or3R reads them: checksums on; the configuration (GET_INFOMEM), or, on
+    /// initializeShimmer3or3R reads them: checksums on (1 byte, or as `set_handshake_crc_mode` set
+    /// them); the configuration (GET_INFOMEM), or, on
     /// firmware without it, the calibration and both ExG chips' registers by their own commands;
     /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
     /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`).
     fn queue_rest_of_handshake(&mut self) {
-        if self.model.is_bt_crc_mode_supported() {
+        let crc_mode = match self.handshake_crc {
+            CRC_OFF => None,
+            _ if !self.model.is_bt_crc_mode_supported() => None,
+            mode if self.model.crc_mode_refusal(mode).is_some() => Some(CRC_ONE_BYTE),
+            mode => Some(mode),
+        };
+        if let Some(mode) = crc_mode {
             self.queue
-                .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, CRC_ONE_BYTE]));
+                .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
         }
         self.config_length = self.model.config_byte_length();
         self.config.clear();

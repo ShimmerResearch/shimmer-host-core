@@ -142,6 +142,8 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(arg), mono, wall);
     case "autoclock":
       return x.shimmer_logandstream_set_auto_clock(p, Number(arg));
+    case "handshakecrc":
+      return x.shimmer_logandstream_set_handshake_crc_mode(p, Number(arg));
     case "inquire":
       return x.shimmer_logandstream_inquire(p, mono, wall);
     case "readcalibdump":

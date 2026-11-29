@@ -167,8 +167,9 @@ pub use recorded::*;
 /// (status_bytes, status_pushed). 27: the factory test's report as it comes
 /// (FACTORY_TEST_REPORT_TEXT), the device's clock set to a given time (set_real_time_clock_at), the
 /// inquiry and the calibration dump read again on their own (inquire, read_calibration_dump), and
-/// the clock the core sets on its own made optional (set_auto_clock, auto_clock).
-pub const ABI_VERSION: u32 = 27;
+/// the clock the core sets on its own made optional (set_auto_clock, auto_clock). 28: the checksum
+/// mode the handshake turns on, chosen by the host (set_handshake_crc_mode, handshake_crc_mode).
+pub const ABI_VERSION: u32 = 28;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1232,10 +1233,42 @@ pub extern "C" fn shimmer_logandstream_set_crc_mode(
 }
 
 /// The link's checksum mode as the core last set it: 0 off, or the bytes each frame carries, 1 or
-/// 2 (the handshake turns 1 on where the firmware keeps it). -1 for a null handle.
+/// 2 (the handshake turns 1 on where the firmware keeps it, or the mode set_handshake_crc_mode
+/// chose). -1 for a null handle.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.crc_mode()))
+}
+
+/// ABI 28: the checksum mode the handshake turns on: 1 byte (the default, as the Java driver), 2,
+/// or 0 for no SET_CRC at all. Sends nothing, and takes effect at the next handshake
+/// (`LogAndStreamProtocol::set_handshake_crc_mode`). A mode above 2 is SHIMMER_ERROR_REFUSED, the
+/// setting left as it was.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_handshake_crc_mode(
+    p: *mut ShimmerLogAndStream,
+    mode: u32,
+) -> i32 {
+    if p.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(p, SHIMMER_ERROR_INTERNAL, |p| {
+        let refused = u8::try_from(mode)
+            .map_err(|_| String::new())
+            .and_then(|mode| p.protocol.set_handshake_crc_mode(mode));
+        if refused.is_ok() {
+            SHIMMER_OK
+        } else {
+            SHIMMER_ERROR_REFUSED
+        }
+    })
+}
+
+/// ABI 28: the checksum mode the handshake turns on, as set_handshake_crc_mode left it: 0, 1 or 2;
+/// -1 for a null handle (`LogAndStreamProtocol::handshake_crc_mode`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_handshake_crc_mode(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.handshake_crc_mode()))
 }
 
 /// How many frames from the device failed their checksum on this link since `connect`: data

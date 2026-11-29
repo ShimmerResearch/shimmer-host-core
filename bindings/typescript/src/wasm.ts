@@ -91,6 +91,8 @@ export interface Exports {
   shimmer_logandstream_set_crc_mode(p: Handle, mode: number, mono: Time, wall: Time): number;
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
+  shimmer_logandstream_set_handshake_crc_mode(p: Handle, mode: number): number;
+  shimmer_logandstream_handshake_crc_mode(p: Handle): number;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_inquire(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
@@ -834,6 +836,14 @@ export class WasmCore implements Core {
 
   crcMode(p: Handle): number {
     return this.x.shimmer_logandstream_crc_mode(p);
+  }
+
+  setHandshakeCrcMode(p: Handle, mode: number): number {
+    return this.x.shimmer_logandstream_set_handshake_crc_mode(p, mode);
+  }
+
+  handshakeCrcMode(p: Handle): number {
+    return this.x.shimmer_logandstream_handshake_crc_mode(p);
   }
 
   writeExpansionBoard(

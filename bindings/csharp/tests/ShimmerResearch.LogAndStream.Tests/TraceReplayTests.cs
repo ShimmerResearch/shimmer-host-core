@@ -266,6 +266,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "setclock": return p.SetRealTimeClock(m, w);
                 case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
                 case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "handshakecrc": p.HandshakeCrcMode = int.Parse(Arg(0)); return null!;
                 case "inquire": return p.Inquire(m, w);
                 case "readcalibdump": return p.ReadCalibrationDump(m, w);
                 case "readbattery": return p.ReadBattery(m, w);

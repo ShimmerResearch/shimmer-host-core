@@ -139,6 +139,12 @@ interface NativeLibrary extends Library {
 
 	long shimmer_logandstream_crc_failures(Pointer protocol);
 
+	// The checksum mode the handshake turns on (ABI 28)
+
+	int shimmer_logandstream_set_handshake_crc_mode(Pointer protocol, int mode);
+
+	int shimmer_logandstream_handshake_crc_mode(Pointer protocol);
+
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The inquiry and the calibration dump read again (ABI 27)
@@ -1077,7 +1083,8 @@ interface NativeLibrary extends Library {
 
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
-	int ABI_VERSION = 27;
+	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
+	int ABI_VERSION = 28;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

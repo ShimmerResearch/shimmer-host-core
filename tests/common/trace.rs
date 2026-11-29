@@ -610,6 +610,15 @@ impl Traced {
         self.record(call, Output::default())
     }
 
+    /// `set_handshake_crc_mode`, a call that sends nothing: `handshakecrc  <0, 1 or 2>`.
+    pub fn set_handshake_crc_mode(&mut self, mode: u8, t: u64) -> Output {
+        self.p
+            .set_handshake_crc_mode(mode)
+            .expect("a checksum mode");
+        let call = format!("{}	{}", Self::call_line("handshakecrc", time(t)), mode);
+        self.record(call, Output::default())
+    }
+
     pub fn inquire(&mut self, t: u64) -> Output {
         let out = self.p.inquire(time(t));
         self.record(Self::call_line("inquire", time(t)), out)

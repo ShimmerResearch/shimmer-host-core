@@ -339,6 +339,19 @@ def test_with_auto_clock_off_the_handshake_and_a_log_start_send_no_clock() -> No
         assert all(w[0] != 0x8F for w in link.writes)
 
 
+def test_the_handshake_turns_on_the_checksum_mode_chosen() -> None:
+    for mode, name in ((2, "handshake_crc_two_bytes"), (0, "handshake_crc_off")):
+        link = TraceLink(name, pace=FAST)
+        with Session(link, handshake_crc_mode=mode):
+            sent = [bytes(w) for w in link.writes if w[0] == 0x8B]
+            assert sent == ([bytes([0x8B, mode])] if mode else []), mode
+
+
+def test_a_handshake_checksum_mode_above_2_is_refused() -> None:
+    with pytest.raises(ValueError):
+        Session(TraceLink("handshake_crc_off", pace=FAST), handshake_crc_mode=3)
+
+
 def test_the_inquiry_and_the_calibration_dump_are_read_again() -> None:
     link = TraceLink("inquiry_asked_again", "calibration_dump_read_again", pace=FAST)
     with Session(link) as s:

@@ -256,6 +256,21 @@ public final class LogAndStreamProtocol {
     /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
     public var crcMode: Int { Int(shimmer_logandstream_crc_mode(p)) }
 
+    /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its own
+    /// mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1 byte by
+    /// default, as the Java driver; 2; or 0 for none, the link left without checksums as the device
+    /// starts each connection. The handshake sends none where the firmware does not keep checksums,
+    /// and 1 byte where it refuses 2; `crcMode` gives the mode in force. Setting it sends nothing, and
+    /// takes effect at the next handshake: before `connect`. A mode other than 0, 1 or 2 is refused,
+    /// the setting left as it was.
+    public var handshakeCrcMode: Int {
+        get { Int(shimmer_logandstream_handshake_crc_mode(p)) }
+        set {
+            guard (0...2).contains(newValue) else { return }
+            _ = shimmer_logandstream_set_handshake_crc_mode(p, UInt32(newValue))
+        }
+    }
+
     /// How many frames from the device failed their checksum on this link: data packets and
     /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
     /// damaged frame once. With checksums off nothing is checked, and it does not move.

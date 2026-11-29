@@ -330,6 +330,24 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return mLib.shimmer_logandstream_crc_mode(protocol());
 	}
 
+	/** The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise. */
+	public int getHandshakeCrcMode() {
+		return mLib.shimmer_logandstream_handshake_crc_mode(protocol());
+	}
+
+	/**
+	 * Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its
+	 * own mode from the start, without a second SET_CRC ({@link #setCrcMode}) after the handshake: 1 byte
+	 * by default, as initializeShimmer3or3R; 2; or 0 for none, the link left without checksums as the
+	 * device starts each connection. The handshake sends none where the firmware does not keep
+	 * checksums, and 1 byte where it refuses 2; {@link #getCrcMode} gives the mode in force. It sends
+	 * nothing, can change at any time, and takes effect at the next handshake: before {@link #connect}.
+	 * A mode other than 0, 1 or 2 throws IllegalArgumentException, the setting left as it was.
+	 */
+	public void setHandshakeCrcMode(int mode) {
+		check(mLib.shimmer_logandstream_set_handshake_crc_mode(protocol(), mode));
+	}
+
 	/**
 	 * How many frames from the device failed their checksum on this link: data packets and in-stream
 	 * replies, each dropped, and replies to commands, reported but not enforced; a damaged frame

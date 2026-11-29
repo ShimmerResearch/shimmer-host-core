@@ -62,6 +62,10 @@ export interface SessionOptions extends SessionHandlers {
    * (`LogAndStreamProtocol.setAutoClock`). True if not given; false leaves the device's clock alone
    * unless `setRealTimeClock` is called. */
   autoClock?: boolean;
+  /** The checksum mode the handshake turns on (`LogAndStreamProtocol.setHandshakeCrcMode`): 0 none,
+   * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
+   * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
+  handshakeCrcMode?: number;
 }
 
 /** How `factoryTest` reports as it goes, and how it is stopped. */
@@ -171,6 +175,7 @@ export class ShimmerSession {
     this.handlers = handlers;
     this.protocol = lib.protocol();
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
+    if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
   }
 
   get state(): State {
