@@ -89,8 +89,9 @@ pub struct Lsm6dsv {
 /// The PPG: the channels on, in the order a first-generation block holds them (red, IR, green,
 /// blue: setupEnabledLedChannels, hal_max86xxx.c), its ADC range code (0-3) and its rate. On a
 /// second-generation board (`hub`) the block is the MAX86176's, through the algorithm hub: from
-/// firmware v2.02.000 a count and the green, IR and red channels on, before it all three whichever
-/// are on (`hub_ppg_counted`); blue is never among them, as the board has no blue LED.
+/// firmware v2.02.000 a count and the green, IR and red channels on, signed, before it three
+/// channels whichever are on, of which only green is what it is named (`hub_ppg_counted`,
+/// `HUB_PPG_COLUMNS_WARNING`); blue is never among them, as the board has no blue LED.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ppg {
     pub red: bool,
@@ -179,8 +180,10 @@ pub(super) const PPG_RATES: [f64; 8] = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0
 pub(super) const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
 
 /// The firmware from which a second-generation PPG block (the MAX86176's, through the algorithm
-/// hub) starts with its sample count and holds only the green, IR and red channels on, and from
-/// which PPG_SR can run it at 200 Hz: v2.02.000 (verisense-firmware:
+/// hub) starts with its sample count and holds only the green, IR and red channels on, from which
+/// those are green, IR and red each on photodiode 1 as signed values (DEV-1619;
+/// `HUB_PPG_COLUMNS_WARNING` says what they were before), and from which PPG_SR can run it at 200
+/// Hz: v2.02.000 (verisense-firmware:
 /// docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4; hal_algoHubStream.c,
 /// copyAlgoPpgSampleBufferAndReset).
 pub const HUB_PPG_COUNTED: FirmwareVersion = FirmwareVersion {
@@ -1126,10 +1129,44 @@ fn ppg(p: &Ppg, bytes: &[u8]) -> Vec<Value> {
     .collect()
 }
 
-/// The channels a second-generation PPG block holds, in its order: green, IR and red (the hub's
-/// LED1, LED2 and LED3). From v2.02.000 those of the three that are on, blue ignored; before it,
-/// all three whichever are on (the doc, §4.4; hal_algoHubStream.c,
-/// algoHubStream_ppgChannelsForConfig).
+/// What a Pulse+'s hub PPG before firmware v2.02.000 holds under its channels' names (DEV-1619): the
+/// hub's first three FIFO words of each frame, of the six it gives (green, IR and red each on two
+/// photodiodes), not green, IR and red. A host shows this with the samples, whose values are as
+/// the firmware wrote them (`hub_ppg_columns_warning`).
+pub const HUB_PPG_COLUMNS_WARNING: &str =
+    "Firmware before v2.02.000 on a Pulse+ recorded the wrong \
+     hub PPG measurements under two of the three names: PPG_Green is green on photodiode 1, but \
+     PPG_IR is green on photodiode 3, and PPG_Red is IR on photodiode 2 with the MAX86176's FIFO \
+     tag in its top four bits (bits 23-20). Red was not recorded.";
+
+/// `HUB_PPG_COLUMNS_WARNING` where the configuration's PPG is a Pulse+'s through the hub on
+/// firmware before v2.02.000, whose blocks hold those measurements; None otherwise. A file's reader
+/// gives it as a problem (`data_file::Problem::HubPpgColumns`); a stream's host asks it here.
+pub fn hub_ppg_columns_warning(config: &DataConfig) -> Option<&'static str> {
+    config
+        .ppg
+        .as_ref()
+        .filter(|p| p.hub && !hub_ppg_counted(config.firmware))
+        .map(|_| HUB_PPG_COLUMNS_WARNING)
+}
+
+/// A 24-bit value least significant first, as the hub gives it: from v2.02.000 signed, the
+/// MAX86176's 20-bit two's-complement reading with its FIFO tag stripped and its sign extended
+/// (-524288 to 524287, an exposure overflow reading 524287, 0x07FFFF); before it, the FIFO word as
+/// it is, unsigned and unmasked (DEV-1619).
+fn hub_ppg_value(b: &[u8], signed: bool) -> f64 {
+    let word = u32::from_le_bytes([b[0], b[1], b[2], 0]);
+    if signed {
+        (((word << 8) as i32) >> 8) as f64
+    } else {
+        word as f64
+    }
+}
+
+/// The channels a second-generation PPG block holds, in its order. From v2.02.000, those of
+/// green, IR and red that are on, each on photodiode 1, blue ignored; before it, the three named
+/// green, IR and red whichever are on, which hold other measurements (`HUB_PPG_COLUMNS_WARNING`)
+/// (the doc, §4.4; hal_algoHubStream.c, algoHubStream_ppgChannelsForConfig).
 fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
     let counted = hub_ppg_counted(firmware);
     [(p.green, "PPG_Green"), (p.ir, "PPG_IR"), (p.red, "PPG_Red")]
@@ -1143,9 +1180,10 @@ fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
 /// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset). From v2.02.000 it is its sample count,
 /// one byte, then that many samples of the channels on (`hub_ppg_channels`), 3, 6 or 9 bytes each,
 /// and is refused where its bytes are not its count's, or where none of green, IR and red is on, as
-/// the firmware records no such block. Before it, it is samples of green, IR and red, 9 bytes each,
-/// with no count. Each channel is 24 bits least significant first, its count as it is, unmasked.
-/// The driver reads the block as a first-generation one.
+/// the firmware records no such block. Before it, it is samples of three channels named green, IR
+/// and red, 9 bytes each, with no count. Each value is 24 bits least significant first
+/// (`hub_ppg_value`): signed from v2.02.000, unsigned before it. The driver reads the block as a
+/// first-generation one.
 fn hub_ppg(
     p: &Ppg,
     firmware: FirmwareVersion,
@@ -1154,13 +1192,13 @@ fn hub_ppg(
     at: BlockTime,
 ) -> Result<Vec<Sample>, String> {
     let channels = hub_ppg_channels(p, firmware);
+    let signed = hub_ppg_counted(firmware);
     let values = |s: &[u8]| -> Vec<Value> {
         channels
             .iter()
             .enumerate()
             .map(|(i, &channel)| {
-                let b = &s[3 * i..3 * i + 3];
-                let count = u32::from_le_bytes([b[0], b[1], b[2], 0]) as f64;
+                let count = hub_ppg_value(&s[3 * i..3 * i + 3], signed);
                 Value {
                     channel,
                     units: NO_UNITS,

@@ -15,8 +15,8 @@ import com.sun.jna.Pointer;
  * <p>
  * {@link #payloads} are those read, in order, each with its fields and its blocks; {@link #problems}
  * what could not be read, or is warned of, each a record of fields whose "kind" is CUT_SHORT, ERASED,
- * CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is
- * always read: what cannot be is a problem.
+ * CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or
+ * HUB_PPG_COLUMNS (a warning, with its text). A file is always read: what cannot be is a problem.
  */
 public final class VerisenseDataFile {
 

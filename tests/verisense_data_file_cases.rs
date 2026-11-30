@@ -529,6 +529,53 @@ fn the_payloads_before_a_malformed_one_are_kept() {
     ));
 }
 
+/// On a Pulse+ before firmware v2.02.000 the reader warns that the hub PPG's "IR" and "red" hold
+/// other measurements (DEV-1619): once a run, at the first payload with a PPG block, and again after
+/// a configuration change starts a new run; its values are as the firmware wrote them, unsigned. Not
+/// from v2.02.000.
+#[test]
+fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of_once_a_run() {
+    let firmware = FirmwareVersion {
+        major: 2,
+        minor: 1,
+        internal: 3,
+    };
+    let mut device = Device::new((2, 1, 3), (68, 9));
+    device.config[13] = 0x70;
+    let block = |end: u64| {
+        let mut data = vec![0u8; 32 * 9];
+        data[..3].copy_from_slice(&[0xFF, 0xFF, 0xB7]);
+        (PPG, end, data)
+    };
+    let mut bytes = device.payload(&[], 99_000);
+    bytes.extend(device.payload(&[block(100_000)], 100_200));
+    bytes.extend(device.payload(&[block(140_000)], 140_200));
+    device.config[17] = 1 << 2;
+    bytes.extend(device.payload(&[block(180_000)], 180_200));
+    let file = read_data_file(&bytes);
+    assert_eq!(
+        file.problems,
+        [
+            Problem::HubPpgColumns {
+                payload: 1,
+                firmware
+            },
+            Problem::HubPpgColumns {
+                payload: 3,
+                firmware
+            },
+        ]
+    );
+    let first = &file.payloads[1].blocks[0].block.samples[0];
+    assert_eq!(first.value("PPG_Green").unwrap().raw, Some(0xB7FFFF as f64));
+    let mut device = Device::new((2, 2, 0), (68, 9));
+    device.config[13] = 0x70;
+    let mut counted = vec![0u8; 10];
+    counted[0] = 1;
+    let file = read_data_file(&device.payload(&[(PPG, 100_000, counted)], 100_200));
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+}
+
 /// From firmware v2.02.000 a second-generation PPG block is counted (the doc, §4.4): one whose
 /// count runs past the footer cannot be walked, and nor can one under a header with none of green,
 /// IR and red on (blue alone, which the hub ignores), as the firmware writes no such block; each

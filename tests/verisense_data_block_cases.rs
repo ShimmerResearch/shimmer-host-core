@@ -9,9 +9,10 @@ mod common;
 
 use common::same;
 use shimmer_logandstream::verisense::data_block::{
-    decode_data_block, decode_stream_payload, is_continuous, light_rate_hz, Adc, DataBlock,
-    DataConfig, DataState, Light, Lis2dw12, Lsm6ds3, Lsm6dsv, Ppg, SkinTemperature, ACCEL_1, ADC,
-    ALGO_HUB, BIOZ, FLICKER, GYRO_ACCEL2, LIGHT, LSM6DSV, PPG, SKIN_TEMP,
+    decode_data_block, decode_stream_payload, hub_ppg_columns_warning, is_continuous,
+    light_rate_hz, Adc, DataBlock, DataConfig, DataState, Light, Lis2dw12, Lsm6ds3, Lsm6dsv, Ppg,
+    SkinTemperature, ACCEL_1, ADC, ALGO_HUB, BIOZ, FLICKER, GYRO_ACCEL2, HUB_PPG_COLUMNS_WARNING,
+    LIGHT, LSM6DSV, PPG, SKIN_TEMP,
 };
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
@@ -930,23 +931,23 @@ fn raw(b: &DataBlock, sample: usize, channel: &str) -> f64 {
 
 /// From firmware v2.02.000 the hub's PPG block is its sample count, then that many samples of the
 /// green, IR and red channels that are on, in that order, 24 bits each least significant first,
-/// unmasked (verisense-firmware: docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4;
-/// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset). Before it, samples of all three with no
-/// count, whichever are on: the same bytes read by the firmware that wrote them.
+/// signed (verisense-firmware: docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4;
+/// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset; DEV-1619). Before it, samples of three
+/// channels with no count, whichever are on: the same bytes read by the firmware that wrote them.
 #[test]
 fn the_hub_ppg_block_from_v2_02_000_counts_its_samples_of_the_channels_on() {
     let v2_2 = firmware(2, 2, 0);
     // Green and red, two samples: 13 bytes.
     let data = [
-        2, 0x01, 0x02, 0x03, 0x04, 0x05, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+        2, 0x01, 0x02, 0x03, 0xFF, 0xFF, 0x07, 0x00, 0x00, 0xF8, 0x14, 0x15, 0x06,
     ];
     let b = decode(&hub_config(v2_2, 0x40 | 0x20, 0, 0), PPG, &data).unwrap();
     assert_eq!(b.samples.len(), 2);
     assert_eq!(channels(&b), ["PPG_Green", "PPG_Red"]);
     assert_eq!(raw(&b, 0, "PPG_Green"), 0x030201 as f64);
-    // Red's top nibble is the MAX86176's own: the count is not masked.
-    assert_eq!(raw(&b, 0, "PPG_Red"), 0x1F0504 as f64);
-    assert_eq!(calibrated(&b, 1, "PPG_Red"), 0x161514 as f64);
+    assert_eq!(raw(&b, 0, "PPG_Red"), 524287.0);
+    assert_eq!(raw(&b, 1, "PPG_Green"), -524288.0);
+    assert_eq!(calibrated(&b, 1, "PPG_Red"), 0x061514 as f64);
     assert_eq!(b.samples[1].value("PPG_Red").unwrap().units, "no_units");
     // IR alone, three samples: 10 bytes.
     let data = [3, 1, 0, 0, 2, 0, 0, 3, 0, 0];
@@ -980,6 +981,79 @@ fn the_hub_ppg_block_from_v2_02_000_counts_its_samples_of_the_channels_on() {
         assert_eq!(b.samples.len(), 2);
         assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
         assert_eq!(raw(&b, 1, "PPG_Red"), 6.0);
+    }
+}
+
+/// From firmware v2.02.000 each hub PPG value is a signed 24-bit integer, least significant first:
+/// the MAX86176's 20-bit two's-complement reading, its FIFO tag stripped and its sign extended from
+/// bit 23, -524288 to 524287, an exposure overflow reading full scale, 0x07FFFF (DEV-1619). Before
+/// it, the FIFO word as it is, unsigned and unmasked, its overflow 0xB7FFFF, and the values as the
+/// firmware wrote them.
+#[test]
+fn hub_ppg_values_from_v2_02_000_are_signed() {
+    let values = [
+        ([0xFF, 0xFF, 0xFF], -1.0, 0xFFFFFF),
+        ([0xFF, 0xFF, 0x07], 524287.0, 0x07FFFF),
+        ([0x00, 0x00, 0xF8], -524288.0, 0xF80000),
+        // Bit 23 is the sign: a word the firmware never writes, bit 19 alone, is positive.
+        ([0x00, 0x00, 0x08], 524288.0, 0x080000),
+        ([0xFF, 0xFF, 0xB7], -4718593.0, 0xB7FFFF),
+        ([0x34, 0x12, 0x00], 4660.0, 0x001234),
+    ];
+    for (bytes, signed, unsigned) in values {
+        let mut data = vec![1u8];
+        data.extend(bytes);
+        let b = decode(&hub_config(firmware(2, 2, 0), 0x10, 0, 0), PPG, &data).unwrap();
+        let v = b.samples[0].value("PPG_IR").unwrap();
+        assert_eq!(
+            (v.raw, v.calibrated),
+            (Some(signed), signed),
+            "{:02x?}",
+            bytes
+        );
+        let mut data = bytes.to_vec();
+        data.extend([0u8; 6]);
+        let b = decode(&hub_config(firmware(2, 1, 5), 0x70, 0, 0), PPG, &data).unwrap();
+        let v = b.samples[0].value("PPG_Green").unwrap();
+        let unsigned = unsigned as f64;
+        assert_eq!(
+            (v.raw, v.calibrated),
+            (Some(unsigned), unsigned),
+            "{:02x?}",
+            bytes
+        );
+    }
+}
+
+/// On a Pulse+ before firmware v2.02.000 the hub PPG's "IR" is green on photodiode 3 and its "red"
+/// IR on photodiode 2, its FIFO tag in bits 23-20, and red was not recorded: a host warns of it
+/// (`hub_ppg_columns_warning`, DEV-1619). Not from v2.02.000, nor for a first-generation PPG, nor
+/// with the PPG off.
+#[test]
+fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of() {
+    for version in [firmware(2, 0, 4), firmware(2, 1, 3), firmware(2, 1, 99)] {
+        for board in [board(68, 9), board(68, 10)] {
+            let config = op_config(board, version, &[(2, 0x70)]);
+            assert_eq!(
+                hub_ppg_columns_warning(&config),
+                Some(HUB_PPG_COLUMNS_WARNING)
+            );
+        }
+    }
+    assert_eq!(
+        hub_ppg_columns_warning(&hub_config(firmware(2, 2, 0), 0x70, 0, 0)),
+        None
+    );
+    assert_eq!(
+        hub_ppg_columns_warning(&op_config(board(68, 9), firmware(2, 1, 3), &[])),
+        None
+    );
+    assert_eq!(
+        hub_ppg_columns_warning(&ppg_config(true, true, true, true, 100.0)),
+        None
+    );
+    for words in ["photodiode 3", "photodiode 2", "Red was not recorded"] {
+        assert!(HUB_PPG_COLUMNS_WARNING.contains(words));
     }
 }
 

@@ -1138,11 +1138,12 @@ fn streamed_data_payloads_are_written_as_vectors() {
 
     // The second generation's PPG through the hub from firmware v2.02.000
     // (tests/verisense_data_block_cases.rs, the_hub_ppg_block_from_v2_02_000_*): its count, then
-    // the green, IR and red channels GEN_CFG_1 has on, at 25 Hz, or 200 Hz from PPG_SR's code 2.
-    // Green and red, two samples, red's top nibble set; refused, a count its bytes are not and a
-    // block with no count. IR alone at 200 Hz, three samples. All three on an SR68-10 with PPG_SR at
-    // 100 Hz, which is 25 Hz here, one sample. Then firmware v2.01.005, which ignores PPG_SR: the
-    // same one-sample block refused, and two samples of all three with no count.
+    // the green, IR and red channels GEN_CFG_1 has on, at 25 Hz, or 200 Hz from PPG_SR's code 2,
+    // each value signed (DEV-1619). Green and red, two samples: full scale, the least and -1;
+    // refused, a count its bytes are not and a block with no count. IR alone at 200 Hz, three
+    // samples. All three on an SR68-10 with PPG_SR at 100 Hz, which is 25 Hz here, one sample. Then
+    // firmware v2.01.005, which ignores PPG_SR: the same one-sample block refused, and two samples
+    // of all three with no count, unsigned, the last the overflow code 0xB7FFFF.
     let hub_op = |enables: u8, sample_rate: u8| {
         let mut op = vec![0u8; 92];
         op[0] = 0x5A;
@@ -1165,7 +1166,7 @@ fn streamed_data_payloads_are_written_as_vectors() {
         &hub_payload(
             100_000,
             &[
-                2, 0x01, 0x02, 0x03, 0x04, 0x05, 0x1F, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+                2, 0xFF, 0xFF, 0x07, 0x00, 0x00, 0xF8, 0xFF, 0xFF, 0xFF, 0x14, 0x15, 0x06,
             ],
         ),
     );
@@ -1185,7 +1186,9 @@ fn streamed_data_payloads_are_written_as_vectors() {
         &mut s,
         &hub_payload(
             401_000,
-            &[1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 6, 0, 0x10],
+            &[
+                1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 0xFF, 0xFF, 0xB7,
+            ],
         ),
     );
 }

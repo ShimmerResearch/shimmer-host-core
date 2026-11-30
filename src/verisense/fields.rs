@@ -16,7 +16,7 @@
 //! could not read (`problem`). A block's samples are many, hundreds of thousands in a day's file,
 //! so they are `Columns`: the channels once, then every time and value in bulk.
 
-use super::data_block::DataBlock;
+use super::data_block::{DataBlock, HUB_PPG_COLUMNS_WARNING};
 use super::data_file::{LoggedBlock, Payload, Problem};
 use super::payloads::{
     charger_chip, is_lipo_present, parse_event_log, payload_crc_error_bank_indexes,
@@ -506,9 +506,10 @@ pub fn logged_payload(p: &Payload) -> Record {
 }
 
 /// What a file's reader could not read, or warns of (`Problem`): its kind first (CUT_SHORT,
-/// ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED), then
-/// the kind's own fields; a payload's or block's number is its place among those read, a payload's
-/// offset its first byte in the file.
+/// ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED,
+/// HUB_PPG_COLUMNS), then the kind's own fields; a payload's or block's number is its place among
+/// those read, a payload's offset its first byte in the file. HUB_PPG_COLUMNS carries its warning's
+/// text, `data_block::HUB_PPG_COLUMNS_WARNING`, for a host to show.
 pub fn problem(p: &Problem) -> Record {
     let mut f = Fields::default();
     match p {
@@ -582,6 +583,14 @@ pub fn problem(p: &Problem) -> Record {
         Problem::ClockNotRecovered { payload } => {
             f.text("kind", "CLOCK_NOT_RECOVERED");
             f.number("payload", *payload as f64);
+        }
+        Problem::HubPpgColumns { payload, firmware } => {
+            f.text("kind", "HUB_PPG_COLUMNS");
+            f.number("payload", *payload as f64);
+            f.number("firmware_major", firmware.major as f64);
+            f.number("firmware_minor", firmware.minor as f64);
+            f.number("firmware_internal", firmware.internal as f64);
+            f.text("warning", HUB_PPG_COLUMNS_WARNING);
         }
     }
     f.0

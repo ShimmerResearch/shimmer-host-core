@@ -560,8 +560,8 @@ public final class VerisenseDataStream {
 /// ASM_PC's file parser reads it: `read(_:)` reads one alone, `recoverRtc(_:)` one device's
 /// together. `payloads` are those read, in order; `problems` what could not be read, or is warned
 /// of, each a record of fields whose "kind" is CUT_SHORT, ERASED, CRC, UNSUPPORTED_DESIGN,
-/// UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always read: what cannot
-/// be is a problem.
+/// UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or HUB_PPG_COLUMNS (a warning, with its
+/// text). A file is always read: what cannot be is a problem.
 public struct VerisenseDataFile: Equatable, Sendable {
     /// A payload of the file: its `fields` ("offset" in the file; its header's "index", "length",
     /// "design", firmware and board, "reset_reason", "reset_counter", "first_index_after_reset"; its

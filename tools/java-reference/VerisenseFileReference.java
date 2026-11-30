@@ -640,9 +640,12 @@ public class VerisenseFileReference {
 	 * The second-generation Pulse+'s PPG through its algorithm hub from firmware v2.02.000 (DEV-1593;
 	 * verisense-firmware docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md §4.4, hal_algoHubStream.c
 	 * copyAlgoPpgSampleBufferAndReset): a sample count, then that many samples of the channels header
-	 * byte 17 has on, green, IR and red in that order (blue ignored), 24 bits least significant first
-	 * each. Each block holds what one drain of the hub read, so the counts vary. 25 Hz, or 200 Hz
-	 * where PPG_SR (header byte 21, bits 4-2) is 2 or above, a block of at most 24 samples.
+	 * byte 17 has on, green, IR and red in that order (blue ignored), each on photodiode 1, a signed
+	 * 24-bit value least significant first (DEV-1619: the MAX86176's 20-bit reading, its FIFO tag
+	 * stripped and its sign extended). Each file's first sample holds the extremes: full scale,
+	 * 0x07FFFF, which an exposure overflow reads; the least, 0xF80000; and -1. Each block holds what
+	 * one drain of the hub read, so the counts vary. 25 Hz, or 200 Hz where PPG_SR (header byte 21,
+	 * bits 4-2) is 2 or above, a block of at most 24 samples.
 	 */
 	static void hubPpg() throws Exception {
 		// Green and red at 25 Hz: 6 bytes a sample.
@@ -650,7 +653,9 @@ public class VerisenseFileReference {
 			Dev d = new Dev("gen2_ppg_hub_counted_sr68_9", 68, 9, 2, 2, 0);
 			d.cfg[13] = (byte) (0x40 | 0x20);
 			d.cfg[17] = (byte) ((2 << 5) | (0 << 2));
-			d.run(hubPpgBlocks(25.0, 2, 700_000, 6, 7, 6, 32), 2);
+			List<Ev> ev = hubPpgBlocks(25.0, 2, 700_000, 6, 7, 6, 32);
+			first(ev, FULL_SCALE, LEAST, MINUS_ONE);
+			d.run(ev, 2);
 			d.write();
 		}
 		// IR alone at 200 Hz on an SR68-10, beside the battery: 3 bytes a sample, and the next block
@@ -662,6 +667,7 @@ public class VerisenseFileReference {
 			d.cfg[24] = 28; // 16 Hz
 			List<Ev> ev = new ArrayList<Ev>();
 			ev.addAll(hubPpgBlocks(200.0, 1, 900_000, 24, 24, 24, 9));
+			first(ev, FULL_SCALE, LEAST);
 			ev.addAll(schedule(1, 16.0, 96, 905_000, 1, () -> adcWords(96, true, -1, false)));
 			d.run(ev, 3);
 			d.write();
@@ -672,8 +678,21 @@ public class VerisenseFileReference {
 			Dev d = new Dev("gen2_ppg_hub_all_sr68_9", 68, 9, 2, 2, 0);
 			d.cfg[13] = (byte) (0x40 | 0x20 | 0x10 | 0x04);
 			d.cfg[17] = (byte) ((2 << 5) | (1 << 2));
-			d.run(hubPpgBlocks(25.0, 3, 1_100_000, 5, 6), 2);
+			List<Ev> ev = hubPpgBlocks(25.0, 3, 1_100_000, 5, 6);
+			first(ev, MINUS_ONE, FULL_SCALE, LEAST);
+			d.run(ev, 2);
 			d.write();
+		}
+	}
+
+	static final byte[] FULL_SCALE = { (byte) 0xFF, (byte) 0xFF, 0x07 };
+	static final byte[] LEAST = { 0x00, 0x00, (byte) 0xF8 };
+	static final byte[] MINUS_ONE = { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF };
+
+	/** The first hub PPG block's first values, after its count, set to `values`. */
+	static void first(List<Ev> ev, byte[]... values) {
+		for (int i = 0; i < values.length; i++) {
+			System.arraycopy(values[i], 0, ev.get(0).data, 1 + 3 * i, 3);
 		}
 	}
 

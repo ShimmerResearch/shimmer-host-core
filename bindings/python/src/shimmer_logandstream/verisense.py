@@ -646,8 +646,8 @@ class VerisenseDataFile:
     ASM_PC's file parser reads it: ``read`` reads one alone, ``recover_rtc`` one device's together.
     ``payloads`` are those read, in order; ``problems`` what could not be read, or is warned of, each
     a dict of fields whose "kind" is CUT_SHORT, ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE,
-    NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always read: what cannot be is a
-    problem.
+    NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or HUB_PPG_COLUMNS (a warning, with its text). A
+    file is always read: what cannot be is a problem.
 
         f = VerisenseDataFile.read(Path("data.bin").read_bytes())
         for p in f.payloads:

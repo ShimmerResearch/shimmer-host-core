@@ -284,6 +284,13 @@ pub enum Problem {
     /// bound and judged against the whole rate table: firmware v2.02.000 or later left it 0, or it
     /// holds a reserved index (7-15). Once a run (`UtilCsvSplitting.warnIfLightRateFieldUnusable`).
     LightRate { payload: usize, index: u8 },
+    /// A Pulse+'s hub PPG on firmware before v2.02.000, whose blocks hold other measurements than
+    /// two of their channels' names say (`data_block::HUB_PPG_COLUMNS_WARNING`, DEV-1619); their
+    /// values are as the firmware wrote them. Once a run, at the first payload with a PPG block.
+    HubPpgColumns {
+        payload: usize,
+        firmware: FirmwareVersion,
+    },
     /// Payloads stored before the device's clock was set, with no later payload of the same boot
     /// that sets it to recover them from (`recover_rtc`).
     ClockNotRecovered { payload: usize },
@@ -396,6 +403,7 @@ struct Run {
     /// The last payload's end on the real-world clock.
     end_time_ms: f64,
     light_warned: bool,
+    hub_ppg_columns_warned: bool,
 }
 
 /// A block as the payload holds it.
@@ -890,6 +898,7 @@ fn read_payload(
             design,
             end_time_ms: f64::NAN,
             light_warned: false,
+            hub_ppg_columns_warned: false,
         });
     }
     let r = run.as_mut().expect("set above");
@@ -988,6 +997,18 @@ fn read_payload(
     }
     if restart == Some(Restart::MiddayOrMidnight) {
         r.light_warned = false;
+    }
+
+    // A Pulse+'s hub PPG before v2.02.000, once a run.
+    if !r.hub_ppg_columns_warned
+        && data_block::hub_ppg_columns_warning(&header.data).is_some()
+        && raw.iter().any(|b| b.sensor_id == PPG)
+    {
+        r.hub_ppg_columns_warned = true;
+        out.problems.push(Problem::HubPpgColumns {
+            payload: payload_number,
+            firmware: header.firmware,
+        });
     }
 
     // Midday and midnight inside the payload, sensor by sensor (`splitDataBlocksAtMiddayMidnight`).
