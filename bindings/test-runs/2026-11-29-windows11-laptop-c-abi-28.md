@@ -81,3 +81,23 @@ What changed:
 
 Not run this time: the rest of the TypeScript, Python, Java and C# suites, and React Native's
 tests. Swift and Dart were not compiled.
+
+## One run with #154, the review fixes and main, 2026-11-30
+
+At `83b6022`: this branch with its review fixes, C ABI 27's branch with its own, and main (the SD
+abort's ACK, C ABI 26, the pressure coefficients and two smaller changes). One run of every suite
+instead of one per pull request. The MSVC toolchain, a new target directory outside the temporary
+folder, Python 3.10.11, JDK 11, no hardware.
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | 111 suites, 1,827 passed, 0 failed |
+| WebAssembly | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 28) |
+| TypeScript | typecheck and build clean; 504 passed |
+| React Native, the package | 40 of 40; the generated core unchanged |
+| Python | 573 passed; the app's check against the recorded sensor PASS |
+| C# | 446, Shimmer Capture's 29 and its UI tests' 4 |
+| Java | 469; the HIL runners' 28; `checkJar` passed. Java Shimmer Capture 60 of 61: `DeviceCommandsTest.theClockIsReadSetAndItsDriftMeasuredAndSaved` read a drift of 0.0107 where it expects 0, as it did once in three runs before; run again three times, 61 of 61 each |
+
+Not run: Swift, Dart and Android, which have no toolchain on this machine; any unit.
+
