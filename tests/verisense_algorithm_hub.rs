@@ -10,7 +10,8 @@
 //! algorithm hub.
 
 use shimmer_logandstream::verisense::data_block::{
-    decode_stream_payload, ppg_fw_control_active, DataConfig, DataState, PPG,
+    decode_stream_payload, ppg_both_pds_active, ppg_fw_control_active, DataConfig, DataState,
+    PPG,
 };
 use shimmer_logandstream::verisense::operational_config::{
     ppg_needs_algorithm_hub, AlgorithmHubIssue, OperationalConfig,
@@ -521,4 +522,113 @@ fn a_stream_of_the_firmwares_own_ppg_is_timed_at_25_hz_whatever_ppg_sr_holds() {
     c.set("ppg_sample_rate", 2).unwrap();
     let p = DataConfig::of(&c).ppg.unwrap();
     assert_eq!((p.rate_hz, p.fw_control), (200.0, false));
+}
+
+// --- Both photodiodes of each PPG colour (PPG_BOTH_PDS) -------------------------------------------
+
+/// Byte 4 0x40 reads as PPG_BOTH_PDS on; writing the bit keeps the rest of the byte, PPG_FW_CONTROL
+/// and the hub's bit among them, as it is.
+#[test]
+fn ppg_both_pds_is_gen_cfg_3_bit_6_read_and_written_alone() {
+    let mut c = with_gen_cfg_3(hw(68, 10), V2_02_000, 0x62);
+    assert_eq!(get(&c, "ppg_both_pds"), 1);
+    assert_eq!(c.sensor_enabled("algo_hub"), Some(true));
+    assert_eq!(get(&c, "led_mode"), 2);
+    c.set("ppg_both_pds", 0).unwrap();
+    assert_eq!(c.bytes()[4], 0x22);
+    c.set("ppg_both_pds", 1).unwrap();
+    assert_eq!(c.bytes()[4], 0x62);
+    let mut c = with_gen_cfg_3(hw(68, 9), V2_02_000, 0xBF);
+    assert_eq!(get(&c, "ppg_both_pds"), 0);
+    c.set("ppg_both_pds", 1).unwrap();
+    assert_eq!(c.bytes()[4], 0xFF);
+    c.set("ppg_both_pds", 0).unwrap();
+    assert_eq!(c.bytes()[4], 0xBF);
+    // And the bit kept by the settings that share the byte.
+    c.set("ppg_both_pds", 1).unwrap();
+    c.set("ppg_fw_control", 0).unwrap();
+    c.set_sensor_enabled("algo_hub", false).unwrap();
+    assert_eq!(c.bytes()[4], 0x5F);
+}
+
+#[test]
+fn ppg_both_pds_is_offered_on_a_pulse_plus_from_revision_9_from_v2_02_000() {
+    for minor in [9, 10] {
+        let c = pulse_plus(minor, V2_02_000);
+        let s = c
+            .settings()
+            .into_iter()
+            .find(|s| s.key == "ppg_both_pds")
+            .unwrap();
+        assert_eq!(s.label, "PPG Both Photodiodes");
+        let options: Vec<(i64, &str)> = s.options.iter().map(|o| (o.0, o.1)).collect();
+        assert_eq!(options, [(0, "Disabled"), (1, "Enabled")]);
+        assert_eq!(get(&c, "ppg_both_pds"), 0);
+    }
+    // Earlier firmware ignores the bit, and a board without the hub has none.
+    for c in [
+        with_gen_cfg_3(hw(68, 10), fw(2, 1, 5), 0x40),
+        with_gen_cfg_3(hw(68, 10), V2_01_005, 0x40),
+        with_gen_cfg_3(hw(68, 8), V2_02_000, 0x40),
+        with_gen_cfg_3(hw(61, 5), V2_02_000, 0x40),
+        with_gen_cfg_3(hw(62, 7), V2_02_000, 0x40),
+    ] {
+        assert_eq!(c.get("ppg_both_pds"), None, "{:?}", c.hardware());
+        assert!(!c.ppg_both_pds_active(), "{:?}", c.hardware());
+    }
+    let mut c = pulse_plus(10, fw(2, 1, 5));
+    assert!(c.set("ppg_both_pds", 1).is_err());
+}
+
+/// Both photodiodes with the bit set and one of green, IR and red on, whoever runs the PPG: the
+/// hub's algorithm or the firmware itself; not with no channel or blue's bit alone, nor on earlier
+/// firmware.
+#[test]
+fn both_photodiodes_with_the_bit_and_a_channel_on_whoever_runs_the_ppg() {
+    let mut c = pulse_plus(10, V2_02_000);
+    c.set("ppg_both_pds", 1).unwrap();
+    assert!(!c.ppg_both_pds_active());
+    for key in ["ppg_green", "ppg_ir", "ppg_red"] {
+        let mut on = c.clone();
+        on.set_sensor_enabled(key, true).unwrap();
+        assert!(on.ppg_both_pds_active(), "{}", key);
+        on.set_sensor_enabled("algo_hub", true).unwrap();
+        assert!(on.ppg_both_pds_active(), "{} with the hub", key);
+        on.set_sensor_enabled("algo_hub", false).unwrap();
+        on.set("ppg_fw_control", 1).unwrap();
+        assert!(on.ppg_fw_control_active() && on.ppg_both_pds_active(), "{}", key);
+        let p = DataConfig::of(&on).ppg.unwrap();
+        assert!(p.both_pds && p.fw_control, "{}", key);
+    }
+    assert!(!with_bit(&c, 2, 0x04).ppg_both_pds_active());
+    let mut older = with_gen_cfg_3(hw(68, 10), V2_01_005, 0x40);
+    older.set_sensor_enabled("ppg_green", true).unwrap();
+    assert!(!older.ppg_both_pds_active());
+    assert!(!DataConfig::of(&older).ppg.unwrap().both_pds);
+    // The rule on the bytes alone, as a payload header's 17 and 29 hold them.
+    assert!(ppg_both_pds_active(hw(68, 9), V2_02_000, 0x70, 0x40));
+    assert!(ppg_both_pds_active(hw(68, 10), fw(2, 3, 1), 0x10, 0xE0));
+    assert!(!ppg_both_pds_active(hw(68, 9), V2_02_000, 0x70, 0xBF));
+    assert!(!ppg_both_pds_active(hw(68, 9), V2_02_000, 0x00, 0x40));
+    assert!(!ppg_both_pds_active(hw(68, 9), V2_02_000, 0x04, 0x40));
+    assert!(!ppg_both_pds_active(hw(68, 9), fw(2, 1, 5), 0x70, 0x40));
+    assert!(!ppg_both_pds_active(hw(68, 8), V2_02_000, 0x70, 0x40));
+    assert!(!ppg_both_pds_active(hw(61, 5), V2_02_000, 0x70, 0x40));
+}
+
+/// The bit leaves the rate as it was: 200 Hz with the hub and PPG_SR at 200 Hz, 25 Hz where the
+/// firmware runs the PPG.
+#[test]
+fn both_photodiodes_keep_the_rate() {
+    let mut c = pulse_plus(10, V2_02_000);
+    c.set_sensor_enabled("ppg_green", true).unwrap();
+    c.set("ppg_both_pds", 1).unwrap();
+    c.set_sensor_enabled("algo_hub", true).unwrap();
+    c.set("ppg_sample_rate", 2).unwrap();
+    let p = DataConfig::of(&c).ppg.unwrap();
+    assert_eq!((p.rate_hz, p.both_pds), (200.0, true));
+    c.set_sensor_enabled("algo_hub", false).unwrap();
+    c.set("ppg_fw_control", 1).unwrap();
+    let p = DataConfig::of(&c).ppg.unwrap();
+    assert_eq!((p.rate_hz, p.both_pds, p.fw_control), (25.0, true, true));
 }

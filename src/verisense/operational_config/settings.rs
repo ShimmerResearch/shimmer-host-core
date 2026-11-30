@@ -176,6 +176,11 @@ fn ppg(b: &Board) -> bool {
 fn ppg_fw_control(b: &Board) -> bool {
     data_block::has_ppg_fw_control(b.hardware, b.firmware)
 }
+/// GEN_CFG_3's PPG_BOTH_PDS, on a Pulse+ from revision 9 from firmware v2.02.000; earlier firmware
+/// ignores the bit.
+fn ppg_both_pds(b: &Board) -> bool {
+    data_block::has_ppg_both_pds(b.hardware, b.firmware)
+}
 fn light(b: &Board) -> bool {
     b.has(Part::Light)
 }
@@ -771,6 +776,20 @@ pub(super) static SPECS: &[Spec] = &[
         1,
     )
     .when(ppg_fw_control),
+    // PPG_BOTH_PDS, GEN_CFG_3's bit 6 (which was PPG_VIA_HUB), from firmware v2.02.000 on a Pulse+
+    // from revision 9 (the doc, §3.4): the PPG block holds both photodiodes of each of green, IR and
+    // red that is on, the second (green's photodiode 3, IR's and red's photodiode 1) after the
+    // first, whoever runs the PPG and at either rate (`OperationalConfig::ppg_both_pds_active`).
+    // The second is not regulated, and can read full scale.
+    bits(
+        "ppg_both_pds",
+        "PPG Both Photodiodes",
+        PPG_BOTH_PDS_OPTIONS,
+        4,
+        6,
+        1,
+    )
+    .when(ppg_both_pds),
     bits(
         "ppg_sample_rate",
         "PPG Rate",
@@ -1285,6 +1304,7 @@ const PPG_ADC_RESOLUTION_OPTIONS: &[(i64, &str)] = &[
 const PPG_SAMPLE_AVERAGE_OPTIONS: &[(i64, &str)] =
     &[(0, "1"), (1, "2"), (2, "4"), (3, "8"), (4, "16"), (5, "32")];
 const PPG_FW_CONTROL_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];
+const PPG_BOTH_PDS_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];
 const PPG_PROXIMITY_DETECTION_MODE_OPTIONS: &[(i64, &str)] = &[
     (0, "AGC Off / Prox Off"),
     (1, "AGC On / Driver Prox"),

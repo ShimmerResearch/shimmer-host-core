@@ -93,7 +93,9 @@ pub struct Lsm6dsv {
 /// channels whichever are on, of which only green is what it is named (`hub_ppg_counted`,
 /// `HUB_PPG_COLUMNS_WARNING`); blue is never among them, as the board has no blue LED.
 /// `fw_control` is whether the firmware runs a Pulse+'s PPG itself, the hub only a bridge
-/// (`ppg_fw_control_active`): its block is the same, at 25 Hz.
+/// (`ppg_fw_control_active`): its block is the same, at 25 Hz. `both_pds` is whether each of
+/// green, IR and red that is on carries both of the photodiodes it is measured on
+/// (`ppg_both_pds_active`): two values each, the first as without it, then the second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ppg {
     pub red: bool,
@@ -104,6 +106,7 @@ pub struct Ppg {
     pub rate_hz: f64,
     pub hub: bool,
     pub fw_control: bool,
+    pub both_pds: bool,
 }
 
 /// The ADC's channels: the battery, the GSR at its range setting (0-3, or 4 for auto-range) and the
@@ -302,6 +305,52 @@ pub fn has_ppg_fw_control(hardware: HardwareVersion, firmware: FirmwareVersion) 
         && firmware >= PPG_FW_CONTROL_MIN_FIRMWARE
 }
 
+/// The firmware from which a Pulse+ with the algorithm hub records both photodiodes of each PPG
+/// colour where the operational configuration's PPG_BOTH_PDS asks: v2.02.000 (verisense-firmware's
+/// operational configuration doc, §3.4). Earlier firmware ignores the bit, which was PPG_VIA_HUB
+/// and no released host wrote, and copies it into a payload header's byte 29 without acting on it.
+pub const PPG_BOTH_PDS_MIN_FIRMWARE: FirmwareVersion = FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+};
+
+/// GEN_CFG_3's PPG_BOTH_PDS (bit 6): the operational configuration's byte 4, which a payload
+/// header's byte 29 copies.
+const PPG_BOTH_PDS: u8 = 0x40;
+
+/// Whether a Pulse+'s PPG block carries both photodiodes of each of green, IR and red that is on
+/// (PPG_BOTH_PDS), from GEN_CFG_1 and GEN_CFG_3: the operational configuration's bytes 2 and 4, or
+/// a payload header's bytes 17 and 29. The MAX86176 measures each LED on two photodiodes, green on
+/// PD1 and PD3, IR and red on PD2 and PD1; without the bit the block holds each LED's first, the one
+/// its exposure control holds in range. With it each is followed by its second, which nothing
+/// regulates, so that it can read full scale. The block is the counted layout as ever, at its rate,
+/// with 6 bytes for each of green, IR and red on in place of 3 (`hub_ppg_channels`).
+///
+/// It applies where the board and firmware have it (`has_ppg_both_pds`), GEN_CFG_3's bit 6 is set
+/// and GEN_CFG_1 has one of green, IR and red on, whoever runs the PPG: the hub's algorithm or the
+/// firmware itself (`ppg_fw_control_active`) (verisense-firmware's operational configuration doc,
+/// §3.4; its storage format doc, header byte 29 and §4.4; its sensor hub doc, §4.3).
+pub fn ppg_both_pds_active(
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+    gen_cfg_1: u8,
+    gen_cfg_3: u8,
+) -> bool {
+    has_ppg_both_pds(hardware, firmware)
+        && gen_cfg_3 & PPG_BOTH_PDS != 0
+        && gen_cfg_1 & GREEN_RED_IR != 0
+}
+
+/// Whether a board and firmware have PPG_BOTH_PDS: a Pulse+ from revision 9 (SR68-9 and SR68-10),
+/// whose MAX86176 is behind the MAX32674C hub, on firmware from v2.02.000
+/// (`PPG_BOTH_PDS_MIN_FIRMWARE`).
+pub fn has_ppg_both_pds(hardware: HardwareVersion, firmware: FirmwareVersion) -> bool {
+    hardware.major == VERISENSE_PULSE_PLUS
+        && hardware.minor >= 9
+        && firmware >= PPG_BOTH_PDS_MIN_FIRMWARE
+}
+
 /// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
 /// past 42 reads as 42, as the driver reads it.
 pub(super) const ADC_RATES: [f64; 43] = [
@@ -404,6 +453,7 @@ impl DataConfig {
         let firmware = config.firmware();
         let hub = second_generation;
         let fw_control = config.ppg_fw_control_active();
+        let both_pds = config.ppg_both_pds_active();
         let ppg = ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
             red,
             ir,
@@ -419,6 +469,7 @@ impl DataConfig {
             ),
             hub,
             fw_control,
+            both_pds,
         });
         let (battery, gsr, vprog) = (on("vbatt"), on("gsr"), on("vprog"));
         let adc = (battery || gsr || vprog).then(|| Adc {
@@ -1236,19 +1287,28 @@ fn hub_ppg_value(b: &[u8], signed: bool) -> f64 {
 /// green (photodiode 1), IR and red (photodiode 2) that are on, blue ignored; before it, the
 /// three named green, IR and red whichever are on, which hold other measurements
 /// (`HUB_PPG_COLUMNS_WARNING`) (the doc, §4.4, and the channels the firmware has the hub's PPG
-/// record for a configuration).
+/// record for a configuration). Where the block holds both photodiodes of each (`both_pds`,
+/// `ppg_both_pds_active`), each on is followed by its second: green on photodiode 3, IR and red on
+/// photodiode 1 (PPG_Green_PD3, PPG_IR_PD1, PPG_Red_PD1), so that the six are the MAX86176's FIFO
+/// words in their order where all three are on.
 fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
     let counted = hub_ppg_counted(firmware);
-    [(p.green, "PPG_Green"), (p.ir, "PPG_IR"), (p.red, "PPG_Red")]
-        .iter()
-        .filter(|(on, _)| *on || !counted)
-        .map(|&(_, channel)| channel)
-        .collect()
+    let both = counted && p.both_pds;
+    [
+        (p.green, "PPG_Green", "PPG_Green_PD3"),
+        (p.ir, "PPG_IR", "PPG_IR_PD1"),
+        (p.red, "PPG_Red", "PPG_Red_PD1"),
+    ]
+    .iter()
+    .filter(|(on, _, _)| *on || !counted)
+    .flat_map(|&(_, first, second)| std::iter::once(first).chain(both.then_some(second)))
+    .collect()
 }
 
 /// A second-generation PPG block: the MAX86176's, from the algorithm hub (the doc, §4.4 and §9.2,
 /// and how the firmware drains the hub into a block). From v2.02.000 it is its sample count,
 /// one byte, then that many samples of the channels on (`hub_ppg_channels`), 3, 6 or 9 bytes each,
+/// or 6, 12 or 18 where it holds both photodiodes of each (`ppg_both_pds_active`),
 /// and is refused where its bytes are not its count's, or where none of green, IR and red is on, as
 /// the firmware records no such block. Before it, it is samples of three channels named green, IR
 /// and red, 9 bytes each, with no count. Each value is 24 bits least significant first

@@ -45,7 +45,8 @@ const VALID_CONFIG_BYTE: u8 = 0x5A;
 // in GEN_CFG_0's bits 7-5, with Bluetooth 4 and USB 3; GSR, PPG green, red and IR, ECG and PPG
 // blue in GEN_CFG_1's bits 7-2; step count, charging voltage and battery in GEN_CFG_2's bits 5,
 // 2 and 1; mag, ambient light, skin temperature and the algorithm hub in GEN_CFG_3's bits 2-5
-// (whose bit 7, PPG_FW_CONTROL, is a setting, `ppg_fw_control`).
+// (whose bit 7, PPG_FW_CONTROL, is a setting, `ppg_fw_control`, and bit 6, PPG_BOTH_PDS, another,
+// `ppg_both_pds`).
 const GEN_CFG_0: usize = 1;
 const GEN_CFG_1: usize = 2;
 const GEN_CFG_2: usize = 3;
@@ -713,6 +714,20 @@ impl OperationalConfig {
     /// payload header, so this is how its host knows.
     pub fn ppg_fw_control_active(&self) -> bool {
         data_block::ppg_fw_control_active(
+            self.hardware,
+            self.firmware,
+            self.bytes[GEN_CFG_1],
+            self.bytes[GEN_CFG_3],
+        )
+    }
+
+    /// Whether the PPG block holds both photodiodes of each of green, IR and red that is on, as the
+    /// bytes are (`data_block::ppg_both_pds_active`): on a Pulse+ from revision 9 from firmware
+    /// v2.02.000, `ppg_both_pds` on with one of green, IR and red on, whoever runs the PPG. Each
+    /// is followed by its second photodiode, 6 bytes for each in place of 3. A stream carries no
+    /// payload header, so this is how its host knows.
+    pub fn ppg_both_pds_active(&self) -> bool {
+        data_block::ppg_both_pds_active(
             self.hardware,
             self.firmware,
             self.bytes[GEN_CFG_1],
