@@ -40,7 +40,7 @@ void main() {
     test('the library is the version this binding was built for', () {
       expect(libraryVersion(), '0.1.0');
       // The ABI this binding covers: a new one needs the binding brought up to it.
-      expect(libraryAbiVersion(), 30);
+      expect(libraryAbiVersion(), 31);
     });
 
     test('a new protocol is disconnected with nothing pending', () {

@@ -643,6 +643,23 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal(10, (int)DockRequest.EnterBootloader);
         }
 
+        [Fact]
+        public void ADocksConfigurationWriteSetsTheClockFirstUntilTurnedOffAndTheSettingSendsNothing()
+        {
+            // C ABI 31: on by default, as Consensys sets the clock before a docked configuration write.
+            using var d = new DockProtocol();
+            Assert.True(d.ClockWithConfiguration);
+            d.ClockWithConfiguration = false;
+            Assert.False(d.ClockWithConfiguration);
+            Assert.Equal(State.Disconnected, d.State);
+            Assert.Null(d.NextDeadline);
+            d.ClockWithConfiguration = true;
+            Assert.True(d.ClockWithConfiguration);
+            d.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => d.ClockWithConfiguration);
+            Assert.Throws<ObjectDisposedException>(() => d.ClockWithConfiguration = false);
+        }
+
         // --- ABI 22 ------------------------------------------------------------------------------
 
         /// <summary>A protocol that has made every call of a protocol trace, and the events they produced.</summary>

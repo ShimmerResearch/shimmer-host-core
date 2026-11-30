@@ -49,7 +49,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 30)
+        #expect(libraryAbiVersion() == 31)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -198,6 +198,17 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             try DockProtocol().writeExpansionBoard(
                 boardId: 47, revision: 8, specialRevision: 256, monotonicMs: 1000, wallMs: 2000)
         }
+    }
+
+    @Test func aDockConfigurationWriteSetsTheClockUnlessTurnedOff() {
+        // C ABI 31: on by default; setting it sends nothing.
+        let d = DockProtocol()
+        #expect(d.clockWithConfiguration)
+        d.clockWithConfiguration = false
+        #expect(!d.clockWithConfiguration)
+        #expect(d.nextDeadline == nil)
+        d.clockWithConfiguration = true
+        #expect(d.clockWithConfiguration)
     }
 
     @Test func theEventChannelAndAudioCallsAreFromReadyOnly() throws {

@@ -306,6 +306,21 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 31: the clock set with a configuration written over the dock.** A `DockProtocol`'s
+`writeConfiguration` now sets the device's clock to the wall clock first (WRITE RTC_CFG_TIME,
+stamped when sent), as Consensys writes a docked device's configuration
+(BasicDock.CallableWriteConfig), even when no chunk differs. If the device does not acknowledge the
+clock, no chunk is sent. The result's message then starts "the clock set to the wall clock, then "
+or "the clock not set, so ". It is on by default: `dock.setClockWithConfiguration(false)` turns it
+off, and `dock.clockWithConfiguration` reads it. It sends nothing, and a write takes the setting as
+it is when called. `DockSession` has both too, and `writeConfiguration(data, { setClock })` decides
+for one write alone, leaving the setting as it was.
+
+```ts
+await session.writeConfiguration(c.bytes);                      // the clock, then the chunks
+await session.writeConfiguration(c.bytes, { setClock: false }); // this write leaves the clock alone
+```
+
 **C ABI 30: what to tell a person about the calibrations.** `protocol.calibrationWarnings` (and
 the session's) lists, from what the handshake read, each calibration the device holds that a host
 should warn about, as the Java driver warns of it: each a `CalibrationWarning`, its `key`, stable for

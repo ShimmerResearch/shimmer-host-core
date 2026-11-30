@@ -841,7 +841,15 @@ DOCK_CALLS = {
     "writeboardid": lambda d, m, w, args: d.write_expansion_board_id(int(args[0]), bytes.fromhex(args[1]), m, w),
     "enterbootloader": lambda d, m, w, args: d.enter_bootloader(int(args[0]), m, w),
     "writeboard": lambda d, m, w, args: d.write_expansion_board(int(args[0]), int(args[1]), int(args[2]), m, w),
+    "clockwithconfig": lambda d, m, w, args: clock_with_configuration(d, args[0]),
 }
+
+
+def clock_with_configuration(d: DockProtocol, arg: str) -> Output:
+    """C ABI 31: the setting changed, and read back as it was set. It sends nothing."""
+    d.set_clock_with_configuration(arg == "1")
+    assert d.clock_with_configuration is (arg == "1")
+    return Output([], [])
 
 
 def dock_answer(d: DockProtocol, op: str, args: list) -> list:

@@ -188,11 +188,22 @@ final class DockProtocol implements Finalizable {
   /// Writes the device's whole configuration as the host built it ([editConfiguration]): the
   /// 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
   /// written and the bytes the device stored otherwise. Bytes of another length fail the protocol.
+  /// From C ABI 31, while [clockWithConfiguration] is on, the device's clock is set to `wallMs`
+  /// first, even when no chunk differs; if the device does not acknowledge it, no chunk is sent.
   Output writeConfiguration(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
     (d, m, w) => using((a) => shimmer_logandstream_dock_write_configuration(d, bytesIn(a, data), data.length, m, w)),
   );
+
+  /// Whether [writeConfiguration] sets the device's clock to the wall clock first (WRITE
+  /// RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration
+  /// (BasicDock.CallableWriteConfig; C ABI 31). True unless turned off. Setting it sends nothing;
+  /// a write takes it as it is when the write is called.
+  bool get clockWithConfiguration => shimmer_logandstream_dock_clock_with_configuration(_handle) == 1;
+
+  set clockWithConfiguration(bool on) =>
+      check(shimmer_logandstream_dock_set_clock_with_configuration(_handle, on ? 1 : 0));
 
   /// Reads [length] bytes of the expansion board's memory from host [offset] (0 to 2031), in chunks
   /// of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory fails the

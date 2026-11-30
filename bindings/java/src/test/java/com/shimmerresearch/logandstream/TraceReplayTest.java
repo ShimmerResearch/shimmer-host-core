@@ -575,6 +575,14 @@ public class TraceReplayTest {
 		case "readconfig":
 			out = d.readConfiguration(mono, wall);
 			break;
+		case "clockwithconfig": {
+			// Whether a configuration write sets the clock first (C ABI 31): it sends nothing, and the
+			// setting reads back as given.
+			boolean on = !call[4].equals("0");
+			d.setClockWithConfiguration(on);
+			assertEquals(where + ": the setting read back", on, d.isClockWithConfiguration());
+			break;
+		}
 		case "writeconfig":
 			out = d.writeConfiguration(unhex(call[4]), mono, wall);
 			break;

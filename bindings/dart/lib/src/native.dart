@@ -326,6 +326,9 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_build_names(
 @ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerDock>)>()
 external double shimmer_logandstream_dock_clock_set_time(ffi.Pointer<ShimmerDock> dock);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
+external int shimmer_logandstream_dock_clock_with_configuration(ffi.Pointer<ShimmerDock> dock);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_configuration(
   ffi.Pointer<ShimmerDock> dock,
@@ -466,6 +469,9 @@ external int shimmer_logandstream_dock_receive(
   int monotonic_ms,
   int wall_ms,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Int32)>()
+external int shimmer_logandstream_dock_set_clock_with_configuration(ffi.Pointer<ShimmerDock> dock, int on);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_dock_set_real_time_clock(
@@ -2710,7 +2716,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 30;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 31;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

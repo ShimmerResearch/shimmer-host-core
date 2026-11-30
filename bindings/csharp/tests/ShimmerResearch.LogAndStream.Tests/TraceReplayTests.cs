@@ -6,7 +6,8 @@
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
 // Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts (a calibrationwarnings query
-// through CalibrationWarnings, on the protocol or the SD data file), and what it produced written
+// through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
+// ClockWithConfiguration, set and read back), and what it produced written
 // back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
 // bits.
 
@@ -57,6 +58,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
+            Assert.True(names.Count(n => n.StartsWith("dock_configuration_clock_", StringComparison.Ordinal)) >= 2);
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
@@ -739,6 +741,14 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "setclock": return d.SetRealTimeClock(m, w);
                 case "readconfig": return d.ReadConfiguration(m, w);
                 case "writeconfig": return d.WriteConfiguration(FromHex(a[0]), m, w);
+                case "clockwithconfig":
+                {
+                    // A setting: it sends nothing, so only the deadline follows; read back as set.
+                    var on = int.Parse(a[0]) != 0;
+                    d.ClockWithConfiguration = on;
+                    Assert.Equal(on, d.ClockWithConfiguration);
+                    return null;
+                }
                 case "readmemory": return d.ReadExpansionBoardMemory(uint.Parse(a[0]), uint.Parse(a[1]), m, w);
                 case "writememory": return d.WriteExpansionBoardMemory(uint.Parse(a[0]), FromHex(a[1]), m, w);
                 case "readbtversion": return d.ReadBluetoothModuleVersion(m, w);

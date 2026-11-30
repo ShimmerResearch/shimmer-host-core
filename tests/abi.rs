@@ -971,7 +971,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 30);
+    assert_eq!(shimmer_logandstream_abi_version(), 31);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3621,8 +3621,20 @@ fn the_sr_number_writes_refuse_what_is_not_a_byte() {
         shimmer_logandstream_dock_write_expansion_board(std::ptr::null_mut(), 47, 8, 1, 1000, 2000),
         SHIMMER_ERROR_ARGUMENT
     );
+    // ABI 31: the clock with a configuration write, on by default; -1 and an argument error for a
+    // null handle.
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(std::ptr::null_mut()), -1);
+    assert_eq!(
+        shimmer_logandstream_dock_set_clock_with_configuration(std::ptr::null_mut(), 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
     let p = shimmer_logandstream_new();
     let d = shimmer_logandstream_dock_new();
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 1);
+    assert_eq!(shimmer_logandstream_dock_set_clock_with_configuration(d, 0), SHIMMER_OK);
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 0);
+    assert_eq!(shimmer_logandstream_dock_set_clock_with_configuration(d, 7), SHIMMER_OK);
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 1);
     for (id, rev, special) in [(256, 8, 1), (47, 256, 1), (47, 8, 256)] {
         assert_eq!(
             shimmer_logandstream_write_expansion_board(p, id, rev, special, 1000, 2000),
@@ -3962,6 +3974,12 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
         "readclock" => shimmer_logandstream_dock_read_real_time_clock(d, mono, wall),
         "setclock" => shimmer_logandstream_dock_set_real_time_clock(d, mono, wall),
         "readconfig" => shimmer_logandstream_dock_read_configuration(d, mono, wall),
+        "clockwithconfig" => {
+            let on: i32 = call[4].parse().unwrap();
+            let rc = shimmer_logandstream_dock_set_clock_with_configuration(d, on);
+            assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), on);
+            rc
+        }
         "writeconfig" => {
             let data = unhex(call[4]);
             let len = data.len() as u32;

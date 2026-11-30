@@ -355,6 +355,8 @@ export interface Exports {
   shimmer_logandstream_dock_set_real_time_clock(d: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_read_configuration(d: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_write_configuration(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_set_clock_with_configuration(d: Handle, on: number): number;
+  shimmer_logandstream_dock_clock_with_configuration(d: Handle): number;
   shimmer_logandstream_dock_read_expansion_board_memory(d: Handle, offset: number, length: number, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_write_expansion_board_memory(
     d: Handle,
@@ -1951,6 +1953,14 @@ export class WasmCore implements Core {
     return this.withBytes(data, (ptr, len) =>
       this.x.shimmer_logandstream_dock_write_configuration(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
+  }
+
+  dockSetClockWithConfiguration(d: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_dock_set_clock_with_configuration(d, on ? 1 : 0);
+  }
+
+  dockClockWithConfiguration(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_clock_with_configuration(d);
   }
 
   dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {

@@ -349,6 +349,13 @@ Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => 
   'readclock' => d.readRealTimeClock(monotonicMs: m, wallMs: w),
   'setclock' => d.setRealTimeClock(monotonicMs: m, wallMs: w),
   'readconfig' => d.readConfiguration(monotonicMs: m, wallMs: w),
+  // A setting that sends nothing (C ABI 31), and the setting read back.
+  'clockwithconfig' => () {
+    final on = int.parse(args[0]) != 0;
+    d.clockWithConfiguration = on;
+    expect(d.clockWithConfiguration, on, reason: 'the setting read back');
+    return Output(const [], const []);
+  }(),
   'writeconfig' => d.writeConfiguration(bytes(args[0]), monotonicMs: m, wallMs: w),
   'readmemory' => d.readExpansionBoardMemory(int.parse(args[0]), int.parse(args[1]), monotonicMs: m, wallMs: w),
   'writememory' => d.writeExpansionBoardMemory(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),

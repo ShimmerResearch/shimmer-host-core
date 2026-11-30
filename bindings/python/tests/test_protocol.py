@@ -350,6 +350,23 @@ def test_the_sr_number_write_before_the_handshake() -> None:
             d.write_expansion_board(47, 8, -1, MONO, WALL)
 
 
+def test_the_clock_with_a_dock_configuration_write_is_on_by_default_and_sends_nothing() -> None:
+    """C ABI 31: a configuration write over the dock sets the clock first unless turned off; the
+    setting sends nothing and reads back as set. A closed dock refuses it."""
+    d = DockProtocol()
+    assert d.clock_with_configuration is True
+    d.set_clock_with_configuration(False)
+    assert d.clock_with_configuration is False
+    d.set_clock_with_configuration(True)
+    assert d.clock_with_configuration is True
+    assert d.next_deadline is None
+    d.close()
+    with pytest.raises(ValueError):
+        d.set_clock_with_configuration(False)
+    with pytest.raises(ValueError):
+        d.clock_with_configuration
+
+
 def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
     """The older_configuration_v0_5_3 trace's device: its settings read by their own commands, to
     edit, offering no device name; the GSR range changed goes out as SET_GSR_RANGE alone, then an

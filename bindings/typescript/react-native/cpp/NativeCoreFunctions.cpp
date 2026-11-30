@@ -2035,6 +2035,20 @@ jsi::Value dockWriteConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value
   return number(shimmer_logandstream_dock_write_configuration(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_logandstream_dock_set_clock_with_configuration(ShimmerDock *dock, int32_t on)
+jsi::Value dockSetClockWithConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockSetClockWithConfiguration", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_set_clock_with_configuration(dock_, args.i32(1)));
+}
+
+// int32_t shimmer_logandstream_dock_clock_with_configuration(ShimmerDock *dock)
+jsi::Value dockClockWithConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockClockWithConfiguration", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_clock_with_configuration(dock_));
+}
+
 // int32_t shimmer_logandstream_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadExpansionBoardMemory", a, n, 5);
@@ -3888,6 +3902,8 @@ const CoreFunction kCoreFunctions[] = {
     {"dockSetRealTimeClock", 3, dockSetRealTimeClock},
     {"dockReadConfiguration", 3, dockReadConfiguration},
     {"dockWriteConfiguration", 4, dockWriteConfiguration},
+    {"dockSetClockWithConfiguration", 2, dockSetClockWithConfiguration},
+    {"dockClockWithConfiguration", 1, dockClockWithConfiguration},
     {"dockReadExpansionBoardMemory", 5, dockReadExpansionBoardMemory},
     {"dockWriteExpansionBoardMemory", 5, dockWriteExpansionBoardMemory},
     {"dockReadBluetoothModuleVersion", 3, dockReadBluetoothModuleVersion},
@@ -4102,7 +4118,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 484;
+const size_t kCoreFunctionCount = 486;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

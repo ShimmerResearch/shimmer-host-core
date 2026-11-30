@@ -14,7 +14,7 @@ List<String> traceLines(String name) => File('../../conformance/traces/$name').r
 
 void main() {
   test('the library is the C ABI version this binding was built for', () {
-    expect(bindingAbiVersion, 30);
+    expect(bindingAbiVersion, 31);
     expect(libraryAbiVersion(), bindingAbiVersion);
   });
 
@@ -39,6 +39,17 @@ void main() {
       expect(r?.complete, isFalse);
       expect(r?.values, [5.0, 4.0]);
       expect(DockResult.fromValues([99, 0], ''), isNull, reason: 'a request this binding does not know');
+    });
+
+    test('a configuration write sets the clock unless turned off (C ABI 31)', () {
+      final d = DockProtocol();
+      expect(d.clockWithConfiguration, isTrue);
+      d.clockWithConfiguration = false;
+      expect(d.clockWithConfiguration, isFalse);
+      expect(d.nextDeadline, isNull, reason: 'setting it sends nothing');
+      d.clockWithConfiguration = true;
+      expect(d.clockWithConfiguration, isTrue);
+      d.dispose();
     });
   });
 

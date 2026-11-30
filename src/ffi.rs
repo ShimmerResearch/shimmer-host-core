@@ -174,8 +174,10 @@ pub use recorded::*;
 /// 30: what to tell a person about the device's calibrations, a Shimmer3 holding the pre-2025
 /// low-noise accel default among them, for a connection and for an SD data file
 /// (calibration_warning_count, calibration_warning_key, calibration_warning, and their
-/// sd_data_file_ forms).
-pub const ABI_VERSION: u32 = 30;
+/// sd_data_file_ forms). 31: the device's clock set before a configuration write over the dock,
+/// as Consensys does, on by default (dock_set_clock_with_configuration,
+/// dock_clock_with_configuration).
+pub const ABI_VERSION: u32 = 31;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -5456,6 +5458,29 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_write_configuration(
     dock_input(d, |d| {
         d.write_configuration(bytes, Time::new(monotonic_ms, wall_ms))
     })
+}
+
+/// ABI 31: whether a configuration write sets the device's clock to the wall clock first, as
+/// Consensys does (BasicDock.CallableWriteConfig): `on` 0 leaves the clock alone, any other value
+/// sets it first (the default), and if the device does not acknowledge the clock no chunk is sent.
+/// A write takes the setting as it is when it is called. Sends nothing
+/// (`DockProtocol::set_clock_with_configuration`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_set_clock_with_configuration(
+    d: *mut ShimmerDock,
+    on: i32,
+) -> i32 {
+    dock_input(d, |d| {
+        d.set_clock_with_configuration(on != 0);
+        DockOutput::default()
+    })
+}
+
+/// ABI 31: 1 if a configuration write sets the device's clock first, 0 if not, -1 for a null
+/// handle (`DockProtocol::clock_with_configuration`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_clock_with_configuration(d: *mut ShimmerDock) -> i32 {
+    with(d, -1, |d| i32::from(d.dock.clock_with_configuration()))
 }
 
 /// Reads `length` bytes of the expansion board's memory from host `offset`: an

@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 30;
+        public const uint Version = 31;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -795,6 +795,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        // Whether a configuration write sets the device's clock first (ABI 31): on 0 leaves it alone,
+        // any other value sets it (the default), sending nothing; the getter 1 or 0, -1 for a null handle
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_clock_with_configuration(DockHandle d, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_clock_with_configuration(DockHandle d);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);

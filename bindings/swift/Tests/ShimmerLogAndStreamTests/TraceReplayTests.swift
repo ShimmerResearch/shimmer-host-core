@@ -407,7 +407,7 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
     }
 }
 
-/// Makes one dock trace call; nil for a query, which makes none.
+/// Makes one dock trace call; nil for a query or a setting, which make none.
 func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output? {
     switch op {
     case "connect": return try d.connect(monotonicMs: m, wallMs: w)
@@ -418,6 +418,12 @@ func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args:
     case "readclock": return try d.readRealTimeClock(monotonicMs: m, wallMs: w)
     case "setclock": return try d.setRealTimeClock(monotonicMs: m, wallMs: w)
     case "readconfig": return try d.readConfiguration(monotonicMs: m, wallMs: w)
+    case "clockwithconfig":
+        // A setting that sends nothing (C ABI 31), and the setting read back.
+        let on = Int32(args[0])! != 0
+        d.clockWithConfiguration = on
+        try #require(d.clockWithConfiguration == on, "the setting read back")
+        return nil
     case "writeconfig": return try d.writeConfiguration(bytes(hex: args[0]), monotonicMs: m, wallMs: w)
     case "readmemory":
         return try d.readExpansionBoardMemory(

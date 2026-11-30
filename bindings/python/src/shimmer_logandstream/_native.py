@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 30
+ABI_VERSION = 31
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -664,6 +664,8 @@ _SIGNATURES = {
     "shimmer_logandstream_dock_set_real_time_clock": (c_int32, [_DOCK, *_TIME]),
     "shimmer_logandstream_dock_read_configuration": (c_int32, [_DOCK, *_TIME]),
     "shimmer_logandstream_dock_write_configuration": (c_int32, [_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_set_clock_with_configuration": (c_int32, [_DOCK, c_int32]),  # ABI 31
+    "shimmer_logandstream_dock_clock_with_configuration": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_read_expansion_board_memory": (c_int32, [_DOCK, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_write_expansion_board_memory": (
         c_int32,
