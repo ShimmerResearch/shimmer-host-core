@@ -63,7 +63,7 @@ inside another application, so this run is recorded here only.
 
 | What | Result |
 |---|---|
-| Connect | 9 commands: the MAC, the version, the ID page, the configuration (3 chunks), the Bluetooth module's version, the battery and the clock. The clock read 1 s from the PC's |
+| Connect | 9 commands: the MAC, the version, the ID page, the configuration (3 chunks), the Bluetooth module's version, the battery and the clock. The clock read within a second of the PC's (the page shows whole seconds) |
 | `readConfigurationMemory(0, 384)` | The whole configuration read again: 3 chunks, as `connect()` reads it |
 | `readExpansionBoardMemory(1936, 80)` | The name record, read and valid, twice |
 | `factoryTest(2, { onText, signal })` | Stopped 1.5 s in: rejected at once; `whenFactoryTestIdle` resolved 3.4 s later, when the report ended; a battery and a clock read straight after were answered |
