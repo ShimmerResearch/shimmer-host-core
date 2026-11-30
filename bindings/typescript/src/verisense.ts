@@ -461,8 +461,8 @@ export interface VerisenseFilePayload {
  * ASM_PC's file parser reads it (`LogAndStream.readVerisenseFile`, or one device's files together,
  * `LogAndStream.recoverVerisenseRtc`). `payloads` are those read, in order; `problems` what could not
  * be read, or is warned of, each a record of fields whose "kind" is CUT_SHORT, ERASED, CRC,
- * UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always
- * read: what cannot be is a problem.
+ * UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or HUB_PPG_COLUMNS
+ * (a warning, with its text). A file is always read: what cannot be is a problem.
  */
 export interface VerisenseDataFile {
   readonly payloads: readonly VerisenseFilePayload[];

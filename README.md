@@ -988,7 +988,20 @@ timed back from the block's end and calibrated with the sensor's default calibra
 driver decodes them: the LIS2DW12, the LSM6DS3, the LSM6DSV's tagged FIFO with its mag, the
 battery, the GSR (both front ends, with their open-circuit limits) and the charging voltage, the
 MAX86916 and the second-generation Pulse+'s PPG through its algorithm hub, the ambient light and
-the skin temperature. A streamed payload (`decode_stream_payload`) is one block, its end time the
+the skin temperature. The hub's PPG block (sensor ID 4 on an SR68-9 or SR68-10) has two layouts, by
+the firmware that wrote it: from v2.02.000 a sample count, then that many samples of the green, IR
+and red channels the configuration has on (GEN_CFG_1, or a payload header's byte 17; blue ignored),
+3, 6 or 9 bytes each, each value signed (24 bits, its sign in bit 23: -524288 to full scale's
+524287); before it, three channels with no count, each value unsigned as the firmware wrote it. It
+runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`; the
+firmware's storage format doc, §4.4). The counted, signed layout and the 200 Hz rate are keyed to
+firmware v2.02.000, the release that is to carry them: a build that writes them but reports an
+older version is read with the older layout. Before v2.02.000 only green is what it is named: the
+"IR" is green on photodiode 3 and the "red" IR on photodiode 2, the MAX86176's FIFO tag in its top
+bits, and red was not recorded. The values are kept as they were, and the library warns
+of it: a file's reader as a problem, HUB_PPG_COLUMNS, once a run, through the C ABI like any other;
+a stream's host by `hub_ppg_columns_warning` on the configuration, in Rust only, as the C ABI has
+no warning for a stream. A streamed payload (`decode_stream_payload`) is one block, its end time the
 ticks with the minutes counted from the stream's first block; a logged payload's blocks, whose end
 times its header and footer give, go to `decode_data_block` one by one. What a block holds follows
 from `DataConfig`, which `DataConfig::of` takes from the operational configuration and the
@@ -1000,11 +1013,11 @@ end, edge values, and payloads it refuses (`tests/data/java_verisense_data.txt`)
 departs from the firmware, the tests assert the firmware's result beside the driver's: it reads the
 GSR's range from the wrong bits and the battery's word as 12 bits (losing the USB and charger bits),
 takes the GSR+'s battery divider as 1.988 for the firmware's 2.0, has no charging voltage, reads a
-second-generation PPG block as a MAX86916's, ignores the PPG's averaging in its rate, has no
-high-performance 12.5 Hz for the LIS2DW12 or 3.33 and 6.66 kHz for the LSM6DS3, pairs the LSM6DSV's
-gyro with its accel whatever their rates and spreads its mag from the block's start, cannot set up
-the second generation's sensors from the operational configuration, and counts a full FIFO's
-samples whatever the block holds.
+second-generation PPG block as a MAX86916's and at its rate, ignores the PPG's averaging in its
+rate, has no high-performance 12.5 Hz for the LIS2DW12 or 3.33 and 6.66 kHz for the LSM6DS3, pairs
+the LSM6DSV's gyro with its accel whatever their rates and spreads its mag from the block's start,
+cannot set up the second generation's sensors from the operational configuration, and counts a full
+FIFO's samples whatever the block holds.
 
 **The files it logs** (`verisense::data_file`): the binary file a Verisense logs and a host syncs
 (a `.zip` of them is the host's to unpack), read as ASM_PC's file parser reads it
@@ -1019,16 +1032,20 @@ payload, where the parser splits a block), its warnings of the ambient light's r
 it cannot read (a file cut short, an erased bank, a payload whose CRC fails, a payload from before
 design v8). `recover_rtc` gives the payloads of a boot stored before its clock was set the offset
 of its next payload with it set, as ASM_PC's RTC recovery does. Checked against ASM_PC's own parser,
-every value and time to the last bit, on 45 synthetic files built from the firmware's storage
+every value and time to the last bit, on 48 synthetic files built from the firmware's storage
 format, each sensor and board, several payloads a file, every payload design from v8, each restart,
 gaps, midday and midnight inside and between blocks, damaged files, and the clock never set or set
 near 1970 (`tests/data/java_verisense_files.txt`). Where the parser departs from the firmware, the tests
 assert the firmware's result beside the parser's: it takes the LSM6DSV from firmware v2.00.004
 whatever the board (and so throws on a first-generation board on that firmware), takes the
-second-generation PPG block for the MAX86916's 17 samples, ignores the charging voltage's header
-bit, keeps 12 bits of the footer's battery before the second generation, refuses a file whose
-"primary" sensor's rate is off or that records the slow sensors alone, and stops at a block it has
-no length or decoder for, where the payload's own length delimits it.
+second-generation PPG block, counted or not, for the MAX86916's 17 samples, ignores the charging
+voltage's header bit, keeps 12 bits of the footer's battery before the second generation, refuses a
+file whose "primary" sensor's rate is off or that records the slow sensors alone, and stops at a
+block it has no length or decoder for, where the payload's own length delimits it. The reader also
+warns, where the parser does not, of a Pulse+'s hub PPG before firmware v2.02.000 (above). A hub
+PPG block from before firmware v2.02.000 holds no count, so it is walked as the 32 samples the hub's staging
+holds at most: that firmware wrote whatever one drain of the hub read, and a shorter block cannot be
+walked by its length.
 
 **The data through the C ABI (12) and every binding**: a stream handle, made from an operational
 configuration handle (a copy, with its board and firmware), decodes each STREAMING message's

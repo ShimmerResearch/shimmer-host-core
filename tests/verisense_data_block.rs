@@ -257,8 +257,9 @@ fn departures(case: &Case, channel: &str) -> Vec<Departure> {
         d.extend([Departure::Times, Departure::Window]);
     }
     // An LSM6DS3 on second-generation firmware, which the driver has no LSM6DS3 for; the ADC's
-    // rate off, which the driver holds as NaN.
-    if name == "lsm6ds3_gen2_firmware" || name == "battery_rate_off" {
+    // rate off, which the driver holds as NaN; the hub PPG's 25 Hz, where the driver takes the
+    // MAX86916's rate.
+    if name == "lsm6ds3_gen2_firmware" || name == "battery_rate_off" || name == "ppg_hub_sr68_9" {
         d.push(Departure::Window);
     }
     // The battery behind the GSR+'s divider of 2.0; the USB connection from bit 15.
@@ -750,18 +751,31 @@ fn java_payload_words(case: &Case, ours: &DataBlock, k: usize) -> [u16; 3] {
     [w(0), w(1), w(2)]
 }
 
-/// On a second-generation Pulse+, the PPG block is the MAX86176's from the algorithm hub: green,
-/// IR and red, 24 bits each, least significant first, as counts (the doc, §4.4 and §9.2), and no LED
-/// currents after it. The driver reads it as a MAX86916's, the channels on, most significant first,
-/// 19 bits.
+/// On a second-generation Pulse+, the PPG block is the MAX86176's from the algorithm hub: before
+/// firmware v2.02.000 (this case's v2.01.003), green, IR and red, 24 bits each, least significant
+/// first, as counts, with no count before them (the doc, §4.4 and §9.2), and no LED currents after
+/// it; at 25 Hz, whatever PPG_SR holds. The driver reads it as a MAX86916's, the channels on, most
+/// significant first, 19 bits, at the MAX86916's rate for PPG_SR (here code 1, 100 Hz).
 #[test]
 fn the_second_generation_ppg_block_is_the_hubs() {
     let case = case("ppg_hub_sr68_9");
+    assert!(case.firmware < shimmer_logandstream::verisense::data_block::HUB_PPG_COUNTED);
+    let config = DataConfig::of(&case.config());
+    assert_eq!(config.sampling_rate(PPG), Some(25.0));
+    let window = config.gap_window(PPG).unwrap();
+    assert!(same(window.0, 25.0 * 0.9) && same(window.1, 25.0 * 1.1));
+    let (_, _, min, max) = case.windows.iter().find(|w| w.0 == PPG).unwrap();
+    assert!(same(*min, 100.0 * 0.9) && same(*max, 100.0 * 1.1));
     for (java, ours) in case.blocks.iter().zip(case.decode()) {
         let ours = ours.unwrap();
         let (_, java) = java.decoded.as_ref().unwrap();
         assert_eq!(ours.samples.len(), 17);
         assert_eq!(java.len(), 17);
+        assert_eq!(ours.sampling_rate, 25.0);
+        let first = ours.end_time_ms - 16.0 * 40.0;
+        for (k, s) in ours.samples.iter().enumerate() {
+            assert!((s.time_ms - (first + 40.0 * k as f64)).abs() < 1e-6);
+        }
         let data = &java_block(&case, &ours)[4..];
         for (k, s) in ours.samples.iter().enumerate() {
             for (i, channel) in ["PPG_Green", "PPG_IR", "PPG_Red"].iter().enumerate() {
