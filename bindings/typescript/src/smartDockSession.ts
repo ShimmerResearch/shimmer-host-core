@@ -9,10 +9,10 @@
  * resolves complete: run a `DockSession` on it then, and close that session before the next slot
  * change.
  *
- *     const base = new SmartDockSession(lib, new UsbSerialLink(commandPort, { dataTerminalReady: false }));
+ *     const base = new SmartDockSession(lib, new UsbSerialLink(commandPort));   // FTDI: DTR deasserted
  *     await base.start();                                   // the base's version, then its slots
  *     if ((await base.selectSlot(2, SlotAccess.WITHOUT_SD_CARD)).complete) {
- *       const docked = new DockSession(lib, new UsbSerialLink(shimmerUart, { dataTerminalReady: false }));
+ *       const docked = new DockSession(lib, new UsbSerialLink(shimmerUart));
  *       await docked.start();
  *     }
  */

@@ -167,8 +167,11 @@ version and the factory self-test.
 | RTS | asserted on open | `SerialPortCommJssc`: `setRtsOnConnect` true |
 | DTR | asserted on open for a Shimmer3R's USB-C port; deasserted for a Shimmer3's dock | `BasicDock.initialiseDock` sets `setDtrOnConnect(true)` for a Shimmer3R (`isDockTypeS3RUsb`); `SerialPortCommJssc`'s default is false |
 
-Each binding's USB link asserts DTR unless told it is a Shimmer3's dock (TypeScript's
-`UsbSerialLink`, `dataTerminalReady: false`), as the apps open a Shimmer3R's USB-C port.
+Each binding's USB link sets DTR as Consensys does, from the port's USB vendor. On an FTDI port
+(vendor 0x0403: a Shimmer3's dock, an FT2232 at 0403:6010, or a base's ports, below) it leaves DTR
+deasserted. On any other (a Shimmer3R's USB-C port, 0483:5710) it asserts it. A port that gives no
+vendor is taken for a Shimmer3R's. A host can still say which it wants (TypeScript's `UsbSerialLink`,
+`dataTerminalReady`).
 
 **What the host does,** as for a Bluetooth link: open the port; call `connect` once it is open;
 pass every chunk the port reads to `receive`, in order; write each of the protocol's writes as one

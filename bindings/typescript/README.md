@@ -417,8 +417,9 @@ clock and the factory test's result being the protocol's own events; `editConfig
 it read, and `readNames(record)` and `buildNames(names)` read and build the name record in the
 expansion board's memory. `DockSession` runs one over a `Link`, each command resolving with its
 result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
-no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
-USB (`test/dock.test.ts`).
+no flow control, RTS asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted
+on an FTDI port, a Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor`
+given the dock traces answers as a sensor on USB (`test/dock.test.ts`).
 
 **A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
 Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
