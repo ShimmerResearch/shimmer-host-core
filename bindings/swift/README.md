@@ -150,6 +150,16 @@ why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configu
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
 
+C ABI 26's bytes the protocol last read, for a host with its own device model:
+`LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
+read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
+they say), and `writeCalibrationDump(_:)`, which writes one in that form (chunks of 128 from address
+0, then read back, ending as `writeCalibration` ends); `inquiryResponse`, the last inquiry reply's
+payload after its opcode, and `inquiryChannelIds`, its channel IDs in packet order; `statusBytes`,
+the last status's bytes as received, and `statusPushed`, whether the firmware pushed it unasked or
+it answered a GET_STATUS the core sent, told by when it came. Each is nil until read. Written on
+Windows and not compiled.
+
 C ABI 24's SR number, the board's identity, programmed as Consensys's factory build does:
 `LogAndStreamProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over Bluetooth (one
 `.commandResult`, command 0x64, complete only if the board reads back as written) and

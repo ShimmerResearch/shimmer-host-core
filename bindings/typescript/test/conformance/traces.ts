@@ -278,6 +278,7 @@ const CALLS: Record<string, Call> = {
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
   crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
   updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
+  writecalibdump: (p, m, w, data) => p.writeCalibrationDump(unhex(data), m, w),
   readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
   writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
@@ -314,6 +315,9 @@ const CALLS: Record<string, Call> = {
   eventchannel: () => ({ writes: [], events: [] }),
   audio: () => ({ writes: [], events: [] }),
   firmwarerules: () => ({ writes: [], events: [] }),
+  calibdump: () => ({ writes: [], events: [] }),
+  inquiry: () => ({ writes: [], events: [] }),
+  statusbytes: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -362,6 +366,19 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
       const c = p.editOlderConfiguration();
       got.push(c === null ? "olderconfig\tnone" : `olderconfig\t${hex(c.bytes)}`);
       c?.close();
+    }
+    if (op === "calibdump") {
+      const dump = p.calibrationDump;
+      got.push(dump === null ? "calibdump\tnone" : `calibdump\t${hex(dump)}`);
+    }
+    if (op === "inquiry") {
+      const reply = p.inquiryResponse;
+      const ids = p.inquiryChannelIds;
+      got.push(reply === null || ids === null ? "inquiry\tnone" : `inquiry\t${hex(reply)}\t${hex(Uint8Array.from(ids))}`);
+    }
+    if (op === "statusbytes") {
+      const status = p.statusBytes;
+      got.push(status === null ? "statusbytes\tnone" : `statusbytes\t${hex(status)}\t${p.statusPushed ? 1 : 0}`);
     }
     if (op === "eventchannel") got.push(`eventchannel\t${flag(p.eventChannel)}`);
     if (op === "audio") got.push(`audio\t${flag(p.audio)}`);

@@ -163,9 +163,15 @@ const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
-/// The longest calibration dump the Java driver writes, from address 0 to MAX_CALIB_DUMP
-/// (ShimmerBluetooth.writeMem): 4097 bytes.
-pub const MAX_CALIB_DUMP_WRITE: usize = MAX_CALIB_DUMP + 1;
+/// The longest calibration dump the firmware takes, its two length bytes included: its calibration
+/// memory's 1024 bytes (log-and-stream-common `Calibration/shimmer_calibration.h`
+/// SHIMMER_CALIB_RAM_MAX, on a Shimmer3R INFOMEM_CALIB_SIZE). ShimCalib_ramWrite NACKs a start
+/// declaring more.
+pub const MAX_CALIB_DUMP_WRITE: usize = 1024;
+/// The shortest calibration dump the firmware takes: the two length bytes and the 8-byte version
+/// header after them (SC_OFFSET_FIRST_SENSOR), which ShimCalib_ramWrite NACKs a start declaring
+/// less than.
+pub const MIN_CALIB_DUMP_WRITE: usize = 10;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -761,6 +767,11 @@ pub struct LogAndStreamProtocol {
     config_length: usize,
     calib_dump: Vec<u8>,
     calib_dump_length: Option<usize>,
+    /// The last inquiry reply's payload (`inquiry_response`).
+    inquiry: Option<Vec<u8>>,
+    /// The last status the device sent, its status bytes, and whether it was pushed unasked
+    /// (`status_bytes`, `status_pushed`).
+    last_status: Option<(Vec<u8>, bool)>,
 
     test: Option<DataRateTest>,
 
@@ -939,6 +950,8 @@ impl LogAndStreamProtocol {
             config_length: 0,
             calib_dump: Vec::new(),
             calib_dump_length: None,
+            inquiry: None,
+            last_status: None,
             test: None,
             next_battery_read_at: None,
             battery_asked_at: None,
@@ -1013,6 +1026,59 @@ impl LogAndStreamProtocol {
     /// The name record last read from the device, or read back after a write; None before.
     pub fn names(&self) -> Option<&NameRecord> {
         self.names_record.as_ref()
+    }
+
+    /// The device's calibration dump as the protocol last read it (GET_CALIB_DUMP from address
+    /// 0), by the handshake or by the read-back after a configuration, ExG, calibration or
+    /// calibration dump write: its two length bytes, then as many bytes as they say, as the device
+    /// sent them. It is what `write_calibration_dump` takes, as the Java driver's
+    /// calibByteDumpParse reads it. None while no complete dump is held: on a release without the
+    /// calibration dump (`Feature::CalibrationDump`), before the handshake reads it, from when a
+    /// write's read-back starts until the dump has been read again, and when its first page gives
+    /// a length that is not read, as the 0xFFFF of an erased calibration memory is (the dump then
+    /// stays unapplied, as in the Java driver).
+    pub fn calibration_dump(&self) -> Option<&[u8]> {
+        self.calib_dump.get(..self.calib_dump_length?)
+    }
+
+    /// The last inquiry reply as the protocol read it, by the handshake or by the inquiry that
+    /// follows a configuration write: its payload, after the response's opcode (0x02) and without
+    /// the link's checksum. That is the sampling rate's divider (2 bytes, least significant
+    /// first), the sensors' configuration bytes (4 on a Shimmer3, 7 on a Shimmer3R), the channel
+    /// count, the buffer size, then the channel IDs, one byte each, in the order of the data
+    /// packet (as the Java driver's processInquiryResponse reads it). None before an inquiry has
+    /// been answered.
+    pub fn inquiry_response(&self) -> Option<&[u8]> {
+        self.inquiry.as_deref()
+    }
+
+    /// The channel IDs of the last inquiry reply (`inquiry_response`), in the order of the data
+    /// packet; empty for a device with no sensor on. None before an inquiry has been answered.
+    pub fn inquiry_channel_ids(&self) -> Option<&[u8]> {
+        self.inquiry.as_ref().map(|_| &self.model.channel_ids[..])
+    }
+
+    /// The status bytes of the last status the device sent, a reply to GET_STATUS or a status it
+    /// pushed unasked, as received: without the in-stream frame's ACK, 0x8A and 0x71 before them
+    /// or the link's checksum after them. One byte on a Shimmer3, and from LogAndStream v1.00.024
+    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). None before a status. It is the latest
+    /// status received as of the last call that gave the core input, not necessarily the
+    /// `Event::Status` a host is handling: two statuses in one `receive` (a read's reply and a push
+    /// in one notification) are two `Event::Status`, and by the time a host handles the first, this
+    /// and `status_pushed` are already the second's.
+    pub fn status_bytes(&self) -> Option<&[u8]> {
+        self.last_status.as_ref().map(|(bytes, _)| &bytes[..])
+    }
+
+    /// Whether the last status (`status_bytes`) was pushed by the firmware unasked (true), or
+    /// answered a GET_STATUS the core sent (false): the handshake's, `read_status`'s, the factory
+    /// test's or the 5 s keep-alive's. None before a status. The firmware frames the two alike,
+    /// so the core tells them apart by when they come: a status that arrives while a GET_STATUS
+    /// is awaited is taken as its reply, even if the firmware pushed it then, and one that
+    /// arrives when none is awaited is taken as pushed, even if it is the late reply to a read
+    /// the core gave up waiting for.
+    pub fn status_pushed(&self) -> Option<bool> {
+        self.last_status.as_ref().map(|&(_, pushed)| pushed)
     }
 
     /// The device as configured by the handshake; complete once the state is READY.
@@ -1474,8 +1540,17 @@ impl LogAndStreamProtocol {
     /// the dump and the configuration are then read back, with the channels, as after a
     /// configuration write (the driver reads back the dump). It ends the same way: an INITIALISED,
     /// one `ConfigurationResult` and READY; the device refuses it while logging to its SD card.
-    /// An empty dump writes nothing, as in the Java; one longer than the driver writes
-    /// (`MAX_CALIB_DUMP_WRITE`) fails the protocol, as a call in the wrong state does.
+    /// An empty dump writes nothing, as in the Java.
+    ///
+    /// The firmware takes a dump whole or not at all (log-and-stream-common
+    /// `Calibration/shimmer_calibration.c`, ShimCalib_ramWrite): it NACKs a start whose first two
+    /// bytes declare more than its calibration memory holds (`MAX_CALIB_DUMP_WRITE` in all) or
+    /// fewer than the version header (`MIN_CALIB_DUMP_WRITE` in all), and applies the dump as soon
+    /// as it has as many bytes as they declare, so it would apply a dump declaring fewer than are
+    /// sent part-way, and never apply one declaring more. Each of those is refused unsent, with a
+    /// `ConfigurationResult` that is not complete: a dump outside `MIN_CALIB_DUMP_WRITE` to
+    /// `MAX_CALIB_DUMP_WRITE` bytes, or whose first two bytes (least significant first) say
+    /// another number follow them than do.
     pub fn write_calibration_dump(&mut self, bytes: &[u8], now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
@@ -1488,20 +1563,37 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
             return out;
         }
-        if bytes.len() > MAX_CALIB_DUMP_WRITE {
-            let why = format!(
-                "write_calibration_dump() given {} bytes; a calibration dump is at most {}",
-                bytes.len(),
-                MAX_CALIB_DUMP_WRITE
-            );
-            return self.failed(out, why);
-        }
         let what = "calibration dump";
         if bytes.is_empty() {
             out.events.push(Event::ConfigurationResult {
                 complete: true,
                 sampling_rate: self.model.sampling_rate,
                 message: format!("{}: empty; nothing written", what),
+            });
+            return out;
+        }
+        let refused = if !(MIN_CALIB_DUMP_WRITE..=MAX_CALIB_DUMP_WRITE).contains(&bytes.len()) {
+            Some(format!(
+                "{} byte(s), and the device takes {} to {}",
+                bytes.len(),
+                MIN_CALIB_DUMP_WRITE,
+                MAX_CALIB_DUMP_WRITE
+            ))
+        } else {
+            let declared = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            (declared != bytes.len() - 2).then(|| {
+                format!(
+                    "its first two bytes say {} byte(s) follow them, and {} do",
+                    declared,
+                    bytes.len() - 2
+                )
+            })
+        };
+        if let Some(why) = refused {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: not sent; {}", what, why),
             });
             return out;
         }
@@ -3328,7 +3420,7 @@ impl LogAndStreamProtocol {
                     out.events.push(Event::SdData { offset, bytes });
                 }
                 Step::Write(bytes) => out.writes.push(bytes),
-                Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, out),
+                Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, false, out),
                 Step::EventRecord(record) => out.events.push(Event::EventRecord(record)),
                 Step::Discarded(why) => out.events.push(Event::Discarded(why)),
                 Step::Finished(result) => {
@@ -4379,7 +4471,7 @@ impl LogAndStreamProtocol {
         let frame: Vec<u8> = self.rx.drain(..length).collect();
         self.ack_seen = false;
         match payload {
-            Some(n) => self.in_stream_reply(opcode, &frame[at + 2..at + 2 + n], out),
+            Some(n) => self.in_stream_reply(opcode, &frame[at + 2..at + 2 + n], false, out),
             None => out.events.push(Event::Discarded(format!(
                 "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
                 opcode, awaiting
@@ -4485,7 +4577,7 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         if !prefixed {
             let frame: Vec<u8> = self.rx.drain(..framed + self.crc_bytes).collect();
-            self.in_stream_reply(opcode, &frame[2..framed], out);
+            self.in_stream_reply(opcode, &frame[2..framed], false, out);
             return true;
         }
         self.ack_seen = false;
@@ -4493,7 +4585,9 @@ impl LogAndStreamProtocol {
     }
 
     /// A battery or status reply, asked for or not, however it came: taken in and reported.
-    fn in_stream_reply(&mut self, opcode: u8, payload: &[u8], out: &mut Output) {
+    /// `asked`: it came as the reply to a read the core sent and awaits, not unasked (for a
+    /// status, `status_pushed`).
+    fn in_stream_reply(&mut self, opcode: u8, payload: &[u8], asked: bool, out: &mut Output) {
         match opcode {
             VBATT_RESPONSE => {
                 self.battery_asked_at = None;
@@ -4506,6 +4600,7 @@ impl LogAndStreamProtocol {
                 let status = DeviceStatus::from_bytes(payload);
                 // The Java driver's parseStatusByte
                 self.sd_logging = status.sd_logging;
+                self.last_status = Some((payload.to_vec(), !asked));
                 out.events.push(Event::Status(status));
             }
             _ => {}
@@ -4530,7 +4625,14 @@ impl LogAndStreamProtocol {
                     n
                 ))),
                 // A reply asked for, a late one, or a status pushed unasked.
-                Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
+                Frame::InStream { opcode, payload } => {
+                    let asked = if opcode == STATUS_RESPONSE {
+                        self.status_asked_at.is_some()
+                    } else {
+                        self.battery_asked_at.is_some()
+                    };
+                    self.in_stream_reply(opcode, &payload, asked, out)
+                }
                 Frame::Event(record) => out.events.push(Event::EventRecord(record)),
                 answer @ (Frame::Ack | Frame::Nack) if !self.stream_commands.is_empty() => {
                     // That of a command sent mid-stream (TOGGLE_LED, a logging start or stop,
@@ -4867,12 +4969,15 @@ impl LogAndStreamProtocol {
                 }
             }
             Reply::CalibDump => self.on_calib_dump(payload, out),
-            Reply::Inquiry => self.model.apply_inquiry(payload),
+            Reply::Inquiry => {
+                self.model.apply_inquiry(payload);
+                self.inquiry = Some(payload.to_vec());
+            }
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
-            Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], out),
+            Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], true, out),
             Reply::Status => {
-                self.in_stream_reply(payload[0], &payload[1..], out);
+                self.in_stream_reply(payload[0], &payload[1..], true, out);
                 if self.state == State::FactoryTesting
                     && DeviceStatus::from_bytes(&payload[1..]).sensing
                 {

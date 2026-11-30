@@ -612,6 +612,24 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void TheBytesReadAreNoneAndTheDumpWriteFailsTheProtocolBeforeTheHandshake()
+        {
+            // C ABI 26: no calibration dump, inquiry or status is held before the handshake.
+            using var p = new LogAndStreamProtocol();
+            Assert.Null(p.CalibrationDump);
+            Assert.Null(p.InquiryResponse);
+            Assert.Null(p.InquiryChannelIds);
+            Assert.Null(p.StatusBytes);
+            Assert.Null(p.StatusPushed);
+            p.Connect(1000, 2000);
+            var output = p.WriteCalibrationDump(new byte[] { 0x02, 0x00, 0x01, 0x02 }, 1010, 2010);
+            Assert.Empty(output.Writes);
+            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "write_calibration_dump() called in state Connecting");
+            Assert.Equal(State.Failed, p.State);
+            Assert.Null(p.CalibrationDump);
+        }
+
+        [Fact]
         public void TheDocksLastPropertiesRefuseWhatTheirFramesCannotCarry()
         {
             using var d = new DockProtocol();

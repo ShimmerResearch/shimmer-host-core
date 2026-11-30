@@ -202,6 +202,9 @@ public class TraceReplayTest {
 				case "updatecalibdump":
 					out = p.updateCalibrationDump(mono, wall);
 					break;
+				case "writecalibdump":
+					out = p.writeCalibrationDump(unhex(call[4]), mono, wall);
+					break;
 				case "readinfomem":
 					out = p.readConfigurationMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
 					break;
@@ -278,6 +281,9 @@ public class TraceReplayTest {
 				case "eventchannel":
 				case "audio":
 				case "firmwarerules":
+				case "calibdump":
+				case "inquiry":
+				case "statusbytes":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -325,6 +331,22 @@ public class TraceReplayTest {
 					MemoryRead r = p.getMemoryRead();
 					got.add(r == null ? "memoryread\tnone"
 							: "memoryread\t" + r.command + "\t" + r.offset + "\t" + hex(r.bytes));
+				}
+				if (call[1].equals("calibdump")) {
+					byte[] dump = p.getCalibrationDump();
+					got.add(dump == null ? "calibdump\tnone" : "calibdump\t" + hex(dump));
+				}
+				if (call[1].equals("inquiry")) {
+					byte[] reply = p.getInquiryResponse();
+					byte[] ids = p.getInquiryChannelIds();
+					got.add(reply == null || ids == null ? "inquiry\tnone"
+							: "inquiry\t" + hex(reply) + "\t" + hex(ids));
+				}
+				if (call[1].equals("statusbytes")) {
+					byte[] status = p.getStatusBytes();
+					Boolean pushed = p.getStatusPushed();
+					got.add(status == null || pushed == null ? "statusbytes\tnone"
+							: "statusbytes\t" + hex(status) + "\t" + (pushed ? 1 : 0));
 				}
 				if (call[1].equals("olderconfig")) {
 					try (Configuration c = p.editOlderConfiguration()) {

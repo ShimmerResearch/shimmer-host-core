@@ -476,6 +476,56 @@ impl Traced {
         read
     }
 
+    /// The calibration dump as the protocol last read it (C ABI 26), asked as a host asks it:
+    /// `calibdump  <bytes>`, or `calibdump  none`, a query.
+    pub fn calibration_dump_query(&mut self, t: u64) -> Option<Vec<u8>> {
+        let dump = self.p.calibration_dump().map(<[u8]>::to_vec);
+        self.lines.push(Self::call_line("calibdump", time(t)));
+        self.lines.push(format!(
+            "calibdump\t{}",
+            dump.as_deref().map_or("none".to_string(), hex)
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        dump
+    }
+
+    /// The last inquiry reply and its channel IDs (C ABI 26), asked as a host asks them:
+    /// `inquiry  <payload>  <channel IDs>` (the IDs possibly empty), or `inquiry  none`, a query.
+    pub fn inquiry_query(&mut self, t: u64) -> Option<(Vec<u8>, Vec<u8>)> {
+        let answer = self.p.inquiry_response().map(|bytes| {
+            let ids = self.p.inquiry_channel_ids().expect("with the reply");
+            (bytes.to_vec(), ids.to_vec())
+        });
+        self.lines.push(Self::call_line("inquiry", time(t)));
+        self.lines.push(match &answer {
+            Some((bytes, ids)) => format!("inquiry\t{}\t{}", hex(bytes), hex(ids)),
+            None => "inquiry\tnone".to_string(),
+        });
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
+    /// The last status's bytes and whether it was pushed (C ABI 26), asked as a host asks them:
+    /// `statusbytes  <bytes>  <1 pushed, 0 a reply>`, or `statusbytes  none`, a query.
+    pub fn status_bytes_query(&mut self, t: u64) -> Option<(Vec<u8>, bool)> {
+        let answer = self.p.status_bytes().map(|bytes| {
+            (
+                bytes.to_vec(),
+                self.p.status_pushed().expect("with the bytes"),
+            )
+        });
+        self.lines.push(Self::call_line("statusbytes", time(t)));
+        self.lines.push(match &answer {
+            Some((bytes, pushed)) => format!("statusbytes\t{}\t{}", hex(bytes), u8::from(*pushed)),
+            None => "statusbytes\tnone".to_string(),
+        });
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
     pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> Output {
         let out = self.p.write_configuration(bytes, time(t));
         let call = format!(

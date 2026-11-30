@@ -128,6 +128,20 @@ void replay(List<String> lines) {
         got = ['eventchannel\t${answer(p.eventChannel)}', deadline()];
       case 'audio':
         got = ['audio\t${answer(p.audio)}', deadline()];
+      case 'calibdump':
+        final dump = p.calibrationDump;
+        got = [dump == null ? 'calibdump\tnone' : 'calibdump\t${hex(dump)}', deadline()];
+      case 'inquiry':
+        final reply = p.inquiryResponse;
+        final ids = p.inquiryChannelIds;
+        got = [reply == null || ids == null ? 'inquiry\tnone' : 'inquiry\t${hex(reply)}\t${hex(ids)}', deadline()];
+      case 'statusbytes':
+        final status = p.statusBytes;
+        final pushed = p.statusPushed;
+        got = [
+          status == null || pushed == null ? 'statusbytes\tnone' : 'statusbytes\t${hex(status)}\t${pushed ? 1 : 0}',
+          deadline(),
+        ];
       case 'firmwarerules':
         // The argument's bytes as a configuration of the connected device, then the firmware's
         // checks made on it; none where the bytes make no configuration.
@@ -208,6 +222,7 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'rebootondisconnect' => p.setRebootOnDisconnect(arg == '1', monotonicMs: m, wallMs: w),
     'crcmode' => p.setCrcMode(int.parse(arg), monotonicMs: m, wallMs: w),
     'updatecalibdump' => p.updateCalibrationDump(monotonicMs: m, wallMs: w),
+    'writecalibdump' => p.writeCalibrationDump(bytes(arg), monotonicMs: m, wallMs: w),
     'readinfomem' => p.readConfigurationMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writeinfomem' => p.writeConfigurationMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
     'readcardmem' => p.readExpansionBoardMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),

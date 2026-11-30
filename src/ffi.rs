@@ -161,7 +161,11 @@ pub use recorded::*;
 /// offers (sr_board_count, sr_board_id, sr_board_name, sr_board_label). 25: the recorded
 /// sensor, one for every binding (recorded_*, `ffi::recorded`): a device answering from the
 /// conformance traces, with its test hooks, its update channel and the state a replay cannot give.
-pub const ABI_VERSION: u32 = 25;
+/// 26: the bytes the protocol last read, for a host to read itself: the calibration dump
+/// (calibration_dump) and its write (write_calibration_dump), the inquiry reply and its channel IDs
+/// (inquiry_response, inquiry_channel_ids), and the last status's bytes and whether it was pushed
+/// (status_bytes, status_pushed).
+pub const ABI_VERSION: u32 = 26;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -539,6 +543,12 @@ pub struct ShimmerLogAndStream {
     /// The memory last read by address, as `memory_read` and `memory_read_values` gave it.
     current_memory_read: Vec<u8>,
     current_memory_values: [f64; 2],
+    /// The calibration dump, the inquiry reply and its channel IDs, and the status bytes, as
+    /// their calls last gave them (ABI 26).
+    current_calibration_dump: Vec<u8>,
+    current_inquiry: Vec<u8>,
+    current_inquiry_channel_ids: Vec<u8>,
+    current_status_bytes: Vec<u8>,
     events: Events,
     poisoned: bool,
 }
@@ -769,6 +779,10 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_if820_text: CString::default(),
         current_memory_read: Vec::new(),
         current_memory_values: [0.0; 2],
+        current_calibration_dump: Vec::new(),
+        current_inquiry: Vec::new(),
+        current_inquiry_channel_ids: Vec::new(),
+        current_status_bytes: Vec::new(),
         events: Events::default(),
         poisoned: false,
     }))
@@ -1180,6 +1194,36 @@ pub extern "C" fn shimmer_logandstream_update_calibration_dump(
 ) -> i32 {
     input(p, |p| {
         p.update_calibration_dump(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Writes a calibration dump the host built, from READY, as the Java driver's writeCalibrationDump:
+/// the whole dump (its two length bytes first, as `calibration_dump` gives it) in chunks of 128
+/// from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's pause. The
+/// firmware applies the dump once it has as many bytes as its first two say, to its configuration
+/// too, so the configuration and the dump are then read back and the channels asked for again:
+/// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
+/// device refuses it while logging (not complete; what it holds is still read back), and a
+/// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
+/// (a result at once, complete). A dump the firmware would not take whole is not sent either (a
+/// result at once, not complete): one outside 10 to 1024 bytes, or whose first two bytes say
+/// another number follow them than do (`LogAndStreamProtocol::write_calibration_dump`).
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(bytes) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_calibration_dump(bytes, Time::new(monotonic_ms, wall_ms))
     })
 }
 
@@ -1826,6 +1870,127 @@ pub unsafe extern "C" fn shimmer_logandstream_configuration(
         p.current_configuration = config.clone();
         *len = p.current_configuration.len() as u32;
         p.current_configuration.as_ptr()
+    })
+}
+
+/// Copies `bytes`, if any, into `held` and returns a pointer to them, `*len` their count; null with
+/// `*len` 0 for none. An empty slice gives a pointer that is not null, with `*len` 0.
+fn held_bytes(bytes: Option<&[u8]>, held: &mut Vec<u8>, len: &mut u32) -> *const u8 {
+    match bytes {
+        Some(bytes) => {
+            held.clear();
+            held.extend_from_slice(bytes);
+            *len = held.len() as u32;
+            held.as_ptr()
+        }
+        None => ptr::null(),
+    }
+}
+
+/// The device's calibration dump as the protocol last read it, by the handshake or by the
+/// read-back after a configuration, ExG, calibration or dump write: its two length bytes, then as
+/// many as they say, as the device sent them. Null with `*len` 0 while no complete dump is held: a
+/// release without the calibration dump, before the handshake reads it, while a write's read-back
+/// is under way, and a dump whose length reads 0xFFFF (erased) or more than is read. Valid until
+/// the next call to this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        held_bytes(
+            p.protocol.calibration_dump(),
+            &mut p.current_calibration_dump,
+            len,
+        )
+    })
+}
+
+/// The last inquiry reply's payload, after its opcode (0x02) and without the link's checksum: the
+/// divider (2 bytes, LSB first), the sensors' configuration bytes (4 on a Shimmer3, 7 on a
+/// Shimmer3R), the channel count, the buffer size, then the channel IDs in packet order. Null with
+/// `*len` 0 before an inquiry is answered. Valid until the next call to this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_inquiry_response(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        held_bytes(p.protocol.inquiry_response(), &mut p.current_inquiry, len)
+    })
+}
+
+/// The last inquiry reply's channel IDs, one byte each, in packet order; for a device with no
+/// sensor on, none (`*len` 0, the pointer not null). Null with `*len` 0 before an inquiry is
+/// answered. Valid until the next call to this function.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_inquiry_channel_ids(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        held_bytes(
+            p.protocol.inquiry_channel_ids(),
+            &mut p.current_inquiry_channel_ids,
+            len,
+        )
+    })
+}
+
+/// The status bytes of the last status the device sent (a reply to GET_STATUS, or one it pushed),
+/// as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum: 1 on a Shimmer3,
+/// 2 on a Shimmer3R from LogAndStream v1.00.024. Null with `*len` 0 before a status. Valid until
+/// the next call to this function. The latest status received as of the last input call, not
+/// necessarily the STATUS event being handled: with two statuses in one receive, it is already the
+/// second's while the first's event is handled; so is `status_pushed`.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_status_bytes(
+    p: *mut ShimmerLogAndStream,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(p, ptr::null(), |p| {
+        held_bytes(p.protocol.status_bytes(), &mut p.current_status_bytes, len)
+    })
+}
+
+/// Whether the last status was pushed unasked: 1 pushed, 0 the reply to a GET_STATUS the core
+/// sent, -1 before a status (or for a null handle). Taken by when it came: a status that arrives
+/// while a GET_STATUS is awaited is its reply, one that arrives when none is awaited is pushed
+/// (`LogAndStreamProtocol::status_pushed`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_status_pushed(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| match p.protocol.status_pushed() {
+        Some(pushed) => i32::from(pushed),
+        None => -1,
     })
 }
 
