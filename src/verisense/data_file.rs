@@ -624,8 +624,10 @@ impl<'a> Header<'a> {
 ///   and PPG_FW_CONTROL (7); bytes 30-32 their settings.
 ///
 /// On a second-generation board the PPG is the hub's, its rate 25 or 200 Hz and from firmware
-/// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`); 25 Hz where the
-/// firmware ran it itself (`data_block::ppg_fw_control_active`, from bytes 17 and 29).
+/// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`). Where the firmware
+/// ran it itself (`data_block::ppg_fw_control_active`, from bytes 17 and 29) its rate is byte 21's
+/// PPG_SR over byte 22's SMP_AVE, as the first generation's is: byte 21 holds the PPG_SR the
+/// firmware ran, so no step down is taken here (verisense-firmware's storage format doc, §4.4).
 ///
 /// The LSM6DS3's rate is its gyro's ODR, where streaming takes the FIFO's. The LSM6DS3 or the
 /// LSM6DSV is the board's, as the firmware has it (ShimBrd_isLsm6dsvSupported, shimmer_boards.c);

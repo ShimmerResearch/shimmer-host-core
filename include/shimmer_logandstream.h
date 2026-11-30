@@ -925,9 +925,11 @@
  * released, needs none of this for the PPG.
  *   From firmware v2.02.000 the setting "ppg_fw_control" (GEN_CFG_3's bit 7) has the firmware run
  *     the PPG itself, the hub only a bridge, where "algo_hub" is off and one of green, IR and red
- *     is on: no algorithm runs, the PPG streams at 25 Hz whatever "ppg_sample_rate" holds (a
- *     stream's blocks are timed so), and the PPG needs no "algo_hub", so no
- *     "ppg_without_algorithm_hub" is found. "ppg_led_default_current", the two
+ *     is on: no algorithm runs, the PPG runs at "ppg_sample_rate"'s rate over
+ *     "ppg_sample_average"'s samples (1.5625 to 200 Hz: a rate the AFE cannot keep up with steps
+ *     "ppg_sample_rate" down a code at a time, as the firmware does, so 200 Hz at most), which is
+ *     how a stream's blocks are timed and a logged payload's from its header, and the PPG needs
+ *     no "algo_hub", so no "ppg_without_algorithm_hub" is found. "ppg_led_default_current", the two
  *     "ppg_led_max_current_" settings, "ppg_agc_target_percent", "ppg_led_pilot_current" and
  *     "ppg_proximity_detection_mode" then set how the firmware drives the LEDs. With "algo_hub" on
  *     the algorithm runs and the setting is ignored; earlier firmware ignores it, and has no such

@@ -707,7 +707,9 @@ impl OperationalConfig {
     /// Whether the firmware runs the PPG itself, the hub only a bridge and no algorithm running,
     /// as the bytes are (`data_block::ppg_fw_control_active`): on a Pulse+ from revision 9 from
     /// firmware v2.02.000, `ppg_fw_control` on and `algo_hub` off, with one of green, IR and red
-    /// on. The PPG then streams at 25 Hz whatever `ppg_sample_rate` holds, with no algorithm block,
+    /// on. The PPG then streams at `ppg_sample_rate`'s rate over `ppg_sample_average`'s samples,
+    /// the rate stepped down to 200 Hz at most as the firmware steps it
+    /// (`data_block::fw_ppg_rate_hz`), with no algorithm block,
     /// and bytes 61-66 and 71 (`ppg_led_default_current` to `ppg_led_pilot_current`, and
     /// `ppg_proximity_detection_mode`) set how the firmware drives its LEDs. A stream carries no
     /// payload header, so this is how its host knows.

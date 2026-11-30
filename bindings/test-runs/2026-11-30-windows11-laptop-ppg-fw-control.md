@@ -37,3 +37,32 @@ What changed, in the core:
 | C# | it replays only the `utilities` vectors and the traces, which did not change, and the C ABI is unchanged |
 | Swift, Dart (and Flutter), Android, React Native's own tests | no Swift, Dart or Android toolchain on this machine; Swift's change is a doc comment, and Dart's `native.dart` holds none of the header's block comment |
 | A unit | none in this sitting; the firmware's behaviour is from its own bench runs on an SR68-10 (verisense-firmware's sensor hub doc, §4.4) |
+
+## Again with the rate from PPG_SR and SMP_AVE
+
+- **Commit:** the same branch, the commit that records this section
+- **Toolchains:** as above: Rust 1.99.0 with the GNU host for the tests and the library, the MSVC host for clippy and the WebAssembly; Node 24.16.0; JDK 21 (OpenJDK 21.0.13), Gradle 8.14.3; Python 3.10.11
+- **Units:** none.
+
+What changed: the firmware no longer runs its own PPG at a fixed 25 Hz (verisense-firmware's sensor hub doc and storage format doc, §4.4).
+- **The rate** is PPG_SR's (operational configuration byte 60, payload header byte 21, bits 4-2: 50 to 3200 Hz) over SMP_AVE's samples (byte 59, header byte 22, bits 7-5: 1, 2, 4, 8, 16, then 32 for codes 5-7).
+- **The ceiling.** The firmware steps PPG_SR down a code at a time, SMP_AVE kept, while the frame divider 32000 × SMP_AVE ÷ PPG_SR is 133 or less, so 200 Hz at most (`data_block::fw_ppg_sample_rate_code`, `fw_ppg_rate_hz`).
+- **Streams and files.** A stream's rate, predicted from the configuration, takes the step. A file's is header bytes 21 and 22 divided, as byte 21 holds the PPG_SR the firmware ran.
+- **Outside the mode** nothing changed.
+- **The C ABI** is unchanged at 29. A block's `sampling_rate` carries the rate; the header's doc comment changed.
+- **Vectors.** `data_blocks` and `data_files` were regenerated (`SHIMMER_UPDATE_TRACES=1`) and read line by line.
+  - New: the shared vectors V7-V15 streamed, three samples a block, at 25, 50, 200, 200, 200, 125, 31.25, 1.5625 and 12.5 Hz; and the same as headers record them, V9 and V10 recording the same bytes.
+  - Changed: the stream that was at 25 Hz with PPG_SR 200 Hz is now V7..V15; the hub-on stream now holds three samples. The six header vectors' files hold PPG_SR 200 Hz with SMP_AVE 1, so V1-V3's blocks moved from 25 to 200 Hz, their times and payload start times with them (12 lines).
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release --no-fail-fast` | 112 test results, 1,863 passed, 0 failed; `verisense_algorithm_hub` 23, `verisense_data_file_cases` 22, `verisense_data_block_cases` 43, `verisense_vectors` 9 |
+| Clippy | `cargo clippy --all-targets` | no new warning: the 10 it gives are all in files this change does not touch |
+| Rustfmt | `rustfmt --check` on the changed Rust files | the changed code clean; the four hunks left in `tests/verisense_vectors.rs` are in code this change does not touch |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 29) |
+| TypeScript | `npm run typecheck`, `npm test`, against that module | typecheck clean, 504 of 504 |
+| React Native | `node scripts/generate-core.mjs --check` | clean |
+| Python | `python -m pytest -q tests` (in `bindings/python`), the library from the GNU build | 573 passed, on 3.10 |
+| Java | `gradlew cleanTest test -PnativeDir=<the GNU build>` | 469 of 469, `VerisenseVectorsTest` 9 of 9 |
+
+**Not run:** as above, and for the same reasons: C# (it replays none of the changed vector files), Swift, Dart, Android and React Native's own tests, and a unit.

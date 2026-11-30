@@ -753,11 +753,12 @@ pub(super) static SPECS: &[Spec] = &[
     bits("mag_rate", "Mag Rate", MAG_RATE_OPTIONS, 20, 0, 2).when(mag),
     // The PPG, bytes 59-71 (the doc, §6.5): the MAX86916, or the MAX86176 behind the algorithm
     // hub. Of these the hub's PPG reads only PPG_SR (25 or 200 Hz), unless the firmware runs it
-    // itself.
+    // itself, when it reads PPG_SR and SMP_AVE as the MAX86916 does.
     //
     // PPG_FW_CONTROL, GEN_CFG_3's bit 7, from firmware v2.02.000 on a Pulse+ from revision 9 (the
     // doc, §3.4): with one of green, IR and red on and `algo_hub` off, the firmware runs the
-    // MAX86176 itself, the hub only a bridge, at 25 Hz whatever PPG_SR holds and with no algorithm
+    // MAX86176 itself, the hub only a bridge, at PPG_SR's rate over SMP_AVE's samples, 200 Hz at
+    // most (`data_block::fw_ppg_rate_hz`), and with no algorithm
     // (`OperationalConfig::ppg_fw_control_active`); with `algo_hub` on the algorithm runs and the
     // bit is ignored. Bytes 61-64, 66 and 71 then set how the firmware drives the LEDs, with the
     // meaning they have on the MAX86916 (the doc, §6; the sensor hub doc, §4.4); a zero is used
@@ -810,7 +811,7 @@ pub(super) static SPECS: &[Spec] = &[
     .when(ppg),
     // The whole of byte 71, which the firmware passes to the MAX86916 as it is (ppgProxMode). With
     // PPG_FW_CONTROL the firmware reads its bits 1-0 alone: 0 a fixed current with the LEDs never
-    // off; 1 the AGC, with green and red off while off skin, its frames going on at 25 Hz; 2 or 3
+    // off; 1 the AGC, with green and red off while off skin, its frames going on at its rate; 2 or 3
     // the AGC and the MAX86176's own proximity mode, with no frames at all while off skin.
     bytes(
         "ppg_proximity_detection_mode",
