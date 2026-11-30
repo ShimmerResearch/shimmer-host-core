@@ -59,6 +59,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Null(p.DeviceIdentity);
             Assert.Null(p.NameRecord);
             Assert.Empty(p.Calibrations);
+            Assert.Empty(p.CalibrationWarnings);
             Assert.Null(p.EditConfiguration());
         }
 
@@ -961,6 +962,27 @@ namespace ShimmerResearch.LogAndStream.Tests
                 Assert.Equal(((int?)bytes[225], audio), (f.ButtonLogMode, f.AudioMode));
                 Assert.Equal(((int?)bytes[225], audio), (s.ButtonLogMode, s.AudioMode));
             }
+        }
+
+        [Fact]
+        public void AnSdHeadersCalibrationWarningIsReadByKeyAndThereIsNoneBeforeTheHeader()
+        {
+            // A Shimmer3 file whose header holds the pre-2025 low-noise accel default.
+            using var f = new SdDataFile();
+            Assert.Empty(f.CalibrationWarnings);
+            foreach (var call in File.ReadLines(Trace("sd_calibration_warning_stale_ln_accel_default")).Select(l => l.Split('\t')))
+                if (call[0] == "call" && call[1] == "receive") f.Receive(TraceReplayTests.FromHex(call[2]));
+            var warning = Assert.Single(f.CalibrationWarnings);
+            Assert.Equal(CalibrationWarning.StaleLowNoiseAccelDefault, warning.Key);
+            Assert.Contains("17 %", warning.Message);
+            Assert.Equal(warning.Message, warning.ToString());
+            // Found afresh, the same each time.
+            Assert.Equal(warning, Assert.Single(f.CalibrationWarnings));
+
+            // A Shimmer3R's header: nothing to tell.
+            using var r = new SdDataFile();
+            r.Receive(File.ReadAllBytes(Sd("shimmer3r_bmp390_gsr.bin")));
+            Assert.Empty(r.CalibrationWarnings);
         }
 
         [Fact]

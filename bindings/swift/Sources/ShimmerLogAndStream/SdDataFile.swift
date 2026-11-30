@@ -93,6 +93,17 @@ public final class SdDataFile {
         return mode < 0 ? nil : Int(mode)
     }
 
+    /// What to tell a person about the header's calibrations (C ABI 30), as
+    /// `LogAndStreamProtocol.calibrationWarnings` for a connection; empty until the header is read.
+    /// Found afresh each time. See `CalibrationWarning`.
+    public var calibrationWarnings: [CalibrationWarning] {
+        (0..<shimmer_logandstream_sd_data_file_calibration_warning_count(f)).map { i in
+            CalibrationWarning(
+                key: string(shimmer_logandstream_sd_data_file_calibration_warning_key(f, i)) ?? "",
+                message: string(shimmer_logandstream_sd_data_file_calibration_warning(f, i)) ?? "")
+        }
+    }
+
     /// Where a channel is in `Event.values`; nil if there is none.
     public func channelIndex(_ name: String, format: Format = .calibrated) -> Int? {
         channels.index(of: name, format)

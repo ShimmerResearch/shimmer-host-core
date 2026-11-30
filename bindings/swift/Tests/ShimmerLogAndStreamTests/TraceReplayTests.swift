@@ -172,6 +172,10 @@ func replaysIdentically(_ trace: String) throws {
                 return "calibration\t\(c.sensorId)\t\(c.range)\t\(c.sensor)\t\(c.rangeLabel)\t"
                     + values.map(bits).joined(separator: " ")
             } + [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "calibrationwarnings" {
+            // A query (C ABI 30): a line per warning, none when there are none, then the deadline.
+            got = p.calibrationWarnings.map { "calibrationwarning\t\($0.key)\t\($0.message)" }
+                + [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else {
             got = traceLines(try call(p, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args), p)
         }
@@ -346,13 +350,18 @@ func replaySdDataFile(_ lines: [String]) throws {
         let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         try #require(fields[0] == "call", "line \(i + 1)")
         var got: [String]
-        do {
-            let events = fields[1] == "receive" ? try f.receive(bytes(hex: fields[2])) : try f.finish()
-            got = eventLines(events, f.channels)
-        } catch let error as SdDataFileError {
-            got = eventLines(error.eventsBefore, f.channels) + ["event\terror\t\(error.message)"]
+        if fields[1] == "calibrationwarnings" {
+            // A query (C ABI 30): its answer is the warnings alone, no events and no records line.
+            got = f.calibrationWarnings.map { "calibrationwarning\t\($0.key)\t\($0.message)" }
+        } else {
+            do {
+                let events = fields[1] == "receive" ? try f.receive(bytes(hex: fields[2])) : try f.finish()
+                got = eventLines(events, f.channels)
+            } catch let error as SdDataFileError {
+                got = eventLines(error.eventsBefore, f.channels) + ["event\terror\t\(error.message)"]
+            }
+            got.append("records\t\(f.records)\t\(f.droppedRecords)")
         }
-        got.append("records\t\(f.records)\t\(f.droppedRecords)")
         let end = nextCall(lines, after: i)
         try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
         i = end

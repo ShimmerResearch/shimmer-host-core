@@ -85,6 +85,9 @@ const traces = Object.fromEntries(
       "event_channel_probe_answered.trace",
       "audio_probe_answered.trace",
       "sd_shimmer3r_imu_gsr_bmp390.trace",
+      "calibration_warning_stale_ln_accel_default.trace",
+      "calibration_warning_none.trace",
+      "sd_calibration_warning_stale_ln_accel_default.trace",
     ].map(async (name) => [
       name,
       await readFile(new URL(`../../../conformance/traces/${name}`, import.meta.url), "utf8"),

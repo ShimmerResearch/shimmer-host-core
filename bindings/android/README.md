@@ -113,6 +113,18 @@ And C ABI 28's, shared with the Java binding: `setHandshakeCrcMode(mode)` and
 bytes), for an app that wants its own mode without a second `setCrcMode` once READY.
 `LogAndStreamSession.setHandshakeCrcMode` before `connect`.
 
+And C ABI 30's, shared with the Java binding: what to tell a person about the device's
+calibrations. `LogAndStreamProtocol.getCalibrationWarnings()` lists them afresh from what the
+handshake or the last write read (empty before the handshake), each a `CalibrationWarning` with a
+stable `key` and the `message` to show; `LogAndStreamSession.getCalibrationWarnings()` keeps them
+with the calibrations, and `SdDataFile.getCalibrationWarnings()` gives the same for a file's header
+(empty until it is read). Today there is one, `CalibrationWarning.STALE_LN_ACCEL_DEFAULT`
+(`stale_ln_accel_default`): a Shimmer3 whose own low-noise accel calibration is the pre-2025
+default record (offset 2253, sensitivity 92, the Kionix alignment), which reads about 17 % high, as
+the Java driver warns of it (SensorKionixAccel). The record stays in force, so decoded values are
+unchanged: an app shows the warning, once a connection, and the user recalibrates. The
+instrumented tests replay its traces with the rest.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

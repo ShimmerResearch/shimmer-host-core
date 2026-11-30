@@ -306,6 +306,20 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 30: what to tell a person about the calibrations.** `protocol.calibrationWarnings` (and
+the session's) lists, from what the handshake read, each calibration the device holds that a host
+should warn about, as the Java driver warns of it: each a `CalibrationWarning`, its `key`, stable for
+a host to tell them apart, and its `message`. Today there is one, `stale_ln_accel_default`: a
+Shimmer3 whose own low-noise accel calibration is the pre-2025 default record (offset 2253 and
+sensitivity 92 on every axis, with the Kionix alignment), which reads about 17 % high. The record
+stays in force, so decoded values are unchanged: show the warning once a connection, and let the
+user recalibrate. An `SdDataFile` has `calibrationWarnings` too, from its header. Each is empty until
+the handshake, or the header, has been read.
+
+```ts
+for (const w of session.calibrationWarnings) show(w.message); // once READY; w.key tells them apart
+```
+
 **C ABI 28: the checksum mode the handshake turns on.** `protocol.setHandshakeCrcMode(mode)`, or
 the session's `handshakeCrcMode` option, chooses it: 0 none, 1 (the default, as the Java driver) or
 2 bytes, for a host that wants its own mode without a second `setCrcMode` once READY (it throws a

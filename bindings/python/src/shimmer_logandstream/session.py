@@ -36,6 +36,7 @@ from .protocol import (
     AudioStatus,
     AudioSupport,
     Battery,
+    CalibrationWarning,
     Channel,
     DataRate,
     DeviceIdentity,
@@ -513,6 +514,12 @@ class Session:
     def calibrations(self) -> list:
         """The device's calibrations (``LogAndStreamProtocol.calibrations``)."""
         return self._query(lambda: self._p.calibrations)
+
+    @property
+    def calibration_warnings(self) -> list[CalibrationWarning]:
+        """What to tell a person about the device's calibrations
+        (``LogAndStreamProtocol.calibration_warnings``, C ABI 30); empty before the handshake."""
+        return self._query(lambda: self._p.calibration_warnings)
 
     @property
     def event_channel(self) -> Optional[bool]:

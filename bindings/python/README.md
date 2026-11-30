@@ -232,6 +232,15 @@ chooses the checksum mode the handshake turns on, 0 none, 1 (the default) or 2 b
 that wants its own mode without a second `set_crc_mode` once READY; anything else raises
 `ValueError`. `handshake_crc_mode` gives it, and `Session(link, handshake_crc_mode=2)` sets it.
 
+**What to tell a person about the calibrations** (C ABI 30): `LogAndStreamProtocol.calibration_warnings`
+is a list of `CalibrationWarning`s, each a stable `key` and the `message` to show, found afresh from
+what the handshake read (empty before it). Today there is one, `stale_ln_accel_default`: a Shimmer3
+whose own low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92,
+the Kionix alignment), which reads about 17 % high, as the Java driver warns of it. The record stays
+in force, so decoded values are unchanged; show the warning once a connection, and let the user
+recalibrate. `Session.calibration_warnings` gives the same, and `SdDataFile.calibration_warnings`
+checks a file's header the same way (empty until the header is read).
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

@@ -6,7 +6,7 @@ import ctypes
 import enum
 import time
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Callable, NamedTuple, Optional, Sequence
 
 from . import _native
 from .configuration import Configuration
@@ -575,6 +575,33 @@ class Calibration:
     source: CalibrationSource
     calibrated_at_ms: float
     """When it was calibrated, in milliseconds since the Unix epoch; 0 if undated."""
+
+
+class CalibrationWarning(NamedTuple):
+    """Something to tell a person about the device's calibrations
+    (``LogAndStreamProtocol.calibration_warnings``, ``SdDataFile.calibration_warnings``; C ABI
+    30). The calibration stays in force, so decoded values are unchanged: show it, once a
+    connection, and let the user recalibrate."""
+
+    key: str
+    """Stable, to tell one warning from another: "stale_ln_accel_default", a Shimmer3 whose own
+    low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92, the
+    Kionix alignment), which reads about 17 % high, as the Java driver warns of it
+    (SensorKionixAccel)."""
+    message: str
+    """What to tell a person."""
+
+
+def _calibration_warnings(
+    handle: int,
+    count: Callable[[int], int],
+    key: Callable[[int, int], Optional[bytes]],
+    message: Callable[[int, int], Optional[bytes]],
+) -> list[CalibrationWarning]:
+    """The warnings a handle's calibrations call for, through its count, key and message calls:
+    the count finds them afresh, and the other two read what it found."""
+    text = lambda b: "" if b is None else b.decode("utf-8")
+    return [CalibrationWarning(text(key(handle, i)), text(message(handle, i))) for i in range(count(handle))]
 
 
 @dataclass(frozen=True)
@@ -1818,6 +1845,21 @@ class LogAndStreamProtocol:
                 )
             )
         return out
+
+    @property
+    def calibration_warnings(self) -> list[CalibrationWarning]:
+        """What to tell a person about the device's calibrations (C ABI 30): today a Shimmer3
+        whose own low-noise accel calibration is the pre-2025 default record
+        (``stale_ln_accel_default``). The record stays in force, so decoded values are unchanged;
+        show each once a connection. Found afresh each time from what the handshake read; empty
+        before it, and when there is nothing to say."""
+        lib = self._lib
+        return _calibration_warnings(
+            self._protocol(),
+            lib.shimmer_logandstream_calibration_warning_count,
+            lib.shimmer_logandstream_calibration_warning_key,
+            lib.shimmer_logandstream_calibration_warning,
+        )
 
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:

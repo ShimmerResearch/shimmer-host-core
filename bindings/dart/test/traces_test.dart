@@ -115,6 +115,9 @@ void replay(List<String> lines) {
             'calibration\t${c.sensorId}\t${c.range}\t${c.sensor}\t${c.rangeLabel}\t${[...c.inForce.values, ...c.defaults.values, c.own ? 1.0 : 0.0, c.source.code.toDouble(), c.calibratedAtMs].map(bits).join(' ')}',
           deadline(),
         ];
+      case 'calibrationwarnings':
+        // C ABI 30: a line per warning, none when there are none.
+        got = [for (final c in p.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}', deadline()];
       case 'crc':
         got = ['crc\t${p.crcMode}\t${p.crcFailures}', deadline()];
       case 'memoryread':
@@ -267,13 +270,18 @@ void replaySdDataFile(List<String> lines) {
     final fields = lines[i].split('\t');
     expect(fields[0], 'call', reason: 'line ${i + 1}');
     List<String> got;
-    try {
-      final events = fields[1] == 'receive' ? f.receive(bytes(fields[2])) : f.finish();
-      got = eventLines(events, f.channels);
-    } on SdDataFileException catch (e) {
-      got = [...eventLines(e.eventsBefore, f.channels), 'event\terror\t${e.message}'];
+    if (fields[1] == 'calibrationwarnings') {
+      // A query (C ABI 30): its answer is the warnings alone, no events and no records line.
+      got = [for (final c in f.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}'];
+    } else {
+      try {
+        final events = fields[1] == 'receive' ? f.receive(bytes(fields[2])) : f.finish();
+        got = eventLines(events, f.channels);
+      } on SdDataFileException catch (e) {
+        got = [...eventLines(e.eventsBefore, f.channels), 'event\terror\t${e.message}'];
+      }
+      got.add('records\t${f.records}\t${f.droppedRecords}');
     }
-    got.add('records\t${f.records}\t${f.droppedRecords}');
     final end = nextCall(lines, i);
     expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
     i = end;

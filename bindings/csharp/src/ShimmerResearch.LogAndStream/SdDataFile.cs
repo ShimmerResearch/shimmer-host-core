@@ -100,6 +100,23 @@ namespace ShimmerResearch.LogAndStream
         /// </summary>
         public int? AudioMode => HeaderByte(Native.shimmer_logandstream_sd_data_file_audio_mode(Handle));
 
+        /// <summary>
+        /// What to tell a person about the header's calibrations (C ABI 30), as
+        /// <see cref="LogAndStreamProtocol.CalibrationWarnings"/> for a connection: found afresh each
+        /// time; empty until the header is read. The file's samples are decoded with the calibration
+        /// all the same.
+        /// </summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings
+        {
+            get
+            {
+                var f = Handle;
+                return CalibrationWarning.Read(Native.shimmer_logandstream_sd_data_file_calibration_warning_count(f),
+                    i => Native.shimmer_logandstream_sd_data_file_calibration_warning_key(f, i),
+                    i => Native.shimmer_logandstream_sd_data_file_calibration_warning(f, i));
+            }
+        }
+
         /// <summary>The columns of every sample: known from the Initialised event on. Empty before.</summary>
         public IReadOnlyList<Channel> Channels => _channels;
 

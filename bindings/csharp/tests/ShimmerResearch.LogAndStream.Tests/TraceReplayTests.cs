@@ -5,7 +5,8 @@
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
-// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, and what it produced written
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts (a calibrationwarnings query
+// through CalibrationWarnings, on the protocol or the SD data file), and what it produced written
 // back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
 // bits.
 
@@ -65,6 +66,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("audio_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("file_records_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("button_mode_", StringComparison.Ordinal)) >= 1);
+            Assert.True(names.Count(n => n.StartsWith("calibration_warning_", StringComparison.Ordinal)) >= 2);
+            Assert.True(names.Count(n => n.StartsWith("sd_calibration_warning_", StringComparison.Ordinal)) >= 1);
         }
 
         [Theory]
@@ -307,6 +310,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 // Queries: their answers are written before the deadline, below.
                 case "macaddress":
                 case "calibrations":
+                case "calibrationwarnings":
                 case "sdbackuppath":
                 case "names":
                 case "namecheck":
@@ -416,9 +420,16 @@ namespace ShimmerResearch.LogAndStream.Tests
                     foreach (var c in p.Calibrations)
                         got.Add($"calibration\t{c.SensorId}\t{c.Range}\t{c.Sensor}\t{c.RangeLabel}\t{Bits(c.Values)}");
                     break;
+                case "calibrationwarnings":
+                    got.AddRange(WarningLines(p.CalibrationWarnings));
+                    break;
             }
             return got;
         }
+
+        /// <summary>A calibrationwarnings call's answer: a line per warning, nothing when there are none.</summary>
+        private static IEnumerable<string> WarningLines(IReadOnlyList<CalibrationWarning> warnings) =>
+            warnings.Select(w => $"calibrationwarning\t{w.Key}\t{w.Message}");
 
         private static void ReplayProtocol(string[] lines)
         {
@@ -454,11 +465,25 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 var f = lines[i].Split('\t');
                 Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var expected = Expected(lines, i, out var end);
+                if (f[1] == "calibrationwarnings")
+                {
+                    // A query: its answer is the warnings alone, with no events and no records line.
+                    var warnings = WarningLines(reader.CalibrationWarnings).ToList();
+                    Assert.True(expected.SequenceEqual(warnings), Difference($"the output of the call on line {i + 1}", expected, warnings));
+                    i = end;
+                    continue;
+                }
                 IReadOnlyList<Event> events;
                 string? error = null;
                 try
                 {
-                    events = f[1] == "receive" ? reader.Receive(FromHex(f[2])) : reader.Finish();
+                    events = f[1] switch
+                    {
+                        "receive" => reader.Receive(FromHex(f[2])),
+                        "finish" => reader.Finish(),
+                        _ => throw new InvalidOperationException($"unknown call {f[1]}"),
+                    };
                 }
                 catch (SdDataFileException e)
                 {
@@ -468,7 +493,6 @@ namespace ShimmerResearch.LogAndStream.Tests
                 var got = EventLines(events, reader.Channels);
                 if (error != null) got.Add($"event\terror\t{error}");
                 got.Add($"records\t{reader.Records}\t{reader.DroppedRecords}");
-                var expected = Expected(lines, i, out var end);
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
                 i = end;
             }

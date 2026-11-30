@@ -35,6 +35,7 @@ import {
   type EventChannelStatus,
   type EventStreamResult,
   type Calibration,
+  type CalibrationWarning,
   type FactoryTestResult,
   type Names,
   type NamesResult,
@@ -360,6 +361,12 @@ export class ShimmerSession {
   /** The device's calibrations (`LogAndStreamProtocol.calibrations`). */
   get calibrations(): Calibration[] {
     return this.protocol.calibrations;
+  }
+
+  /** What to tell a person about the device's calibrations
+   * (`LogAndStreamProtocol.calibrationWarnings`): empty until the handshake has read them. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    return this.protocol.calibrationWarnings;
   }
 
   /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write

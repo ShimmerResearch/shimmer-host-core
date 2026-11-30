@@ -142,6 +142,10 @@ final class ShimmerSession {
   String? get macAddress => protocol.macAddress;
   List<Calibration> get calibrations => protocol.calibrations;
 
+  /// What to tell a person about the device's calibrations ([LogAndStreamProtocol.calibrationWarnings],
+  /// C ABI 30): empty before the handshake. Show each once a connection.
+  List<CalibrationWarning> get calibrationWarnings => protocol.calibrationWarnings;
+
   /// The configuration the device holds, to edit; write its bytes with [writeConfiguration]. Take
   /// it afresh after [probeEventChannel] and [probeAudio], which decide which of its settings the
   /// device has; `Configuration.applyFirmwareRules(session.protocol)` makes the firmware's own

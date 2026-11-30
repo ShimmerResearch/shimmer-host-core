@@ -672,6 +672,18 @@ final class LogAndStreamProtocol implements Finalizable {
     });
   });
 
+  /// What to tell a person about the device's calibrations (C ABI 30): each calibration the handshake
+  /// read that a host should warn about, as the Java driver warns of it; empty before the handshake.
+  /// Found afresh each time. The calibrations stay in force, so decoded values are unchanged: show
+  /// each once a connection. See [CalibrationWarning].
+  List<CalibrationWarning> get calibrationWarnings => List.generate(
+    shimmer_logandstream_calibration_warning_count(_handle),
+    (i) => CalibrationWarning(
+      key: string(shimmer_logandstream_calibration_warning_key(_handle, i)) ?? '',
+      message: string(shimmer_logandstream_calibration_warning(_handle, i)) ?? '',
+    ),
+  );
+
   /// The device's hardware, firmware and expansion board; null before the handshake has read them.
   DeviceIdentity? get deviceIdentity {
     final items = [

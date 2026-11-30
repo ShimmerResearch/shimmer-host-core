@@ -23,6 +23,7 @@ import {
   SdDataFileError,
   State,
   nameOf,
+  type CalibrationWarning,
   type Channel,
   type DockProtocol,
   type FactoryTestReport,
@@ -319,6 +320,7 @@ const CALLS: Record<string, Call> = {
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
+  calibrationwarnings: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
   names: () => ({ writes: [], events: [] }),
   namecheck: () => ({ writes: [], events: [] }),
@@ -422,18 +424,31 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
         got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
       }
     }
+    if (op === "calibrationwarnings") got.push(...calibrationWarningLines(p.calibrationWarnings));
     got.push(...traceLines(out, p));
     equal(got, expected, `the output of the call on line ${i + 1}`);
     i = end;
   }
 }
 
+/** Calibration warnings as a trace writes them, a line each (C ABI 30). */
+function calibrationWarningLines(warnings: readonly CalibrationWarning[]): string[] {
+  return warnings.map((w) => `calibrationwarning\t${w.key}\t${w.message}`);
+}
+
 /** An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
- * trace's error line. */
+ * trace's error line. A `calibrationwarnings` query answers with its lines alone. */
 function replaySdDataFile(f: SdDataFile, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, arg = ""] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
+    if (op === "calibrationwarnings") {
+      const [expected, end] = expectedAfter(lines, i);
+      equal(calibrationWarningLines(f.calibrationWarnings), expected, `the output of the call on line ${i + 1}`);
+      i = end;
+      continue;
+    }
+    if (op !== "receive" && op !== "finish") unknownCall(i, op);
     let events: Event[];
     let error: string | null = null;
     try {

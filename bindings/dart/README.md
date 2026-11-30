@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 29 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 30 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -21,9 +21,10 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 (C ABI 26: `calibrationDump` and `writeCalibrationDump`, `inquiryResponse` and `inquiryChannelIds`,
 `statusBytes` and `statusPushed`, each null until read), and C ABI 27's (`setRealTimeClockAt`,
 `autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
-`EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`). It also has the link and session
-`bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor) and
-`ShimmerSession`, whose commands return futures. Beside it:
+`EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`), and C ABI 30's
+(`calibrationWarnings`). It also has the link and session `bindings/HOST.md` defines: `Link`,
+`TraceSensor` (a link to the recorded sensor) and `ShimmerSession`, whose commands return futures.
+Beside it:
 
 | Path | What it is |
 |---|---|
@@ -179,7 +180,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 29 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 30 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -262,6 +263,15 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
 - the checksum mode the handshake turns on (C ABI 28): `handshakeCrcMode`, 0 none, 1 (the default)
   or 2 bytes, set before `connect` (`ShimmerSession(link, handshakeCrcMode: 2)`); a value outside
   0 to 2 throws a `RangeError`. Written the same way, not yet analyzed or run;
+- what to tell a person about a device's calibrations (C ABI 30): `calibrationWarnings` on
+  `LogAndStreamProtocol` and `ShimmerSession` (empty before the handshake) and on `SdDataFile`
+  (empty until the header is read), each a `CalibrationWarning` with a stable `key` and a `message`
+  for the user. Today there is one, `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel
+  calibration is the pre-2025 default record (offset 2253, sensitivity 92, the Kionix alignment),
+  which reads about 17 % high, as the Java driver warns of it. The record stays in force, so decoded
+  values are unchanged: show the warning once a connection. `SdSession` does not have it yet.
+  Written the same way, `native.dart` by hand as `tool/ffigen.dart` would write it; not yet
+  analyzed or run;
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
   read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes

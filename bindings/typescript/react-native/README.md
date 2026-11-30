@@ -122,7 +122,10 @@ clock set to a given time and left alone, and the inquiry and the calibration du
 Kind): 472 functions; C ABI 28 the checksum mode the handshake turns on (`set_handshake_crc_mode`,
 `handshake_crc_mode`, no new Kind): 474 functions; C ABI 29 the Verisense algorithm hub's rules
 (`verisense_config_ppg_needs_algorithm_hub`, `verisense_config_issue_count`, `verisense_config_issue_key`,
-`verisense_config_issue`, no new Kind): 478 functions, likewise called on the WebAssembly core only, not yet on a device.
+`verisense_config_issue`, no new Kind): 478 functions; C ABI 30 the calibration warnings of a
+connection and of an SD data file (`calibration_warning_count`, `calibration_warning_key`,
+`calibration_warning` and the same three of `sd_data_file_`, no new Kind): 484 functions, likewise
+called on the WebAssembly core only, not yet on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.

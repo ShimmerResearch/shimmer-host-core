@@ -228,6 +228,7 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
     case "calibrations":
+    case "calibrationwarnings":
     case "sdbackuppath":
     case "names":
     case "namecheck":
@@ -444,6 +445,14 @@ function replay(name, trace) {
           );
         }
       }
+      if (op === "calibrationwarnings") {
+        got.push(
+          ...calibrationWarningLines(x.shimmer_logandstream_calibration_warning_count(p), (k) => [
+            x.shimmer_logandstream_calibration_warning_key(p, k),
+            x.shimmer_logandstream_calibration_warning(p, k),
+          ]),
+        );
+      }
       got.push(...drain(p));
       const expected = lines.slice(i + 1, end);
       for (let j = 0; j < Math.max(got.length, expected.length); j++) {
@@ -459,6 +468,19 @@ function replay(name, trace) {
   } finally {
     x.shimmer_logandstream_free(p);
   }
+}
+
+/** Calibration warnings as a trace writes them, a line each (C ABI 30): `count` of them, each one's
+ * key and message as `at(k)` gives them; past the last, both must be null. */
+function calibrationWarningLines(count, at) {
+  const lines = [];
+  for (let k = 0; k < count; k++) {
+    const [key, message] = at(k);
+    lines.push(`calibrationwarning\t${text(key)}\t${text(message)}`);
+  }
+  const [key, message] = at(count);
+  if (key || message) throw new Error(`calibration warning ${count}, past the last, is not null`);
+  return lines;
 }
 
 /** What one call into an SD data file's reader produced: its events, then the records so far. */
@@ -497,18 +519,25 @@ function sdReplay(name, trace) {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, arg] = lines[i].split("\t");
       if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
-      let rc;
+      let rc = 0;
       if (op === "receive") {
         rc = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_sd_data_file_receive(f, ptr, len));
       } else if (op === "finish") {
         rc = x.shimmer_logandstream_sd_data_file_finish(f);
-      } else {
+      } else if (op !== "calibrationwarnings") {
         throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
       }
       if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
       let end = i + 1;
       while (end < lines.length && !lines[end].startsWith("call\t")) end++;
-      const got = sdDrain(f);
+      // A query of the header's calibration warnings: its lines alone, no events or records.
+      const got =
+        op === "calibrationwarnings"
+          ? calibrationWarningLines(x.shimmer_logandstream_sd_data_file_calibration_warning_count(f), (k) => [
+              x.shimmer_logandstream_sd_data_file_calibration_warning_key(f, k),
+              x.shimmer_logandstream_sd_data_file_calibration_warning(f, k),
+            ])
+          : sdDrain(f);
       const expected = lines.slice(i + 1, end);
       for (let j = 0; j < Math.max(got.length, expected.length); j++) {
         if (got[j] !== expected[j]) {

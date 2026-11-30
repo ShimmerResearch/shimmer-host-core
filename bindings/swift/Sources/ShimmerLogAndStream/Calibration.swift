@@ -1,4 +1,5 @@
-// A device's calibrations, as the library reads them (C ABI 13).
+// A device's calibrations, as the library reads them (C ABI 13), and what to tell a person about
+// them (C ABI 30).
 
 /// Where a calibration was read.
 public enum CalibrationSource: Int, Sendable {
@@ -67,5 +68,23 @@ public struct Calibration: Equatable, Sendable {
         own = v[30] == 1
         source = CalibrationSource(rawValue: Int(v[31])) ?? .none
         calibratedAtMs = v[32]
+    }
+}
+
+/// What to tell a person about a device's calibrations (C ABI 30;
+/// `LogAndStreamProtocol.calibrationWarnings`, `SdDataFile.calibrationWarnings`). Today there is
+/// one, "stale_ln_accel_default": a Shimmer3 whose own low-noise accel calibration is the pre-2025
+/// default record (offset 2253 and sensitivity 92 on every axis, with the Kionix alignment), which
+/// reads about 17 % high, as the Java driver warns of it. The record stays in force, so decoded
+/// values are unchanged: show the warning once a connection, and have the user recalibrate.
+public struct CalibrationWarning: Equatable, Sendable {
+    /// Stable, for a host to tell the warnings apart: "stale_ln_accel_default".
+    public var key: String
+    /// What to tell a person.
+    public var message: String
+
+    public init(key: String, message: String) {
+        self.key = key
+        self.message = message
     }
 }

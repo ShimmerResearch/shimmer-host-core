@@ -423,7 +423,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes" => SHIMMER_OK,
+            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes"
+            | "calibrationwarnings" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -599,6 +600,19 @@ fn replay(name: &str, trace: &str) {
             let path = if path.is_null() { String::new() } else { text(path) };
             got.push(format!("sdbackuppath\t{}", path));
         }
+        if call[1] == "calibrationwarnings" {
+            for i in 0..shimmer_logandstream_calibration_warning_count(p) {
+                got.push(format!(
+                    "calibrationwarning\t{}\t{}",
+                    text(shimmer_logandstream_calibration_warning_key(p, i)),
+                    text(shimmer_logandstream_calibration_warning(p, i))
+                ));
+            }
+            // Out of range: null.
+            let n = shimmer_logandstream_calibration_warning_count(p);
+            assert!(shimmer_logandstream_calibration_warning_key(p, n).is_null());
+            assert!(shimmer_logandstream_calibration_warning(p, n).is_null());
+        }
         if call[1] == "calibrations" {
             for i in 0..shimmer_logandstream_calibration_count(p) {
                 let mut count = 0;
@@ -696,6 +710,8 @@ fn sd_replay(name: &str, trace: &str) {
                     shimmer_logandstream_sd_data_file_receive(f, data.as_ptr(), data.len() as u32)
                 }
                 "finish" => shimmer_logandstream_sd_data_file_finish(f),
+                // A query: its answer is the warnings, not the reader's events.
+                "calibrationwarnings" => SHIMMER_OK,
                 other => panic!("{} line {}: unknown call {}", name, i + 1, other),
             }
         };
@@ -704,8 +720,23 @@ fn sd_replay(name: &str, trace: &str) {
             .find(|&j| lines[j].starts_with("call\t"))
             .unwrap_or(lines.len());
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        let got = if call[1] == "calibrationwarnings" {
+            let n = shimmer_logandstream_sd_data_file_calibration_warning_count(f);
+            assert!(shimmer_logandstream_sd_data_file_calibration_warning_key(f, n).is_null());
+            (0..n)
+                .map(|i| {
+                    format!(
+                        "calibrationwarning\t{}\t{}",
+                        text(shimmer_logandstream_sd_data_file_calibration_warning_key(f, i)),
+                        text(shimmer_logandstream_sd_data_file_calibration_warning(f, i))
+                    )
+                })
+                .collect()
+        } else {
+            sd_drain(f)
+        };
         assert_eq!(
-            sd_drain(f),
+            got,
             expected,
             "{}: the output of the call on line {}",
             name,
@@ -940,7 +971,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 29);
+    assert_eq!(shimmer_logandstream_abi_version(), 30);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -1109,9 +1140,18 @@ fn null_pointers_are_refused_not_dereferenced() {
             "no channels before the handshake"
         );
         assert_eq!(shimmer_logandstream_channel_format(p, 0), -1);
+        // ABI 30: no calibration warnings before the handshake, and none for a null handle.
+        assert_eq!(shimmer_logandstream_calibration_warning_count(p), 0);
+        assert!(shimmer_logandstream_calibration_warning_key(p, 0).is_null());
+        assert!(shimmer_logandstream_calibration_warning(p, 0).is_null());
+        assert_eq!(shimmer_logandstream_calibration_warning_count(std::ptr::null_mut()), 0);
+        assert!(shimmer_logandstream_calibration_warning(std::ptr::null_mut(), 0).is_null());
         shimmer_logandstream_free(p);
 
         let no_file = std::ptr::null_mut();
+        assert_eq!(shimmer_logandstream_sd_data_file_calibration_warning_count(no_file), 0);
+        assert!(shimmer_logandstream_sd_data_file_calibration_warning_key(no_file, 0).is_null());
+        assert!(shimmer_logandstream_sd_data_file_calibration_warning(no_file, 0).is_null());
         assert_eq!(
             shimmer_logandstream_sd_data_file_receive(no_file, std::ptr::null(), 0),
             SHIMMER_ERROR_ARGUMENT

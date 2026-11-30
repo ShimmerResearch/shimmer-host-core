@@ -184,6 +184,7 @@ export {
   type SrBoard,
   type Calibration,
   type CalibrationValues,
+  type CalibrationWarning,
   type Channel,
   type DataRate,
   type DeviceIdentity,

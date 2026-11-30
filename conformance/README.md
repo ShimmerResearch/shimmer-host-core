@@ -110,6 +110,7 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `calibration_dump_written`, `calibration_dump_erased` | The calibration dump as the protocol holds it, and its write (`tests/session_calibration_writes.rs`, C ABI 26), after the recorded Shimmer3R handshake against a device scripted after the firmware: `calibdump` before the handshake (none) and after it (the dump the recorded unit sent, its length's two bytes first); the device's dump with the gyro's calibration at ±250 dps set, written whole (`writecalibdump`, four SET_CALIB_DUMP chunks) and read back, the device holding one byte other than written, which the result counts and `calibdump` then shows; and UPD_CALIB_DUMP's read-back of a dump whose length reads 0xFFFF, as an erased calibration memory's does: its first page alone read, the result complete, and `calibdump` none |
 | `inquiry_and_status_bytes` | The inquiry reply and the status as the protocol last read them (`tests/inquiry_and_status_bytes.rs`, C ABI 26): `inquiry` and `statusbytes` before the handshake (none of either); after the recorded Shimmer3R handshake, its inquiry's payload and channel IDs, and its status read (not pushed); then a status pushed while READY (pushed), one read on request (not), one pushed while streaming (pushed) and one read while streaming (not), each asked after it |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
+| `calibration_warning_stale_ln_accel_default`, `calibration_warning_none`, `sd_calibration_warning_stale_ln_accel_default` | What to tell a person about the device's calibrations (`tests/calibration_warnings.rs`, C ABI 30): `calibrationwarnings` before the recorded Shimmer3's handshake (none), then after it (the pre-2025 low-noise accel default its calibration dump holds); after the recorded Shimmer3R's (none); and the recorded Shimmer3's SD file, before its header (none) and after it (the same record in the header) |
 
 ## Replaying
 
@@ -213,6 +214,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `rebootondisconnect` | `shimmer_logandstream_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
 | `macaddress` | `shimmer_logandstream_mac_address`, a query: what it produced is its answer, then the deadline | |
 | `calibrations` | `shimmer_logandstream_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
+| `calibrationwarnings` | `shimmer_logandstream_calibration_warning_count`, then for each warning `calibrationwarning  <key>  <message>` (`_calibration_warning_key`, `_calibration_warning`): a query (ABI 30) | |
 | `sdbackuppath` | `shimmer_logandstream_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
 | `names` | `shimmer_logandstream_names_valid`, then each of the four `shimmer_logandstream_names`: a query | |
 | `namecheck` | `shimmer_logandstream_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name: a query | two fields: the name (`SHIMMER_NAME_*`, decimal), then the text |
@@ -318,12 +320,15 @@ The same, but for an SD data file's reader (ABI 3). The first line is
 
 **Calls.** `call  receive  <bytes>` (`shimmer_logandstream_sd_data_file_receive`, the next chunk of
 the file, hex) and `call  finish` (`shimmer_logandstream_sd_data_file_finish`). No clocks: a file
-has none.
+has none. And a query, `call  calibrationwarnings` (ABI 30): what to tell a person about the
+header's calibrations, `sd_data_file_calibration_warning_count`, then each warning's key and
+message.
 
 **What a call produced:** each event, in order, as above (`initialised` with its channel list,
 `sample` with the record and its values, `error`, `discarded`); then the records read so far and
 those dropped, `records  <records>  <dropped>` (`sd_data_file_records`,
-`sd_data_file_dropped_records`).
+`sd_data_file_dropped_records`). The query produces only its warnings,
+`calibrationwarning  <key>  <message>` each, and no events or records.
 
 ## Module update traces, version 1
 

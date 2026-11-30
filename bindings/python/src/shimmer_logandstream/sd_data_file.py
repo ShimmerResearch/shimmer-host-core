@@ -6,7 +6,7 @@ import ctypes
 from typing import Optional
 
 from . import _native
-from .protocol import Channel, Event, EventType, Format
+from .protocol import CalibrationWarning, Channel, Event, EventType, Format, _calibration_warnings
 
 
 class SdDataFileError(OSError):
@@ -91,6 +91,20 @@ class SdDataFile:
         kept raw audio). None until the header is read, and for a Shimmer3."""
         mode = self._lib.shimmer_logandstream_sd_data_file_audio_mode(self._file())
         return None if mode < 0 else mode
+
+    @property
+    def calibration_warnings(self) -> list[CalibrationWarning]:
+        """What to tell a person about the header's calibrations, as
+        ``LogAndStreamProtocol.calibration_warnings`` (C ABI 30): today a Shimmer3 whose own
+        low-noise accel calibration is the pre-2025 default record (``stale_ln_accel_default``).
+        Decoded values are unchanged. Found afresh each time; empty until the header is read."""
+        lib = self._lib
+        return _calibration_warnings(
+            self._file(),
+            lib.shimmer_logandstream_sd_data_file_calibration_warning_count,
+            lib.shimmer_logandstream_sd_data_file_calibration_warning_key,
+            lib.shimmer_logandstream_sd_data_file_calibration_warning,
+        )
 
     @property
     def channels(self) -> tuple[Channel, ...]:

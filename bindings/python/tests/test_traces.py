@@ -230,6 +230,7 @@ CALLS = {
     "calibdump": lambda p, m, w, arg: Output([], []),
     "inquiry": lambda p, m, w, arg: Output([], []),
     "statusbytes": lambda p, m, w, arg: Output([], []),
+    "calibrationwarnings": lambda p, m, w, arg: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -241,6 +242,12 @@ CALLS = {
 def answer(known) -> int:
     """A query's yes, no or not known yet, as the C ABI gives it: 1, 0 or -1."""
     return -1 if known is None else int(known)
+
+
+def calibration_warning_lines(warnings: list) -> list[str]:
+    """A calibrationwarnings call's answer: a line per warning, its key then its message; nothing
+    when there are none."""
+    return [f"calibrationwarning\t{w.key}\t{w.message}" for w in warnings]
 
 
 def firmware_rules_line(p: LogAndStreamProtocol, data: bytes) -> str:
@@ -353,6 +360,8 @@ def test_replays_identically(trace: Path) -> None:
                 got.append(firmware_rules_line(p, bytes.fromhex(args[0])))
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
+            if fields[1] == "calibrationwarnings":
+                got += calibration_warning_lines(p.calibration_warnings)
             if fields[1] == "calibrations":
                 for c in p.calibrations:
                     values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
@@ -429,21 +438,26 @@ def replay_if820_update(lines: list[str]) -> None:
 
 def replay_sd_data_file(lines: list[str]) -> None:
     """An SD trace through SdDataFile. An ERROR is raised as SdDataFileError, and written back as
-    the trace's error line."""
+    the trace's error line. A calibrationwarnings call is a query: its answer is the warnings
+    alone, with no events and no records line."""
     with SdDataFile() as f:
         i = 1
         while i < len(lines):
             fields = lines[i].split("\t")
             assert fields[0] == "call", f"line {i + 1}"
-            error = None
-            try:
-                events = f.receive(bytes.fromhex(fields[2])) if fields[1] == "receive" else f.finish()
-            except SdDataFileError as e:
-                events, error = e.events_before, str(e)
-            got = event_lines(events, f.channels)
-            if error is not None:
-                got.append(f"event\terror\t{error}")
-            got.append(f"records\t{f.records}\t{f.dropped_records}")
+            if fields[1] == "calibrationwarnings":
+                got = calibration_warning_lines(f.calibration_warnings)
+            else:
+                assert fields[1] in ("receive", "finish"), f"line {i + 1}: unknown call {fields[1]}"
+                error = None
+                try:
+                    events = f.receive(bytes.fromhex(fields[2])) if fields[1] == "receive" else f.finish()
+                except SdDataFileError as e:
+                    events, error = e.events_before, str(e)
+                got = event_lines(events, f.channels)
+                if error is not None:
+                    got.append(f"event\terror\t{error}")
+                got.append(f"records\t{f.records}\t{f.dropped_records}")
             end = i + 1
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1

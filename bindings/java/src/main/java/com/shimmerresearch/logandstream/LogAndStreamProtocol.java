@@ -965,6 +965,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return out;
 	}
 
+	/**
+	 * What to tell a person about the device's calibrations (C ABI 30), found afresh from what the
+	 * handshake or the last write read: empty before the handshake, and when there is nothing to say.
+	 * Today there is one, {@link CalibrationWarning#STALE_LN_ACCEL_DEFAULT}: a Shimmer3 whose own
+	 * low-noise accel calibration is the pre-2025 default record. The record stays in force, so
+	 * decoded values are unchanged: show the warning once a connection, and let the user recalibrate.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		Pointer p = protocol();
+		return CalibrationWarning.list(mLib.shimmer_logandstream_calibration_warning_count(p),
+				i -> mLib.shimmer_logandstream_calibration_warning_key(p, i),
+				i -> mLib.shimmer_logandstream_calibration_warning(p, i));
+	}
+
 	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */
 	public DeviceIdentity getDeviceIdentity() {
 		int[] items = new int[8];

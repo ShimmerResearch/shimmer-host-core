@@ -589,6 +589,27 @@ jsi::Value calibrationValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return doubles(rt, out, outLen);
 }
 
+// uint32_t shimmer_logandstream_calibration_warning_count(ShimmerLogAndStream *protocol)
+jsi::Value calibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "calibrationWarningCount", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_calibration_warning_count(protocol_));
+}
+
+// const char *shimmer_logandstream_calibration_warning_key(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value calibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "calibrationWarningKey", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_logandstream_calibration_warning_key(protocol_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_calibration_warning(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value calibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "calibrationWarning", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_logandstream_calibration_warning(protocol_, args.u32(1)));
+}
+
 // uint32_t shimmer_logandstream_sd_entry_count(ShimmerLogAndStream *protocol)
 jsi::Value sdEntryCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdEntryCount", a, n, 1);
@@ -3123,6 +3144,27 @@ jsi::Value sdDataFileAudioMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   return number(shimmer_logandstream_sd_data_file_audio_mode(file_));
 }
 
+// uint32_t shimmer_logandstream_sd_data_file_calibration_warning_count(ShimmerSdDataFile *file)
+jsi::Value sdDataFileCalibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataFileCalibrationWarningCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_logandstream_sd_data_file_calibration_warning_count(file_));
+}
+
+// const char *shimmer_logandstream_sd_data_file_calibration_warning_key(ShimmerSdDataFile *file, uint32_t i)
+jsi::Value sdDataFileCalibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataFileCalibrationWarningKey", a, n, 2);
+  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_logandstream_sd_data_file_calibration_warning_key(file_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_sd_data_file_calibration_warning(ShimmerSdDataFile *file, uint32_t i)
+jsi::Value sdDataFileCalibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sdDataFileCalibrationWarning", a, n, 2);
+  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_logandstream_sd_data_file_calibration_warning(file_, args.u32(1)));
+}
+
 // int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session)
 jsi::Value sdSessionButtonLogMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionButtonLogMode", a, n, 1);
@@ -3652,6 +3694,9 @@ const CoreFunction kCoreFunctions[] = {
     {"calibrationSensorKey", 2, calibrationSensorKey},
     {"calibrationRangeLabel", 2, calibrationRangeLabel},
     {"calibrationValues", 2, calibrationValues},
+    {"calibrationWarningCount", 1, calibrationWarningCount},
+    {"calibrationWarningKey", 2, calibrationWarningKey},
+    {"calibrationWarning", 2, calibrationWarning},
     {"sdEntryCount", 1, sdEntryCount},
     {"sdEntryName", 2, sdEntryName},
     {"sdEntryValues", 2, sdEntryValues},
@@ -3992,6 +4037,9 @@ const CoreFunction kCoreFunctions[] = {
     {"sdDataPathForCompanion", 2, sdDataPathForCompanion},
     {"sdDataFileButtonLogMode", 1, sdDataFileButtonLogMode},
     {"sdDataFileAudioMode", 1, sdDataFileAudioMode},
+    {"sdDataFileCalibrationWarningCount", 1, sdDataFileCalibrationWarningCount},
+    {"sdDataFileCalibrationWarningKey", 2, sdDataFileCalibrationWarningKey},
+    {"sdDataFileCalibrationWarning", 2, sdDataFileCalibrationWarning},
     {"sdSessionButtonLogMode", 1, sdSessionButtonLogMode},
     {"sdSessionAudioMode", 1, sdSessionAudioMode},
     {"verisenseSessionReadCalibration", 2, verisenseSessionReadCalibration},
@@ -4054,7 +4102,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 478;
+const size_t kCoreFunctionCount = 484;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

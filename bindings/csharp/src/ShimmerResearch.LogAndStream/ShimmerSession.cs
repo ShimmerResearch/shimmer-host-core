@@ -143,6 +143,13 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The device's calibrations: each sensor and range, the calibration in force and the defaults.</summary>
         public IReadOnlyList<Calibration> Calibrations { get { lock (_gate) return _protocol.Calibrations; } }
 
+        /// <summary>
+        /// What to tell a person about the device's calibrations, found afresh from what the handshake
+        /// read (<see cref="LogAndStreamProtocol.CalibrationWarnings"/>); empty before it. Show each once
+        /// a connection: the calibration stays in force.
+        /// </summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings { get { lock (_gate) return _protocol.CalibrationWarnings; } }
+
         /// <summary>The name record last read or read back; null before.</summary>
         public NameRecord? NameRecord { get { lock (_gate) return _protocol.NameRecord; } }
 

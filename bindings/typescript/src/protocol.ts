@@ -22,6 +22,7 @@ import {
   wallMs,
   type Calibration,
   type CalibrationSource,
+  type CalibrationWarning,
   type Channel,
   type DeviceIdentity,
   type Event,
@@ -761,6 +762,22 @@ export class LogAndStreamProtocol {
         source: v[31] as CalibrationSource,
         calibratedAtMs: v[32]!,
       });
+    }
+    return out;
+  }
+
+  /** What to tell a person about the device's calibrations (C ABI 30), as the Java driver warns of
+   * them: each warning's `key`, stable for a host to tell them apart, and its `message`. Today there
+   * is one, "stale_ln_accel_default": a Shimmer3 whose own low-noise accel calibration is the
+   * pre-2025 default record (offset 2253 and sensitivity 92 on every axis, with the Kionix
+   * alignment), which reads about 17 % high. The record stays in force, so decoded values are
+   * unchanged: show the warning once a connection, and let the user recalibrate. Empty before the
+   * handshake; found afresh each time. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    const p = this.handle();
+    const out: CalibrationWarning[] = [];
+    for (let i = 0, n = this.core.calibrationWarningCount(p); i < n; i++) {
+      out.push({ key: this.core.calibrationWarningKey(p, i) ?? "", message: this.core.calibrationWarning(p, i) ?? "" });
     }
     return out;
   }
