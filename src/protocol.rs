@@ -140,6 +140,12 @@ pub const SET_DATA_RATE_TEST: u8 = 0xA4;
 pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
 pub const GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND: u8 = 0xA7;
+
+/// What the handshake says when the firmware refuses or does not answer the read of the pressure
+/// sensor's coefficients, after the refusal or the timeout.
+const PRESSURE_COEFFICIENTS_UNSERVED: &str = "the firmware does not serve the pressure sensor's \
+    coefficients, so pressure and temperature stream raw only, without calibrated values";
+
 /// `[0xA8][suite]`: the factory self-test, acknowledged and then reported as plain text
 /// (`factory_test`).
 pub const SET_FACTORY_TEST: u8 = 0xA8;
@@ -3166,6 +3172,39 @@ impl LogAndStreamProtocol {
         command.reply == Reply::AudioStatus { probe: true }
     }
 
+    /// The handshake's read of the pressure sensor's coefficients: GET_PRESSURE_CALIBRATION_COEFFICIENTS,
+    /// or a Shimmer3's GET_BMP180/GET_BMP280_CALIBRATION_COEFFICIENTS before version code 9.
+    fn is_pressure_coefficients_read(command: &Command) -> bool {
+        matches!(
+            command.reply,
+            Reply::PressureCoefficients | Reply::LegacyPressureCoefficients
+        )
+    }
+
+    /// GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK). LogAndStream_Shimmer3R v1.01.006
+    /// refuses it on a board with a BMP581, which the handshake does not ask where the SR-number
+    /// rule finds one, but a board the rule does not know is asked. The Java driver drops the link
+    /// on any command it is not answered while connecting. Here the handshake goes on without
+    /// the coefficients, and pressure and temperature decode raw only
+    /// (`DeviceModel::pressure_coefficients_unserved`): a device that will not give its
+    /// coefficients can still stream everything else, and its pressure counts are still its own.
+    fn pressure_coefficients_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        self.model.pressure_coefficients_unserved = true;
+        out.events.push(Event::Discarded(format!(
+            "GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK); {}",
+            PRESSURE_COEFFICIENTS_UNSERVED
+        )));
+        self.send_next(now, out);
+        true
+    }
+
     /// Audio probes that cannot finish (the link lost, the protocol failed): their results, the
     /// answer unknown.
     fn end_audio_probe_unfinished(&mut self, why: &str, out: &mut Output) {
@@ -3727,6 +3766,19 @@ impl LogAndStreamProtocol {
                 let how = format!("{}; carrying on, as the Java driver does", why);
                 Self::logging_result(start, false, &how, &mut out);
                 self.send_next(now, &mut out);
+            } else if self
+                .in_flight
+                .as_ref()
+                .is_some_and(Self::is_pressure_coefficients_read)
+            {
+                // Firmware that does not answer the read: the handshake goes on without the
+                // coefficients (`pressure_coefficients_refused`).
+                self.model.pressure_coefficients_unserved = true;
+                out.events.push(Event::Discarded(format!(
+                    "{}; {}",
+                    why, PRESSURE_COEFFICIENTS_UNSERVED
+                )));
+                self.complete(now, &mut out);
             } else if self.in_flight.as_ref().is_some_and(Self::is_audio_probe) {
                 // Firmware without audio drops 0xBC unanswered: the answer, not a failure.
                 self.in_flight = None;
@@ -4252,9 +4304,9 @@ impl LogAndStreamProtocol {
         if !self.ack_seen {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
-            // (while the device logs to its SD card), and a log's start (where the device cannot
-            // log, by firmware that says so), so only there is 0xFE a NACK rather than a stray
-            // byte.
+            // (while the device logs to its SD card), a log's start (where the device cannot
+            // log, by firmware that says so), and the pressure sensor's coefficients (by firmware
+            // that does not serve them), so only there is 0xFE a NACK rather than a stray byte.
             let refusable = matches!(
                 cmd.data[0],
                 START_LOGGING_ONLY_COMMAND
@@ -4269,6 +4321,7 @@ impl LogAndStreamProtocol {
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | SET_DAUGHTER_CARD_ID_COMMAND
                     | names::SET_FEATURE_COMMAND
+                    | GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
             // An event record frame before the ACK is taken first: its own bytes (an initial
@@ -4326,6 +4379,9 @@ impl LogAndStreamProtocol {
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
                     SET_DAUGHTER_CARD_ID_COMMAND => self.board_write_refused(now, out),
                     names::SET_FEATURE_COMMAND => self.set_feature_refused(now, out),
+                    GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND => {
+                        self.pressure_coefficients_refused(now, out)
+                    }
                     _ => self.config_write_refused(now, out),
                 };
             }
@@ -5025,7 +5081,9 @@ impl LogAndStreamProtocol {
     /// initializeShimmer3or3R reads them: checksums on; the configuration (GET_INFOMEM), or, on
     /// firmware without it, the calibration and both ExG chips' registers by their own commands;
     /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
-    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`).
+    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`). Unlike
+    /// the Java driver's, the handshake goes on if the pressure sensor's coefficients are refused
+    /// or not answered (`pressure_coefficients_refused`).
     fn queue_rest_of_handshake(&mut self) {
         if self.model.is_bt_crc_mode_supported() {
             self.queue
@@ -5057,6 +5115,9 @@ impl LogAndStreamProtocol {
                 Reply::AllCalibration,
             ));
         }
+        // A firmware that refuses or does not answer the read leaves the link without them, and
+        // pressure and temperature raw only (`pressure_coefficients_refused`).
+        self.model.pressure_coefficients_unserved = false;
         if self.model.reads_pressure_coefficients() {
             self.queue.push_back(Command::reply(
                 "GET_PRESSURE_CALIBRATION_COEFFICIENTS",
