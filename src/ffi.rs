@@ -1205,7 +1205,9 @@ pub extern "C" fn shimmer_logandstream_update_calibration_dump(
 /// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
 /// device refuses it while logging (not complete; what it holds is still read back), and a
 /// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
-/// (a result at once, complete); more than 4097 fail the protocol.
+/// (a result at once, complete). A dump the firmware would not take whole is not sent either (a
+/// result at once, not complete): one outside 10 to 1024 bytes, or whose first two bytes say
+/// another number follow them than do (`LogAndStreamProtocol::write_calibration_dump`).
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
@@ -1960,7 +1962,9 @@ pub unsafe extern "C" fn shimmer_logandstream_inquiry_channel_ids(
 /// The status bytes of the last status the device sent (a reply to GET_STATUS, or one it pushed),
 /// as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum: 1 on a Shimmer3,
 /// 2 on a Shimmer3R from LogAndStream v1.00.024. Null with `*len` 0 before a status. Valid until
-/// the next call to this function.
+/// the next call to this function. The latest status received as of the last input call, not
+/// necessarily the STATUS event being handled: with two statuses in one receive, it is already the
+/// second's while the first's event is handled; so is `status_pushed`.
 ///
 /// # Safety
 /// `len` must point at a writable u32.

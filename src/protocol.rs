@@ -163,9 +163,15 @@ const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
-/// The longest calibration dump the Java driver writes, from address 0 to MAX_CALIB_DUMP
-/// (ShimmerBluetooth.writeMem): 4097 bytes.
-pub const MAX_CALIB_DUMP_WRITE: usize = MAX_CALIB_DUMP + 1;
+/// The longest calibration dump the firmware takes, its two length bytes included: its calibration
+/// memory's 1024 bytes (log-and-stream-common `Calibration/shimmer_calibration.h`
+/// SHIMMER_CALIB_RAM_MAX, on a Shimmer3R INFOMEM_CALIB_SIZE). ShimCalib_ramWrite NACKs a start
+/// declaring more.
+pub const MAX_CALIB_DUMP_WRITE: usize = 1024;
+/// The shortest calibration dump the firmware takes: the two length bytes and the 8-byte version
+/// header after them (SC_OFFSET_FIRST_SENSOR), which ShimCalib_ramWrite NACKs a start declaring
+/// less than.
+pub const MIN_CALIB_DUMP_WRITE: usize = 10;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -1055,8 +1061,11 @@ impl LogAndStreamProtocol {
     /// The status bytes of the last status the device sent, a reply to GET_STATUS or a status it
     /// pushed unasked, as received: without the in-stream frame's ACK, 0x8A and 0x71 before them
     /// or the link's checksum after them. One byte on a Shimmer3, and from LogAndStream v1.00.024
-    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). Each is the one its `Event::Status`
-    /// came from. None before a status.
+    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). None before a status. It is the latest
+    /// status received as of the last call that gave the core input, not necessarily the
+    /// `Event::Status` a host is handling: two statuses in one `receive` (a read's reply and a push
+    /// in one notification) are two `Event::Status`, and by the time a host handles the first, this
+    /// and `status_pushed` are already the second's.
     pub fn status_bytes(&self) -> Option<&[u8]> {
         self.last_status.as_ref().map(|(bytes, _)| &bytes[..])
     }
@@ -1531,8 +1540,17 @@ impl LogAndStreamProtocol {
     /// the dump and the configuration are then read back, with the channels, as after a
     /// configuration write (the driver reads back the dump). It ends the same way: an INITIALISED,
     /// one `ConfigurationResult` and READY; the device refuses it while logging to its SD card.
-    /// An empty dump writes nothing, as in the Java; one longer than the driver writes
-    /// (`MAX_CALIB_DUMP_WRITE`) fails the protocol, as a call in the wrong state does.
+    /// An empty dump writes nothing, as in the Java.
+    ///
+    /// The firmware takes a dump whole or not at all (log-and-stream-common
+    /// `Calibration/shimmer_calibration.c`, ShimCalib_ramWrite): it NACKs a start whose first two
+    /// bytes declare more than its calibration memory holds (`MAX_CALIB_DUMP_WRITE` in all) or
+    /// fewer than the version header (`MIN_CALIB_DUMP_WRITE` in all), and applies the dump as soon
+    /// as it has as many bytes as they declare, so it would apply a dump declaring fewer than are
+    /// sent part-way, and never apply one declaring more. Each of those is refused unsent, with a
+    /// `ConfigurationResult` that is not complete: a dump outside `MIN_CALIB_DUMP_WRITE` to
+    /// `MAX_CALIB_DUMP_WRITE` bytes, or whose first two bytes (least significant first) say
+    /// another number follow them than do.
     pub fn write_calibration_dump(&mut self, bytes: &[u8], now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
@@ -1545,20 +1563,37 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
             return out;
         }
-        if bytes.len() > MAX_CALIB_DUMP_WRITE {
-            let why = format!(
-                "write_calibration_dump() given {} bytes; a calibration dump is at most {}",
-                bytes.len(),
-                MAX_CALIB_DUMP_WRITE
-            );
-            return self.failed(out, why);
-        }
         let what = "calibration dump";
         if bytes.is_empty() {
             out.events.push(Event::ConfigurationResult {
                 complete: true,
                 sampling_rate: self.model.sampling_rate,
                 message: format!("{}: empty; nothing written", what),
+            });
+            return out;
+        }
+        let refused = if !(MIN_CALIB_DUMP_WRITE..=MAX_CALIB_DUMP_WRITE).contains(&bytes.len()) {
+            Some(format!(
+                "{} byte(s), and the device takes {} to {}",
+                bytes.len(),
+                MIN_CALIB_DUMP_WRITE,
+                MAX_CALIB_DUMP_WRITE
+            ))
+        } else {
+            let declared = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            (declared != bytes.len() - 2).then(|| {
+                format!(
+                    "its first two bytes say {} byte(s) follow them, and {} do",
+                    declared,
+                    bytes.len() - 2
+                )
+            })
+        };
+        if let Some(why) = refused {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: not sent; {}", what, why),
             });
             return out;
         }

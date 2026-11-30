@@ -6773,3 +6773,62 @@ fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() 
         shimmer_logandstream_free(p);
     }
 }
+
+/// status_bytes and status_pushed give the latest status the core has received, as of the last
+/// call that gave it input, not the STATUS event being handled: a GET_STATUS reply and a status
+/// the firmware pushed, in one notification, are two STATUS events from one receive, and while the
+/// first is handled both queries already give the second's.
+#[test]
+fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let p = shimmer_logandstream_new();
+    let mut at = (0, 0);
+    for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+        let call: Vec<&str> = line.split('\t').collect();
+        if call[1] == "writeconfig" {
+            break;
+        }
+        assert_eq!(make_call(p, &call), SHIMMER_OK);
+        drain(p);
+        at = (
+            call[2].parse::<u64>().unwrap(),
+            call[3].parse::<u64>().unwrap(),
+        );
+    }
+    assert_eq!(STATES[shimmer_logandstream_state(p) as usize], "READY");
+    let (t, wall) = (at.0 + 100, at.1 + 100);
+    assert_eq!(shimmer_logandstream_read_status(p, t, wall), SHIMMER_OK);
+    assert_eq!(drain(p)[0], "write\t72", "GET_STATUS");
+
+    // The read's reply (docked), then a push (undocked), each framed with its checksum.
+    let framed = |first: u8| {
+        let mut f = vec![0xFF, 0x8A, 0x71, first, 0x00];
+        f.push(shimmer_logandstream::crc::crc(&f)[0]);
+        f
+    };
+    let both = [framed(0x25), framed(0x24)].concat();
+    let status = |p| unsafe {
+        let mut len = 0;
+        let bytes = shimmer_logandstream_status_bytes(p, &mut len);
+        let bytes = std::slice::from_raw_parts(bytes, len as usize).to_vec();
+        (bytes, shimmer_logandstream_status_pushed(p))
+    };
+    unsafe {
+        let len = both.len() as u32;
+        assert_eq!(
+            shimmer_logandstream_receive(p, both.as_ptr(), len, t + 40, wall + 40),
+            SHIMMER_OK
+        );
+    }
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(
+        status(p),
+        (vec![0x24, 0x00], 1),
+        "the push's, handling the reply's event"
+    );
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(status(p), (vec![0x24, 0x00], 1));
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_NONE);
+    unsafe { shimmer_logandstream_free(p) };
+}
