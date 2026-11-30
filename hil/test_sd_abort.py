@@ -12,15 +12,17 @@ import pytest
 from checks import sd_abort_order
 
 WINDOW = 128 * 1024
-# A file of more than one window, so a download can be aborted short of a window's end and short
-# of the file's end; at most 1 MB, a few seconds a download.
-SIZES = (WINDOW + 16 * 1024, 1024 * 1024)
+# A file of at least half a window and at most 1 MB, a few seconds a download. In a file of one
+# window or less, "short of a window's end" is short of the end of what that window sends.
+SIZES = (64 * 1024, 1024 * 1024)
+# The longest path the device takes in an SD command; a session's longer names are left alone.
+PATH_MAX = 96
 # Where each download is aborted, by the bytes held. Mid-window, the unit is usually still sending
 # when the abort reaches it, and its ACK comes first. Just short of a window's end, or of the file's,
 # it has usually sent the whole window, and the closing frame comes first; at the file's end, that
 # frame says the file is complete.
 AIMS = (("mid-window", lambda size: 40 * 1024),
-        ("short of a window's end", lambda size: WINDOW - 2 * 1024),
+        ("short of a window's end", lambda size: min(WINDOW, size) - 2 * 1024),
         ("short of the file's end", lambda size: size - 8 * 1024))
 ROUNDS = 2
 # The library ends an abort once it has the ACK and the closing frame, or 2 s after the abort.
@@ -73,7 +75,9 @@ def test_sd_abort(case, host_run):
         for trial in (e for e in await listing("data") if e.directory):
             for session in (e for e in await listing(f"data/{trial.name}") if e.directory):
                 for f in await listing(f"data/{trial.name}/{session.name}"):
-                    if not f.directory and not f.name_truncated and SIZES[0] <= f.size <= SIZES[1]:
+                    if (not f.directory and not f.name_truncated and SIZES[0] <= f.size <= SIZES[1]
+                            and not f.name.upper().startswith("AUDIO")  # the microphone's files
+                            and len(f"data/{trial.name}/{session.name}/{f.name}") <= PATH_MAX):
                         path, size = f"data/{trial.name}/{session.name}/{f.name}", f.size
                         break
                 if path:
