@@ -105,3 +105,14 @@ waited out its 10 s before the fix and passes after it. No trace changed.
 
 **Not run:** Dart and Swift (no toolchain here; only their documentation changed), the Java jar,
 Capture and HIL runners' tasks, the Capture checks, Python's offline HIL, Android, and any unit.
+
+## Again with #152 merged, 2026-11-30
+
+Main gained an SD download that tells its ACK from a 0xFF that is not one (#152). With it merged, the
+MSVC toolchain, in this branch's own target directory:
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | 109 suites, 1,800 passed, 0 failed |
+| WebAssembly | 345 of 345 traces and 9 of 9 Verisense vector files replayed identically (ABI 26) |
+| TypeScript | typecheck and build clean; 487 passed |
