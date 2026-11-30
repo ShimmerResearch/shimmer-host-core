@@ -99,6 +99,16 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
 
+And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
+own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
+the handshake or the read-back after a configuration or dump write read it (its two length bytes,
+then as many bytes as they say), and `writeCalibrationDump(bytes, ...)` writes one in that form
+(chunks of 128 from address 0, then read back, ending as `writeCalibration` ends);
+`getInquiryResponse()` is the last inquiry reply's payload after its opcode, and
+`getInquiryChannelIds()` its channel IDs in packet order; `getStatusBytes()` is the last status's
+bytes as received, and `getStatusPushed()` whether the firmware pushed it unasked or it answered a
+GET_STATUS the core sent, told by when it came. Each is null until read.
+
 And C ABI 24's, shared with the Java binding: the SR number, the board's identity, programmed as
 Consensys's factory build does. `LogAndStreamProtocol.writeExpansionBoard(boardId, revision,
 specialRevision)` writes the whole 16-byte page over Bluetooth and reads it back (one

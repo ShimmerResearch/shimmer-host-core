@@ -273,6 +273,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "updatesdlogconfig": return p.UpdateSdLogConfig(m, w);
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
+                case "writecalibdump": return p.WriteCalibrationDump(FromHex(Arg(0)), m, w);
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
@@ -308,6 +309,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "eventchannel":
                 case "audio":
                 case "firmwarerules":
+                case "calibdump":
+                case "inquiry":
+                case "statusbytes":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
             }
@@ -346,6 +350,26 @@ namespace ShimmerResearch.LogAndStream.Tests
                 {
                     var r = p.MemoryRead;
                     got.Add(r == null ? "memoryread\tnone" : $"memoryread\t{r.Command}\t{r.Offset}\t{Hex(r.Bytes)}");
+                    break;
+                }
+                case "calibdump":
+                {
+                    var dump = p.CalibrationDump;
+                    got.Add(dump == null ? "calibdump\tnone" : $"calibdump\t{Hex(dump)}");
+                    break;
+                }
+                case "inquiry":
+                {
+                    var reply = p.InquiryResponse;
+                    var ids = p.InquiryChannelIds;
+                    got.Add(reply == null || ids == null ? "inquiry\tnone" : $"inquiry\t{Hex(reply)}\t{Hex(ids)}");
+                    break;
+                }
+                case "statusbytes":
+                {
+                    var status = p.StatusBytes;
+                    var pushed = p.StatusPushed;
+                    got.Add(status == null || pushed == null ? "statusbytes\tnone" : $"statusbytes\t{Hex(status)}\t{(pushed.Value ? 1 : 0)}");
                     break;
                 }
                 case "olderconfig":

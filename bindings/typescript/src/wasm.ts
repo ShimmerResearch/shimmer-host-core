@@ -57,6 +57,11 @@ export interface Exports {
 
   shimmer_logandstream_write_configuration(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_configuration(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_calibration_dump(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_inquiry_response(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_inquiry_channel_ids(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_status_bytes(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_status_pushed(p: Handle): number;
   shimmer_logandstream_device(p: Handle, item: number): number;
 
   shimmer_logandstream_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
@@ -84,6 +89,7 @@ export interface Exports {
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_write_expansion_board(
     p: Handle,
     boardId: number,
@@ -839,6 +845,12 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
   readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_read_configuration_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
   }
@@ -995,6 +1007,26 @@ export class WasmCore implements Core {
 
   configuration(p: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_configuration(p, this.scratch));
+  }
+
+  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_calibration_dump(p, this.scratch));
+  }
+
+  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_inquiry_response(p, this.scratch));
+  }
+
+  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_inquiry_channel_ids(p, this.scratch));
+  }
+
+  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_status_bytes(p, this.scratch));
+  }
+
+  statusPushed(p: Handle): number {
+    return this.x.shimmer_logandstream_status_pushed(p);
   }
 
   device(p: Handle, item: number): number {

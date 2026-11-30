@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 25;
+        public const uint Version = 26;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -442,6 +442,13 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        // The bytes the protocol last read, and the calibration dump's write (ABI 26)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_calibration_dump(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_inquiry_response(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_inquiry_channel_ids(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_status_bytes(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_status_pushed(ProtocolHandle p);
         // The SR number (ABI 24)
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);

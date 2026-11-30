@@ -110,6 +110,21 @@ func replaysIdentically(_ trace: String) throws {
         } else if fields[1] == "memoryread" {
             let line = p.memoryRead.map { r in "memoryread\t\(r.command)\t\(r.offset)\t\(hex(r.bytes))" }
             got = [line ?? "memoryread\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "calibdump" {
+            let line = p.calibrationDump.map { "calibdump\t\(hex($0))" }
+            got = [line ?? "calibdump\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "inquiry" {
+            var line = "inquiry\tnone"
+            if let reply = p.inquiryResponse, let ids = p.inquiryChannelIds {
+                line = "inquiry\t\(hex(reply))\t\(hex(ids))"
+            }
+            got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "statusbytes" {
+            var line = "statusbytes\tnone"
+            if let status = p.statusBytes, let pushed = p.statusPushed {
+                line = "statusbytes\t\(hex(status))\t\(pushed ? 1 : 0)"
+            }
+            got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "olderconfig" {
             let line = p.editOlderConfiguration().map { c in "olderconfig\t\(hex(c.bytes))" }
             got = [line ?? "olderconfig\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
@@ -203,6 +218,7 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
     case "crcmode": return try p.setCrcMode(UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
+    case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
     case "writeinfomem":

@@ -181,6 +181,7 @@ CALLS = {
     "updatesdlogconfig": lambda p, m, w, arg: p.update_sd_log_config(m, w),
     "crcmode": lambda p, m, w, mode: p.set_crc_mode(int(mode), m, w),
     "updatecalibdump": lambda p, m, w, arg: p.update_calibration_dump(m, w),
+    "writecalibdump": lambda p, m, w, data: p.write_calibration_dump(bytes.fromhex(data), m, w),
     "readinfomem": lambda p, m, w, offset, length: p.read_configuration_memory(int(offset), int(length), m, w),
     "writeinfomem": lambda p, m, w, offset, data: p.write_configuration_memory(int(offset), bytes.fromhex(data), m, w),
     "readcardmem": lambda p, m, w, offset, length: p.read_expansion_board_memory(int(offset), int(length), m, w),
@@ -219,6 +220,9 @@ CALLS = {
     "eventchannel": lambda p, m, w, arg: Output([], []),
     "audio": lambda p, m, w, arg: Output([], []),
     "firmwarerules": lambda p, m, w, data: Output([], []),
+    "calibdump": lambda p, m, w, arg: Output([], []),
+    "inquiry": lambda p, m, w, arg: Output([], []),
+    "statusbytes": lambda p, m, w, arg: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -318,6 +322,17 @@ def test_replays_identically(trace: Path) -> None:
             if fields[1] == "memoryread":
                 r = p.memory_read
                 got.append("memoryread\tnone" if r is None else f"memoryread\t{r.command}\t{r.offset}\t{r.data.hex()}")
+            if fields[1] == "calibdump":
+                dump = p.calibration_dump
+                got.append("calibdump\tnone" if dump is None else f"calibdump\t{dump.hex()}")
+            if fields[1] == "inquiry":
+                reply, ids = p.inquiry_response, p.inquiry_channel_ids
+                got.append("inquiry\tnone" if reply is None or ids is None else f"inquiry\t{reply.hex()}\t{ids.hex()}")
+            if fields[1] == "statusbytes":
+                status, pushed = p.status_bytes, p.status_pushed
+                got.append(
+                    "statusbytes\tnone" if status is None or pushed is None else f"statusbytes\t{status.hex()}\t{int(pushed)}"
+                )
             if fields[1] == "olderconfig":
                 c = p.edit_older_configuration()
                 got.append("olderconfig\tnone" if c is None else f"olderconfig\t{c.bytes.hex()}")

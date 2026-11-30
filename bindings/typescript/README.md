@@ -182,6 +182,17 @@ await session.toggleLed();             // and updateSdLogConfig() likewise; read
 await session.close();
 ```
 
+The session also has a promise for each of these protocol calls. `writeCalibrationDump(bytes)`
+resolves with its `ConfigurationResult`, as `writeCalibration` does. `setCrcMode(mode)`,
+`writeExpansionBoardMemory(offset, data)` and `writeExpansionBoard(boardId, revision,
+specialRevision)` resolve with their `CommandResult`, complete or not. `readConfigurationMemory(address,
+length)` and `readExpansionBoardMemory(offset, length)` resolve with the bytes read, a copy of
+`protocol.memoryRead`'s, and reject with the result's message when it is not complete.
+`startStreamingAndLogging()` resolves once the device streams; a start the firmware refuses (a
+NACK, where it cannot log) starts nothing and rejects at once with the LOGGING_RESULT's message.
+`stopStreamingAndLogging()` resolves once the device is READY again; from READY it stops logging
+alone, and resolves once that is acknowledged, or rejects with the LOGGING_RESULT's message.
+
 A session takes any `Link`: a `name` and a `description`, `open(onBytes, onLost)`, `write` and
 `close`, with `HOST.md`'s rules (bytes in order, in chunks of any size; `onLost` once, and never
 after `close()`). `new SerialLink(await requestSerialPort())` is one for Bluetooth Classic,
@@ -290,6 +301,19 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
+
+**C ABI 26: the bytes the protocol last read.** For a host with its own device model:
+`protocol.calibrationDump` is the device's calibration dump as the handshake, or the read-back
+after a configuration or dump write, read it (its two length bytes, then as many bytes as they say;
+a copy), and `protocol.writeCalibrationDump(bytes)` writes one in that form (chunks of 128 from
+address 0, then read back, ending as `writeCalibration` ends); `calibrationDump` is null on a
+Shimmer3 before LogAndStream v0.6.7, before the handshake reads it, from a write's start until its
+read-back has read it again, and when its length reads 0xFFFF (erased). `protocol.inquiryResponse`
+is the last inquiry reply's payload after its opcode, and `inquiryChannelIds` its channel IDs in
+packet order (empty for none). `protocol.statusBytes` is the last status's bytes as received, and
+`statusPushed` whether the firmware pushed it unasked (true) or it answered a GET_STATUS the core
+sent (false), told by when it came. Each is null until read. The session has `calibrationDump` and
+`writeCalibrationDump` too.
 
 **C ABI 24: the SR number.** The board's identity, programmed as Consensys's factory build does:
 `protocol.writeExpansionBoard(boardId, revision, specialRevision)` writes the whole 16-byte page over

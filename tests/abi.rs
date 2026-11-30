@@ -308,6 +308,16 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
             "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
             "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
+            "writecalibdump" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_calibration_dump(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
                 shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
@@ -397,7 +407,7 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" => SHIMMER_OK,
+            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -474,6 +484,43 @@ fn replay(name: &str, trace: &str) {
                 let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
                 let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
                 format!("memoryread\t{}\t{}\t{}", values[0], values[1], hex(bytes))
+            });
+        }
+        if call[1] == "calibdump" {
+            let mut len = 0;
+            let dump = unsafe { shimmer_logandstream_calibration_dump(p, &mut len) };
+            got.push(if dump.is_null() {
+                assert_eq!(len, 0);
+                "calibdump\tnone".to_string()
+            } else {
+                let dump = unsafe { std::slice::from_raw_parts(dump, len as usize) };
+                format!("calibdump\t{}", hex(dump))
+            });
+        }
+        if call[1] == "inquiry" {
+            let (mut len, mut count) = (0, 0);
+            let bytes = unsafe { shimmer_logandstream_inquiry_response(p, &mut len) };
+            let ids = unsafe { shimmer_logandstream_inquiry_channel_ids(p, &mut count) };
+            got.push(if bytes.is_null() {
+                assert!(ids.is_null() && len == 0 && count == 0);
+                "inquiry\tnone".to_string()
+            } else {
+                assert!(!ids.is_null());
+                let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+                let ids = unsafe { std::slice::from_raw_parts(ids, count as usize) };
+                format!("inquiry\t{}\t{}", hex(bytes), hex(ids))
+            });
+        }
+        if call[1] == "statusbytes" {
+            let mut len = 0;
+            let bytes = unsafe { shimmer_logandstream_status_bytes(p, &mut len) };
+            let pushed = shimmer_logandstream_status_pushed(p);
+            got.push(if bytes.is_null() {
+                assert_eq!((len, pushed), (0, -1));
+                "statusbytes\tnone".to_string()
+            } else {
+                let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+                format!("statusbytes\t{}\t{}", hex(bytes), pushed)
             });
         }
         if call[1] == "olderconfig" {
@@ -845,7 +892,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 25);
+    assert_eq!(shimmer_logandstream_abi_version(), 26);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -6664,4 +6711,124 @@ fn the_header_gives_the_abi_23_codes_the_library_uses() {
     ] {
         assert_eq!(defined(name), format!("\"{}\"", folder), "{}", name);
     }
+}
+
+/// The bytes the protocol last read (C ABI 26): each query refuses a null handle or `len` and gives
+/// none before anything is read, and status_pushed -1; write_calibration_dump refuses a null handle
+/// and a null pointer with a length, sends nothing, and fails the protocol outside READY as the
+/// library's call does.
+#[test]
+fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() {
+    type Query = unsafe extern "C" fn(*mut ShimmerLogAndStream, *mut u32) -> *const u8;
+    let queries: [(&str, Query); 4] = [
+        ("calibration_dump", shimmer_logandstream_calibration_dump),
+        ("inquiry_response", shimmer_logandstream_inquiry_response),
+        (
+            "inquiry_channel_ids",
+            shimmer_logandstream_inquiry_channel_ids,
+        ),
+        ("status_bytes", shimmer_logandstream_status_bytes),
+    ];
+    let null = std::ptr::null_mut();
+    let p = shimmer_logandstream_new();
+    for (name, query) in queries {
+        let mut len = 7;
+        assert!(unsafe { query(null, &mut len) }.is_null(), "{}", name);
+        assert_eq!(len, 0, "{}", name);
+        assert!(
+            unsafe { query(p, std::ptr::null_mut()) }.is_null(),
+            "{}",
+            name
+        );
+        let mut len = 7;
+        assert!(unsafe { query(p, &mut len) }.is_null(), "{}", name);
+        assert_eq!(len, 0, "{}", name);
+    }
+    assert_eq!(shimmer_logandstream_status_pushed(null), -1);
+    assert_eq!(shimmer_logandstream_status_pushed(p), -1);
+
+    let dump = [0x02, 0x00, 0xAA, 0xBB];
+    unsafe {
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(null, dump.as_ptr(), 4, 1000, 2000),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, std::ptr::null(), 4, 1000, 2000),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let mut len = 0;
+        assert!(shimmer_logandstream_next_write(p, &mut len).is_null());
+        assert_eq!(shimmer_logandstream_state(p), 0, "still DISCONNECTED");
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, dump.as_ptr(), 4, 1000, 2000),
+            SHIMMER_OK
+        );
+        assert!(shimmer_logandstream_next_write(p, &mut len).is_null());
+        assert_eq!(
+            shimmer_logandstream_state(p),
+            6,
+            "FAILED: called in state Disconnected"
+        );
+        shimmer_logandstream_free(p);
+    }
+}
+
+/// status_bytes and status_pushed give the latest status the core has received, as of the last
+/// call that gave it input, not the STATUS event being handled: a GET_STATUS reply and a status
+/// the firmware pushed, in one notification, are two STATUS events from one receive, and while the
+/// first is handled both queries already give the second's.
+#[test]
+fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let p = shimmer_logandstream_new();
+    let mut at = (0, 0);
+    for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+        let call: Vec<&str> = line.split('\t').collect();
+        if call[1] == "writeconfig" {
+            break;
+        }
+        assert_eq!(make_call(p, &call), SHIMMER_OK);
+        drain(p);
+        at = (
+            call[2].parse::<u64>().unwrap(),
+            call[3].parse::<u64>().unwrap(),
+        );
+    }
+    assert_eq!(STATES[shimmer_logandstream_state(p) as usize], "READY");
+    let (t, wall) = (at.0 + 100, at.1 + 100);
+    assert_eq!(shimmer_logandstream_read_status(p, t, wall), SHIMMER_OK);
+    assert_eq!(drain(p)[0], "write\t72", "GET_STATUS");
+
+    // The read's reply (docked), then a push (undocked), each framed with its checksum.
+    let framed = |first: u8| {
+        let mut f = vec![0xFF, 0x8A, 0x71, first, 0x00];
+        f.push(shimmer_logandstream::crc::crc(&f)[0]);
+        f
+    };
+    let both = [framed(0x25), framed(0x24)].concat();
+    let status = |p| unsafe {
+        let mut len = 0;
+        let bytes = shimmer_logandstream_status_bytes(p, &mut len);
+        let bytes = std::slice::from_raw_parts(bytes, len as usize).to_vec();
+        (bytes, shimmer_logandstream_status_pushed(p))
+    };
+    unsafe {
+        let len = both.len() as u32;
+        assert_eq!(
+            shimmer_logandstream_receive(p, both.as_ptr(), len, t + 40, wall + 40),
+            SHIMMER_OK
+        );
+    }
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(
+        status(p),
+        (vec![0x24, 0x00], 1),
+        "the push's, handling the reply's event"
+    );
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(status(p), (vec![0x24, 0x00], 1));
+    assert_eq!(shimmer_logandstream_next_event(p), SHIMMER_EVENT_NONE);
+    unsafe { shimmer_logandstream_free(p) };
 }
