@@ -640,8 +640,9 @@ public class VerisenseFileReference {
 	 * The second-generation Pulse+'s PPG through its algorithm hub from firmware v2.02.000 (the
 	 * firmware's storage format doc, §4.4, and how the firmware drains the hub into a block): a
 	 * sample count, then that many samples of the channels header
-	 * byte 17 has on, green, IR and red in that order (blue ignored), each on photodiode 1, a signed
-	 * 24-bit value least significant first (the MAX86176's 20-bit reading, its FIFO tag
+	 * byte 17 has on, green, IR and red in that order (blue ignored), green on photodiode 1 and IR and
+	 * red on photodiode 2, each a signed 24-bit value least significant first (the MAX86176's 20-bit
+	 * reading, its FIFO tag
 	 * stripped and its sign extended). Each file's first sample holds the extremes: full scale,
 	 * 0x07FFFF, which an exposure overflow reads; the least, 0xF80000; and -1. Each block holds what
 	 * one drain of the hub read, so the counts vary. 25 Hz, or 200 Hz where PPG_SR (header byte 21,
