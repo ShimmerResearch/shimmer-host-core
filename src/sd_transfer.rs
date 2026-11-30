@@ -15,10 +15,19 @@
 //! last byte it holds, which supersedes the window under way.
 //!
 //! The device ACKs every SD_FILE_READ and SD_TRANSFER_ABORT on its command path, while a window's
-//! frames come from its transfer task, so an ACK can come after the frame that ends the window: an
-//! abort's always does when it crosses a window's last frame, as the device, idle by then, only
-//! ACKs it. A download keeps the link until every ACK it is owed has come, so that none is left
-//! for the next command to take as its own reply.
+//! frames come from its transfer task. A read's ACK comes before its window's frames, as the
+//! firmware answers a command before it sends more of a window; an abort's comes after the frames
+//! sent before the abort reached the device, and after the frame that ends the window when the
+//! abort crosses it (the device, idle by then, only ACKs it). The library takes an ACK owed to a
+//! download wherever it comes, after the window's last frame included, and a download keeps the
+//! link until every ACK it is owed has come, so that none is left for the next command to take as
+//! its own reply.
+//!
+//! A 0xFF is an ACK only if what follows says so. A status the device pushes (docked, on USB)
+//! comes with an ACK prefix, `[ACK][0x8A][0x71][status][checksum]`, and is no ACK. With the link's
+//! checksum on, an ACK comes with its own checksum, which a 0xFF among the bytes of a damaged frame,
+//! passed over a byte at a time, does not. With the checksum off nothing tells them apart, and
+//! such a 0xFF, while an ACK is owed, is taken for it.
 //!
 //! Only a Shimmer3R on LogAndStream v1.01.011 or later: v1.01.009 and v1.01.010 speak the protocol
 //! and corrupt every block, and a Shimmer3 compiles the commands out and ignores them.
@@ -910,9 +919,28 @@ impl SdDownload {
             }
             match rx[0] {
                 ACK => {
-                    // A read's or an abort's acknowledgement, with the link's checksum.
+                    // A read's or an abort's acknowledgement, with the link's checksum; or the
+                    // ACK prefix of a status the device pushed, `[ACK][0x8A][0x71]`, which is none:
+                    // passed over, for the status to be taken below. Until the bytes after the
+                    // 0xFF say which, wait; with no checksum, a lone 0xFF is the ACK owed, if one
+                    // is, as nothing would tell it from one.
+                    match (rx.get(1), rx.get(2)) {
+                        (Some(&INSTREAM_CMD_RESPONSE), Some(&STATUS_RESPONSE)) => {
+                            *at += 1;
+                            continue;
+                        }
+                        (Some(&INSTREAM_CMD_RESPONSE), None) => break,
+                        (None, _) if self.crc_bytes > 0 || self.acks_owed == 0 => break,
+                        _ => {}
+                    }
                     if rx.len() < 1 + self.crc_bytes {
                         break;
+                    }
+                    // With the link's checksum, an ACK only with its own after it, as the framer
+                    // takes one, so that a 0xFF in a frame being passed over is not.
+                    if rx[1..1 + self.crc_bytes] != crc(&[ACK])[..self.crc_bytes] {
+                        self.drop(at, 1);
+                        continue;
                     }
                     *at += 1 + self.crc_bytes;
                     self.last_activity = now;
