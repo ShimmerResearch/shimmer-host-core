@@ -56,3 +56,33 @@ What changed:
 | React Native | `node scripts/generate-core.mjs`, then `--check` | the generated file unchanged; `--check` clean |
 
 **Not run:** Java, C#, Python, Swift, Dart, Android and the React Native package's tests. Each passes the C ABI's value through unchanged, and their own edits are doc comments. The rule's value changes only for an SR68-9 or later on firmware before v1.04.023 or at 0.0.0, which no vector file holds, so the vectors replayed the same.
+
+## Again with main (C ABI 28) merged, as C ABI 29
+
+- **When:** 2026-11-30
+- **Commit:** the same branch at `2b85825`, the merge of main at `4469b32` (C ABI 26, 27 and 28 there); this section's own commit changes only this file and `TESTED.md`
+- **Toolchains:** Rust 1.99.0 with the MSVC host (`x86_64-pc-windows-msvc`, Visual Studio Build Tools), the WebAssembly built with it; Node 24.16.0; .NET SDK 10.0.301 (the tests on net8.0); JDK 11 (Amazon Corretto 11.0.23) for the Java binding, JDK 17 (Amazon Corretto 17.0.21) for Android; Python 3.10.5
+- **Units:** none.
+
+What changed: main's C ABI 26 (the bytes the protocol last read), 27 (the factory test's text as it comes, the clock set to a given time or left alone, the inquiry and the calibration dump read again) and 28 (the checksum mode the handshake turns on) came in, so the algorithm hub's four calls (`verisense_config_ppg_needs_algorithm_hub`, `verisense_config_issue_count`, `_issue_key` and `_issue`) are now **C ABI 29**. Every binding's version constant and its tests say 29, and every binding declares main's calls and the hub's. The React Native package's `cpp/NativeCoreFunctions.cpp` was regenerated from the merged header: 478 functions, 474 of main's and the hub's four. No rule changed, and no trace or vector file.
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 112 suites, 1,843 passed, 0 failed; `verisense_algorithm_hub` 16 of 16, the 21 `verisense_*` targets 521 |
+| C library | `cargo build --release` | built |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 29) |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set to that build | typecheck and build clean, 504 of 504 |
+| React Native (Node, the package's tests) | `node scripts/generate-core.mjs`, then `--check`, then `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set | the generated file regenerated (478 functions); `--check` clean; 40 of 40. `npm ci` refused: the package has no `package-lock.json` |
+| Java | `gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the MSVC build>` | 469 of 469, `VerisenseVectorsTest` 9 of 9; `checkJar` passed; Capture's tests 61 of 61; the HIL runners' 28 of 28 |
+| C# | `dotnet test` (in `bindings/csharp`) | 446 of 446; Capture 29 of 29, its UI tests 4 of 4 |
+| Python | `python -m pytest -q -p no:cacheprovider` (in `bindings/python`) | 573 passed, on 3.10 |
+| Android (Capture's JVM tests, the library built for Windows) | `gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the MSVC build> -x :cargoNdk` | 99 of 99 |
+
+**Not run:**
+
+| What | Why |
+|---|---|
+| Swift, Dart (and Flutter) | no Swift or Dart toolchain on this machine. Their version constants and tests say 29; `native.dart` was edited by hand, as `tool/ffigen.dart` would write it |
+| Android, instrumented | no emulator or phone used |
+| The Capture apps' checks against a device, the offline HIL in Python | nothing in the merge's resolution reaches them beyond the version number, which the suites above check |
+| A unit | none needed: the merge changed no rule |
