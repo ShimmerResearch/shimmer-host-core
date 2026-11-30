@@ -139,7 +139,7 @@ public final class VerisenseOperationalConfig implements AutoCloseable {
 	/**
 	 * Whether this board and firmware stream the PPG only while the algorithm hub runs ({@code algo_hub} on): a
 	 * Pulse+ from revision 9 on every firmware released so far, where the board offers the hub ({@code algo_hub},
-	 * from firmware v1.04.023) (C ABI 26).
+	 * from firmware v1.04.023) (C ABI 29).
 	 */
 	public boolean ppgNeedsAlgorithmHub() {
 		return mLib.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(config()) == 1;

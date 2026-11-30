@@ -399,7 +399,7 @@ public final class VerisenseOperationalConfig {
 
     /// Whether this board and firmware stream the PPG only while the algorithm hub runs
     /// (`algo_hub` on): a Pulse+ from revision 9 on every firmware released so far, where the board
-    /// offers the hub (`algo_hub`, from firmware v1.04.023) (C ABI 26).
+    /// offers the hub (`algo_hub`, from firmware v1.04.023) (C ABI 29).
     public var ppgNeedsAlgorithmHub: Bool {
         shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(c) == 1
     }
@@ -407,7 +407,7 @@ public final class VerisenseOperationalConfig {
     /// What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
     /// saturated: each issue's key (`ppg_without_algorithm_hub`, `algorithm_report_mode_off`,
     /// `algorithm_afe_off`) and what it means. Nothing is changed: show them, and let the user
-    /// decide (C ABI 26).
+    /// decide (C ABI 29).
     public func algorithmHubIssues() -> [(key: String, message: String)] {
         (0..<shimmer_logandstream_verisense_config_issue_count(c)).map {
             (

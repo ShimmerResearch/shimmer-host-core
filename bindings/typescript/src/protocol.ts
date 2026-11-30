@@ -169,6 +169,32 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.setRealTimeClock(p, m, w), t);
   }
 
+  /** Sets the device's clock to `atMs`, milliseconds since the Unix epoch, from READY (C ABI 27), as
+   * the Java driver's writeRealWorldClock(long) writes a time it is given: SET_RWC with that time in
+   * the device's ticks. It goes as `setRealTimeClock` goes: no event; unanswered, the protocol
+   * fails. Throws for a time that is not a whole number from 0, and sends nothing. */
+  setRealTimeClockAt(atMs: number, ...t: Times): Output {
+    if (!Number.isSafeInteger(atMs) || atMs < 0) {
+      throw new RangeError(`setRealTimeClockAt(${atMs}): a time is whole milliseconds since the Unix epoch, from 0`);
+    }
+    return this.call((p, m, w) => this.core.setRealTimeClockAt(p, atMs, m, w), t);
+  }
+
+  /** Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does: at
+   * the handshake (unless the device is logging) and before a logging start from READY. True unless
+   * turned off. */
+  get autoClock(): boolean {
+    return this.core.autoClock(this.handle()) === 1;
+  }
+
+  /** Turns the protocol's own clock setting off (false) or back on (C ABI 27). Off, the device's
+   * clock is set only by `setRealTimeClock` and `setRealTimeClockAt`. It sends nothing, can change
+   * at any time, and takes effect at the next handshake or logging start: before `connect`, for the
+   * handshake to leave the clock alone. */
+  setAutoClock(on: boolean): void {
+    check(this.core.setAutoClock(this.handle(), on), "protocol");
+  }
+
   /** Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
    * startSDLogging: from READY, the device's clock set first, unless the device is known to be
    * logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its ACK taken from
@@ -255,6 +281,32 @@ export class LogAndStreamProtocol {
     return this.core.crcMode(this.handle());
   }
 
+  /** The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise. */
+  get handshakeCrcMode(): number {
+    return this.core.handshakeCrcMode(this.handle());
+  }
+
+  /** Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in
+   * its own mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1 byte
+   * by default, as the Java driver; 2; or 0 for none, for which the handshake sends SET_CRC 0, as a
+   * device whose last link dropped unseen keeps that link's mode.
+   *
+   * With none, nothing from the device is checked: a damaged data packet is decoded as a good
+   * sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's too),
+   * and a STOP's ACK cannot be told from the stream.
+   *
+   * The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
+   * checksums, and 1 byte where it refuses 2; `crcMode` gives the mode in force. Set it before
+   * `connect`: a protocol serves one link, and the setting is read when the firmware version
+   * arrives in the handshake. It sends nothing. It throws a `RangeError` for anything but 0, 1 or
+   * 2, the setting left as it was. */
+  setHandshakeCrcMode(mode: number): void {
+    if (mode !== 0 && mode !== 1 && mode !== 2) {
+      throw new RangeError(`the handshake's checksum mode is 0, 1 or 2, not ${mode}`);
+    }
+    check(this.core.setHandshakeCrcMode(this.handle(), mode), "protocol");
+  }
+
   /** How many frames from the device failed their checksum on this link: data packets and
    * in-stream replies, each dropped, and replies to commands, reported but not enforced; a damaged
    * frame once. With checksums off nothing is checked, and it does not move. */
@@ -268,6 +320,37 @@ export class LogAndStreamProtocol {
    * unsent on a Shimmer3 before LogAndStream v0.6.7. */
   updateCalibrationDump(...t: Times): Output {
     return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
+  }
+
+  /** Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+   * configuration write's read-back ends, taken in as the handshake takes it (`inquiryResponse`).
+   * CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
+   * COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first, not complete. */
+  inquire(...t: Times): Output {
+    return this.call((p, m, w) => this.core.inquire(p, m, w), t);
+  }
+
+  /** Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, taken in
+   * as the handshake takes them (`calibrationDump`, null until the read is whole). CONFIGURING
+   * meanwhile; then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is now held: not
+   * for one whose length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at
+   * once and not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol fails,
+   * the result first, not complete. */
+  readCalibrationDump(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readCalibrationDump(p, m, w), t);
+  }
+
+  /** Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+   * writeCalibrationDump: the whole dump, in `calibrationDump`'s form (its two length bytes first),
+   * in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it has as many
+   * bytes as its first two say, to its configuration too, so the configuration and the dump are
+   * read back, as `writeCalibration` does: one CONFIGURATION_RESULT, saying how many bytes the
+   * device holds other than written. Not complete if the device refuses it (while logging);
+   * refused unsent on a Shimmer3 before LogAndStream v0.6.7. No bytes write nothing. Refused unsent
+   * too (a result at once, not complete) unless it is 10 to 1024 bytes and its first two say how
+   * many follow them, as the firmware takes a dump whole. */
+  writeCalibrationDump(data: Uint8Array, ...t: Times): Output {
+    return this.call((p, m, w) => this.core.writeCalibrationDump(p, data, m, w), t);
   }
 
   /** Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
@@ -448,7 +531,8 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.sdDownload(p, path, offset, m, w), t);
   }
 
-  /** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+  /** Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's ACK,
+   * in either order, or 2 s, end it. */
   sdAbort(...t: Times): Output {
     return this.call((p, m, w) => this.core.sdAbort(p, m, w), t);
   }
@@ -603,6 +687,53 @@ export class LogAndStreamProtocol {
     return this.core.configuration(this.handle()) ?? new Uint8Array(0);
   }
 
+  /** The device's calibration dump as the handshake, or the read-back after a configuration or dump
+   * write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as the device
+   * sent them; a copy. What `writeCalibrationDump` takes. Null while no complete dump is held: on a
+   * Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads it; from a
+   * write's start until its read-back has read it again; and when its length reads 0xFFFF (an
+   * erased calibration memory) or more than is read, which leaves the dump unapplied. */
+  get calibrationDump(): Uint8Array<ArrayBuffer> | null {
+    return this.core.calibrationDump(this.handle());
+  }
+
+  /** The last inquiry reply, the handshake's or the one after a configuration write (C ABI 26): its
+   * payload after the response's opcode (0x02), without the link's checksum; a copy. That is the
+   * divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a Shimmer3,
+   * 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in packet order.
+   * Null before an inquiry is answered. */
+  get inquiryResponse(): Uint8Array<ArrayBuffer> | null {
+    return this.core.inquiryResponse(this.handle());
+  }
+
+  /** The last inquiry reply's channel IDs, in the order of the data packet, as the core read them
+   * (C ABI 26): empty for a device with no sensor on, null before an inquiry is answered. */
+  get inquiryChannelIds(): number[] | null {
+    const ids = this.core.inquiryChannelIds(this.handle());
+    return ids ? Array.from(ids) : null;
+  }
+
+  /** The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI 26):
+   * its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum (1
+   * byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024); a copy. Null before a
+   * status. It is the latest status received by the last call that gave the core input, not
+   * necessarily the STATUS event being handled: two statuses in one receive (a read's reply and a
+   * push in one notification) are two STATUS events, and while the first is handled this, and
+   * `statusPushed`, are already the second's. */
+  get statusBytes(): Uint8Array<ArrayBuffer> | null {
+    return this.core.statusBytes(this.handle());
+  }
+
+  /** Whether the last status (`statusBytes`) was pushed by the firmware unasked (true), or answered a
+   * GET_STATUS the core sent (false): the handshake's, `readStatus`'s, the factory test's or the 5 s
+   * keep-alive's. Null before a status. The core tells them by when they come: a status that
+   * arrives while a GET_STATUS is awaited is taken as its reply, and one that arrives when none is
+   * awaited as pushed, even the late reply to a read the core gave up waiting for. */
+  get statusPushed(): boolean | null {
+    const pushed = this.core.statusPushed(this.handle());
+    return pushed < 0 ? null : pushed === 1;
+  }
+
   /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
    * upper-case hex digits, e.g. "E747AA7D2F31". Null before the handshake has read the
    * configuration, and for a unit not provisioned (all 0xFF). */
@@ -742,6 +873,8 @@ export class LogAndStreamProtocol {
         const report = this.message(p);
         return { type: kind, values, factoryTest: factoryTestFrom(values, report), message: report };
       }
+      case EventType.FACTORY_TEST_REPORT_TEXT:
+        return { type: kind, message: this.message(p) };
       case EventType.COMMAND_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.SD_RESULT: {

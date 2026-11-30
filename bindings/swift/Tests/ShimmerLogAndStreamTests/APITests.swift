@@ -31,7 +31,7 @@ func handshake(_ p: LogAndStreamProtocol, from trace: String, until stop: String
 func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
-        "calibrations", "eventchannel", "audio", "firmwarerules",
+        "calibrations", "eventchannel", "audio", "firmwarerules", "calibdump", "inquiry", "statusbytes",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -48,7 +48,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 26)
+        #expect(libraryAbiVersion() == 29)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -150,6 +150,9 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         let calls: [(String, (LogAndStreamProtocol) throws -> Output)] = [
             ("set_crc_mode", { try $0.setCrcMode(0, monotonicMs: 1010, wallMs: 2010) }),
             ("update_calibration_dump", { try $0.updateCalibrationDump(monotonicMs: 1010, wallMs: 2010) }),
+            ("set_real_time_clock_at", { try $0.setRealTimeClockAt(1767225600000, monotonicMs: 1010, wallMs: 2010) }),
+            ("inquire", { try $0.inquire(monotonicMs: 1010, wallMs: 2010) }),
+            ("read_calibration_dump", { try $0.readCalibrationDump(monotonicMs: 1010, wallMs: 2010) }),
             ("read_configuration_memory", { try $0.readConfigurationMemory(offset: 0, length: 4, monotonicMs: 1010, wallMs: 2010) }),
             ("write_configuration_memory", { try $0.writeConfigurationMemory(offset: 0, Data([1]), monotonicMs: 1010, wallMs: 2010) }),
             ("read_expansion_board_memory", { try $0.readExpansionBoardMemory(offset: 0, length: 4, monotonicMs: 1010, wallMs: 2010) }),

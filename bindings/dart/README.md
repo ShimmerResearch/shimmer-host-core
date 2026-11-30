@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 26 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 29 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -17,7 +17,11 @@ configured by its setting commands (C ABI 21), and the event channel and audio r
 firmware's checks on a configuration, and the event, WAV and fingerprint files written beside a
 data file (C ABI 22, `FileRecords`), and a Verisense session's operations, the button mode in two
 parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR number (C ABI 24,
-`srBoards`) and the recorded sensor (C ABI 25, `RecordedSensor`). It also has the link and session
+`srBoards`), the recorded sensor (C ABI 25, `RecordedSensor`), and the bytes the protocol last read
+(C ABI 26: `calibrationDump` and `writeCalibrationDump`, `inquiryResponse` and `inquiryChannelIds`,
+`statusBytes` and `statusPushed`, each null until read), and C ABI 27's (`setRealTimeClockAt`,
+`autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
+`EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`). It also has the link and session
 `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor) and
 `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -110,7 +114,7 @@ calibration blob). A Verisense on one link is run by a `VerisenseSession`, with
 `VerisenseConnectRetry` deciding whether to connect again, and updated by a `VerisenseDfu` (Nordic's
 Secure DFU, over USB or BLE, or the buttonless entry), with `VerisenseDfuAttempts` deciding whether
 to try again. Each is fed what the link reports and returns what to write, as the protocol is.
-On a Pulse+ from revision 9 (C ABI 26), `VerisenseOperationalConfig.ppgNeedsAlgorithmHub` says
+On a Pulse+ from revision 9 (C ABI 29), `VerisenseOperationalConfig.ppgNeedsAlgorithmHub` says
 whether the PPG needs the algorithm hub (`algo_hub`) on, and `algorithmHubIssues()` lists what in the
 configuration leaves the hub sending nothing, or the PPG empty or saturated, each a
 `(key:, message:)` record for the user.
@@ -175,7 +179,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 26 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 29 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -246,10 +250,26 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
   boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
 
-- the SR number, the board's identity (C ABI 24): `LogAndStreamProtocol.writeExpansionBoard` and
-  `DockProtocol.writeExpansionBoard` program it as Consensys's factory build does, the whole page
-  written and read back, an ID of 0 or 255 refused unsent; `srBoards(hardwareVersion)` lists the
-  boards to offer (`SrBoard`: the SR number, its name and "ECG/EMG/Resp (SR47)").
+- the factory test's text, the clock, and reading again (C ABI 27): `setRealTimeClockAt(atMs)`,
+  the device's clock set to a time in milliseconds since the Unix epoch; `autoClock`, false to keep
+  the library from setting the clock on its own at the handshake and before a logging start;
+  `inquire()` and `readCalibrationDump()`, the inquiry and the calibration dump read again, each
+  ending with one COMMAND_RESULT (0x01, 0x9A); and `EventType.factoryTestReportText`, the factory
+  test's report as it comes. `ShimmerSession(link, autoClock: false)`, `setRealTimeClock([atMs])`,
+  `inquire()`, `readCalibrationDump()` and `factoryTest(suite, onText: ...)` have them. Written on
+  Windows without a Dart toolchain, `native.dart` by hand as `tool/ffigen.dart` would write it;
+  not yet analyzed or run;
+- the checksum mode the handshake turns on (C ABI 28): `handshakeCrcMode`, 0 none, 1 (the default)
+  or 2 bytes, set before `connect` (`ShimmerSession(link, handshakeCrcMode: 2)`); a value outside
+  0 to 2 throws a `RangeError`. Written the same way, not yet analyzed or run;
+- the bytes the protocol last read (C ABI 26), for a host with its own device model:
+  `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
+  read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes
+  one in that form; `inquiryResponse`, the last inquiry reply's payload after its opcode, and
+  `inquiryChannelIds`, its channel IDs in packet order; `statusBytes`, the last status's bytes as
+  received, and `statusPushed`, whether the firmware pushed it unasked or it answered a GET_STATUS
+  the core sent. Each is null until read. Written on Windows, `native.dart` by hand as
+  `tool/ffigen.dart` would write it, and not yet compiled or run.
 
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.

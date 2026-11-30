@@ -110,6 +110,29 @@ func replaysIdentically(_ trace: String) throws {
         } else if fields[1] == "memoryread" {
             let line = p.memoryRead.map { r in "memoryread\t\(r.command)\t\(r.offset)\t\(hex(r.bytes))" }
             got = [line ?? "memoryread\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "autoclock" {
+            // A setting that sends nothing (C ABI 27).
+            p.autoClock = args[0] == "1"
+            got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "handshakecrc" {
+            // A setting that sends nothing (C ABI 28).
+            try p.setHandshakeCrcMode(Int(args[0])!)
+            got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "calibdump" {
+            let line = p.calibrationDump.map { "calibdump\t\(hex($0))" }
+            got = [line ?? "calibdump\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "inquiry" {
+            var line = "inquiry\tnone"
+            if let reply = p.inquiryResponse, let ids = p.inquiryChannelIds {
+                line = "inquiry\t\(hex(reply))\t\(hex(ids))"
+            }
+            got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "statusbytes" {
+            var line = "statusbytes\tnone"
+            if let status = p.statusBytes, let pushed = p.statusPushed {
+                line = "statusbytes\t\(hex(status))\t\(pushed ? 1 : 0)"
+            }
+            got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "olderconfig" {
             let line = p.editOlderConfiguration().map { c in "olderconfig\t\(hex(c.bytes))" }
             got = [line ?? "olderconfig\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
@@ -193,6 +216,9 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
             sensitivity: Array(v[3..<6]), alignment: Array(v[6..<15]), monotonicMs: m, wallMs: w)
     case "readclock": return try p.readRealTimeClock(monotonicMs: m, wallMs: w)
     case "setclock": return try p.setRealTimeClock(monotonicMs: m, wallMs: w)
+    case "setclockat": return try p.setRealTimeClockAt(UInt64(arg)!, monotonicMs: m, wallMs: w)
+    case "inquire": return try p.inquire(monotonicMs: m, wallMs: w)
+    case "readcalibdump": return try p.readCalibrationDump(monotonicMs: m, wallMs: w)
     case "startlogging": return try p.startLogging(monotonicMs: m, wallMs: w)
     case "stoplogging": return try p.stopLogging(monotonicMs: m, wallMs: w)
     case "startstreamingandlogging": return try p.startStreamingAndLogging(monotonicMs: m, wallMs: w)
@@ -203,6 +229,7 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
     case "crcmode": return try p.setCrcMode(UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
+    case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
     case "writeinfomem":
@@ -615,6 +642,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .realTimeClock: lines.append("event\tclock\t\(values)")
         case .loggingResult: lines.append("event\tloggingresult\t\(values)\t\(message)")
         case .factoryTestResult: lines.append("event\tfactorytest\t\(values)\t\(hex(Data(message.utf8)))")
+        case .factoryTestReportText: lines.append("event\tfactorytestreporttext\t\(hex(Data(message.utf8)))")
         case .commandResult: lines.append("event\tcommandresult\t\(values)\t\(message)")
         case .eventStreamResult: lines.append("event\teventstream\t\(values)\t\(message)")
         case .eventRecord: lines.append("event\teventrecord\t\(values)\t\(message)")

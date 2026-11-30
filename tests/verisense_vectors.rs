@@ -738,7 +738,7 @@ impl Vectors {
         }
     }
 
-    /// Whether the board and firmware need the algorithm hub for the PPG (ABI 26).
+    /// Whether the board and firmware need the algorithm hub for the PPG (ABI 29).
     fn ppg_needs_hub(&mut self, c: &OperationalConfig) {
         self.push("call\tppgneedshub".to_string());
         self.push(format!(
@@ -747,7 +747,7 @@ impl Vectors {
         ));
     }
 
-    /// The algorithm hub's issues in the bytes as they are (ABI 26): their count, then each one's
+    /// The algorithm hub's issues in the bytes as they are (ABI 29): their count, then each one's
     /// key and message.
     fn hub_issues(&mut self, c: &OperationalConfig) {
         self.push("call\thubissues".to_string());
@@ -945,7 +945,7 @@ fn operational_configurations_and_their_edits_are_written_as_vectors() {
         v.config(board, firmware, b);
     }
 
-    // The algorithm hub (ABI 26): on a Pulse+ from revision 9 on v2.01.005, the last release before
+    // The algorithm hub (ABI 29): on a Pulse+ from revision 9 on v2.01.005, the last release before
     // the firmware's fix, and of no known version, the PPG alone, then with the hub, its report
     // mode and its automatic exposure control turned off in turn, and the hub off again; the boards
     // without the hub, whose PPG needs none.

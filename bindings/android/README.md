@@ -37,7 +37,7 @@ This replays every conformance trace and Verisense vector file (`../../conforman
 with the library built for its ABI, through the same replays as the desktop's `TraceReplayTest` and
 `VerisenseVectorsTest`. The Java binding's Verisense classes (`VerisenseMessages`,
 `VerisensePayload`, `VerisenseOperationalConfig`, and for its data `VerisenseDataStream`,
-`VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does, C ABI 26's
+`VerisenseDataFile` and `VerisenseDataBlock`) come with it, as every other class does, C ABI 29's
 `ppgNeedsAlgorithmHub()` and `algorithmHubIssues()` among them.
 
 So do C ABI 19's: `SdSession`, which reads a logging session's files (`000`, `001`, ...) one after
@@ -99,6 +99,29 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   firmware acted on them for a file.
 
 The instrumented tests replay their traces, the file records traces among them, with the rest.
+
+And C ABI 27's, shared with the Java binding: `setRealTimeClockAt(atMs, ...)`, the device's clock
+set to a time in milliseconds since the Unix epoch; `setAutoClock(false)` and `isAutoClock()`, the
+library kept from setting the clock on its own at the handshake and before a logging start;
+`inquire(...)` and `readCalibrationDump(...)`, the inquiry and the calibration dump read again, each
+ending with one COMMAND_RESULT (0x01, 0x9A); and `Event.Type.FACTORY_TEST_REPORT_TEXT`, the factory
+test's report as it comes. `LogAndStreamSession` has `setRealTimeClock(atMs)`, `setAutoClock`,
+`inquire()` and `readCalibrationDump()`.
+
+And C ABI 28's, shared with the Java binding: `setHandshakeCrcMode(mode)` and
+`getHandshakeCrcMode()`, the checksum mode the handshake turns on (0 none, 1 the default, or 2
+bytes), for an app that wants its own mode without a second `setCrcMode` once READY.
+`LogAndStreamSession.setHandshakeCrcMode` before `connect`.
+
+And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
+own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
+the handshake or the read-back after a configuration or dump write read it (its two length bytes,
+then as many bytes as they say), and `writeCalibrationDump(bytes, ...)` writes one in that form
+(chunks of 128 from address 0, then read back, ending as `writeCalibration` ends);
+`getInquiryResponse()` is the last inquiry reply's payload after its opcode, and
+`getInquiryChannelIds()` its channel IDs in packet order; `getStatusBytes()` is the last status's
+bytes as received, and `getStatusPushed()` whether the firmware pushed it unasked or it answered a
+GET_STATUS the core sent, told by when it came. Each is null until read.
 
 And C ABI 24's, shared with the Java binding: the SR number, the board's identity, programmed as
 Consensys's factory build does. `LogAndStreamProtocol.writeExpansionBoard(boardId, revision,

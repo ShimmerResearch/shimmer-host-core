@@ -250,7 +250,7 @@ comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_v
 READY, sends SET_CRC with 0 (off), 1 or 2, as the Java driver's `writeBtCommsCrcMode`, and ends
 with a COMMAND_RESULT; the device answers already in the new mode, so the core frames for it from
 the command on, and `crc_mode` gives it (the handshake leaves it at 1 byte where the firmware
-keeps it). A mode the firmware does not take is refused unsent, with the reason, as the driver
+keeps it, or in the mode the host chose before it, C ABI 28, below). A mode the firmware does not take is refused unsent, with the reason, as the driver
 refuses it: any before version code 8 (a Shimmer3 before LogAndStream v0.13.7), on before a
 Shimmer3R's v1.00.011 (it drops checksums when sensing stops), 2 bytes on a Shimmer3R from v1.00.024
 to v1.00.049 (its pushed status overruns its buffer with them), and any mode above 2. Not while
@@ -326,6 +326,96 @@ the library's own, since both writes build the page themselves. Four traces carr
 binding (`expansion_board_written`, `expansion_board_not_read_back`,
 `expansion_board_no_board_refused` and `dock_expansion_board_written`). Not yet run on a device.
 
+**The bytes the protocol last read** (C ABI 26), for a host with its own device model, which reads
+them itself. `calibration_dump` is the device's calibration dump as the handshake, or the read-back
+after a configuration, ExG, calibration or dump write, read it: its two length bytes, then as many
+as they say, as the device sent them, the bytes the Java driver's calibByteDumpParse reads. It is
+none on a Shimmer3 before LogAndStream v0.6.7, which has no dump, before the handshake reads it,
+from a write's start until its read-back has read it again, and when its first page gives a length
+that is not read, as an erased calibration memory's 0xFFFF is (the dump is then left unapplied, as
+by the Java driver). `write_calibration_dump` writes a dump in that form, as the Java driver's
+writeCalibrationDump and as `write_calibration` already did with the dump it built: chunks of 128
+from address 0 (SET_CALIB_DUMP), the configuration and the dump read back, INITIALISED, one
+CONFIGURATION_RESULT (counting the bytes the device holds other than written) and READY. A dump the
+firmware would not take whole is refused unsent, with a CONFIGURATION_RESULT that is not complete:
+one outside 10 to 1024 bytes, or whose first two bytes say another number follow them than do. The
+firmware NACKs a start declaring more than its 1024-byte calibration memory or less than the
+8-byte version header, applies a dump part-way when it declares fewer bytes than are sent, and
+never applies one that declares more.
+`inquiry_response` is the last inquiry reply's payload after its opcode, without the checksum (the
+divider, the configuration bytes, the channel count, the buffer size and the channel IDs), and
+`inquiry_channel_ids` its channel IDs alone, in packet order. `status_bytes` is the last status's
+bytes as received, and `status_pushed` whether the firmware pushed it unasked or it answered a
+GET_STATUS the core sent. The firmware frames the two alike, so the core tells them by when they
+come: a status that arrives while a GET_STATUS is awaited is taken as its reply, and one that
+arrives when none is as pushed, so a push that crosses a read, or a reply that comes after the core
+gave up waiting for it, is taken for the other. Both are the latest status received as of the
+last call that gave the core input, not the STATUS event being handled: a read's reply and a push in
+one notification are two STATUS events, and while the first is handled both already give the
+second's. `tests/session_calibration_writes.rs` and
+`tests/inquiry_and_status_bytes.rs` hold each to the bytes the recorded units and the scripted
+devices sent. In every binding, and three traces carry them (`calibration_dump_written`,
+`calibration_dump_erased` and `inquiry_and_status_bytes`). Not yet run on a device.
+
+**What C ABI 27 adds**, in every binding, for a host that drives the device itself:
+
+- **The factory test's report as it comes.** A FACTORY_TEST_REPORT_TEXT event for each read that
+  adds to the report: the TEST START line whole, once it has ended, then the text as it arrives,
+  without the bytes that are not text. Joined in order, the parts are the FACTORY_TEST_RESULT's
+  report, which follows them, unchanged. None comes for what is swallowed of a report given up. A
+  host that stops waiting for a test needs no call: the core keeps the link FACTORY_TESTING until
+  the report ends, goes quiet for 10 s after TEST START, or runs out its suite's time and the rest
+  is swallowed, as for one given up, and READY then.
+- **The clock set to a given time.** `set_real_time_clock_at(at_ms)`, from READY: SET_RWC with that
+  time in the device's ticks, as the Java driver's `writeRealWorldClock(long)` converts it over the
+  dock (its Bluetooth `writeRealTimeClock` writes the PC's time, as `set_real_time_clock` does). It
+  goes as `set_real_time_clock` goes: no event, and unanswered the protocol fails. The firmware takes
+  any time. From LogAndStream_Shimmer3R v1.01.028, a set that comes while it is sensing is applied
+  when sensing stops, as if made when it came (log-and-stream-common `ShimRtc_setRwc`); earlier
+  firmware applies it at once, stepping the timestamps of a stream or log that is running.
+- **The clock the core sets on its own, made optional.** `set_auto_clock(false)` stops the two
+  clock sets the core makes as the Java driver does: the handshake's, and the one before a logging
+  start from READY. The clock is then set only when the host asks. It sends nothing, can change at
+  any time, and is on by default.
+- **The inquiry and the calibration dump read again.** `inquire`, from READY, sends INQUIRY alone,
+  as a configuration write's read-back ends, and takes the reply in as the handshake does:
+  CONFIGURING, then READY, INITIALISED and one COMMAND_RESULT (0x01). `read_calibration_dump`, from
+  READY, reads GET_CALIB_DUMP's pages alone, as the Java driver's `readCalibrationDump` does, and
+  takes the dump in: CONFIGURING, then READY and one COMMAND_RESULT (0x9A), complete when a whole
+  dump is held (not one whose length reads 0xFFFF, as an erased calibration memory's does). Both
+  hold CONFIGURING so that nothing shares the link with them: the dump's buffer is the one a
+  configuration write reads back into. A Shimmer3 before LogAndStream v0.6.7, without the dump, is
+  not sent it.
+
+`tests/session_calibration_writes.rs`, `tests/factory_test.rs` and `tests/sd_logging.rs` hold each
+to a device scripted after the firmware, and six traces carry them (`clock_set_to_a_given_time`,
+`inquiry_asked_again`, `calibration_dump_read_again`, `calibration_dump_read_again_erased`,
+`auto_clock_off` and `factory_test_report_text`); the `factory_test_*` traces gained the report's
+parts and nothing else. Not yet run on a device.
+
+**What C ABI 28 adds**, in every binding: **the checksum mode the handshake turns on, chosen by the
+host.** `set_handshake_crc_mode` takes 1 byte (the default, as the Java driver's
+initializeShimmer3or3R), 2, or 0 for none, for which the handshake sends SET_CRC 0, as the driver's
+disableBtCommsCrc. A host that wants its own mode then gets it from the handshake, where before it
+sent SET_CRC a second time (`set_crc_mode`) once READY, and a host that wants none no longer finds
+the link at 1 byte. Off is sent, not assumed: the firmware turns its mode off only at boot and on a
+disconnect it sees, so a device reached again over a link whose drop it never saw (Web Bluetooth's
+`disconnect()`, iOS) keeps the last link's mode until told (log-and-stream-common
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3, §8.1); it answers with a bare ACK, its mode
+switched first. With none, nothing from the device is checked: a damaged data packet is decoded as a
+good sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's too),
+and a STOP's ACK cannot be told from the stream. The firmware still decides: SET_CRC 0 goes only
+where it has the command (version code 8), 1 or 2 only where it keeps checksums (not a Shimmer3R
+before v1.00.011), and 1 byte where it refuses 2 (a Shimmer3R from v1.00.024 to v1.00.049), as it
+always has; `crc_mode` gives the mode in force. Set it before `connect`: a handle serves one link,
+and the setting is read when the firmware version arrives in the handshake. It sends nothing; a
+mode above 2 is SHIMMER_ERROR_ARGUMENT and the setting kept. `handshake_crc_mode` gives it.
+`tests/crc_mode.rs` holds the recorded Shimmer3R handshake replayed in each mode, the replies from
+SET_CRC framed for it, with a status read and a stream after it, and the releases that keep their
+own mode or have no SET_CRC; `tests/crc_mode_stale_device.rs` a device still in a previous link's
+mode, brought into step by each handshake; two traces carry it (`handshake_crc_two_bytes`,
+`handshake_crc_off`). Not yet run on a device.
+
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
@@ -335,8 +425,10 @@ none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_dir
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
 quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
-of an earlier window passed over by their session; `sd_abort` stops it. The first read waits for a
-command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
+of an earlier window passed over by their session; `sd_abort` stops it, once the window's status
+frame and the abort's own ACK have both come, in either order (or 2 s). A download keeps the link
+until every ACK owed to it has come, so that none is taken for the next command's reply. The first
+read waits for a command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
 `<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose
@@ -747,11 +839,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 24 there are 334 traces (214 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 27 of the dock, 21 of the multi-slot docks, 14 of factory test
+At C ABI 29 there are 356 traces (235 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 27 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 24. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 29. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -827,6 +919,20 @@ answers both: the first reply is taken, and the second, arriving where the next 
 awaited, is dropped (the traces `the_first_command_*`, `a_late_reply_to_the_first_command_*` and
 `a_late_ack_to_checksums_off_*`).
 
+**A firmware that will not serve the pressure sensor's coefficients** (DEV-1614): the handshake
+goes on without them. LogAndStream_Shimmer3R v1.01.006 refuses GET_PRESSURE_CALIBRATION_COEFFICIENTS
+(a NACK) on a board with a BMP581. The handshake does not ask it there when the SR-number rule
+finds one, as the Java driver does not, but a board the rule does not know is asked. A NACK to it
+is taken as the answer straight away, and no answer at all ends after the usual 2 s, the BMP180's
+and BMP280's commands on a Shimmer3 before version code 9 included. Either way a DISCARDED event
+says that pressure and temperature stream raw only, and their calibrated values are NaN for a
+BMP180, BMP280 or BMP390, rather than compensated with a BMP180's or BMP280's defaults or an
+earlier link's coefficients (`DeviceModel::pressure_coefficients_unserved`). A BMP581 compensates
+on-chip and is calibrated all the same. The Java driver drops the link instead, as it does for any
+command not answered while connecting (`NUMBER_OF_TX_RETRIES_LIMIT` 0). Checked on scripted
+devices and the recorded Shimmer3R's handshake (`tests/pressure_coefficients_unserved.rs`, the
+traces `pressure_raw_only_*`); not yet run on a unit that refuses it.
+
 **Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; not yet in the C ABI or any
 session). A device out of range or switched off ends the link; a host reconnects by the
 platform's id for the same device (BLE) or by reopening the same serial port (Classic), with no
@@ -877,7 +983,7 @@ beside the driver's. Where the firmware leaves a choice to the host (an out-of-r
 setting's label, what turning a sensor on writes besides its bit), the library makes one choice
 for every host, and each item's doc says which.
 
-**The algorithm hub** (C ABI 26). On a Pulse+ from revision 9 the PPG front end is behind
+**The algorithm hub** (C ABI 29). On a Pulse+ from revision 9 the PPG front end is behind
 the MAX32674C algorithm hub, and the firmware released so far measures the PPG only while the hub's
 algorithm runs (found on an SR68-10 with v2.01.005). Turning `algo_hub` on gives it the WHRM
 operating mode, report mode Basic and the AFE's automatic exposure control where each is off, and
@@ -1221,7 +1327,10 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
 5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
    `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
    on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run;
-   so are C ABI 25 (the recorded sensor, DEV-1537) and 26 (the Verisense algorithm hub, DEV-1611).
+   so are C ABI 25 (the recorded sensor, DEV-1537), C ABI 26 (the bytes the protocol last
+   read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
+   alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
+   handshake turns on) and C ABI 29 (the Verisense algorithm hub, DEV-1611).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

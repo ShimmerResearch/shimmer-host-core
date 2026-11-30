@@ -166,6 +166,8 @@ fn a_calibration_dump_whose_first_reply_cannot_hold_its_length_is_left_unapplied
             .filter(|w| w.first() == Some(&GET_CALIB_DUMP_COMMAND))
             .count();
         assert_eq!(pages, 1);
+        // And no dump is held (calibration_dump, C ABI 26).
+        assert_eq!(p.calibration_dump(), None);
     }
 }
 

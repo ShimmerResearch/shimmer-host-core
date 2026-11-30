@@ -58,6 +58,12 @@ namespace ShimmerResearch.LogAndStream
         LoggingResult = Abi.EventLoggingResult,
         /// <summary>How a factory test ended; see <see cref="Event.FactoryTest"/>.</summary>
         FactoryTestResult = Abi.EventFactoryTestResult,
+        /// <summary>
+        /// The factory test's report as it comes (C ABI 27): <see cref="Event.Message"/> is the next
+        /// part the protocol collected. Joined in order, the parts are the FactoryTestResult's report,
+        /// which follows them.
+        /// </summary>
+        FactoryTestReportText = Abi.EventFactoryTestReportText,
         /// <summary>How a command ended: values complete and the opcode; the message the module's version for a version read.</summary>
         CommandResult = Abi.EventCommandResult,
         /// <summary>How an SD card call ended; see <see cref="Event.Sd"/>.</summary>

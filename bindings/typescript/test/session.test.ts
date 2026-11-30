@@ -469,3 +469,376 @@ test("BleLink's close() disconnects, and onLost is never called after it", async
   assert.deepEqual(lost, []);
   await assert.rejects(link.write(new Uint8Array([0x3f])), /closed/);
 });
+
+// --- The session's promises for the calibration dump, the checksum mode, streaming and logging
+// together, memory by address and the SR number ---------------------------------------------------
+
+const hexOf = (bytes: ArrayLike<number>) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const unhexOf = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (h) => parseInt(h, 16));
+
+test("the calibration dump: the handshake's, written and read back, and a write the device refuses", async () => {
+  // The dump the recorded handshake read, as the core's trace of the same handshake has it.
+  const recorded = (await trace("calibration_dump_written"))
+    .split("\n")
+    .find((l) => l.startsWith("calibdump\t") && l !== "calibdump\tnone")!
+    .split("\t")[1]!;
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    assert.equal(s.calibrationDump, null, "before the handshake");
+    await s.start();
+    const before = s.calibrationDump!;
+    assert.equal(hexOf(before), recorded);
+    assert.equal(before.length, (before[0]! | (before[1]! << 8)) + 2, "its length's two bytes first");
+    before[2] = before[2]! ^ 0xff;
+    assert.equal(hexOf(s.calibrationDump!), recorded, "a copy");
+
+    // A byte of its first record's time stamp changed, written, and read back as written.
+    const dump = unhexOf(recorded);
+    dump[20] = dump[20]! ^ 0x01;
+    const sent = link.writes.length;
+    const result = await s.writeCalibrationDump(dump);
+    assert.deepEqual(result, {
+      complete: true,
+      samplingRate: s.samplingRate,
+      message: `calibration dump: ${Math.ceil(dump.length / 128)} chunk(s) written and read back`,
+    });
+    const chunks = link.writes.slice(sent).filter((w) => w[0] === 0x98);
+    assert.equal(chunks.length, Math.ceil(dump.length / 128), "SET_CALIB_DUMP in chunks of 128");
+    assert.deepEqual(s.calibrationDump, dump);
+    assert.deepEqual(s.protocol.calibrationDump, dump);
+    assert.equal(s.state, State.READY);
+
+    // Refused (NACK), as a device logging to its SD card refuses it: not complete, and what it
+    // holds is read back.
+    link.failNext(0x98, [0xfe]);
+    const refused = await s.writeCalibrationDump(unhexOf(recorded));
+    assert.equal(refused.complete, false);
+    assert.match(refused.message, /^calibration dump: refused \(NACK\)/);
+    assert.deepEqual(s.calibrationDump, dump, "the device kept what it held");
+  } finally {
+    await s.close();
+  }
+});
+
+test("the inquiry and the status bytes, from the handshake and a pushed status", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    assert.equal(s.protocol.inquiryResponse, null);
+    assert.equal(s.protocol.inquiryChannelIds, null);
+    assert.equal(s.protocol.statusBytes, null);
+    assert.equal(s.protocol.statusPushed, null);
+    await s.start();
+    const inquiry = s.protocol.inquiryResponse!;
+    // The divider, 7 configuration bytes, the channel count, the buffer size, the channel IDs.
+    const count = inquiry[9]!;
+    assert.equal(inquiry.length, 11 + count);
+    assert.deepEqual(s.protocol.inquiryChannelIds, Array.from(inquiry.slice(11)));
+    assert.equal(s.protocol.statusBytes!.length, 2, "a Shimmer3R's two status bytes");
+    assert.equal(s.protocol.statusPushed, false, "the handshake's read");
+    link.sensor.push([0x8a, 0x71, 0x24, 0x00]);
+    await sleep(50);
+    assert.deepEqual(Array.from(s.protocol.statusBytes!), [0x24, 0x00]);
+    assert.equal(s.protocol.statusPushed, true);
+    await s.readStatus();
+    assert.equal(s.protocol.statusPushed, false, "read on request");
+  } finally {
+    await s.close();
+  }
+});
+
+test("setCrcMode resolves with its result: a mode set and framed after, and one refused unsent", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    assert.equal(s.protocol.crcMode, 1, "the handshake's");
+    const off = await s.setCrcMode(0);
+    assert.equal(off.complete, true, off.message);
+    assert.equal(s.protocol.crcMode, 0);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean", "a status framed without one");
+    const two = await s.setCrcMode(2);
+    assert.equal(two.complete, true, two.message);
+    assert.equal(s.protocol.crcMode, 2);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean", "a status framed with two");
+    const sent = link.writes.length;
+    const refused = await s.setCrcMode(3);
+    assert.equal(refused.complete, false);
+    assert.match(refused.message, /not sent/);
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.protocol.crcMode, 2);
+    assert.equal(s.state, State.READY, "the session goes on");
+  } finally {
+    await s.close();
+  }
+});
+
+test("streams and logs together, then stops; stops logging alone from READY; and a refused start rejects at once", async () => {
+  let samples = 0;
+  const link = new TraceSensor(lib, [
+    await trace("shimmer3r_session"),
+    await trace("streaming_and_logging_started_and_stopped"),
+    await trace("streaming_and_logging_stopped_from_ready"),
+  ]);
+  const s = new ShimmerSession(lib, link, { onSample: () => samples++ });
+  try {
+    await s.start();
+    await s.startStreamingAndLogging();
+    assert.equal(s.state, State.STREAMING);
+    assert.equal(link.writes.at(-1)![0], 0x70, "START_SDBT");
+    await sleep(300);
+    assert.ok(samples > 0, `${samples} samples`);
+    await s.stopStreamingAndLogging();
+    assert.equal(s.state, State.READY);
+    assert.equal(link.writes.at(-1)![0], 0x97, "STOP_SDBT");
+
+    // From READY, STOP_SDBT stops logging alone: resolves once acknowledged.
+    await s.stopStreamingAndLogging();
+    assert.equal(link.writes.at(-1)![0], 0x97);
+    assert.equal(s.state, State.READY);
+
+    // Refused (NACK), as firmware that cannot log refuses it: back to READY, rejected at once.
+    link.failNext(0x70, [0xfe]);
+    const asked = Date.now();
+    await assert.rejects(
+      s.startStreamingAndLogging(),
+      /^Error: SD logging start: refused \(NACK\); .*and started nothing, not even the stream$/,
+    );
+    assert.ok(Date.now() - asked < 2000, "no timeout waited out");
+    assert.equal(s.state, State.READY);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean", "the session goes on");
+  } finally {
+    await s.close();
+  }
+});
+
+test("a start of the two together that the library refuses unsent rejects at once, in its words", async () => {
+  // No release the library connects to lacks START_SDBT (it came with LogAndStream v0.1.0, the
+  // first it takes), so the core's refusal is stood in for: the call answers as it does for
+  // firmware without it, a DISCARDED saying why, nothing sent, and the state READY.
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const why =
+      "start_streaming_and_logging() not sent; LogAndStream v0.00.255 has no streaming and logging together commands; it came with v0.01.000";
+    s.protocol.startStreamingAndLogging = () => ({
+      writes: [],
+      events: [{ type: EventType.DISCARDED, message: why }],
+    });
+    const sent = link.writes.length;
+    const asked = Date.now();
+    await assert.rejects(s.startStreamingAndLogging(), { message: why });
+    assert.ok(Date.now() - asked < 2000, "no timeout waited out");
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.state, State.READY);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean", "the session goes on");
+  } finally {
+    await s.close();
+  }
+});
+
+test("memory by address: the configuration memory and the expansion board's read and written, and the SR number", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const config = await s.readConfigurationMemory(0, 200);
+    assert.deepEqual(config, s.configuration.slice(0, 200), "as the handshake read it");
+    assert.deepEqual(
+      link.writes
+        .filter((w) => w[0] === 0x8e)
+        .slice(-2)
+        .map((w) => w[1]),
+      [128, 72],
+      "in chunks of 128",
+    );
+
+    const data = Uint8Array.from({ length: 150 }, (_, i) => i);
+    const written = await s.writeExpansionBoardMemory(16, data);
+    assert.equal(written.complete, true, written.message);
+    assert.deepEqual(await s.readExpansionBoardMemory(16, 150), data);
+
+    const board = await s.writeExpansionBoard(47, 8, 1);
+    assert.equal(board.complete, true, board.message);
+    assert.equal(s.deviceIdentity?.expansionBoardId, 47);
+    const none = await s.writeExpansionBoard(0, 0, 0);
+    assert.equal(none.complete, false);
+    assert.match(none.message, /not sent/);
+    // A value that is not a byte throws before anything is sent or awaited, and the session goes on.
+    const sent = link.writes.length;
+    assert.throws(() => s.writeExpansionBoard(256, 8, 1), RangeError);
+    assert.equal(link.writes.length, sent);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean");
+  } finally {
+    await s.close();
+  }
+});
+
+test("a read by address that is not complete rejects with its result's message", async () => {
+  // LogAndStream v0.5.3: older than the configuration memory (v0.5.4) and the expansion board's
+  // memory commands (v1.00.003), so neither read is sent.
+  const link = new TraceSensor(lib, [await trace("older_shimmer3_v0_5_3_handshake_and_stream")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const sent = link.writes.length;
+    await assert.rejects(s.readConfigurationMemory(0, 16), /^Error: configuration memory read: not sent; LogAndStream v0\.05\.003 has no configuration memory/);
+    await assert.rejects(s.readExpansionBoardMemory(0, 16), /^Error: expansion board memory read: not sent; .* it came with v1\.00\.003$/);
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+// --- C ABI 27 ----------------------------------------------------------------------------------
+
+test("the factory test's report comes as it is collected, the parts making the result's report", async () => {
+  const link = new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const parts: string[] = [];
+    const result = await s.factoryTest(2, { onText: (text) => parts.push(text) });
+    assert.ok(parts.length > 1, `${parts.length} parts`);
+    assert.match(parts[0]!, /^\/\/\*+ TEST START \*+\/\/\r\n/, "from the TEST START line, whole");
+    assert.equal(parts.join(""), result.report);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a factory test whose wait is aborted rejects at once; the session is READY once the report ends", async () => {
+  const link = new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    await s.whenFactoryTestIdle();
+    const stop = new AbortController();
+    const parts: string[] = [];
+    const run = s.factoryTest(2, { onText: (text) => parts.push(text), signal: stop.signal });
+    assert.equal(s.state, State.FACTORY_TESTING);
+    stop.abort();
+    await assert.rejects(run, (e: unknown) => e instanceof Error && e.name === "AbortError");
+    assert.deepEqual(parts, [], "nothing after the abort");
+    await s.whenFactoryTestIdle();
+    assert.equal(s.state, State.READY, "the report swallowed to its end by the library");
+    assert.equal(link.writes.filter((w) => w[0] === 0xa8).length, 1, "SET_FACTORY_TEST, once");
+    await assert.rejects(
+      s.factoryTest(2, { signal: AbortSignal.abort() }),
+      (e: unknown) => e instanceof Error && e.name === "AbortError",
+      "an aborted signal sends nothing",
+    );
+    assert.equal(link.writes.filter((w) => w[0] === 0xa8).length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("sets the device's clock to a given time, and refuses one that is not a whole number from 0", async () => {
+  const link = new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("clock_set_to_a_given_time")]);
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const at = 1767225600123;
+    await s.setRealTimeClock(at);
+    const ticks = BigInt(Math.trunc(at * 32.768));
+    const le = Array.from({ length: 8 }, (_, i) => Number((ticks >> BigInt(8 * i)) & 0xffn));
+    assert.deepEqual(Array.from(link.writes.at(-1)!), [0x8f, ...le], "SET_RWC with that time");
+    const read = await s.readRealTimeClock();
+    // Read back from 1 ms early: each way truncates, as the Java driver converts the two.
+    assert.ok(read - at >= -1 && read - at < 2000, `${new Date(read).toISOString()}`);
+    const sent = link.writes.length;
+    await assert.rejects(s.setRealTimeClock(-1), RangeError);
+    await assert.rejects(s.setRealTimeClock(1.5), RangeError);
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the library leaves the device's clock alone with autoClock off: no SET_RWC at the handshake or a log start", async () => {
+  const link = new TraceSensor(lib, [
+    await trace("shimmer3r_session"),
+    await trace("logging_started"),
+    await trace("auto_clock_off"),
+  ]);
+  const s = new ShimmerSession(lib, link, { autoClock: false });
+  try {
+    assert.equal(s.protocol.autoClock, false);
+    await s.start();
+    assert.ok(!link.writes.some((w) => w[0] === 0x8f), "no SET_RWC in the handshake");
+    const started = await s.startLogging();
+    assert.ok(started.complete, started.message);
+    assert.deepEqual(link.writes.at(-1), new Uint8Array([0x92]), "START_LOGGING_ONLY alone");
+    assert.ok(!link.writes.some((w) => w[0] === 0x8f));
+    await s.setRealTimeClock();
+    assert.equal(link.writes.at(-1)![0], 0x8f, "the host's own clock set");
+  } finally {
+    await s.close();
+  }
+  const on = new ShimmerSession(lib, await sensor());
+  try {
+    assert.equal(on.protocol.autoClock, true, "on by default");
+  } finally {
+    await on.close();
+  }
+});
+
+test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC once, with 2 or with 0", async () => {
+  for (const [mode, name] of [
+    [2, "handshake_crc_two_bytes"],
+    [0, "handshake_crc_off"],
+  ] as const) {
+    const link = new TraceSensor(lib, [await trace("shimmer3r_session"), await trace(name)]);
+    const s = new ShimmerSession(lib, link, { handshakeCrcMode: mode });
+    try {
+      assert.equal(s.protocol.handshakeCrcMode, mode);
+      await s.start();
+      const sent = link.writes.filter((w) => w[0] === 0x8b).map((w) => [...w]);
+      assert.deepEqual(sent, [[0x8b, mode]], `mode ${mode}`);
+      assert.equal(s.protocol.crcMode, mode);
+      assert.equal(s.protocol.crcFailures, 0);
+      assert.equal(s.state, State.READY);
+    } finally {
+      await s.close();
+    }
+  }
+  const s = new ShimmerSession(lib, await sensor());
+  try {
+    assert.equal(s.protocol.handshakeCrcMode, 1, "one byte by default");
+    assert.throws(() => s.protocol.setHandshakeCrcMode(3), RangeError);
+    assert.equal(s.protocol.handshakeCrcMode, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test("inquire and readCalibrationDump read again on their own and resolve with what they read", async () => {
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const inquiry = s.protocol.inquiryResponse!;
+    const dump = s.calibrationDump!;
+    let sent = link.writes.length;
+    const again = await s.inquire();
+    assert.deepEqual(again, inquiry);
+    assert.deepEqual(link.writes.slice(sent).map((w) => w[0]), [0x01], "INQUIRY alone");
+    assert.equal(s.state, State.READY);
+
+    sent = link.writes.length;
+    const read = await s.readCalibrationDump();
+    assert.deepEqual(read, dump);
+    const pages = link.writes.slice(sent);
+    assert.ok(pages.length > 0 && pages.every((w) => w[0] === 0x9a), "GET_CALIB_DUMP's pages alone");
+    assert.equal(pages.length, Math.ceil(dump.length / 128));
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
