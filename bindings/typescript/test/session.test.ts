@@ -789,7 +789,7 @@ test("the library leaves the device's clock alone with autoClock off: no SET_RWC
   }
 });
 
-test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC once with 2, or none for 0", async () => {
+test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC once, with 2 or with 0", async () => {
   for (const [mode, name] of [
     [2, "handshake_crc_two_bytes"],
     [0, "handshake_crc_off"],
@@ -800,7 +800,7 @@ test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC
       assert.equal(s.protocol.handshakeCrcMode, mode);
       await s.start();
       const sent = link.writes.filter((w) => w[0] === 0x8b).map((w) => [...w]);
-      assert.deepEqual(sent, mode ? [[0x8b, mode]] : [], `mode ${mode}`);
+      assert.deepEqual(sent, [[0x8b, mode]], `mode ${mode}`);
       assert.equal(s.protocol.crcMode, mode);
       assert.equal(s.protocol.crcFailures, 0);
       assert.equal(s.state, State.READY);

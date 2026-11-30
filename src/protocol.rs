@@ -1172,14 +1172,27 @@ impl LogAndStreamProtocol {
     /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in a
     /// mode of its own from the start rather than switching it after (`set_crc_mode`), which sends
     /// SET_CRC a second time. 1 byte by default, as the Java driver's initializeShimmer3or3R
-    /// (enableBtCommsOneByteCrc); 2 bytes; or 0, for no SET_CRC at all, which leaves the link
-    /// without checksums, as a device starts each connection. Only where the firmware keeps them
-    /// (`DeviceModel::is_bt_crc_mode_supported`), as now: elsewhere the handshake sends none
-    /// whatever the mode. On firmware that refuses 2 bytes (`DeviceModel::crc_mode_refusal`: a
-    /// Shimmer3R from v1.00.024 to v1.00.049) it turns on 1, as it always has; `crc_mode` gives the
-    /// mode the link is in. It can be changed at any time, sends nothing, and takes effect at the
-    /// next handshake. A mode above 2 is not one (the firmware would take it as off) and is
-    /// refused, the setting left as it was.
+    /// (enableBtCommsOneByteCrc); 2 bytes; or 0, none, for which the handshake sends SET_CRC 0, as
+    /// the Java driver's disableBtCommsCrc does. That cannot be left out: the firmware turns its
+    /// mode off only at boot and on a disconnect it sees, so a device reached again over a link
+    /// whose drop it never saw (Web Bluetooth's `disconnect()`, iOS) keeps the previous session's
+    /// mode until told (log-and-stream-common `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3,
+    /// §8.1), and its replies and packets would carry checksum bytes the core did not expect. The
+    /// firmware switches its mode before it composes the ACK, so the ACK is a bare 0xFF whatever
+    /// mode it was in.
+    ///
+    /// Without checksums nothing from the device is checked: a damaged data packet is decoded as
+    /// a good sample; a 0xFF met while finding the next frame can be taken for an ACK, in an SD
+    /// download too; and a STOP's ACK cannot be told from the stream's own bytes.
+    ///
+    /// SET_CRC 0 goes only where the firmware has the command (`DeviceModel::crc_mode_refusal`:
+    /// version code 8), and 1 or 2 only where it keeps checksums
+    /// (`DeviceModel::is_bt_crc_mode_supported`): elsewhere the handshake sends no SET_CRC. On
+    /// firmware that refuses 2 bytes (a Shimmer3R from v1.00.024 to v1.00.049) it turns on 1, as
+    /// it always has; `crc_mode` gives the mode the link is in. Set it before `connect`: a
+    /// protocol serves one link, and the setting is read when the firmware version arrives in the
+    /// handshake. It sends nothing. A mode above 2 is not one (the firmware would take it as off)
+    /// and is refused, the setting left as it was.
     pub fn set_handshake_crc_mode(&mut self, mode: u8) -> Result<(), String> {
         if mode > 2 {
             return Err(format!(
@@ -5339,7 +5352,7 @@ impl LogAndStreamProtocol {
     /// The rest of the handshake depends on the firmware and, for the pressure sensor, on the
     /// expansion board, so it is queued only once both are known. As the Java driver's
     /// initializeShimmer3or3R reads them: checksums on (1 byte, or as `set_handshake_crc_mode` set
-    /// them); the configuration (GET_INFOMEM), or, on
+    /// them, off included); the configuration (GET_INFOMEM), or, on
     /// firmware without it, the calibration and both ExG chips' registers by their own commands;
     /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
     /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`). Unlike
@@ -5347,6 +5360,8 @@ impl LogAndStreamProtocol {
     /// or not answered (`pressure_coefficients_refused`).
     fn queue_rest_of_handshake(&mut self) {
         let crc_mode = match self.handshake_crc {
+            // Off is sent too: a device whose last link dropped unseen keeps that link's mode.
+            CRC_OFF if self.model.crc_mode_refusal(CRC_OFF).is_none() => Some(CRC_OFF),
             CRC_OFF => None,
             _ if !self.model.is_bt_crc_mode_supported() => None,
             mode if self.model.crc_mode_refusal(mode).is_some() => Some(CRC_ONE_BYTE),

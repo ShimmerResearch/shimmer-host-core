@@ -217,11 +217,16 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>
         /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its
         /// own mode from the start, without a second SET_CRC (<see cref="SetCrcMode"/>) after the
-        /// handshake: 1 byte by default, as the Java driver; 2; or 0 for none, the link left without
-        /// checksums as the device starts each connection. The handshake sends none where the
-        /// firmware does not keep checksums, and 1 byte where it refuses 2; <see cref="CrcMode"/>
-        /// gives the mode in force. Setting it sends nothing, and takes effect at the next handshake:
-        /// before <see cref="Connect"/>. Anything but 0, 1 or 2 throws, the setting left as it was.
+        /// handshake: 1 byte by default, as the Java driver; 2; or 0 for none, for which the
+        /// handshake sends SET_CRC 0, as a device whose last link dropped unseen keeps that link's
+        /// mode. With none, nothing from the device is checked: a damaged data packet is decoded as
+        /// a good sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD
+        /// download's too), and a STOP's ACK cannot be told from the stream. The handshake sends
+        /// SET_CRC only where the firmware has it, 1 or 2 only where it keeps checksums, and 1 byte
+        /// where it refuses 2; <see cref="CrcMode"/> gives the mode in force. Set it before
+        /// <see cref="Connect"/>: a protocol serves one link, and the setting is read when the
+        /// firmware version arrives in the handshake. Setting it sends nothing. Anything but 0, 1
+        /// or 2 throws, the setting left as it was.
         /// </summary>
         public int HandshakeCrcMode
         {

@@ -1241,25 +1241,29 @@ pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> 
 }
 
 /// ABI 28: the checksum mode the handshake turns on: 1 byte (the default, as the Java driver), 2,
-/// or 0 for no SET_CRC at all. Sends nothing, and takes effect at the next handshake
-/// (`LogAndStreamProtocol::set_handshake_crc_mode`). A mode above 2 is SHIMMER_ERROR_REFUSED, the
-/// setting left as it was.
+/// or 0 for none, which the handshake turns off with SET_CRC 0 where the firmware has the command,
+/// as a device whose last link dropped unseen keeps that link's mode. With none, nothing from the
+/// device is checked: a damaged data packet is decoded as a good sample, a 0xFF met while finding
+/// the next frame can be taken for an ACK (an SD download's too), and a STOP's ACK cannot be told
+/// from the stream. Set it before `connect`: a handle serves one link, and the setting is read
+/// when the firmware version arrives in the handshake
+/// (`LogAndStreamProtocol::set_handshake_crc_mode`). Sends nothing. A mode above 2 is
+/// SHIMMER_ERROR_ARGUMENT, the setting left as it was.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_set_handshake_crc_mode(
     p: *mut ShimmerLogAndStream,
     mode: u32,
 ) -> i32 {
+    let Some(mode) = u8::try_from(mode).ok().filter(|mode| *mode <= 2) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
     if p.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
     with(p, SHIMMER_ERROR_INTERNAL, |p| {
-        let refused = u8::try_from(mode)
-            .map_err(|_| String::new())
-            .and_then(|mode| p.protocol.set_handshake_crc_mode(mode));
-        if refused.is_ok() {
-            SHIMMER_OK
-        } else {
-            SHIMMER_ERROR_REFUSED
+        match p.protocol.set_handshake_crc_mode(mode) {
+            Ok(()) => SHIMMER_OK,
+            Err(_) => SHIMMER_ERROR_ARGUMENT,
         }
     })
 }

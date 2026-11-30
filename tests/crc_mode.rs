@@ -230,13 +230,15 @@ fn packet_with(fill: u8, crc_bytes: usize) -> Vec<u8> {
     framed(&p, crc_bytes)
 }
 
-/// A recorded Shimmer3R handshake as the device answers it when the handshake turns `mode` on: its
-/// SET_CRC sent with that mode, or not at all for 0, and each reply after it, up to
-/// START_STREAMING, framed with that many checksum bytes in place of the one recorded. Each
+/// A recorded Shimmer3R handshake as the device answers it when the handshake sends SET_CRC with
+/// `set_crc` (0 included), or none for `None`: each reply from there up to START_STREAMING framed
+/// with that many checksum bytes (none without a SET_CRC) in place of the one recorded, SET_CRC
+/// 0's ACK a bare 0xFF, as the firmware switches its mode before it composes the ACK. Each
 /// command's reply there is one frame (its ACK and response together, one checksum after them), so
 /// its notifications are joined, the recorded byte checked and taken off, and the frame given again
 /// in the new mode.
-fn handshake_in_mode(entries: Vec<Entry>, mode: u8) -> Vec<Entry> {
+fn handshake_in_mode(entries: Vec<Entry>, set_crc_mode: Option<u8>) -> Vec<Entry> {
+    let mode = set_crc_mode.unwrap_or(0);
     let set_crc = entries
         .iter()
         .position(|e| e.tx && e.data == [SET_CRC_COMMAND, 1])
@@ -251,7 +253,7 @@ fn handshake_in_mode(entries: Vec<Entry>, mode: u8) -> Vec<Entry> {
         assert!(entries[i].tx);
         let rx: Vec<&Entry> = entries[i + 1..].iter().take_while(|e| !e.tx).collect();
         let next = i + 1 + rx.len();
-        if i == set_crc && mode == 0 {
+        if i == set_crc && set_crc_mode.is_none() {
             i = next;
             continue;
         }
@@ -285,8 +287,8 @@ fn crc_writes(p: &Traced) -> Vec<Vec<u8>> {
 
 /// The handshake turns on the mode the host chose before it (C ABI 28), so that a host wanting its
 /// own mode need not send SET_CRC a second time: two bytes, SET_CRC sent once with 2 and every
-/// reply after it read with two; or none, no SET_CRC at all, the link left without checksums as the
-/// device starts each connection. READY either way, nothing failing its checksum, and a status read
+/// reply after it read with two; or none, SET_CRC sent once with 0, its ACK a bare 0xFF, and
+/// nothing after it checked. READY either way, nothing failing its checksum, and a status read
 /// and a stream after it framed in that mode. Traced.
 #[test]
 fn the_handshake_turns_on_the_mode_the_host_chose() {
@@ -294,13 +296,14 @@ fn the_handshake_turns_on_the_mode_the_host_chose() {
         let mut p = Traced::new(name);
         assert_eq!(p.handshake_crc_mode(), 1, "one byte unless a host chooses");
         p.set_handshake_crc_mode(mode, START_MS - 100);
-        let entries = handshake_in_mode(load_session(SHIMMER3R_SESSION), mode);
+        let entries = handshake_in_mode(load_session(SHIMMER3R_SESSION), Some(mode));
         let t = handshake_with(&mut p, entries, START_MS);
-        let expected: Vec<Vec<u8>> = match mode {
-            0 => vec![],
-            _ => vec![vec![SET_CRC_COMMAND, mode]],
-        };
-        assert_eq!(crc_writes(&p), expected, "mode {}", mode);
+        assert_eq!(
+            crc_writes(&p),
+            vec![vec![SET_CRC_COMMAND, mode]],
+            "mode {}",
+            mode
+        );
         assert_eq!(p.crc(t), (mode, 0), "mode {}", mode);
 
         let crc_bytes = mode as usize;
@@ -341,7 +344,8 @@ fn the_handshake_turns_on_one_byte_where_two_are_refused_and_none_where_none_are
     for (version, framed_in) in [((1, 0, 30), 1u8), ((1, 0, 10), 0)] {
         let mut p = Traced::untraced();
         p.set_handshake_crc_mode(2, START_MS - 100);
-        let entries = handshake_in_mode(session_on(SHIMMER3R_SESSION, version), framed_in);
+        let sent = Some(framed_in).filter(|mode| *mode > 0);
+        let entries = handshake_in_mode(session_on(SHIMMER3R_SESSION, version), sent);
         let t = handshake_with(&mut p, entries, START_MS);
         let expected: Vec<Vec<u8>> = match framed_in {
             0 => vec![],
@@ -351,6 +355,28 @@ fn the_handshake_turns_on_one_byte_where_two_are_refused_and_none_where_none_are
         assert_eq!(p.crc(t), (framed_in, 0), "{:?}", version);
         assert_eq!(p.handshake_crc_mode(), 2, "the setting is kept");
     }
+}
+
+/// With none chosen, SET_CRC 0 goes wherever the firmware has the command, a Shimmer3R before
+/// v1.00.011 (which keeps no checksums of its own) included, as a device whose last link dropped
+/// unseen may still be in that link's mode; and none to a Shimmer3 before v0.13.7, which has no
+/// SET_CRC and would leave it unanswered. READY each way, without checksums.
+#[test]
+fn with_none_chosen_set_crc_0_goes_wherever_the_firmware_has_the_command() {
+    let mut p = Traced::untraced();
+    p.set_handshake_crc_mode(0, START_MS - 100);
+    let entries = handshake_in_mode(session_on(SHIMMER3R_SESSION, (1, 0, 10)), Some(0));
+    let t = handshake_with(&mut p, entries, START_MS);
+    assert_eq!(crc_writes(&p), vec![vec![SET_CRC_COMMAND, 0]]);
+    assert_eq!(p.crc(t), (0, 0));
+
+    let mut p = Traced::untraced();
+    p.set_handshake_crc_mode(0, START_MS - 100);
+    let mut dev = OlderShimmer3::new((0, 13, 6));
+    let t = handshake_older(&mut p, &mut dev, START_MS);
+    assert_eq!(p.state(), State::Ready);
+    assert!(crc_writes(&p).is_empty());
+    assert_eq!(p.crc(t), (0, 0));
 }
 
 /// A mode above 2 is not one: refused, saying so, and the setting left as it was. Changing it

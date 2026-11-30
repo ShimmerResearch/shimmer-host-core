@@ -44,3 +44,40 @@ both new traces failed their replay; restored, both passed.
 | The Java and Python Capture checks against the recorded sensor | not run this time; neither app sets the new mode |
 | The other bindings' mappings broken on purpose | only Python's was |
 | Any unit | not in this run |
+
+## Review fixes
+
+What changed:
+
+- **A handshake with checksums off sends SET_CRC 0.** It sent none before, on the assumption that a
+  device starts each link without checksums. The firmware turns its mode off only at boot and on a
+  disconnect it sees (log-and-stream-common `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3,
+  §8.1), so a device reached again over a link whose drop it never saw keeps the last link's mode,
+  and none of its samples decoded. SET_CRC 0 goes wherever the firmware has the command (version
+  code 8), as the Java driver's disableBtCommsCrc; its ACK is a bare 0xFF, the firmware switching
+  its mode before it composes the ACK. `tests/crc_mode_stale_device.rs` scripts a device left at 1
+  or 2 bytes: with the fix taken out, the mode-0 handshake left the core at none and the device at
+  1, and 0 of 3 samples came out; with it, 3 of 3. `handshake_crc_off.trace` was rewritten with
+  `SHIMMER_UPDATE_TRACES=1` for `tests/crc_mode.rs`'s `the_handshake_turns_on_the_mode_the_host_chose`
+  alone (`handshake_crc_two_bytes.trace` came out unchanged), and the Python and TypeScript session
+  tests now expect `[0x8B, 0]`.
+- **A mode above 2 is SHIMMER_ERROR_ARGUMENT**, as a mode that is not a byte is to `set_crc_mode`,
+  not SHIMMER_ERROR_REFUSED.
+- **The docs** say what mode 0 costs, and that the setting is made before `connect` and read when
+  the firmware version arrives in the handshake, in the header, the core and each binding.
+- **Java** checks the mode on the calling thread, in the session as in the protocol, so a bad one
+  throws IllegalArgumentException to the caller. **Swift** has `setHandshakeCrcMode(_:) throws`,
+  throwing `LogAndStreamError.invalidArgument` for a bad mode, in place of a property setter that
+  dropped one silently; `handshakeCrcMode` is now read-only.
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast`, MSVC host | 111 suites, 1,827 passed, 0 failed (this branch now carries #154) |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 28) |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, then `node --test test/session.test.ts` | typecheck and build clean, 30 of 30 |
+| React Native | `node scripts/generate-core.mjs` | `cpp/NativeCoreFunctions.cpp` unchanged |
+| Java | `gradlew compileJava compileTestJava`, JDK 11 | compiled; tests not run |
+| Python | `python -m pytest -q tests/test_session.py`, on 3.10 | 27 passed |
+
+Not run this time: the rest of the TypeScript, Python, Java and C# suites, and React Native's
+tests. Swift and Dart were not compiled.

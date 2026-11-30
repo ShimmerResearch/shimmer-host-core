@@ -906,8 +906,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(audio >= 9, "only {} audio traces", audio);
 }
 
-/// ABI 28: the handshake's checksum mode, 1 until set; 0, 1 and 2 taken; a mode above 2 refused
-/// and the setting kept; a null handle refused.
+/// ABI 28: the handshake's checksum mode, 1 until set; 0, 1 and 2 taken; a mode above 2 an invalid
+/// argument, as a mode that is not a byte is to set_crc_mode, and the setting kept; a null handle
+/// refused.
 #[test]
 fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
     let p = shimmer_logandstream_new();
@@ -922,7 +923,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
     for mode in [3u32, 255, 256, u32::MAX] {
         assert_eq!(
             shimmer_logandstream_set_handshake_crc_mode(p, mode),
-            SHIMMER_ERROR_REFUSED,
+            SHIMMER_ERROR_ARGUMENT,
             "mode {}",
             mode
         );

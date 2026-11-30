@@ -344,7 +344,7 @@ def test_the_handshake_turns_on_the_checksum_mode_chosen() -> None:
         link = TraceLink(name, pace=FAST)
         with Session(link, handshake_crc_mode=mode):
             sent = [bytes(w) for w in link.writes if w[0] == 0x8B]
-            assert sent == ([bytes([0x8B, mode])] if mode else []), mode
+            assert sent == [bytes([0x8B, mode])], mode
 
 
 def test_a_handshake_checksum_mode_above_2_is_refused() -> None:

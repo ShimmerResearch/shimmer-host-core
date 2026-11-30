@@ -39,8 +39,8 @@
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
- * (ABI 27; see "The device's clock"), and set_handshake_crc_mode to choose the checksum mode the
- * handshake turns on (ABI 28; see set_crc_mode).
+ * (ABI 27; see "The device's clock"); and, before connect, set_handshake_crc_mode to choose the
+ * checksum mode the handshake turns on (ABI 28; see set_crc_mode).
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
  *
@@ -268,12 +268,18 @@
  *     enforced, a damaged frame once. With checksums off nothing is checked, and it stays 0.
  *     set_handshake_crc_mode (ABI 28) chooses the mode the handshake turns on, for a host that
  *     wants the link in its own mode from the start without a second SET_CRC: 1 byte by default,
- *     as the Java driver's initializeShimmer3or3R; 2; or 0 for none, which leaves the link without
- *     checksums, as a device starts each connection. The handshake sends none where the firmware
- *     does not keep them (above), whatever the mode, and 1 byte where it refuses 2.
- *     handshake_crc_mode gives the setting. It sends nothing, can be called at any time (before
- *     connect, for the next handshake), and a mode above 2 is SHIMMER_ERROR_REFUSED, the setting
- *     left as it was.
+ *     as the Java driver's initializeShimmer3or3R; 2; or 0 for none, for which the handshake sends
+ *     SET_CRC 0, as the driver's disableBtCommsCrc. That cannot be left out: the firmware turns
+ *     its mode off only at boot and on a disconnect it sees, so a device reached again over a link
+ *     whose drop it never saw (Web Bluetooth's disconnect(), iOS) keeps the last link's mode until
+ *     told. It answers with a bare ACK (0xFF), its mode switched first. With none, nothing from
+ *     the device is checked: a damaged data packet is decoded as a good sample, a 0xFF met while
+ *     finding the next frame can be taken for an ACK (an SD download's too), and a STOP's ACK
+ *     cannot be told from the stream. SET_CRC 0 goes only where the firmware has the command
+ *     (version code 8), 1 or 2 only where it keeps checksums (above), and 1 byte where it refuses
+ *     2. handshake_crc_mode gives the setting. Call it before connect: a handle serves one link,
+ *     and the setting is read when the firmware version arrives in the handshake. It sends
+ *     nothing, and a mode above 2 is SHIMMER_ERROR_ARGUMENT, the setting left as it was.
  *   update_calibration_dump has the device apply its calibration dump again (UPD_CALIB_DUMP,
  *     0x9B), to its configuration bytes and SD header, then reads the configuration back as a
  *     configuration write does: CONFIGURING, INITIALISED, one CONFIGURATION_RESULT, its text saying
@@ -1227,9 +1233,7 @@ extern "C" {
                                      Verisense's streamed data payload;
                                      verisense_stream_refusal says why. ABI 20: also a
                                      Verisense calibration blob;
-                                     verisense_calibration_refusal says why. ABI 28: also a
-                                     handshake checksum mode above 2
-                                     (set_handshake_crc_mode) */
+                                     verisense_calibration_refusal says why */
 
 /* States, as returned by shimmer_logandstream_state and shimmer_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
@@ -1527,8 +1531,8 @@ uint32_t shimmer_logandstream_channel_count(ShimmerLogAndStream *protocol);
 int32_t shimmer_logandstream_crc_mode(ShimmerLogAndStream *protocol);
 /* ABI 21: the frames whose checksum failed on this link */
 uint64_t shimmer_logandstream_crc_failures(ShimmerLogAndStream *protocol);
-/* ABI 28: the checksum mode the handshake turns on, mode 0, 1 or 2 (1 the default); at any time,
- * sending nothing (see set_crc_mode) */
+/* ABI 28: the checksum mode the handshake turns on, mode 0, 1 or 2 (1 the default); before
+ * connect, sending nothing; SHIMMER_ERROR_ARGUMENT for a mode above 2 (see set_crc_mode) */
 int32_t shimmer_logandstream_set_handshake_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode);
 /* ABI 28: 0, 1 or 2 as set_handshake_crc_mode left it; -1 for a null handle */
 int32_t shimmer_logandstream_handshake_crc_mode(ShimmerLogAndStream *protocol);

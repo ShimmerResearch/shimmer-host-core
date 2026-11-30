@@ -157,9 +157,10 @@ calibration dump read again, each ending with one COMMAND_RESULT (0x01, 0x9A); a
 `.factoryTestReportText`, the factory test's report as it comes. Written on Windows, not yet
 compiled.
 
-C ABI 28's: `handshakeCrcMode`, the checksum mode the handshake turns on, 0 none, 1 (the default)
-or 2 bytes, set before `connect`; a value outside 0 to 2 is ignored. Written on Windows, not yet
-compiled.
+C ABI 28's: `setHandshakeCrcMode(_:)`, the checksum mode the handshake turns on, 0 none (SET_CRC
+0 sent), 1 (the default) or 2 bytes, set before `connect`, and `handshakeCrcMode`, the setting; a
+mode outside 0 to 2 throws `LogAndStreamError.invalidArgument`, as a refused setting throws
+elsewhere in this binding. Written on Windows, not yet compiled.
 
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the

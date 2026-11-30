@@ -338,14 +338,29 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	/**
 	 * Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its
 	 * own mode from the start, without a second SET_CRC ({@link #setCrcMode}) after the handshake: 1 byte
-	 * by default, as initializeShimmer3or3R; 2; or 0 for none, the link left without checksums as the
-	 * device starts each connection. The handshake sends none where the firmware does not keep
-	 * checksums, and 1 byte where it refuses 2; {@link #getCrcMode} gives the mode in force. It sends
-	 * nothing, can change at any time, and takes effect at the next handshake: before {@link #connect}.
-	 * A mode other than 0, 1 or 2 throws IllegalArgumentException, the setting left as it was.
+	 * by default, as initializeShimmer3or3R; 2; or 0 for none, for which the handshake sends SET_CRC 0,
+	 * as disableBtCommsCrc, since a device whose last link dropped unseen keeps that link's mode.
+	 * <p>
+	 * With none, nothing from the device is checked: a damaged data packet is decoded as a good sample, a
+	 * 0xFF met while finding the next frame can be taken for an ACK (an SD download's too), and a STOP's
+	 * ACK cannot be told from the stream.
+	 * <p>
+	 * The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps checksums,
+	 * and 1 byte where it refuses 2; {@link #getCrcMode} gives the mode in force. Set it before
+	 * {@link #connect}: a protocol serves one link, and the setting is read when the firmware version
+	 * arrives in the handshake. It sends nothing.
+	 *
+	 * @throws IllegalArgumentException for a mode other than 0, 1 or 2; the setting is left as it was
 	 */
 	public void setHandshakeCrcMode(int mode) {
+		checkHandshakeCrcMode(mode);
 		check(mLib.shimmer_logandstream_set_handshake_crc_mode(protocol(), mode));
+	}
+
+	static void checkHandshakeCrcMode(int mode) {
+		if (mode < 0 || mode > 2) {
+			throw new IllegalArgumentException("setHandshakeCrcMode(" + mode + "): the handshake's checksum mode is 0, 1 or 2");
+		}
 	}
 
 	/**

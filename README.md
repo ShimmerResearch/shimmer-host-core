@@ -395,18 +395,26 @@ parts and nothing else. Not yet run on a device.
 
 **What C ABI 28 adds**, in every binding: **the checksum mode the handshake turns on, chosen by the
 host.** `set_handshake_crc_mode` takes 1 byte (the default, as the Java driver's
-initializeShimmer3or3R), 2, or 0 for no SET_CRC at all, which leaves the link without checksums, as
-the device starts each connection. A host that wants its own mode then gets it from the handshake,
-where before it sent SET_CRC a second time (`set_crc_mode`) once READY, and a host that wants none no
-longer finds the link at 1 byte. The firmware still decides: the handshake sends none where it does
-not keep checksums (a Shimmer3R before v1.00.011), whatever the mode, and 1 byte where it refuses 2
-(a Shimmer3R from v1.00.024 to v1.00.049), as it always has; `crc_mode` gives the mode in force. It
-sends nothing, can change at any time, and takes effect at the next handshake; a mode above 2 is
-refused (SHIMMER_ERROR_REFUSED) and the setting kept. `handshake_crc_mode` gives it.
-`tests/crc_mode.rs` holds the recorded Shimmer3R handshake replayed in each mode, the replies after
-SET_CRC framed for it, with a status read and a stream after it, and the two releases that keep
-their own mode; two traces carry it (`handshake_crc_two_bytes`, `handshake_crc_off`). Not yet run on
-a device.
+initializeShimmer3or3R), 2, or 0 for none, for which the handshake sends SET_CRC 0, as the driver's
+disableBtCommsCrc. A host that wants its own mode then gets it from the handshake, where before it
+sent SET_CRC a second time (`set_crc_mode`) once READY, and a host that wants none no longer finds
+the link at 1 byte. Off is sent, not assumed: the firmware turns its mode off only at boot and on a
+disconnect it sees, so a device reached again over a link whose drop it never saw (Web Bluetooth's
+`disconnect()`, iOS) keeps the last link's mode until told (log-and-stream-common
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3, §8.1); it answers with a bare ACK, its mode
+switched first. With none, nothing from the device is checked: a damaged data packet is decoded as a
+good sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's too),
+and a STOP's ACK cannot be told from the stream. The firmware still decides: SET_CRC 0 goes only
+where it has the command (version code 8), 1 or 2 only where it keeps checksums (not a Shimmer3R
+before v1.00.011), and 1 byte where it refuses 2 (a Shimmer3R from v1.00.024 to v1.00.049), as it
+always has; `crc_mode` gives the mode in force. Set it before `connect`: a handle serves one link,
+and the setting is read when the firmware version arrives in the handshake. It sends nothing; a
+mode above 2 is SHIMMER_ERROR_ARGUMENT and the setting kept. `handshake_crc_mode` gives it.
+`tests/crc_mode.rs` holds the recorded Shimmer3R handshake replayed in each mode, the replies from
+SET_CRC framed for it, with a status read and a stream after it, and the releases that keep their
+own mode or have no SET_CRC; `tests/crc_mode_stale_device.rs` a device still in a previous link's
+mode, brought into step by each handshake; two traces carry it (`handshake_crc_two_bytes`,
+`handshake_crc_off`). Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
