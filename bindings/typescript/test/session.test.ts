@@ -613,6 +613,32 @@ test("streams and logs together, then stops; stops logging alone from READY; and
   }
 });
 
+test("a start of the two together that the library refuses unsent rejects at once, in its words", async () => {
+  // No release the library connects to lacks START_SDBT (it came with LogAndStream v0.1.0, the
+  // first it takes), so the core's refusal is stood in for: the call answers as it does for
+  // firmware without it, a DISCARDED saying why, nothing sent, and the state READY.
+  const link = await sensor();
+  const s = new ShimmerSession(lib, link);
+  try {
+    await s.start();
+    const why =
+      "start_streaming_and_logging() not sent; LogAndStream v0.00.255 has no streaming and logging together commands; it came with v0.01.000";
+    s.protocol.startStreamingAndLogging = () => ({
+      writes: [],
+      events: [{ type: EventType.DISCARDED, message: why }],
+    });
+    const sent = link.writes.length;
+    const asked = Date.now();
+    await assert.rejects(s.startStreamingAndLogging(), { message: why });
+    assert.ok(Date.now() - asked < 2000, "no timeout waited out");
+    assert.equal(link.writes.length, sent, "nothing sent");
+    assert.equal(s.state, State.READY);
+    assert.equal(typeof (await s.readStatus()).docked, "boolean", "the session goes on");
+  } finally {
+    await s.close();
+  }
+});
+
 test("memory by address: the configuration memory and the expansion board's read and written, and the SR number", async () => {
   const link = await sensor();
   const s = new ShimmerSession(lib, link);

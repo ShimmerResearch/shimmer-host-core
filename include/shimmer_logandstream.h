@@ -152,14 +152,15 @@
  * milliseconds since the Unix epoch, as the Java driver's writeRealWorldClock(long) does over the
  * dock: the same command with that time in the device's ticks ((long) (at_ms * 32.768)), and it
  * goes as set_real_time_clock goes. Neither ends with an event: acknowledged, the link stays READY;
- * unanswered, the protocol fails. A device logging to its SD card holds either until it stops
- * sensing, as the firmware holds any clock set then.
+ * unanswered, the protocol fails. Firmware from LogAndStream_Shimmer3R v1.01.028 applies a set
+ * that comes while it is sensing when sensing stops, as if made when it came; earlier firmware
+ * applies it at once, stepping the timestamps of a stream or log that is running.
  *
  * The core also sets the clock on its own, as the Java driver does: at the handshake (above), and
  * before a logging start from READY (start_logging, below). set_auto_clock (ABI 27) with on 0
  * stops both, and the clock is then set only when the host asks; any other value restores them,
  * the default. It sends nothing, can be called at any time (before connect, for the handshake),
- * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null handle.
+ * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null or failed handle.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -231,7 +232,8 @@
  * Joined in order, the parts are the FACTORY_TEST_RESULT's event_text, which follows them; none
  * comes after it, so none for what is swallowed of a report given up. A host that stops waiting
  * for a test (a Cancel) need do nothing: the core keeps the link FACTORY_TESTING until the report
- * has ended, or gone quiet, as for a report given up, and READY then.
+ * has ended, or gone quiet for 10 s after TEST START, or the suite's time has run out and the rest
+ * been swallowed, as for a report given up, and READY then.
  *
  * Commands with a result (ABI 10). Each of these ends with exactly one COMMAND_RESULT: its
  * event_values are two doubles, complete (1 if the device answered, else 0) and the command's
@@ -358,8 +360,11 @@
  *     (its text says how many bytes the device holds other than written) and READY. The device
  *     refuses it while it logs (not complete; what it holds is still read back); a Shimmer3
  *     before LogAndStream v0.6.7 is not sent it (a result at once, not complete). No bytes write
- *     nothing (a result at once, complete); more than 4097 fail the protocol, as a call in the
- *     wrong state does.
+ *     nothing (a result at once, complete). Nor is a dump the firmware would not take whole sent
+ *     (a result at once, not complete): one outside 10 to 1024 bytes, or whose first two bytes
+ *     say another number follow them than do. The firmware NACKs a start declaring more than its
+ *     1024-byte calibration memory or less than the 8-byte version header, and applies a dump as
+ *     soon as it has as many bytes as declared.
  *   inquiry_response is the last inquiry reply, the handshake's or the one after a configuration
  *     write: its payload, after the response's opcode (0x02) and without the link's checksum. That
  *     is the sampling rate's divider (2 bytes, least significant first), the sensors'
@@ -370,9 +375,13 @@
  *   status_bytes is the last status the device sent, the reply to a GET_STATUS or a status it
  *     pushed unasked: its status bytes as received, without the frame's ACK, 0x8A and 0x71 before
  *     them or the link's checksum after them (1 byte on a Shimmer3, 2 on a Shimmer3R from
- *     LogAndStream v1.00.024). It is the STATUS event's, the last one delivered. status_pushed
- *     says which it was: 1 pushed by the firmware, 0 the reply to a GET_STATUS the core sent (the
- *     handshake's, read_status's, the factory test's or the 5 s keep-alive's), -1 before a status.
+ *     LogAndStream v1.00.024). It is the latest status received as of the last call that gave the
+ *     core input (receive, tick or a command), not necessarily the STATUS event being handled:
+ *     two statuses in one receive (a read's reply and a push in one notification) are two STATUS
+ *     events, and while the first is handled status_bytes and status_pushed already give the
+ *     second's. status_pushed says which it was: 1 pushed by the firmware, 0 the reply to a
+ *     GET_STATUS the core sent (the handshake's, read_status's, the factory test's or the 5 s
+ *     keep-alive's), -1 before a status.
  *     The firmware frames the two alike, so the core tells them by when they come: a status that
  *     arrives while a GET_STATUS is awaited is taken as its reply, even one the firmware pushed
  *     then, and one that arrives when none is awaited is taken as pushed, even the late reply to a
@@ -562,11 +571,18 @@
  *     how the last window ended (0 delivered, 1 end of file, 2 aborted, 3 card lost: docked or on
  *     USB, 4 filesystem error, 6 denied, 7 not found), complete only at the end of the file; its
  *     figures the end (the offset after the last byte held, where to resume), the windows, the
- *     re-reads and the start offset. Then READY. The first window waits for a command in flight,
- *     as any command does; without its ACK within 5 s the download ends unfinished, READY. A path
- *     that would leave a host's folder (see sd_backup_path) is not sent.
- *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame, or 2 s
- *     without one, ends it. Before its first window is sent, it ends at once. Nothing if none.
+ *     re-reads and the start offset. Then READY. An ACK owed to the download is taken even after
+ *     the window's last frame (an abort that crosses it is ACKed then), so the download keeps the
+ *     link until every ACK owed to it has come, at most 2 s from its last command, and none is
+ *     taken for a later command's; a status pushed meanwhile, with its ACK prefix, is no ACK, and
+ *     with the link's checksum on, neither is a 0xFF without the ACK's checksum. The first window
+ *     waits for a command in flight, as any command does; without its ACK within 5 s the download
+ *     ends unfinished, READY. A path that would leave a host's folder (see sd_backup_path) is not
+ *     sent.
+ *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame and
+ *     the abort's ACK, in either order, end it, or 2 s from the abort. A frame that fails its
+ *     check meanwhile is not asked for again. Before its first window is sent, it ends at once.
+ *     Nothing if none, or once one has been asked for.
  * Unanswered, a one-shot fails the protocol, as any command from READY does; if the link is lost
  * or the protocol fails first, the result comes, not complete, before the LINK_LOST or ERROR.
  * sd_backup_path says where a downloaded file goes for Consensys to import it ("Import Data From
@@ -1410,7 +1426,7 @@ int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protoco
 /* ABI 27: on 0 the core never sets the device's clock on its own, otherwise as the Java driver does
  * (the default); at any time, sending nothing (see "The device's clock") */
 int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
-/* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null handle */
+/* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol);
 /* ABI 8 */
 int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
@@ -1442,7 +1458,8 @@ int32_t shimmer_logandstream_inquire(ShimmerLogAndStream *protocol, uint64_t mon
                                      uint64_t wall_ms);
 int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol,
                                                    uint64_t monotonic_ms, uint64_t wall_ms);
-/* ABI 26: a whole calibration dump, in calibration_dump's form (see above); 0 to 4097 bytes */
+/* ABI 26: a whole calibration dump, in calibration_dump's form (see above); 10 to 1024 bytes, its
+ * first two saying how many follow them (0 bytes write nothing) */
 int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol,
                                                     const uint8_t *data, uint32_t len,
                                                     uint64_t monotonic_ms, uint64_t wall_ms);

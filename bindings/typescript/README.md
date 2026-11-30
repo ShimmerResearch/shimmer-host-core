@@ -337,8 +337,8 @@ await session.whenFactoryTestIdle();                   // READY once the device 
 
 `inquire()` and `readCalibrationDump()` reject with the result's message when it is not complete (a
 dump erased, or a Shimmer3 without one). The device cannot be stopped mid-test, so an aborted
-`factoryTest` leaves the session FACTORY_TESTING until the report ends or goes quiet for 10 s, and
-READY then by itself; a call that needs READY made before then fails the protocol, so await
+`factoryTest` leaves the session FACTORY_TESTING until the report ends, goes quiet for 10 s after
+TEST START, or runs out its suite's time and the rest is swallowed, and READY then by itself; a call that needs READY made before then fails the protocol, so await
 `whenFactoryTestIdle()` first.
 
 **C ABI 26: the bytes the protocol last read.** For a host with its own device model:

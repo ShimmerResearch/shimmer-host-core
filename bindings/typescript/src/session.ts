@@ -75,7 +75,8 @@ export interface FactoryTestOptions {
   onText?: (text: string) => void;
   /** Stops waiting for the test: the promise rejects at once with the signal's reason. The firmware
    * cannot be stopped, so the device prints on and the session stays FACTORY_TESTING until its
-   * report ends (or goes quiet for 10 s), READY then by itself; `whenFactoryTestIdle` resolves
+   * report ends (or goes quiet for 10 s after TEST START, or its suite's time runs out and the rest
+   * is swallowed), READY then by itself; `whenFactoryTestIdle` resolves
    * then. A call that needs READY made before then fails the protocol, and ends the session. */
   signal?: AbortSignal;
 }
@@ -239,12 +240,15 @@ export class ShimmerSession {
    * (`LogAndStreamProtocol.startStreamingAndLogging`, START_SDBT); resolves once the device is
    * streaming. The device logs only if it can, so read its status (`readStatus`) to know. Firmware
    * that refuses a start it cannot log for (a NACK) starts nothing, not even the stream, and the
-   * session is READY again: that rejects at once, with the LOGGING_RESULT's message. */
+   * session is READY again: that rejects at once, with the LOGGING_RESULT's message. Rejects at once
+   * too, with the library's words, when the firmware has no START_SDBT, and nothing is sent. */
   startStreamingAndLogging(): Promise<void> {
+    let refusal: Event | undefined;
     return this.step(
       () =>
         this.wait<void>(STEP_MS, "the stream and logging to start", (event, resolve, reject) => {
-          if (event?.type === EventType.LOGGING_RESULT) {
+          const refused = event?.type === EventType.DISCARDED && event === refusal;
+          if (event?.type === EventType.LOGGING_RESULT || refused) {
             reject(new Error(event.message));
             return true;
           }
@@ -252,7 +256,11 @@ export class ShimmerSession {
           resolve();
           return true;
         }),
-      () => this.protocol.startStreamingAndLogging(),
+      () => {
+        const out = this.protocol.startStreamingAndLogging();
+        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
+        return out;
+      },
     );
   }
 

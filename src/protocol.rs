@@ -141,6 +141,12 @@ pub const SET_DATA_RATE_TEST: u8 = 0xA4;
 pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
 pub const GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND: u8 = 0xA7;
+
+/// What the handshake says when the firmware refuses or does not answer the read of the pressure
+/// sensor's coefficients, after the refusal or the timeout.
+const PRESSURE_COEFFICIENTS_UNSERVED: &str = "the firmware does not serve the pressure sensor's \
+    coefficients, so pressure and temperature stream raw only, without calibrated values";
+
 /// `[0xA8][suite]`: the factory self-test, acknowledged and then reported as plain text
 /// (`factory_test`).
 pub const SET_FACTORY_TEST: u8 = 0xA8;
@@ -164,9 +170,15 @@ const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
-/// The longest calibration dump the Java driver writes, from address 0 to MAX_CALIB_DUMP
-/// (ShimmerBluetooth.writeMem): 4097 bytes.
-pub const MAX_CALIB_DUMP_WRITE: usize = MAX_CALIB_DUMP + 1;
+/// The longest calibration dump the firmware takes, its two length bytes included: its calibration
+/// memory's 1024 bytes (log-and-stream-common `Calibration/shimmer_calibration.h`
+/// SHIMMER_CALIB_RAM_MAX, on a Shimmer3R INFOMEM_CALIB_SIZE). ShimCalib_ramWrite NACKs a start
+/// declaring more.
+pub const MAX_CALIB_DUMP_WRITE: usize = 1024;
+/// The shortest calibration dump the firmware takes: the two length bytes and the 8-byte version
+/// header after them (SC_OFFSET_FIRST_SENSOR), which ShimCalib_ramWrite NACKs a start declaring
+/// less than.
+pub const MIN_CALIB_DUMP_WRITE: usize = 10;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -1113,8 +1125,11 @@ impl LogAndStreamProtocol {
     /// The status bytes of the last status the device sent, a reply to GET_STATUS or a status it
     /// pushed unasked, as received: without the in-stream frame's ACK, 0x8A and 0x71 before them
     /// or the link's checksum after them. One byte on a Shimmer3, and from LogAndStream v1.00.024
-    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). Each is the one its `Event::Status`
-    /// came from. None before a status.
+    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). None before a status. It is the latest
+    /// status received as of the last call that gave the core input, not necessarily the
+    /// `Event::Status` a host is handling: two statuses in one `receive` (a read's reply and a push
+    /// in one notification) are two `Event::Status`, and by the time a host handles the first, this
+    /// and `status_pushed` are already the second's.
     pub fn status_bytes(&self) -> Option<&[u8]> {
         self.last_status.as_ref().map(|(bytes, _)| &bytes[..])
     }
@@ -1636,8 +1651,17 @@ impl LogAndStreamProtocol {
     /// the dump and the configuration are then read back, with the channels, as after a
     /// configuration write (the driver reads back the dump). It ends the same way: an INITIALISED,
     /// one `ConfigurationResult` and READY; the device refuses it while logging to its SD card.
-    /// An empty dump writes nothing, as in the Java; one longer than the driver writes
-    /// (`MAX_CALIB_DUMP_WRITE`) fails the protocol, as a call in the wrong state does.
+    /// An empty dump writes nothing, as in the Java.
+    ///
+    /// The firmware takes a dump whole or not at all (log-and-stream-common
+    /// `Calibration/shimmer_calibration.c`, ShimCalib_ramWrite): it NACKs a start whose first two
+    /// bytes declare more than its calibration memory holds (`MAX_CALIB_DUMP_WRITE` in all) or
+    /// fewer than the version header (`MIN_CALIB_DUMP_WRITE` in all), and applies the dump as soon
+    /// as it has as many bytes as they declare, so it would apply a dump declaring fewer than are
+    /// sent part-way, and never apply one declaring more. Each of those is refused unsent, with a
+    /// `ConfigurationResult` that is not complete: a dump outside `MIN_CALIB_DUMP_WRITE` to
+    /// `MAX_CALIB_DUMP_WRITE` bytes, or whose first two bytes (least significant first) say
+    /// another number follow them than do.
     pub fn write_calibration_dump(&mut self, bytes: &[u8], now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
@@ -1650,20 +1674,37 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
             return out;
         }
-        if bytes.len() > MAX_CALIB_DUMP_WRITE {
-            let why = format!(
-                "write_calibration_dump() given {} bytes; a calibration dump is at most {}",
-                bytes.len(),
-                MAX_CALIB_DUMP_WRITE
-            );
-            return self.failed(out, why);
-        }
         let what = "calibration dump";
         if bytes.is_empty() {
             out.events.push(Event::ConfigurationResult {
                 complete: true,
                 sampling_rate: self.model.sampling_rate,
                 message: format!("{}: empty; nothing written", what),
+            });
+            return out;
+        }
+        let refused = if !(MIN_CALIB_DUMP_WRITE..=MAX_CALIB_DUMP_WRITE).contains(&bytes.len()) {
+            Some(format!(
+                "{} byte(s), and the device takes {} to {}",
+                bytes.len(),
+                MIN_CALIB_DUMP_WRITE,
+                MAX_CALIB_DUMP_WRITE
+            ))
+        } else {
+            let declared = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            (declared != bytes.len() - 2).then(|| {
+                format!(
+                    "its first two bytes say {} byte(s) follow them, and {} do",
+                    declared,
+                    bytes.len() - 2
+                )
+            })
+        };
+        if let Some(why) = refused {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: not sent; {}", what, why),
             });
             return out;
         }
@@ -1940,8 +1981,9 @@ impl LogAndStreamProtocol {
     /// its writeRealTimeClock writes the PC's time, as `set_real_time_clock` does). It goes as
     /// `set_real_time_clock` goes: from READY only, a call in another state failing the protocol;
     /// acknowledged, it ends with no event; unanswered, the protocol fails. The firmware takes any
-    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc), and a device that is
-    /// logging to its SD card holds it until it stops sensing, as it holds any SET_RWC then. The
+    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc). From LogAndStream_Shimmer3R
+    /// v1.01.028, a device that is sensing applies it when sensing stops, as if made when it came;
+    /// earlier firmware applies it at once, stepping a running stream's or log's timestamps. The
     /// conversion is the driver's, `(long) (ms * 32.768)`, which saturates for a time too far
     /// ahead for the device's 64-bit tick count.
     pub fn set_real_time_clock_at(&mut self, at_ms: u64, now: Time) -> Output {
@@ -3382,6 +3424,39 @@ impl LogAndStreamProtocol {
         command.reply == Reply::AudioStatus { probe: true }
     }
 
+    /// The handshake's read of the pressure sensor's coefficients: GET_PRESSURE_CALIBRATION_COEFFICIENTS,
+    /// or a Shimmer3's GET_BMP180/GET_BMP280_CALIBRATION_COEFFICIENTS before version code 9.
+    fn is_pressure_coefficients_read(command: &Command) -> bool {
+        matches!(
+            command.reply,
+            Reply::PressureCoefficients | Reply::LegacyPressureCoefficients
+        )
+    }
+
+    /// GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK). LogAndStream_Shimmer3R v1.01.006
+    /// refuses it on a board with a BMP581, which the handshake does not ask where the SR-number
+    /// rule finds one, but a board the rule does not know is asked. The Java driver drops the link
+    /// on any command it is not answered while connecting. Here the handshake goes on without
+    /// the coefficients, and pressure and temperature decode raw only
+    /// (`DeviceModel::pressure_coefficients_unserved`): a device that will not give its
+    /// coefficients can still stream everything else, and its pressure counts are still its own.
+    fn pressure_coefficients_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        self.model.pressure_coefficients_unserved = true;
+        out.events.push(Event::Discarded(format!(
+            "GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK); {}",
+            PRESSURE_COEFFICIENTS_UNSERVED
+        )));
+        self.send_next(now, out);
+        true
+    }
+
     /// Audio probes that cannot finish (the link lost, the protocol failed): their results, the
     /// answer unknown.
     fn end_audio_probe_unfinished(&mut self, why: &str, out: &mut Output) {
@@ -3576,9 +3651,11 @@ impl LogAndStreamProtocol {
         out
     }
 
-    /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame, or a wait of
-    /// `sd_transfer::ABORT_WAIT_MS`, ends it with its `SdResult` (not complete), then READY.
-    /// Nothing happens if no download is under way.
+    /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame and the abort's
+    /// own ACK, which the device may send in either order, or a wait of
+    /// `sd_transfer::ABORT_WAIT_MS`, end it with its `SdResult` (not complete), then READY: the
+    /// link is the download's until then, so that the ACK is never taken for the next command's.
+    /// Nothing happens if no download is under way, or once one has been asked to stop.
     pub fn sd_abort(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         let Some(download) = self.sd_download.as_mut() else {
@@ -3941,6 +4018,19 @@ impl LogAndStreamProtocol {
                 let how = format!("{}; carrying on, as the Java driver does", why);
                 Self::logging_result(start, false, &how, &mut out);
                 self.send_next(now, &mut out);
+            } else if self
+                .in_flight
+                .as_ref()
+                .is_some_and(Self::is_pressure_coefficients_read)
+            {
+                // Firmware that does not answer the read: the handshake goes on without the
+                // coefficients (`pressure_coefficients_refused`).
+                self.model.pressure_coefficients_unserved = true;
+                out.events.push(Event::Discarded(format!(
+                    "{}; {}",
+                    why, PRESSURE_COEFFICIENTS_UNSERVED
+                )));
+                self.complete(now, &mut out);
             } else if self.in_flight.as_ref().is_some_and(Self::is_audio_probe) {
                 // Firmware without audio drops 0xBC unanswered: the answer, not a failure.
                 self.in_flight = None;
@@ -4470,9 +4560,9 @@ impl LogAndStreamProtocol {
         if !self.ack_seen {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
-            // (while the device logs to its SD card), and a log's start (where the device cannot
-            // log, by firmware that says so), so only there is 0xFE a NACK rather than a stray
-            // byte.
+            // (while the device logs to its SD card), a log's start (where the device cannot
+            // log, by firmware that says so), and the pressure sensor's coefficients (by firmware
+            // that does not serve them), so only there is 0xFE a NACK rather than a stray byte.
             let refusable = matches!(
                 cmd.data[0],
                 START_LOGGING_ONLY_COMMAND
@@ -4487,6 +4577,7 @@ impl LogAndStreamProtocol {
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | SET_DAUGHTER_CARD_ID_COMMAND
                     | names::SET_FEATURE_COMMAND
+                    | GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
             // An event record frame before the ACK is taken first: its own bytes (an initial
@@ -4544,6 +4635,9 @@ impl LogAndStreamProtocol {
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
                     SET_DAUGHTER_CARD_ID_COMMAND => self.board_write_refused(now, out),
                     names::SET_FEATURE_COMMAND => self.set_feature_refused(now, out),
+                    GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND => {
+                        self.pressure_coefficients_refused(now, out)
+                    }
                     _ => self.config_write_refused(now, out),
                 };
             }
@@ -5248,7 +5342,9 @@ impl LogAndStreamProtocol {
     /// them); the configuration (GET_INFOMEM), or, on
     /// firmware without it, the calibration and both ExG chips' registers by their own commands;
     /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
-    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`).
+    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`). Unlike
+    /// the Java driver's, the handshake goes on if the pressure sensor's coefficients are refused
+    /// or not answered (`pressure_coefficients_refused`).
     fn queue_rest_of_handshake(&mut self) {
         let crc_mode = match self.handshake_crc {
             CRC_OFF => None,
@@ -5286,6 +5382,9 @@ impl LogAndStreamProtocol {
                 Reply::AllCalibration,
             ));
         }
+        // A firmware that refuses or does not answer the read leaves the link without them, and
+        // pressure and temperature raw only (`pressure_coefficients_refused`).
+        self.model.pressure_coefficients_unserved = false;
         if self.model.reads_pressure_coefficients() {
             self.queue.push_back(Command::reply(
                 "GET_PRESSURE_CALIBRATION_COEFFICIENTS",
