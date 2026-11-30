@@ -317,6 +317,88 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+	 * writeCalibrationDump: the whole dump, in {@link #getCalibrationDump()}'s form (its two length
+	 * bytes first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it
+	 * has as many bytes as its first two say, to its configuration too, so the configuration and the
+	 * dump are read back, as {@link #writeCalibration} does: CONFIGURING, INITIALISED, one
+	 * {@link Event.Type#CONFIGURATION_RESULT} saying how many bytes the device holds other than
+	 * written, and READY. Not complete if the device refuses it (while logging); refused unsent on a
+	 * Shimmer3 before LogAndStream v0.6.7. No bytes write nothing. Refused unsent too (a result at
+	 * once, not complete) unless it is 10 to 1024 bytes and its first two say how many follow them, as
+	 * the firmware takes a dump whole.
+	 */
+	public Output writeCalibrationDump(byte[] bytes, long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_write_calibration_dump(protocol(), bytes, bytes.length, monotonicMs,
+				wallMs));
+		return drain();
+	}
+
+	/**
+	 * The device's calibration dump as the handshake, or the read-back after a configuration or dump
+	 * write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as the device
+	 * sent them; a copy. What {@link #writeCalibrationDump} takes. Null while no complete dump is held:
+	 * on a Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads it; from a
+	 * write's start until its read-back has read it again; and when its length reads 0xFFFF (an erased
+	 * calibration memory) or more than is read, which leaves the dump unapplied.
+	 */
+	public byte[] getCalibrationDump() {
+		IntByReference len = new IntByReference();
+		return bytesOrNull(mLib.shimmer_logandstream_calibration_dump(protocol(), len), len);
+	}
+
+	/**
+	 * The last inquiry reply, the handshake's or the one after a configuration write (C ABI 26): its
+	 * payload after the response's opcode (0x02), without the link's checksum; a copy. That is the
+	 * divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a Shimmer3, 7
+	 * on a Shimmer3R), the channel count, the buffer size, then the channel IDs in packet order. Null
+	 * before an inquiry is answered.
+	 */
+	public byte[] getInquiryResponse() {
+		IntByReference len = new IntByReference();
+		return bytesOrNull(mLib.shimmer_logandstream_inquiry_response(protocol(), len), len);
+	}
+
+	/**
+	 * The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty for a
+	 * device with no sensor on, null before an inquiry is answered.
+	 */
+	public byte[] getInquiryChannelIds() {
+		IntByReference len = new IntByReference();
+		return bytesOrNull(mLib.shimmer_logandstream_inquiry_channel_ids(protocol(), len), len);
+	}
+
+	/**
+	 * The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI 26):
+	 * its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum (1
+	 * byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024); a copy. Null before a status.
+	 * It is the latest status received by the last call that gave the core input, not necessarily the
+	 * STATUS event being handled: two statuses in one receive (a read's reply and a push in one
+	 * notification) are two STATUS events, and while the first is handled this, and
+	 * {@link #getStatusPushed()}, are already the second's.
+	 */
+	public byte[] getStatusBytes() {
+		IntByReference len = new IntByReference();
+		return bytesOrNull(mLib.shimmer_logandstream_status_bytes(protocol(), len), len);
+	}
+
+	/**
+	 * Whether the last status ({@link #getStatusBytes()}) was pushed by the firmware unasked (true), or
+	 * answered a GET_STATUS the core sent (false); null before a status. The core tells them by when
+	 * they come: a status that arrives while a GET_STATUS is awaited is taken as its reply, and one
+	 * that arrives when none is awaited as pushed, even the late reply to a read it gave up on.
+	 */
+	public Boolean getStatusPushed() {
+		int pushed = mLib.shimmer_logandstream_status_pushed(protocol());
+		return pushed < 0 ? null : pushed == 1;
+	}
+
+	/** The bytes a query gave, a copy; null for its NULL. */
+	private static byte[] bytesOrNull(Pointer bytes, IntByReference len) {
+		return bytes == null ? null : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
 	 * Reads {@code length} bytes of the configuration memory from {@code offset} (0 its first byte),
 	 * in chunks of 128 (GET_INFOMEM), leaving {@link #getConfiguration()} as it is: one
 	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
@@ -556,7 +638,10 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
-	/** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+	/**
+	 * Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's ACK,
+	 * in either order, or 2 s, end it.
+	 */
 	public Output sdAbort(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_sd_abort(protocol(), monotonicMs, wallMs));
 		return drain();

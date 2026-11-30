@@ -161,6 +161,10 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_crc_mode(p, Number(arg), mono, wall);
     case "updatecalibdump":
       return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
+    case "writecalibdump":
+      return withBytes(unhex(arg), (ptr, len) =>
+        x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall),
+      );
     case "readinfomem":
       return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writeinfomem":
@@ -223,6 +227,9 @@ function call(p, op, mono, wall, arg, more) {
     case "eventchannel":
     case "audio":
     case "firmwarerules":
+    case "calibdump":
+    case "inquiry":
+    case "statusbytes":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -337,6 +344,23 @@ function replay(name, trace) {
         const at = x.shimmer_logandstream_memory_read_values(p, scratch);
         const values = Array.from({ length: lengthOut() }, (_, k) => view().getFloat64(at + 8 * k, true));
         got.push(bytes ? `memoryread\t${values[0]}\t${values[1]}\t${hex(read)}` : "memoryread\tnone");
+      }
+      if (op === "calibdump") {
+        const dump = x.shimmer_logandstream_calibration_dump(p, scratch);
+        got.push(dump ? `calibdump\t${hex(memory().slice(dump, dump + lengthOut()))}` : "calibdump\tnone");
+      }
+      if (op === "inquiry") {
+        const bytes = x.shimmer_logandstream_inquiry_response(p, scratch);
+        const reply = memory().slice(bytes, bytes + lengthOut());
+        const at = x.shimmer_logandstream_inquiry_channel_ids(p, scratch);
+        const ids = memory().slice(at, at + lengthOut());
+        got.push(bytes ? `inquiry\t${hex(reply)}\t${hex(ids)}` : "inquiry\tnone");
+      }
+      if (op === "statusbytes") {
+        const bytes = x.shimmer_logandstream_status_bytes(p, scratch);
+        const status = memory().slice(bytes, bytes + lengthOut());
+        const pushed = x.shimmer_logandstream_status_pushed(p);
+        got.push(bytes ? `statusbytes\t${hex(status)}\t${pushed}` : "statusbytes\tnone");
       }
       if (op === "olderconfig") {
         const c = x.shimmer_logandstream_config_new_from_older_device(p);

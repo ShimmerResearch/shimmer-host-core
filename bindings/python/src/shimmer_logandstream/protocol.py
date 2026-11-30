@@ -1180,6 +1180,78 @@ class LogAndStreamProtocol:
         on a Shimmer3 before LogAndStream v0.6.7."""
         return self._call(self._lib.shimmer_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
 
+    def write_calibration_dump(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+        writeCalibrationDump: the whole dump, in ``calibration_dump``'s form (its two length bytes
+        first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it
+        has as many bytes as its first two say, to its configuration too, so the configuration and
+        the dump are read back, as ``write_calibration`` does: CONFIGURING, INITIALISED, one
+        CONFIGURATION_RESULT saying how many bytes the device holds other than written, and READY.
+        Not complete if the device refuses it (while logging); refused unsent on a Shimmer3 before
+        LogAndStream v0.6.7. No bytes write nothing. Refused unsent too (a result at once, not
+        complete) unless it is 10 to 1024 bytes and its first two say how many follow them, as the
+        firmware takes a dump whole."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_calibration_dump(p, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def _bytes_or_none(self, query) -> Optional[bytes]:
+        """What a C ABI 26 query gave, a copy; None for its NULL."""
+        n = ctypes.c_uint32()
+        ptr = query(self._protocol(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else None
+
+    @property
+    def calibration_dump(self) -> Optional[bytes]:
+        """The device's calibration dump as the handshake, or the read-back after a configuration
+        or dump write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as
+        the device sent them. What ``write_calibration_dump`` takes. None while no complete dump is
+        held: on a Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads
+        it; from a write's start until its read-back has read it again; and when its length reads
+        0xFFFF (an erased calibration memory) or more than is read, which leaves it unapplied."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_calibration_dump)
+
+    @property
+    def inquiry_response(self) -> Optional[bytes]:
+        """The last inquiry reply, the handshake's or the one after a configuration write (C ABI
+        26): its payload after the response's opcode (0x02), without the link's checksum. That is
+        the divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a
+        Shimmer3, 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in
+        packet order. None before an inquiry is answered."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_inquiry_response)
+
+    @property
+    def inquiry_channel_ids(self) -> Optional[bytes]:
+        """The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty
+        for a device with no sensor on, None before an inquiry is answered."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_inquiry_channel_ids)
+
+    @property
+    def status_bytes(self) -> Optional[bytes]:
+        """The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C
+        ABI 26): its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's
+        checksum (1 byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024). None before a
+        status. It is the latest status received by the last call that gave the core input, not
+        necessarily the STATUS event being handled: two statuses in one receive (a read's reply and
+        a push in one notification) are two STATUS events, and while the first is handled this, and
+        ``status_pushed``, are already the second's."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_status_bytes)
+
+    @property
+    def status_pushed(self) -> Optional[bool]:
+        """Whether the last status (``status_bytes``) was pushed by the firmware unasked (True), or
+        answered a GET_STATUS the core sent (False); None before a status. The core tells them by
+        when they come: a status that arrives while a GET_STATUS is awaited is taken as its reply,
+        and one that arrives when none is awaited as pushed, even the late reply to a read it gave
+        up on."""
+        pushed = self._lib.shimmer_logandstream_status_pushed(self._protocol())
+        return None if pushed < 0 else pushed == 1
+
     def read_configuration_memory(
         self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -1446,7 +1518,8 @@ class LogAndStreamProtocol:
     def sd_abort(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it."""
+        """Stops a download under way (SD_TRANSFER_ABORT): the window's status and the
+        abort's ACK, in either order, or 2 s, end it."""
         return self._call(self._lib.shimmer_logandstream_sd_abort, monotonic_ms, wall_ms)
 
     def sd_backup_path(self, card_path: str, import_stamp: str) -> str:

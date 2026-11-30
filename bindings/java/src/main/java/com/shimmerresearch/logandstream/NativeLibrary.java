@@ -133,6 +133,21 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
+
+	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	Pointer shimmer_logandstream_calibration_dump(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_response(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_channel_ids(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_status_bytes(Pointer protocol, IntByReference len);
+
+	int shimmer_logandstream_status_pushed(Pointer protocol);
+
 	// The SR number (ABI 24)
 
 	int shimmer_logandstream_write_expansion_board(Pointer protocol, int boardId, int revision, int specialRevision,
@@ -1046,7 +1061,9 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 25;
+	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
+	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
+	int ABI_VERSION = 26;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -250,6 +250,21 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_update_calibration_dump($0, $1, $2) }
     }
 
+    /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+    /// writeCalibrationDump: the whole dump, in `calibrationDump`'s form (its two length bytes
+    /// first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it has
+    /// as many bytes as its first two say, to its configuration too, so the configuration and the
+    /// dump are read back, as `writeCalibration` does: one CONFIGURATION_RESULT, saying how many
+    /// bytes the device holds other than written. Not complete if the device refuses it (while
+    /// logging); refused unsent on a Shimmer3 before LogAndStream v0.6.7. No bytes write nothing.
+    /// Refused unsent too (a result at once, not complete) unless it is 10 to 1024 bytes and its
+    /// first two say how many follow them, as the firmware takes a dump whole.
+    public func writeCalibrationDump(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { p, m, w in
+            withBytes(data) { shimmer_logandstream_write_calibration_dump(p, $0, $1, m, w) }
+        }
+    }
+
     /// Reads `length` bytes of the configuration memory from `offset` (0 its first byte), in chunks
     /// of 128 (GET_INFOMEM), leaving `configuration` as it is: one COMMAND_RESULT, and the bytes are
     /// then `memoryRead`. A range outside the configuration fails the protocol and is not sent.
@@ -448,7 +463,8 @@ public final class LogAndStreamProtocol {
         }
     }
 
-    /// Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it.
+    /// Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's
+    /// ACK, in either order, or 2 s, end it.
     public func sdAbort(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { shimmer_logandstream_sd_abort($0, $1, $2) }
     }
@@ -619,6 +635,60 @@ public final class LogAndStreamProtocol {
         var count: UInt32 = 0
         let bytes = shimmer_logandstream_configuration(p, &count)
         return data(bytes, count)
+    }
+
+    /// The device's calibration dump as the handshake, or the read-back after a configuration or
+    /// dump write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as the
+    /// device sent them. What `writeCalibrationDump(_:)` takes. Nil while no complete dump is held:
+    /// on a Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads it; from
+    /// a write's start until its read-back has read it again; and when its length reads 0xFFFF (an
+    /// erased calibration memory) or more than is read, which leaves the dump unapplied.
+    public var calibrationDump: Data? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_logandstream_calibration_dump(p, &count) else { return nil }
+        return data(bytes, count)
+    }
+
+    /// The last inquiry reply, the handshake's or the one after a configuration write (C ABI 26):
+    /// its payload after the response's opcode (0x02), without the link's checksum. That is the
+    /// divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a
+    /// Shimmer3, 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in
+    /// packet order. Nil before an inquiry is answered.
+    public var inquiryResponse: Data? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_logandstream_inquiry_response(p, &count) else { return nil }
+        return data(bytes, count)
+    }
+
+    /// The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty for a
+    /// device with no sensor on, nil before an inquiry is answered.
+    public var inquiryChannelIds: Data? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_logandstream_inquiry_channel_ids(p, &count) else { return nil }
+        return data(bytes, count)
+    }
+
+    /// The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI
+    /// 26): its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's
+    /// checksum (1 byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024). Nil before a
+    /// status. It is the latest status received by the last call that gave the core input, not
+    /// necessarily the STATUS event being handled: two statuses in one receive (a read's reply and
+    /// a push in one notification) are two STATUS events, and while the first is handled this, and
+    /// `statusPushed`, are already the second's.
+    public var statusBytes: Data? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_logandstream_status_bytes(p, &count) else { return nil }
+        return data(bytes, count)
+    }
+
+    /// Whether the last status (`statusBytes`) was pushed by the firmware unasked (true), or
+    /// answered a GET_STATUS the core sent (false); nil before a status. The core tells them by
+    /// when they come: a status that arrives while a GET_STATUS is awaited is taken as its reply,
+    /// and one that arrives when none is awaited as pushed, even the late reply to a read it gave
+    /// up on.
+    public var statusPushed: Bool? {
+        let pushed = shimmer_logandstream_status_pushed(p)
+        return pushed < 0 ? nil : pushed == 1
     }
 
     /// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12
