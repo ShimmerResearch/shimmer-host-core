@@ -465,6 +465,43 @@ fn each_lsm6dsv_setting_is_read_from_the_payload_header() {
     }
 }
 
+/// The LSM6DSV's operating modes (DEV-1638): the accel's in a payload header's byte 18, bits 7-6,
+/// and the gyro's in byte 20, bit 2, beside the fields they share those bytes with, each read from
+/// its own bits (the firmware's storage format doc, §3; backupConfigSettings, main.c). Files from
+/// firmware without the modes hold 0 there, high-performance, which is what it ran.
+#[test]
+fn the_lsm6dsv_modes_are_read_from_the_payload_header_beside_their_neighbours() {
+    for (accel, gyro, accel_mode, gyro_mode) in [
+        (true, true, 0u8, 0u8),
+        (true, true, 1, 1),
+        (true, true, 2, 0),
+        (true, true, 3, 1),
+        (false, true, 3, 1),
+        (true, false, 3, 1),
+    ] {
+        let mut device = Device::new((2, 0, 9), (68, 9));
+        device.config[0] |= (accel as u8) << 6 | (gyro as u8) << 5;
+        // The GSR in auto-range at 128 Hz, its range in byte 20's bits 7-5.
+        device.config[13] = 0x80;
+        device.config[24] = 19;
+        // The accel at 60 Hz, ±4 g; the gyro at 60 Hz, 500 dps; the mag at 60 Hz.
+        device.config[14] = accel_mode << 6 | 1 << 4 | 5;
+        device.config[15] = 2 << 4 | 5;
+        device.config[16] = 4 << 5 | gyro_mode << 2 | 2;
+        device.config[25] = 0x04;
+        let p = device.payload(&[], 1000);
+        let file = read_data_file(&p);
+        let data = &file.payloads[0].data_config;
+        let d = data.lsm6dsv.unwrap();
+        assert_eq!(d.accel, accel.then_some((1, 60.0)));
+        assert_eq!(d.gyro, gyro.then_some((2, 60.0)));
+        assert_eq!(d.mag_rate_hz, Some(60.0));
+        assert_eq!(d.accel_op_mode, accel.then_some(accel_mode));
+        assert_eq!(d.gyro_op_mode, gyro.then_some(gyro_mode));
+        assert_eq!(data.adc.unwrap().gsr_range, Some(4));
+    }
+}
+
 /// ASM_PC_00005 Test_024-026 and Test_044-053 and 056: the GSR at each fixed range and in
 /// auto-range, and the battery, from a payload header (byte 17's enables, byte 20's range, byte
 /// 28's rate), on the GSR+, the second-generation IMU and the Pulse+; and before payload design

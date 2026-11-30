@@ -122,11 +122,14 @@ pub fn field(key: &str) -> Field {
         "accel2_filter_cut_off" => bits(17, 0x60),
         "accel2_high_pass_slope_filter" => bits(17, 0x04),
         "accel2_low_pass_on_6d" => bits(17, 0x01),
-        // LSM6DSV_CFG_0 to 2, bytes 18-20 (§5b).
+        // LSM6DSV_CFG_0 to 2, bytes 18-20 (§5b): lsm6dsvOpModeXl in byte 18's bits 7-6 and
+        // lsm6dsvOpModeG in byte 20's bit 2 (DEV-1638); byte 20's bits 7-3 unused.
         "lsm6dsv_accel_rate" => bits(18, 0x0F),
         "lsm6dsv_accel_range" => bits(18, 0x30),
+        "lsm6dsv_accel_op_mode" => bits(18, 0xC0),
         "lsm6dsv_gyro_rate" => bits(19, 0x0F),
         "lsm6dsv_gyro_range" => bits(19, 0xF0),
+        "lsm6dsv_gyro_op_mode" => bits(20, 0x04),
         "mag_rate" => bits(20, 0x03),
         // Bytes 21-49 (§6.1-6.2).
         "recording_start_time" => bytes(21, 4),
@@ -205,6 +208,8 @@ pub fn reserved(key: &str) -> &'static [i64] {
         // 0 is what a configuration holds until it is set, and the firmware hands it to the hub as
         // it is: an option, "Off (no samples)". 3 is no report mode the firmware names.
         "algo_report_mode" => &[3],
+        // The gyro has no 1.875 Hz: ODR_G's code 1 is reserved (§5b.2).
+        "lsm6dsv_gyro_rate" => &[1],
         _ => &[],
     }
 }

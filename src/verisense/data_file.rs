@@ -579,8 +579,10 @@ impl<'a> Header<'a> {
 ///   the charging voltage (0);
 /// - bytes 18-20: on a first-generation board the LSM6DS3's gyro ODR (18, 7-4), gyro range (3-2) and
 ///   accel range (1-0) and its FIFO threshold (19, and 20's 3-0); on a second-generation one the
-///   LSM6DSV's accel ODR and range (18), gyro ODR and range (19) and mag rate (20, 1-0); and the
-///   GSR's range (20, 7-5);
+///   LSM6DSV's accel ODR (18, 3-0), range (5-4) and operating mode (7-6), gyro ODR (19, 3-0) and
+///   range (7-4), mag rate (20, 1-0) and gyro operating mode (20, 2), each field masked to its bits;
+///   and the GSR's range (20, 7-5). The modes are 0 in files from firmware without them (DEV-1638),
+///   which ran both high-performance, and from it the rates are those that ran (the doc, §3);
 /// - bytes 21-22: the PPG's ADC range (21, 6-5), rate (4-2) and averaging (22, 7-5); byte 28 the
 ///   ADC's rate; byte 29 the mag (2), ambient light (3) and skin temperature (4); bytes 30-32 their
 ///   settings.
@@ -635,6 +637,8 @@ fn data_config(
                 )
             }),
             mag_rate_hz: mag.then(|| data_block::at(&data_block::MAG_RATES, byte(CFG5) & 0x03)),
+            accel_op_mode: accel2.then(|| ((byte(CFG3) >> 6) & 0x03) as u8),
+            gyro_op_mode: gyro.then(|| ((byte(CFG5) >> 2) & 0x01) as u8),
         });
     } else {
         d.gyro_accel2 = (accel2 || gyro).then(|| Lsm6ds3 {
