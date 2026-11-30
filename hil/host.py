@@ -29,6 +29,9 @@ class Host:
         self.events: list = []
         self.stream: Stream | None = None
         self.initialised: str | None = None
+        # Every byte received while this is not None, in order, for an item that looks at the
+        # frames themselves: sd.abort, to say which came first after its abort.
+        self.received: bytearray | None = None
         self.link = None
         self._accel: tuple[int, int, int] | None = None
         self._ts: int | None = None
@@ -139,6 +142,8 @@ class Host:
             wait = 0.05 if d is None else max(0.0, min(0.05, (d - monotonic_ms()) / 1000))
             try:
                 data = await asyncio.wait_for(self.rx.get(), wait)
+                if self.received is not None:
+                    self.received += data
                 await self.apply(self.p.receive(data))
             except asyncio.TimeoutError:
                 pass
