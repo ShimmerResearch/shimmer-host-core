@@ -364,13 +364,15 @@ devices sent. In every binding, and three traces carry them (`calibration_dump_w
   without the bytes that are not text. Joined in order, the parts are the FACTORY_TEST_RESULT's
   report, which follows them, unchanged. None comes for what is swallowed of a report given up. A
   host that stops waiting for a test needs no call: the core keeps the link FACTORY_TESTING until
-  the report ends or goes quiet, as it does for one given up, and READY then.
+  the report ends, goes quiet for 10 s after TEST START, or runs out its suite's time and the rest
+  is swallowed, as for one given up, and READY then.
 - **The clock set to a given time.** `set_real_time_clock_at(at_ms)`, from READY: SET_RWC with that
   time in the device's ticks, as the Java driver's `writeRealWorldClock(long)` converts it over the
   dock (its Bluetooth `writeRealTimeClock` writes the PC's time, as `set_real_time_clock` does). It
   goes as `set_real_time_clock` goes: no event, and unanswered the protocol fails. The firmware takes
-  any time, and holds a set that comes while it is logging until it stops sensing
-  (log-and-stream-common `ShimRtc_setRwc`).
+  any time. From LogAndStream_Shimmer3R v1.01.028, a set that comes while it is sensing is applied
+  when sensing stops, as if made when it came (log-and-stream-common `ShimRtc_setRwc`); earlier
+  firmware applies it at once, stepping the timestamps of a stream or log that is running.
 - **The clock the core sets on its own, made optional.** `set_auto_clock(false)` stops the two
   clock sets the core makes as the Java driver does: the handshake's, and the one before a logging
   start from READY. The clock is then set only when the host asks. It sends nothing, can change at
@@ -814,7 +816,7 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 27 there are 345 traces (224 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+At C ABI 27 there are 354 traces (233 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 27 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each

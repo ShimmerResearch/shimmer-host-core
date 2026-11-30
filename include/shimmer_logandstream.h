@@ -151,14 +151,15 @@
  * milliseconds since the Unix epoch, as the Java driver's writeRealWorldClock(long) does over the
  * dock: the same command with that time in the device's ticks ((long) (at_ms * 32.768)), and it
  * goes as set_real_time_clock goes. Neither ends with an event: acknowledged, the link stays READY;
- * unanswered, the protocol fails. A device logging to its SD card holds either until it stops
- * sensing, as the firmware holds any clock set then.
+ * unanswered, the protocol fails. Firmware from LogAndStream_Shimmer3R v1.01.028 applies a set
+ * that comes while it is sensing when sensing stops, as if made when it came; earlier firmware
+ * applies it at once, stepping the timestamps of a stream or log that is running.
  *
  * The core also sets the clock on its own, as the Java driver does: at the handshake (above), and
  * before a logging start from READY (start_logging, below). set_auto_clock (ABI 27) with on 0
  * stops both, and the clock is then set only when the host asks; any other value restores them,
  * the default. It sends nothing, can be called at any time (before connect, for the handshake),
- * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null handle.
+ * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null or failed handle.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -230,7 +231,8 @@
  * Joined in order, the parts are the FACTORY_TEST_RESULT's event_text, which follows them; none
  * comes after it, so none for what is swallowed of a report given up. A host that stops waiting
  * for a test (a Cancel) need do nothing: the core keeps the link FACTORY_TESTING until the report
- * has ended, or gone quiet, as for a report given up, and READY then.
+ * has ended, or gone quiet for 10 s after TEST START, or the suite's time has run out and the rest
+ * been swallowed, as for a report given up, and READY then.
  *
  * Commands with a result (ABI 10). Each of these ends with exactly one COMMAND_RESULT: its
  * event_values are two doubles, complete (1 if the device answered, else 0) and the command's
@@ -1413,7 +1415,7 @@ int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protoco
 /* ABI 27: on 0 the core never sets the device's clock on its own, otherwise as the Java driver does
  * (the default); at any time, sending nothing (see "The device's clock") */
 int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
-/* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null handle */
+/* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol);
 /* ABI 8 */
 int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,

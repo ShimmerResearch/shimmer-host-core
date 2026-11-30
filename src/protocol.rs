@@ -1948,8 +1948,9 @@ impl LogAndStreamProtocol {
     /// its writeRealTimeClock writes the PC's time, as `set_real_time_clock` does). It goes as
     /// `set_real_time_clock` goes: from READY only, a call in another state failing the protocol;
     /// acknowledged, it ends with no event; unanswered, the protocol fails. The firmware takes any
-    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc), and a device that is
-    /// logging to its SD card holds it until it stops sensing, as it holds any SET_RWC then. The
+    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc). From LogAndStream_Shimmer3R
+    /// v1.01.028, a device that is sensing applies it when sensing stops, as if made when it came;
+    /// earlier firmware applies it at once, stepping a running stream's or log's timestamps. The
     /// conversion is the driver's, `(long) (ms * 32.768)`, which saturates for a time too far
     /// ahead for the device's 64-bit tick count.
     pub fn set_real_time_clock_at(&mut self, at_ms: u64, now: Time) -> Output {
