@@ -181,7 +181,7 @@ pub(super) const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0
 
 /// The firmware from which a second-generation PPG block (the MAX86176's, through the algorithm
 /// hub) starts with its sample count and holds only the green, IR and red channels on, from which
-/// those are green, IR and red each on photodiode 1 as signed values (DEV-1619;
+/// those are the true green (photodiode 1), IR and red (photodiode 2) as signed values (DEV-1619;
 /// `HUB_PPG_COLUMNS_WARNING` says what they were before), and from which PPG_SR can run it at 200
 /// Hz: v2.02.000 (verisense-firmware:
 /// docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4; hal_algoHubStream.c,
@@ -1164,9 +1164,10 @@ fn hub_ppg_value(b: &[u8], signed: bool) -> f64 {
 }
 
 /// The channels a second-generation PPG block holds, in its order. From v2.02.000, those of
-/// green, IR and red that are on, each on photodiode 1, blue ignored; before it, the three named
-/// green, IR and red whichever are on, which hold other measurements (`HUB_PPG_COLUMNS_WARNING`)
-/// (the doc, §4.4; hal_algoHubStream.c, algoHubStream_ppgChannelsForConfig).
+/// green (photodiode 1), IR and red (photodiode 2) that are on, blue ignored; before it, the
+/// three named green, IR and red whichever are on, which hold other measurements
+/// (`HUB_PPG_COLUMNS_WARNING`) (the doc, §4.4; hal_algoHubStream.c,
+/// algoHubStream_ppgChannelsForConfig).
 fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
     let counted = hub_ppg_counted(firmware);
     [(p.green, "PPG_Green"), (p.ir, "PPG_IR"), (p.red, "PPG_Red")]
