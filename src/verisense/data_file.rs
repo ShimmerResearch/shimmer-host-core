@@ -285,7 +285,7 @@ pub enum Problem {
     /// holds a reserved index (7-15). Once a run (`UtilCsvSplitting.warnIfLightRateFieldUnusable`).
     LightRate { payload: usize, index: u8 },
     /// A Pulse+'s hub PPG on firmware before v2.02.000, whose blocks hold other measurements than
-    /// two of their channels' names say (`data_block::HUB_PPG_COLUMNS_WARNING`, DEV-1619); their
+    /// two of their channels' names say (`data_block::HUB_PPG_COLUMNS_WARNING`); their
     /// values are as the firmware wrote them. Once a run, at the first payload with a PPG block.
     HubPpgColumns {
         payload: usize,
@@ -693,13 +693,12 @@ fn data_config(
 /// samples, each counted at the block's start. The parser takes the second-generation PPG block for
 /// the MAX86916's 17 samples.
 ///
-/// The second-generation PPG block is the algorithm hub's (hal_algoHubStream.c,
-/// copyAlgoPpgSampleBufferAndReset; the doc, §4.4). From firmware v2.02.000 it is counted at its
-/// start, each sample 3 bytes for each of the header's green, IR and red that is on, and a header
-/// with none of them on has no such block. Before it, the block holds no count: it is taken here as
-/// the most the hub's staging holds, 32 samples of three channels
-/// (NUM_ALGO_PPG_SAMPLES_PER_BLOCK). That firmware writes whatever one drain of the hub read, so a
-/// block of fewer samples cannot be walked by its length.
+/// The second-generation PPG block is the algorithm hub's, as the firmware drains it (the doc,
+/// §4.4). From firmware v2.02.000 it is counted at its start, each sample 3 bytes for each of the
+/// header's green, IR and red that is on, and a header with none of them on has no such block.
+/// Before it, the block holds no count: it is taken here as the most the hub's staging holds, 32
+/// samples of three channels. That firmware writes whatever one drain of the hub read, so a block
+/// of fewer samples cannot be walked by its length.
 fn block_data_length(header: &Header, contents: &[u8], at: usize) -> Result<usize, String> {
     let id = contents[at];
     let count = |n: usize| {

@@ -1,8 +1,8 @@
-# The hub PPG's signed values and its pre-v2.02.000 warning (DEV-1619): the core and the bindings, no hardware
+# The hub PPG's signed values and its pre-v2.02.000 warning: the core and the bindings, no hardware
 
 - **When:** 2026-11-29 to 2026-11-30, across midnight
 - **Commit:** branch `DEV-1593_hub_ppg_channels` at `9770ceb` (the hub PPG's two layouts), the
-  DEV-1619 change uncommitted while these ran
+  signed-values change uncommitted while these ran
 - **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
 - **Toolchains:** Rust 1.99.0 from `rust-toolchain.toml`, with the GNU toolchain (this machine has no
   MSVC linker), and `wasm32-unknown-unknown`; Node 24.16.0; Python 3.10; JDK 21 (Gradle 8.14.3 for
@@ -33,3 +33,18 @@ exporter. The C ABI is unchanged at 25; only doc comments changed in the header 
 | C# | it replays only the `utilities` vectors, which did not change, and the C ABI is unchanged |
 | Dart, Swift, Android, React Native | not runnable on this machine; Swift's change is a doc comment |
 | A unit | none in this sitting |
+
+## Again with the review's text changes, 2026-11-30
+
+- **Commit:** the same branch, the commit that records this section
+- **Toolchains:** Rust 1.99.0 with the MSVC host (`x86_64-pc-windows-msvc`, Visual Studio Build Tools), the WebAssembly built with it; Node 24.16.0
+- **Units:** none.
+
+What changed: comments, docs and this branch's run records only. They describe the firmware's behaviour instead of naming its internals, drop ticket keys, and say where the v2.02.000 boundary is defined (`HUB_PPG_COUNTED`, `ppg_rate_hz`) and in the README that the counted, signed layout and the 200 Hz rate are keyed to v2.02.000, the release that is to carry them, so that a build that writes them but reports an older version is read with the older layout. No code, vector or reference data changed.
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 108 suites, 1,787 passed, 0 failed |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
+
+**Not run:** the bindings. Nothing they build or read changed.

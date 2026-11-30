@@ -887,10 +887,12 @@ the firmware that wrote it: from v2.02.000 a sample count, then that many sample
 and red channels the configuration has on (GEN_CFG_1, or a payload header's byte 17; blue ignored),
 3, 6 or 9 bytes each, each value signed (24 bits, its sign in bit 23: -524288 to full scale's
 524287); before it, three channels with no count, each value unsigned as the firmware wrote it. It
-runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`;
-verisense-firmware's storage format doc, §4.4). Before v2.02.000 only green is what it is named: the
+runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`; the
+firmware's storage format doc, §4.4). The counted, signed layout and the 200 Hz rate are keyed to
+firmware v2.02.000, the release that is to carry them: a build that writes them but reports an
+older version is read with the older layout. Before v2.02.000 only green is what it is named: the
 "IR" is green on photodiode 3 and the "red" IR on photodiode 2, the MAX86176's FIFO tag in its top
-bits, and red was not recorded (DEV-1619). The values are kept as they were, and the library warns
+bits, and red was not recorded. The values are kept as they were, and the library warns
 of it: a file's reader as a problem, HUB_PPG_COLUMNS, once a run, through the C ABI like any other;
 a stream's host by `hub_ppg_columns_warning` on the configuration, in Rust only, as the C ABI has
 no warning for a stream. A streamed payload (`decode_stream_payload`) is one block, its end time the

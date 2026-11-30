@@ -1139,7 +1139,7 @@ fn streamed_data_payloads_are_written_as_vectors() {
     // The second generation's PPG through the hub from firmware v2.02.000
     // (tests/verisense_data_block_cases.rs, the_hub_ppg_block_from_v2_02_000_*): its count, then
     // the green, IR and red channels GEN_CFG_1 has on, at 25 Hz, or 200 Hz from PPG_SR's code 2,
-    // each value signed (DEV-1619). Green and red, two samples: full scale, the least and -1;
+    // each value signed. Green and red, two samples: full scale, the least and -1;
     // refused, a count its bytes are not and a block with no count. IR alone at 200 Hz, three
     // samples. All three on an SR68-10 with PPG_SR at 100 Hz, which is 25 Hz here, one sample. Then
     // firmware v2.01.005, which ignores PPG_SR: the same one-sample block refused, and two samples

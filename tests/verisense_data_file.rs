@@ -659,12 +659,11 @@ fn read_by_the_parser(case: &Case) -> usize {
 }
 
 /// Before firmware v2.02.000 (here v2.01.003) the second-generation Pulse+'s PPG block is the
-/// algorithm hub's samples of green, IR and red with no count, taken as the 32 its staging holds
-/// at most (hal_algoHubStream.c, NUM_ALGO_PPG_SAMPLES_PER_BLOCK and ALGO_PPG_BYTES_PER_SAMPLE), at
-/// 25 Hz whatever PPG_SR holds (here 200 Hz); the parser takes it for 17 samples of each channel on
-/// (`calculateFifoBlockSize`), loses its place and throws on the next block. Its values are the
-/// FIFO words as the firmware wrote them, unsigned, and the reader warns, once, that two of the
-/// three hold other measurements than their names (DEV-1619).
+/// algorithm hub's samples of green, IR and red with no count, taken as the 32 its staging holds at
+/// most, at 25 Hz whatever PPG_SR holds (here 200 Hz); the parser takes it for 17 samples of each
+/// channel on (`calculateFifoBlockSize`), loses its place and throws on the next block. Its values
+/// are the FIFO words as the firmware wrote them, unsigned, and the reader warns, once, that two of
+/// the three hold other measurements than their names.
 #[test]
 fn a_second_generation_ppg_block_is_the_hubs_32_samples() {
     let case = case("gen2_ppg_hub_sr68_9");
@@ -704,13 +703,13 @@ fn a_second_generation_ppg_block_is_the_hubs_32_samples() {
     assert_eq!(first.value("PPG_Red").unwrap().raw, Some(count(2)));
 }
 
-/// From firmware v2.02.000 the hub's PPG block is counted: its sample count, then that many
-/// samples of the header's green, IR and red that are on (byte 17; blue ignored), 3, 6 or 9 bytes
-/// each, so that the block is walked by its count and the block after it found; at 25 Hz, or 200
-/// Hz where PPG_SR (byte 21) is 2 or above (hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset;
-/// the doc, §4.4). Each block holds what one drain of the hub read. Each value is signed, 24 bits
-/// least significant first, from -524288 to full scale's 524287 (DEV-1619), and nothing is warned
-/// of. The parser takes the block for the MAX86916's 17 samples of each channel on, and throws.
+/// From firmware v2.02.000 the hub's PPG block is counted: its sample count, then that many samples
+/// of the header's green, IR and red that are on (byte 17; blue ignored), 3, 6 or 9 bytes each, so
+/// that the block is walked by its count and the block after it found; at 25 Hz, or 200 Hz where
+/// PPG_SR (byte 21) is 2 or above (the doc, §4.4). Each block holds what one drain of the hub read.
+/// Each value is signed, 24 bits least significant first, from -524288 to full scale's 524287, and
+/// nothing is warned of. The parser takes the block for the MAX86916's 17 samples of each channel
+/// on, and throws.
 #[test]
 fn a_hub_ppg_block_from_v2_02_000_is_walked_by_its_count() {
     type Expected<'a> = (&'a str, &'a [usize], &'a [&'a str], f64, &'a str);

@@ -530,7 +530,7 @@ fn the_payloads_before_a_malformed_one_are_kept() {
 }
 
 /// On a Pulse+ before firmware v2.02.000 the reader warns that the hub PPG's "IR" and "red" hold
-/// other measurements (DEV-1619): once a run, at the first payload with a PPG block, and again after
+/// other measurements: once a run, at the first payload with a PPG block, and again after
 /// a configuration change starts a new run; its values are as the firmware wrote them, unsigned. Not
 /// from v2.02.000.
 #[test]

@@ -1,4 +1,4 @@
-# The hub PPG's two layouts and its rate (DEV-1593, DEV-1613): the core and the bindings, no hardware
+# The hub PPG's two layouts and its rate: the core and the bindings, no hardware
 
 - **When:** 2026-11-29
 - **Commit:** branch `DEV-1593_hub_ppg_channels` on main at `cc3a17c`, the change uncommitted

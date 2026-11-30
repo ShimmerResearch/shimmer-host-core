@@ -931,8 +931,8 @@ fn raw(b: &DataBlock, sample: usize, channel: &str) -> f64 {
 
 /// From firmware v2.02.000 the hub's PPG block is its sample count, then that many samples of the
 /// green, IR and red channels that are on, in that order, 24 bits each least significant first,
-/// signed (verisense-firmware: docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4;
-/// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset; DEV-1619). Before it, samples of three
+/// signed (the firmware's storage format doc, §4.4, and how the firmware drains the hub into a
+/// block). Before it, samples of three
 /// channels with no count, whichever are on: the same bytes read by the firmware that wrote them.
 #[test]
 fn the_hub_ppg_block_from_v2_02_000_counts_its_samples_of_the_channels_on() {
@@ -986,7 +986,7 @@ fn the_hub_ppg_block_from_v2_02_000_counts_its_samples_of_the_channels_on() {
 
 /// From firmware v2.02.000 each hub PPG value is a signed 24-bit integer, least significant first:
 /// the MAX86176's 20-bit two's-complement reading, its FIFO tag stripped and its sign extended from
-/// bit 23, -524288 to 524287, an exposure overflow reading full scale, 0x07FFFF (DEV-1619). Before
+/// bit 23, -524288 to 524287, an exposure overflow reading full scale, 0x07FFFF. Before
 /// it, the FIFO word as it is, unsigned and unmasked, its overflow 0xB7FFFF, and the values as the
 /// firmware wrote them.
 #[test]
@@ -1027,7 +1027,7 @@ fn hub_ppg_values_from_v2_02_000_are_signed() {
 
 /// On a Pulse+ before firmware v2.02.000 the hub PPG's "IR" is green on photodiode 3 and its "red"
 /// IR on photodiode 2, its FIFO tag in bits 23-20, and red was not recorded: a host warns of it
-/// (`hub_ppg_columns_warning`, DEV-1619). Not from v2.02.000, nor for a first-generation PPG, nor
+/// (`hub_ppg_columns_warning`). Not from v2.02.000, nor for a first-generation PPG, nor
 /// with the PPG off.
 #[test]
 fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of() {
@@ -1059,7 +1059,7 @@ fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of() {
 
 /// From firmware v2.02.000 each set of the green, IR and red enables is the block's channels, in
 /// that order, 3 bytes each; blue is ignored (the Pulse+ has no blue LED), and a configuration with
-/// none of the three has no hub PPG (hal_algoHubStream.c, algoHubStream_ppgChannelsForConfig).
+/// none of the three has no hub PPG, as the firmware picks the hub PPG's channels.
 #[test]
 fn each_set_of_hub_ppg_enables_is_the_blocks_channels() {
     let v2_2 = firmware(2, 2, 0);
@@ -1136,7 +1136,7 @@ fn a_hub_ppg_block_that_is_not_its_count_is_refused() {
 
 /// The hub's PPG runs at 25 Hz, or from firmware v2.02.000 at 200 Hz where PPG_SR is 2 (200 Hz) or
 /// above; firmware before it ignores PPG_SR there, and the MAX86176 averages nothing, so SMP_AVE
-/// plays no part (the doc, §4.4; hal_algoHubStream.c, algoHubStream_ppgRateHzForConfig). Not the
+/// plays no part (the doc, §4.4, and the rate the firmware sets the hub's PPG to). Not the
 /// MAX86916's rate over its averaging. Its gap window is ±10% of it.
 #[test]
 fn the_hub_ppg_runs_at_25_hz_or_from_v2_02_000_at_200_hz() {
@@ -1181,8 +1181,8 @@ fn the_hub_ppg_runs_at_25_hz_or_from_v2_02_000_at_200_hz() {
     }
 }
 
-/// A streamed hub PPG block is the block and its CRC, with no LED currents (recordBuffers.c,
-/// streamSensorData): from firmware v2.02.000, counted.
+/// A streamed hub PPG block is the block and its CRC, with no LED currents, as the firmware streams
+/// a block: from firmware v2.02.000, counted.
 #[test]
 fn a_streamed_hub_ppg_block_has_no_led_currents() {
     let mut op = vec![0u8; 92];

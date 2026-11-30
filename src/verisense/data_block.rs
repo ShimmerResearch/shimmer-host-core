@@ -181,11 +181,13 @@ pub(super) const PPG_AVERAGING: [f64; 8] = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0
 
 /// The firmware from which a second-generation PPG block (the MAX86176's, through the algorithm
 /// hub) starts with its sample count and holds only the green, IR and red channels on, from which
-/// those are green, IR and red each on photodiode 1 as signed values (DEV-1619;
-/// `HUB_PPG_COLUMNS_WARNING` says what they were before), and from which PPG_SR can run it at 200
-/// Hz: v2.02.000 (verisense-firmware:
-/// docs/VERISENSE_SENSOR_DATA_STORAGE_FORMAT.md, §4.4; hal_algoHubStream.c,
-/// copyAlgoPpgSampleBufferAndReset).
+/// those are green, IR and red each on photodiode 1 as signed values (`HUB_PPG_COLUMNS_WARNING`
+/// says what they were before), and from which PPG_SR can run it at 200 Hz: v2.02.000 (the
+/// firmware's storage format doc, §4.4, and how the firmware drains the hub into a block).
+///
+/// The counted, signed layout and the 200 Hz rate are keyed to firmware v2.02.000, the release that
+/// is to carry them; a build that writes them but reports an older version is read with the older
+/// layout.
 pub const HUB_PPG_COUNTED: FirmwareVersion = FirmwareVersion {
     major: 2,
     minor: 2,
@@ -223,8 +225,9 @@ pub(super) fn ppg_records(
 /// The PPG's rate from its PPG_SR and SMP_AVE codes. The MAX86916's is its sample rate over the
 /// samples it averages into each (`PPG_RATES`, `PPG_AVERAGING`). The hub's MAX86176 runs at 25 Hz,
 /// or from v2.02.000 at 200 Hz where PPG_SR is 2 (200 Hz) or above; it averages nothing, and
-/// earlier firmware ignored PPG_SR for it (the doc, §4.4; hal_algoHubStream.c,
-/// algoHubStream_ppgRateHzForConfig).
+/// earlier firmware ignored PPG_SR for it (the doc, §4.4, and the rate the firmware sets the hub's
+/// PPG to for a configuration). The 200 Hz rate is keyed to v2.02.000, as the layout is
+/// (`HUB_PPG_COUNTED`): a build that runs it but reports an older version is read at 25 Hz.
 pub(super) fn ppg_rate_hz(
     hub: bool,
     firmware: FirmwareVersion,
@@ -1129,7 +1132,7 @@ fn ppg(p: &Ppg, bytes: &[u8]) -> Vec<Value> {
     .collect()
 }
 
-/// What a Pulse+'s hub PPG before firmware v2.02.000 holds under its channels' names (DEV-1619): the
+/// What a Pulse+'s hub PPG before firmware v2.02.000 holds under its channels' names: the
 /// hub's first three FIFO words of each frame, of the six it gives (green, IR and red each on two
 /// photodiodes), not green, IR and red. A host shows this with the samples, whose values are as
 /// the firmware wrote them (`hub_ppg_columns_warning`).
@@ -1153,7 +1156,7 @@ pub fn hub_ppg_columns_warning(config: &DataConfig) -> Option<&'static str> {
 /// A 24-bit value least significant first, as the hub gives it: from v2.02.000 signed, the
 /// MAX86176's 20-bit two's-complement reading with its FIFO tag stripped and its sign extended
 /// (-524288 to 524287, an exposure overflow reading 524287, 0x07FFFF); before it, the FIFO word as
-/// it is, unsigned and unmasked (DEV-1619).
+/// it is, unsigned and unmasked.
 fn hub_ppg_value(b: &[u8], signed: bool) -> f64 {
     let word = u32::from_le_bytes([b[0], b[1], b[2], 0]);
     if signed {
@@ -1166,7 +1169,7 @@ fn hub_ppg_value(b: &[u8], signed: bool) -> f64 {
 /// The channels a second-generation PPG block holds, in its order. From v2.02.000, those of
 /// green, IR and red that are on, each on photodiode 1, blue ignored; before it, the three named
 /// green, IR and red whichever are on, which hold other measurements (`HUB_PPG_COLUMNS_WARNING`)
-/// (the doc, §4.4; hal_algoHubStream.c, algoHubStream_ppgChannelsForConfig).
+/// (the doc, §4.4, and the channels the firmware has the hub's PPG record for a configuration).
 fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
     let counted = hub_ppg_counted(firmware);
     [(p.green, "PPG_Green"), (p.ir, "PPG_IR"), (p.red, "PPG_Red")]
@@ -1176,8 +1179,8 @@ fn hub_ppg_channels(p: &Ppg, firmware: FirmwareVersion) -> Vec<&'static str> {
         .collect()
 }
 
-/// A second-generation PPG block: the MAX86176's, from the algorithm hub (the doc, §4.4 and §9.2;
-/// hal_algoHubStream.c, copyAlgoPpgSampleBufferAndReset). From v2.02.000 it is its sample count,
+/// A second-generation PPG block: the MAX86176's, from the algorithm hub (the doc, §4.4 and §9.2,
+/// and how the firmware drains the hub into a block). From v2.02.000 it is its sample count,
 /// one byte, then that many samples of the channels on (`hub_ppg_channels`), 3, 6 or 9 bytes each,
 /// and is refused where its bytes are not its count's, or where none of green, IR and red is on, as
 /// the firmware records no such block. Before it, it is samples of three channels named green, IR
