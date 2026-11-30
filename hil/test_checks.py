@@ -1,7 +1,7 @@
 """The stream checks on made-up streams: no hardware, so these run in CI."""
 
 from checks import (TICKS_HZ, Figures, Stream, effective_rate_hz, failures, figures, missing_near,
-                    timeline_faults, wraps)
+                    sd_abort_order, sd_frames, timeline_faults, wraps)
 
 
 def stream(rate_hz, ticks, arrived=None, accel=None):
@@ -62,6 +62,27 @@ def test_a_sample_skipped_where_a_reply_came_is_counted_there():
     ticks = [i * period for i in range(50)] + [(51 + i) * period for i in range(50)]
     s = stream(256.0, ticks, arrived=[i * 0.01 for i in range(100)])
     assert missing_near(s, "shimmer3", [0.45, 0.1], within_s=0.1) == [1, 0]
+
+
+def sd_data(length, fill=0xFF):
+    # A block whose bytes would each read as an ACK, were the frames not followed.
+    return bytes([0x8A, 0xC5, 0x01, 0x00, 0x00, length & 0xFF, length >> 8]) + bytes([fill]) * length + b"\x00\x00"
+
+
+SD_STATUS = bytes([0x8A, 0xC6, 0x01, 0x00]) + (4096).to_bytes(4, "little") + b"\x00\x00"
+
+
+def test_an_abort_s_order_follows_the_frames_past_the_blocks_in_flight():
+    ack = b"\xff\xf4"
+    start = ack + sd_data(1024) + sd_data(1024)
+    late = start + sd_data(1024) + sd_data(1024) + SD_STATUS + ack
+    assert [k for _, k in sd_frames(late, 1)] == ["ack", "data", "data", "data", "data", "status", "ack"]
+    assert sd_abort_order(late, len(start), 1) == "status"
+    first = start + sd_data(1024) + ack + sd_data(512) + SD_STATUS
+    assert sd_abort_order(first, len(start), 1) == "ack"
+    assert sd_abort_order(start + sd_data(1024), len(start), 1) == ""
+    # No checksum: an ACK is the one byte.
+    assert sd_abort_order(sd_data(8) + b"\xff" + SD_STATUS, len(sd_data(8)), 0) == "ack"
 
 
 def test_each_check_fails_in_its_own_words():

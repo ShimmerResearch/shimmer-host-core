@@ -1518,7 +1518,8 @@ class LogAndStreamProtocol:
     def sd_abort(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it."""
+        """Stops a download under way (SD_TRANSFER_ABORT): the window's status and the
+        abort's ACK, in either order, or 2 s, end it."""
         return self._call(self._lib.shimmer_logandstream_sd_abort, monotonic_ms, wall_ms)
 
     def sd_backup_path(self, card_path: str, import_stamp: str) -> str:

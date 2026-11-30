@@ -517,11 +517,18 @@
  *     how the last window ended (0 delivered, 1 end of file, 2 aborted, 3 card lost: docked or on
  *     USB, 4 filesystem error, 6 denied, 7 not found), complete only at the end of the file; its
  *     figures the end (the offset after the last byte held, where to resume), the windows, the
- *     re-reads and the start offset. Then READY. The first window waits for a command in flight,
- *     as any command does; without its ACK within 5 s the download ends unfinished, READY. A path
- *     that would leave a host's folder (see sd_backup_path) is not sent.
- *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame, or 2 s
- *     without one, ends it. Before its first window is sent, it ends at once. Nothing if none.
+ *     re-reads and the start offset. Then READY. An ACK owed to the download is taken even after
+ *     the window's last frame (an abort that crosses it is ACKed then), so the download keeps the
+ *     link until every ACK owed to it has come, at most 2 s from its last command, and none is
+ *     taken for a later command's; a status pushed meanwhile, with its ACK prefix, is no ACK, and
+ *     with the link's checksum on, neither is a 0xFF without the ACK's checksum. The first window
+ *     waits for a command in flight, as any command does; without its ACK within 5 s the download
+ *     ends unfinished, READY. A path that would leave a host's folder (see sd_backup_path) is not
+ *     sent.
+ *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame and
+ *     the abort's ACK, in either order, end it, or 2 s from the abort. A frame that fails its
+ *     check meanwhile is not asked for again. Before its first window is sent, it ends at once.
+ *     Nothing if none, or once one has been asked for.
  * Unanswered, a one-shot fails the protocol, as any command from READY does; if the link is lost
  * or the protocol fails first, the result comes, not complete, before the LINK_LOST or ERROR.
  * sd_backup_path says where a downloaded file goes for Consensys to import it ("Import Data From

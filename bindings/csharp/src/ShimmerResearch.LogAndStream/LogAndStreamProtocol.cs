@@ -483,7 +483,8 @@ namespace ShimmerResearch.LogAndStream
             return Call((p, m, w) => Native.shimmer_logandstream_sd_download(p, z, offset, m, w), monotonicMs, wallMs);
         }
 
-        /// <summary>Stops a download under way: the window's status, or 2 s, ends it.</summary>
+        /// <summary>Stops a download under way: the window's status and the abort's ACK, in
+        /// either order, or 2 s, end it.</summary>
         public Output SdAbort(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_sd_abort, monotonicMs, wallMs);
 
