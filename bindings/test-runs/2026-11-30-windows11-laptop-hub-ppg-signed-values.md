@@ -48,3 +48,15 @@ What changed: comments, docs and this branch's run records only. They describe t
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
 
 **Not run:** the bindings. Nothing they build or read changed.
+
+## Again with main (C ABI 28) merged
+
+On 2026-11-30, with main at C ABI 28 and the photodiode correction merged in, the MSVC toolchain, in
+a new target directory:
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | 111 suites, 1,837 passed, 0 failed |
+| WebAssembly | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 28) |
+| TypeScript | typecheck and build clean; 504 passed |
+| Python, the Verisense tests (`test_verisense.py`, `test_verisense_vectors.py`) | 15 passed, on 3.10 |
