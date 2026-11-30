@@ -529,6 +529,102 @@ fn the_payloads_before_a_malformed_one_are_kept() {
     ));
 }
 
+/// On a Pulse+ before firmware v2.02.000 the reader warns that the hub PPG's "IR" and "red" hold
+/// other measurements: once a run, at the first payload with a PPG block, and again after
+/// a configuration change starts a new run; its values are as the firmware wrote them, unsigned. Not
+/// from v2.02.000.
+#[test]
+fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of_once_a_run() {
+    let firmware = FirmwareVersion {
+        major: 2,
+        minor: 1,
+        internal: 3,
+    };
+    let mut device = Device::new((2, 1, 3), (68, 9));
+    device.config[13] = 0x70;
+    let block = |end: u64| {
+        let mut data = vec![0u8; 32 * 9];
+        data[..3].copy_from_slice(&[0xFF, 0xFF, 0xB7]);
+        (PPG, end, data)
+    };
+    let mut bytes = device.payload(&[], 99_000);
+    bytes.extend(device.payload(&[block(100_000)], 100_200));
+    bytes.extend(device.payload(&[block(140_000)], 140_200));
+    device.config[17] = 1 << 2;
+    bytes.extend(device.payload(&[block(180_000)], 180_200));
+    let file = read_data_file(&bytes);
+    assert_eq!(
+        file.problems,
+        [
+            Problem::HubPpgColumns {
+                payload: 1,
+                firmware
+            },
+            Problem::HubPpgColumns {
+                payload: 3,
+                firmware
+            },
+        ]
+    );
+    let first = &file.payloads[1].blocks[0].block.samples[0];
+    assert_eq!(first.value("PPG_Green").unwrap().raw, Some(0xB7FFFF as f64));
+    let mut device = Device::new((2, 2, 0), (68, 9));
+    device.config[13] = 0x70;
+    let mut counted = vec![0u8; 10];
+    counted[0] = 1;
+    let file = read_data_file(&device.payload(&[(PPG, 100_000, counted)], 100_200));
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+}
+
+/// From firmware v2.02.000 a second-generation PPG block is counted (the doc, §4.4): one whose
+/// count runs past the footer cannot be walked, and nor can one under a header with none of green,
+/// IR and red on (blue alone, which the hub ignores), as the firmware writes no such block; each
+/// payload is skipped and the next read. The header's PPG then is off. A counted block holds the
+/// channels on, at the rate header byte 21's PPG_SR gives.
+#[test]
+fn a_counted_hub_ppg_block_that_cannot_be_walked_skips_its_payload() {
+    let hub = |enables: u8, sample_rate: u8| {
+        let mut device = Device::new((2, 2, 0), (68, 9));
+        device.config[13] = enables;
+        device.config[17] = sample_rate << 2;
+        device
+    };
+    // Green alone at 200 Hz, two samples; then a count of 9 past the footer.
+    let mut device = hub(0x40, 3);
+    let mut bytes = device.payload(&[(PPG, 100_000, vec![2, 1, 0, 0, 2, 0, 0])], 100_200);
+    bytes.extend(device.payload(&[(PPG, 101_000, vec![9, 1, 0, 0])], 101_200));
+    bytes.extend(device.payload(&[(PPG, 102_000, vec![1, 3, 0, 0])], 102_200));
+    let file = read_data_file(&bytes);
+    assert_eq!(file.payloads.len(), 2);
+    assert!(matches!(
+        file.problems[..],
+        [Problem::Unreadable { index: 1, .. }]
+    ));
+    let first = &file.payloads[0].blocks[0].block;
+    assert_eq!((first.samples.len(), first.sampling_rate), (2, 200.0));
+    let names: Vec<&str> = first.samples[0].values.iter().map(|v| v.channel).collect();
+    assert_eq!(names, ["PPG_Green"]);
+    // Blue alone.
+    let mut device = hub(0x04, 0);
+    let bytes = device.payload(&[(PPG, 100_000, vec![1, 1, 0, 0])], 100_200);
+    let file = read_data_file(&bytes);
+    assert!(file.payloads.is_empty());
+    assert!(matches!(
+        &file.problems[..],
+        [Problem::Unreadable { index: 0, reason, .. }] if reason.contains("none of green, IR and red")
+    ));
+    let mut device = hub(0x04, 0);
+    let file = read_data_file(&device.payload(&[], 1000));
+    assert!(file.payloads[0].data_config.ppg.is_none());
+    // Before v2.02.000, blue alone started the hub's PPG, all three channels at 25 Hz.
+    let mut device = Device::new((2, 1, 3), (68, 9));
+    device.config[13] = 0x04;
+    device.config[17] = 3 << 2;
+    let file = read_data_file(&device.payload(&[], 1000));
+    let ppg = file.payloads[0].data_config.ppg.clone().unwrap();
+    assert_eq!((ppg.hub, ppg.rate_hz), (true, 25.0));
+}
+
 /// ASM_PC_00011's Test_004_ASM_1248: a 24-byte file of an erased bank does not hang the parser.
 #[test]
 fn a_24_byte_erased_file_is_read_at_once() {

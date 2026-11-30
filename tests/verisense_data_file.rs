@@ -16,11 +16,13 @@ use std::collections::BTreeMap;
 
 use common::{java_double, repo_text, same};
 use shimmer_logandstream::verisense::data_block::{
-    Sample, ACCEL_1, ADC, ALGO_HUB, GYRO_ACCEL2, LIGHT, LSM6DSV, PPG, SKIN_TEMP,
+    Sample, ACCEL_1, ADC, ALGO_HUB, GYRO_ACCEL2, HUB_PPG_COLUMNS_WARNING, LIGHT, LSM6DSV, PPG,
+    SKIN_TEMP,
 };
 use shimmer_logandstream::verisense::data_file::{
     read_data_file, recover_rtc, DataFile, Payload, Problem, Restart, RunStart,
 };
+use shimmer_logandstream::verisense::fields;
 
 const REFERENCE: &str = "tests/data/java_verisense_files.txt";
 
@@ -656,29 +658,148 @@ fn read_by_the_parser(case: &Case) -> usize {
     case.payloads.iter().filter(|p| p.times.is_some()).count()
 }
 
-/// The second-generation Pulse+'s PPG block is the algorithm hub's 32 samples of green, IR and red
-/// (hal_algoHubStream.c, NUM_ALGO_PPG_SAMPLES_PER_BLOCK and ALGO_PPG_BYTES_PER_SAMPLE); the parser
-/// takes it for 17 samples of each channel on (`calculateFifoBlockSize`), loses its place and
-/// throws on the next block.
+/// Before firmware v2.02.000 (here v2.01.003) the second-generation Pulse+'s PPG block is the
+/// algorithm hub's samples of green, IR and red with no count, taken as the 32 its staging holds at
+/// most, at 25 Hz whatever PPG_SR holds (here 200 Hz); the parser takes it for 17 samples of each
+/// channel on (`calculateFifoBlockSize`), loses its place and throws on the next block. Its values
+/// are the FIFO words as the firmware wrote them, unsigned, and the reader warns, once, that two of
+/// the three hold other measurements than their names.
 #[test]
 fn a_second_generation_ppg_block_is_the_hubs_32_samples() {
     let case = case("gen2_ppg_hub_sr68_9");
     assert!(case.end.contains("SensorID=0xE8 not supported"));
     assert_eq!(read_by_the_parser(&case), 0);
     let file = read_data_file(&case.bytes);
-    assert!(file.problems.is_empty(), "{:?}", file.problems);
-    let blocks: Vec<usize> = file.payloads[0]
-        .blocks
-        .iter()
-        .map(|b| b.block.samples.len())
-        .collect();
+    let firmware = file.payloads[0].firmware;
+    assert_eq!(
+        file.problems,
+        [Problem::HubPpgColumns {
+            payload: 0,
+            firmware
+        }]
+    );
+    let record = fields::problem(&file.problems[0]);
+    assert!(record.contains(&("kind", fields::Value::Text("HUB_PPG_COLUMNS".to_string()))));
+    assert!(record.contains(&(
+        "warning",
+        fields::Value::Text(HUB_PPG_COLUMNS_WARNING.to_string())
+    )));
+    let p = &file.payloads[0];
+    assert_eq!((p.firmware.major, p.firmware.minor), (2, 1));
+    // PPG_SR, header byte 21's bits 4-2: 200 Hz.
+    assert_eq!((case.bytes[21] >> 2) & 0x07, 2);
+    let blocks: Vec<usize> = p.blocks.iter().map(|b| b.block.samples.len()).collect();
     assert_eq!(blocks, [32, 32, 32]);
-    let first = &file.payloads[0].blocks[0].block.samples[0];
+    for b in &p.blocks {
+        assert_eq!(b.block.sampling_rate, 25.0);
+    }
+    let continuous: Vec<Option<bool>> = p.blocks.iter().map(|b| b.block.continuous).collect();
+    assert_eq!(continuous, [None, Some(true), Some(true)]);
+    let first = &p.blocks[0].block.samples[0];
     let raw = &case.bytes[4 + 32 + 4..];
     let count =
         |i: usize| u32::from_le_bytes([raw[3 * i], raw[3 * i + 1], raw[3 * i + 2], 0]) as f64;
     assert_eq!(first.value("PPG_Green").unwrap().raw, Some(count(0)));
     assert_eq!(first.value("PPG_Red").unwrap().raw, Some(count(2)));
+}
+
+/// From firmware v2.02.000 the hub's PPG block is counted: its sample count, then that many samples
+/// of the header's green, IR and red that are on (byte 17; blue ignored), 3, 6 or 9 bytes each, so
+/// that the block is walked by its count and the block after it found; at 25 Hz, or 200 Hz where
+/// PPG_SR (byte 21) is 2 or above (the doc, §4.4). Each block holds what one drain of the hub read.
+/// Each value is signed, 24 bits least significant first, from -524288 to full scale's 524287, and
+/// nothing is warned of. The parser takes the block for the MAX86916's 17 samples of each channel
+/// on, and throws.
+#[test]
+fn a_hub_ppg_block_from_v2_02_000_is_walked_by_its_count() {
+    type Expected<'a> = (&'a str, &'a [usize], &'a [&'a str], f64, &'a str);
+    let cases: [Expected; 3] = [
+        (
+            "gen2_ppg_hub_counted_sr68_9",
+            &[6, 7, 6, 32],
+            &["PPG_Green", "PPG_Red"],
+            25.0,
+            "ArrayIndexOutOfBoundsException",
+        ),
+        (
+            "gen2_ppg_hub_ir_200hz_sr68_10",
+            &[24, 24, 24, 9],
+            &["PPG_IR"],
+            200.0,
+            "SensorID=0x84 not supported",
+        ),
+        (
+            "gen2_ppg_hub_all_sr68_9",
+            &[5, 6],
+            &["PPG_Green", "PPG_IR", "PPG_Red"],
+            25.0,
+            "ArrayIndexOutOfBoundsException",
+        ),
+    ];
+    for (name, counts, channels, rate, end) in cases {
+        let case = case(name);
+        assert!(case.end.contains(end), "{}: {}", name, case.end);
+        assert_eq!(read_by_the_parser(&case), 0);
+        let file = read_data_file(&case.bytes);
+        assert!(file.problems.is_empty(), "{}: {:?}", name, file.problems);
+        assert_eq!(file.payloads[0].firmware.minor, 2);
+        let ppg: Vec<_> = file
+            .payloads
+            .iter()
+            .flat_map(|p| &p.blocks)
+            .map(|b| &b.block)
+            .filter(|b| b.sensor_id == PPG)
+            .collect();
+        let samples: Vec<usize> = ppg.iter().map(|b| b.samples.len()).collect();
+        assert_eq!(samples, counts, "{}", name);
+        for (k, b) in ppg.iter().enumerate() {
+            assert_eq!(b.sampling_rate, rate, "{}", name);
+            assert_eq!(
+                b.continuous,
+                (k > 0).then_some(true),
+                "{} block {}",
+                name,
+                k
+            );
+            for s in &b.samples {
+                let names: Vec<&str> = s.values.iter().map(|v| v.channel).collect();
+                assert_eq!(names, channels, "{}", name);
+            }
+        }
+        // The first block is the payload's first: its count, then its first sample's channels,
+        // their bytes sign-extended from bit 23.
+        let data = &case.bytes[4 + 32 + 4..];
+        assert_eq!(data[0] as usize, counts[0]);
+        for (i, channel) in channels.iter().enumerate() {
+            let b = &data[1 + 3 * i..4 + 3 * i];
+            let count = (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f64;
+            assert_eq!(ppg[0].samples[0].value(channel).unwrap().raw, Some(count));
+        }
+    }
+    // Each file's first sample holds the extremes: -1, full scale, the least.
+    let first = |name: &str| -> Vec<f64> {
+        let file = read_data_file(&case(name).bytes);
+        let block = &file.payloads[0].blocks[0].block;
+        block.samples[..2]
+            .iter()
+            .flat_map(|s| s.values.iter().map(|v| v.calibrated))
+            .collect()
+    };
+    let counted = first("gen2_ppg_hub_counted_sr68_9");
+    assert_eq!(counted[..3], [524287.0, -524288.0, -1.0]);
+    let ir = first("gen2_ppg_hub_ir_200hz_sr68_10");
+    assert_eq!(ir, [524287.0, -524288.0]);
+    let all = first("gen2_ppg_hub_all_sr68_9");
+    assert_eq!(all[..3], [-1.0, 524287.0, -524288.0]);
+    // The battery's block after the IR blocks, found by their counts.
+    let file = read_data_file(&case("gen2_ppg_hub_ir_200hz_sr68_10").bytes);
+    let ids: Vec<u8> = file.payloads[0]
+        .blocks
+        .iter()
+        .map(|b| b.block.sensor_id)
+        .collect();
+    assert_eq!(ids, [PPG, PPG, ADC]);
+    assert_eq!(file.payloads[0].blocks[2].block.samples.len(), 96);
 }
 
 /// A recording of the slow sensors alone: the firmware records whichever sensors are on

@@ -958,7 +958,9 @@
  *     (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and
  *     split_at (the first of its samples after midday or midnight); and its problems
  *     (verisense_files_problem_count, then each a record of fields, its kind first: CUT_SHORT,
- *     ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED).
+ *     ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED,
+ *     HUB_PPG_COLUMNS, the last a warning, with its text, that a Pulse+'s hub PPG before firmware
+ *     v2.02.000 holds other measurements than two of its channels' names).
  *     A file is always read; what cannot be read is a problem. verisense_files_recover_rtc reads
  *     every file read so far again, together, as one device's files in order, with ASM_PC's RTC
  *     recovery: a boot's payloads stored before its clock was set take the real-world clock's
