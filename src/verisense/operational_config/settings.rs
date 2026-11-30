@@ -1308,10 +1308,9 @@ const ALGO_OPERATING_MODE_OPTIONS: &[(i64, &str)] = &[
     (4, "HRV"),
     (5, "RR"),
 ];
-// The doc names 1 and 2 (sensorhub_report_mode_t). 0 is what a configuration holds until it is set:
-// the firmware hands it to the hub as it is (sensorhub_enable_algo, sensorhub_api.c), which then runs
-// no algorithm and sends no samples, neither the algorithm's output nor the PPG (DEV-1610), so it is
-// an option, worded so. 3 stays reserved.
+// The firmware names 1 and 2. 0 is what a configuration holds until it is set: the firmware hands
+// it to the hub as it is, which then runs no algorithm and sends no samples, neither the
+// algorithm's output nor the PPG, so it is an option, worded so. 3 stays reserved.
 const ALGO_REPORT_MODE_OPTIONS: &[(i64, &str)] =
     &[(0, "Off (no samples)"), (1, "Basic"), (2, "Extended")];
 const ALGO_AFE_ENABLED_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];

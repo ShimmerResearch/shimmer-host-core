@@ -154,14 +154,14 @@ pub fn enforce_bluetooth_off_guard(
     })
 }
 
-// --- The algorithm hub and the PPG (DEV-1610) ----------------------------------------------------
+// --- The algorithm hub and the PPG -------------------------------------------------------------
 
 /// The first firmware on which a Pulse+ with the MAX32674C algorithm hub (SR68-9 and later) streams
-/// its PPG without the hub's algorithm running. None while no release carries the fix (DEV-1610):
-/// until then every firmware needs it.
+/// its PPG without the hub's algorithm running. None while no release carries the fix: until then
+/// every firmware needs it.
 ///
 /// On those boards the MAX86176 is wired to the hub, and up to v2.01.005 the hub measures nothing
-/// unless its algorithm runs (algoHubStream_start, hal_algoHubStream.c): a PPG channel on alone, or
+/// unless its algorithm runs, as the firmware starts the hub's stream: a PPG channel on alone, or
 /// with the algorithm in report mode 0, streams no samples at all. The fix runs the algorithm for
 /// every PPG start, never hands the hub report mode 0, and turns the AFE's automatic exposure
 /// control on whenever the PPG runs; so on it the PPG needs no `algo_hub`, and report mode 0, or the
@@ -172,6 +172,11 @@ pub const HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE: Option<FirmwareVersion> = None
 /// mode and the AFE's automatic exposure control): on a Pulse+ from revision 9, whose firmware is
 /// older than `fixed_from` or of no known version, and always while `fixed_from` is None (see
 /// `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`). False on every other board.
+///
+/// This is the rule alone, by board and firmware fix: it does not ask whether the firmware offers
+/// the hub at all. `OperationalConfig::ppg_needs_algorithm_hub` holds it only where the board
+/// offers the hub (`algo_hub`, from firmware v1.04.023), and is what a host with a configuration
+/// asks.
 pub fn ppg_needs_algorithm_hub(
     hardware: HardwareVersion,
     firmware: Option<FirmwareVersion>,
@@ -221,8 +226,8 @@ impl AlgorithmHubIssue {
                  algorithm, so there is no heart rate and no PPG; set algo_report_mode to 1 (Basic)"
             }
             AlgorithmHubIssue::AutomaticExposureOff => {
-                "the PPG will read full scale: with algo_afe_enabled 0 the algorithm hub's \
-                 automatic exposure control is off and its front end saturates; set \
+                "any PPG channel on will read full scale: with algo_afe_enabled 0 the algorithm \
+                 hub's automatic exposure control is off and its front end saturates; set \
                  algo_afe_enabled to 1"
             }
         }
@@ -344,10 +349,11 @@ const RATE_DEFAULTS: [RateDefault; 9] = [
         5,
         0,
     ),
-    // The algorithm hub sends nothing useful without all three (DEV-1610, run on an SR68-10 with
-    // v2.01.005): WHRM, as the raw mode reads full scale; a report mode, as with 0 the hub runs no
-    // algorithm and sends no samples (sensorhub_enable_algo, sensorhub_api.c); and the AFE's
-    // automatic exposure control (algoAfeEnable), without which the PPG reads 0xB7FFFF throughout.
+    // The algorithm hub sends nothing useful without a report mode, as with 0 it runs no algorithm
+    // and sends no samples, nor without the AFE's automatic exposure control, without which the PPG
+    // reads 0xB7FFFF throughout (both found on an SR68-10 with v2.01.005). That bench run found
+    // useful samples only with WHRM, a report mode other than 0 and the control on, so turning the
+    // hub on gives WHRM; Raw mode's output has not been checked further.
     // Off: raw, report mode 0 and the control off.
     (
         &["algo_hub"],
@@ -636,13 +642,17 @@ impl OperationalConfig {
     // --- The algorithm hub ------------------------------------------------------------------------
 
     /// Whether this board and firmware stream the PPG only while the algorithm hub runs
-    /// (`ppg_needs_algorithm_hub`, with `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`).
+    /// (`ppg_needs_algorithm_hub`, with `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`), where the board
+    /// offers the hub (`algo_hub`, from firmware v1.04.023). False where it does not, such as on a
+    /// blank configuration's 0.0.0: `algo_hub` cannot be turned on there, and
+    /// `algorithm_hub_issues` finds none.
     pub fn ppg_needs_algorithm_hub(&self) -> bool {
-        ppg_needs_algorithm_hub(
-            self.hardware,
-            Some(self.firmware),
-            HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE,
-        )
+        self.board().has(Part::AlgoHub)
+            && ppg_needs_algorithm_hub(
+                self.hardware,
+                Some(self.firmware),
+                HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE,
+            )
     }
 
     /// What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or

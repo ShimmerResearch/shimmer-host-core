@@ -2226,6 +2226,46 @@ fn a_host_edits_a_verisense_operational_configuration_as_the_core_does() {
         );
         assert!(shimmer_logandstream_verisense_config_refusal(null_config).is_null());
         assert!(shimmer_logandstream_verisense_config_bytes(c, std::ptr::null_mut()).is_null());
+        // The algorithm hub's calls (ABI 26): 0 or null for a null handle, null for an issue out of
+        // range, and null before any count has found the issues.
+        assert_eq!(
+            shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(null_config),
+            0
+        );
+        assert_eq!(
+            shimmer_logandstream_verisense_config_issue_count(null_config),
+            0
+        );
+        assert!(shimmer_logandstream_verisense_config_issue_key(null_config, 0).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue(null_config, 0).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue_key(c, 0).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue(c, 0).is_null());
+        assert_eq!(shimmer_logandstream_verisense_config_issue_count(c), 0);
+        assert!(shimmer_logandstream_verisense_config_issue_key(c, 0).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue_key(c, u32::MAX).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue(c, u32::MAX).is_null());
+        let hub_bytes = verisense_defaults();
+        let hub = shimmer_logandstream_verisense_config_new(
+            68,
+            10,
+            2,
+            1,
+            5,
+            hub_bytes.as_ptr(),
+            hub_bytes.len() as u32,
+        );
+        assert!(!hub.is_null());
+        let ppg = CString::new("ppg_green").unwrap();
+        assert_eq!(
+            shimmer_logandstream_verisense_config_set_sensor_enabled(hub, ppg.as_ptr(), 1),
+            SHIMMER_OK
+        );
+        assert_eq!(shimmer_logandstream_verisense_config_issue_count(hub), 1);
+        assert!(!shimmer_logandstream_verisense_config_issue_key(hub, 0).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue_key(hub, 1).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue(hub, 1).is_null());
+        assert!(shimmer_logandstream_verisense_config_issue(hub, u32::MAX).is_null());
+        shimmer_logandstream_verisense_config_free(hub);
         shimmer_logandstream_verisense_config_free(null_config);
         shimmer_logandstream_verisense_config_free(c);
 

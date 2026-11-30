@@ -877,18 +877,19 @@ beside the driver's. Where the firmware leaves a choice to the host (an out-of-r
 setting's label, what turning a sensor on writes besides its bit), the library makes one choice
 for every host, and each item's doc says which.
 
-**The algorithm hub** (C ABI 26, DEV-1611). On a Pulse+ from revision 9 the PPG front end is behind
+**The algorithm hub** (C ABI 26). On a Pulse+ from revision 9 the PPG front end is behind
 the MAX32674C algorithm hub, and the firmware released so far measures the PPG only while the hub's
-algorithm runs (DEV-1610, run on an SR68-10 with v2.01.005). Turning `algo_hub` on gives it the WHRM
+algorithm runs (found on an SR68-10 with v2.01.005). Turning `algo_hub` on gives it the WHRM
 operating mode, report mode Basic and the AFE's automatic exposure control where each is off, and
 turns all three off with it. Report mode 0, which a configuration holds until it is set and with
 which the hub sends nothing, is an option, "Off (no samples)". `ppg_needs_algorithm_hub` says
 whether a board and firmware need the hub for the PPG, and `algorithm_hub_issues` what in a
 configuration leaves the hub sending nothing or the PPG empty or saturated, for a host to show;
-nothing is changed. Once a release carries the firmware's fix, `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`
+nothing is changed. A configuration says the PPG needs the hub only where its board offers
+`algo_hub` (firmware from v1.04.023). Once a release carries the firmware's fix, `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`
 names it and both follow the firmware's version. The hub's own data block (sensor ID 8) is not
 decoded, as the Java driver does not decode it either; when it is, its heart rate and SpO2 are in
-tenths of a bpm and of a percent (`appendAlgoSample`, hal_algoHubStream.c).
+tenths of a bpm and of a percent, as the firmware writes them.
 
 **The data blocks** (`verisense::data_block`): each sensor's data block decoded into samples,
 timed back from the block's end and calibrated with the sensor's default calibration, as the Java

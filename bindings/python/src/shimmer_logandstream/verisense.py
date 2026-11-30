@@ -412,7 +412,8 @@ class VerisenseOperationalConfig:
     @property
     def ppg_needs_algorithm_hub(self) -> bool:
         """Whether this board and firmware stream the PPG only while the algorithm hub runs
-        (``algo_hub`` on): a Pulse+ from revision 9 on every firmware released so far (C ABI 26)."""
+        (``algo_hub`` on): a Pulse+ from revision 9 on every firmware released so far, where the
+        board offers the hub (``algo_hub``, from firmware v1.04.023) (C ABI 26)."""
         return self._lib.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(self._config()) == 1
 
     def algorithm_hub_issues(self) -> list[tuple[str, str]]:

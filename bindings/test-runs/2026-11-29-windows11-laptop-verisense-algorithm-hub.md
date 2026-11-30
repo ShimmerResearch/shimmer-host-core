@@ -35,4 +35,24 @@ What changed, in the core and the C ABI:
 |---|---|
 | Swift, Dart (and Flutter), Android | no Swift, Dart or Android toolchain on this machine. Their wrappers and vector replays were written on Windows and not compiled; Dart's four `native.dart` entries were written by hand, as `tool/ffigen.dart` would write them |
 | The Capture apps, the offline HIL | no change reaches them: none edits a Verisense's configuration |
-| A unit | the core's rule was checked against a unit by the firmware's investigation (DEV-1610, an SR68-10 on v2.01.005, over SWD and USB), not through this library |
+| A unit | the core's rule was checked against a unit by the firmware's own investigation (an SR68-10 on v2.01.005, over SWD and USB), not through this library |
+
+## Again with the review's fixes, 2026-11-30
+
+- **Commit:** the same branch, the commit that records this section
+- **Toolchains:** Rust 1.99.0 with the MSVC host (`x86_64-pc-windows-msvc`, Visual Studio Build Tools), the WebAssembly built with it; Node 24.16.0
+- **Units:** none.
+
+What changed:
+- **The rule and the board agree.** `OperationalConfig::ppg_needs_algorithm_hub`, and with it `verisense_config_ppg_needs_algorithm_hub`, is now true only where the board offers `algo_hub` (a Pulse+ from revision 9 on firmware from v1.04.023). Before, it was also true for firmware before v1.04.023 and for a blank configuration's 0.0.0, where `algo_hub` cannot be turned on and `algorithm_hub_issues` finds nothing. The new test `a_configuration_needs_it_only_where_the_board_offers_the_hub` failed on the code before the fix (0.0.0: the rule said 1) and passes with it. The free function `ppg_needs_algorithm_hub` is the rule alone and is unchanged; its doc says so.
+- **The C ABI's null and index cases.** `tests/abi.rs` checks the four new calls with a null handle (0 or null), an issue out of range and at `u32::MAX` (null), and an issue read before any count (null).
+- **Wording.** The `algorithm_afe_off` message reads "any PPG channel on will read full scale", as the hub may be on with no PPG channel; `operational_config.vectors` changed in those two lines only. Comments and docs no longer name the firmware's internals, and the WHRM default's comment says what the bench run found rather than that the raw mode reads full scale.
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 109 suites, 1,793 passed, 0 failed; `verisense_algorithm_hub` 16 of 16 |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 26) |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set to that build | typecheck and build clean, 471 of 471 |
+| React Native | `node scripts/generate-core.mjs`, then `--check` | the generated file unchanged; `--check` clean |
+
+**Not run:** Java, C#, Python, Swift, Dart, Android and the React Native package's tests. Each passes the C ABI's value through unchanged, and their own edits are doc comments. The rule's value changes only for an SR68-9 or later on firmware before v1.04.023 or at 0.0.0, which no vector file holds, so the vectors replayed the same.

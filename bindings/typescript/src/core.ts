@@ -331,7 +331,8 @@ export interface Core {
   verisenseConfigNoteCount(c: Handle): number;
   verisenseConfigNote(c: Handle, i: number): string | null;
   verisenseConfigRefusal(c: Handle): string | null;
-  /** 1 if this board and firmware stream the PPG only while the algorithm hub runs (ABI 26). */
+  /** 1 if this board and firmware stream the PPG only while the algorithm hub runs, where the board
+   * offers the hub (ABI 26). */
   verisenseConfigPpgNeedsAlgorithmHub(c: Handle): number;
   /** The algorithm hub's issues in the bytes as they are, found afresh (ABI 26). */
   verisenseConfigIssueCount(c: Handle): number;

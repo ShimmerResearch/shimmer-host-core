@@ -946,9 +946,9 @@ fn operational_configurations_and_their_edits_are_written_as_vectors() {
     }
 
     // The algorithm hub (ABI 26): on a Pulse+ from revision 9 on v2.01.005, the last release before
-    // DEV-1610, and of no known version, the PPG alone, then with the hub, its report mode and its
-    // automatic exposure control turned off in turn, and the hub off again; the boards without the
-    // hub, whose PPG needs none.
+    // the firmware's fix, and of no known version, the PPG alone, then with the hub, its report
+    // mode and its automatic exposure control turned off in turn, and the hub off again; the boards
+    // without the hub, whose PPG needs none.
     let defaults = defaults();
     for (board, firmware) in [((68, 10), (2, 1, 5)), ((68, 9), (255, 255, 65535))] {
         let mut c = v.config(board, firmware, &defaults).unwrap();

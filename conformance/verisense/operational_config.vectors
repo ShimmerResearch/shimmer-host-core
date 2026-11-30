@@ -28955,7 +28955,7 @@ bytes	5a1b4000200020007f00000000000000800000000000000000000000000003f4183c000a0f
 call	hubissues
 issues	2
 issue	algorithm_report_mode_off	the algorithm hub will send nothing: with algo_report_mode 0 it runs no algorithm, so there is no heart rate and no PPG; set algo_report_mode to 1 (Basic)
-issue	algorithm_afe_off	the PPG will read full scale: with algo_afe_enabled 0 the algorithm hub's automatic exposure control is off and its front end saturates; set algo_afe_enabled to 1
+issue	algorithm_afe_off	any PPG channel on will read full scale: with algo_afe_enabled 0 the algorithm hub's automatic exposure control is off and its front end saturates; set algo_afe_enabled to 1
 call	set	algo_report_mode	3
 refused	algo_report_mode does not take 3: the firmware reserves it
 bytes	5a1b4000200020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a00000000010000000000000100000000000000af004e001e00
@@ -29298,7 +29298,7 @@ bytes	5a1b4000200020007f00000000000000800000000000000000000000000003f4183c000a0f
 call	hubissues
 issues	2
 issue	algorithm_report_mode_off	the algorithm hub will send nothing: with algo_report_mode 0 it runs no algorithm, so there is no heart rate and no PPG; set algo_report_mode to 1 (Basic)
-issue	algorithm_afe_off	the PPG will read full scale: with algo_afe_enabled 0 the algorithm hub's automatic exposure control is off and its front end saturates; set algo_afe_enabled to 1
+issue	algorithm_afe_off	any PPG channel on will read full scale: with algo_afe_enabled 0 the algorithm hub's automatic exposure control is off and its front end saturates; set algo_afe_enabled to 1
 call	set	algo_report_mode	3
 refused	algo_report_mode does not take 3: the firmware reserves it
 bytes	5a1b4000200020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a00000000010000000000000100000000000000af004e001e00

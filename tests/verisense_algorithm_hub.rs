@@ -2,11 +2,10 @@
 //! a configuration that streams, the board and firmware whose PPG needs the hub, and what in a
 //! configuration leaves the hub sending nothing, or the PPG empty or saturated.
 //!
-//! The firmware is the reference (verisense-firmware, DEV-1610, run over SWD and USB on an SR68-10
-//! with v2.01.005): its PPG streams only while the hub's algorithm runs (algoHubStream_start,
-//! hal_algoHubStream.c); report mode 0 is handed to the hub as it is (sensorhub_enable_algo,
-//! sensorhub_api.c), which then runs no algorithm and sends no samples; and with the AFE's automatic
-//! exposure control off (algoAfeEnable) the PPG reads 0xB7FFFF throughout. The Java driver has no
+//! The firmware is the reference (its behaviour found over SWD and USB on an SR68-10 with
+//! v2.01.005): its PPG streams only while the hub's algorithm runs; report mode 0 is handed to the
+//! hub as it is, which then runs no algorithm and sends no samples; and with the AFE's automatic
+//! exposure control off the PPG reads 0xB7FFFF throughout. The Java driver has no
 //! algorithm hub.
 
 use shimmer_logandstream::verisense::operational_config::{
@@ -27,7 +26,7 @@ fn fw(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
     }
 }
 
-/// v2.01.005: the last release before DEV-1610.
+/// v2.01.005: the last release before the firmware's fix.
 const V2_01_005: FirmwareVersion = FirmwareVersion {
     major: 2,
     minor: 1,
@@ -171,6 +170,26 @@ fn a_pulse_plus_from_revision_9_needs_it_up_to_v2_01_005_and_of_no_known_version
     }
 }
 
+/// A configuration says the PPG needs the hub only where its board offers `algo_hub`: not on
+/// firmware before v1.04.023, nor on a blank configuration's 0.0.0, whose `algo_hub` a host cannot
+/// turn on and which report no issue with the PPG on.
+#[test]
+fn a_configuration_needs_it_only_where_the_board_offers_the_hub() {
+    for firmware in [fw(0, 0, 0), fw(1, 4, 22)] {
+        let mut c = pulse_plus(10, firmware);
+        c.set_sensor_enabled("ppg_green", true).unwrap();
+        assert!(!c.sensors().contains(&"algo_hub"), "{:?}", firmware);
+        assert!(
+            c.set_sensor_enabled("algo_hub", true).is_err(),
+            "{:?}",
+            firmware
+        );
+        assert!(c.algorithm_hub_issues().is_empty(), "{:?}", firmware);
+        assert!(!c.ppg_needs_algorithm_hub(), "{:?}", firmware);
+    }
+    assert!(pulse_plus(10, fw(1, 4, 23)).ppg_needs_algorithm_hub());
+}
+
 #[test]
 fn every_version_needs_it_while_no_release_has_the_fix() {
     assert_eq!(HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE, None);
@@ -248,8 +267,8 @@ fn the_ppg_without_the_hub_will_be_empty() {
 
 #[test]
 fn the_hub_with_report_mode_0_and_the_control_off_as_a_device_may_hold_them() {
-    // The configuration D727 was found with (29 Nov 2026): the PPG and the hub on, WHRM, report mode
-    // 0 and the control off.
+    // A configuration found on a unit: the PPG and the hub on, WHRM, report mode 0 and the control
+    // off.
     let mut c = with_bit(&pulse_plus(10, V2_01_005), 4, 0x20);
     c.set_sensor_enabled("ppg_green", true).unwrap();
     c.set("algo_operating_mode", 1).unwrap();

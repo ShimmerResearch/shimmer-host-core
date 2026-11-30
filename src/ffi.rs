@@ -3789,7 +3789,8 @@ pub extern "C" fn shimmer_logandstream_verisense_config_refusal(
 
 /// 1 if this board and firmware stream the PPG only while the algorithm hub runs
 /// (`OperationalConfig::ppg_needs_algorithm_hub`): a Pulse+ from revision 9 on every firmware
-/// released so far. 0 if not, and for a null handle.
+/// released so far, where the board offers the hub (`algo_hub`, from firmware v1.04.023). 0 if not,
+/// and for a null handle.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(
     c: *mut ShimmerVerisenseConfig,
