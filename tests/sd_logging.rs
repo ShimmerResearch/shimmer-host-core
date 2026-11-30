@@ -874,3 +874,66 @@ fn the_clock_left_unanswered_before_a_start_fails_the_protocol() {
     assert_eq!(errors(&r.events), [why]);
     assert_eq!(p.state(), State::Failed);
 }
+
+// --- The clock the core sets on its own, turned off (C ABI 27) -----------------------------------
+
+/// With the core's own clock set turned off before `connect`, the handshake is the recorded one
+/// without its SET_RWC, and a logging start from READY is START_LOGGING_ONLY alone; the device's
+/// clock is set only when the host asks (`set_real_time_clock`). Traced, the option first.
+#[test]
+fn with_the_auto_clock_off_the_handshake_and_a_log_start_leave_the_clock_alone() {
+    let mut with_it = Traced::untraced();
+    handshake(&mut with_it, SHIMMER3R_SESSION, START_MS);
+    assert!(with_it.auto_clock(), "on by default");
+    assert!(opcodes(&with_it.writes()).contains(&SET_RWC_COMMAND));
+
+    let mut p = Traced::new("auto_clock_off");
+    p.set_auto_clock(false, START_MS - 100);
+    assert!(!p.auto_clock());
+    let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let without_the_clock: Vec<Vec<u8>> = with_it
+        .writes()
+        .into_iter()
+        .filter(|w| w[0] != SET_RWC_COMMAND)
+        .collect();
+    assert_eq!(p.writes(), without_the_clock, "the same handshake, less its clock set");
+    assert_eq!(p.channels(), with_it.channels());
+    assert_eq!(p.state(), State::Ready);
+    assert!(!p.sd_logging());
+
+    let mut device = Device::after(&p, SHIMMER3R_SESSION);
+    let out = p.start_logging(t + 10);
+    assert_eq!(out.writes, [vec![START_LOGGING_ONLY_COMMAND]]);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+    let (start, complete, _) = logging_result(&r.events);
+    assert!(start && complete);
+
+    let out = p.set_real_time_clock(r.end + 10);
+    assert_eq!(out.writes.len(), 1, "the host's own clock set still goes");
+    assert_eq!(out.writes[0][0], SET_RWC_COMMAND);
+    assert_eq!(out.writes[0][1..], rtc_bytes(r.end + 10));
+}
+
+/// The option sends nothing, can change at any time, and takes effect at the next clock set the
+/// core would make: turned off after the handshake, a log start goes without it; turned back on,
+/// the next one sets it again.
+#[test]
+fn the_auto_clock_can_change_at_any_time_and_sends_nothing() {
+    let (mut p, t, mut device) = ready("", SHIMMER3_SESSION);
+    assert!(opcodes(&p.writes()).contains(&SET_RWC_COMMAND), "the handshake's");
+
+    let out = p.set_auto_clock(false, t + 5);
+    assert!(out.is_empty(), "{:?}", out);
+    let out = p.start_logging(t + 10);
+    assert_eq!(out.writes, [vec![START_LOGGING_ONLY_COMMAND]]);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+    let out = p.stop_logging(r.end + 10);
+    let r = run(&mut p, &mut device, out, r.end + 10, is_logging_result);
+    assert!(!p.sd_logging());
+
+    assert!(p.set_auto_clock(true, r.end + 15).is_empty());
+    assert!(p.auto_clock());
+    let out = p.start_logging(r.end + 20);
+    assert_eq!(out.writes.len(), 1);
+    assert_eq!(out.writes[0][0], SET_RWC_COMMAND, "set first again");
+}

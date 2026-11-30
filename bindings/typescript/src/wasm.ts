@@ -77,6 +77,9 @@ export interface Exports {
   ): number;
   shimmer_logandstream_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_real_time_clock_at(p: Handle, atMs: bigint, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_auto_clock(p: Handle, on: number): number;
+  shimmer_logandstream_auto_clock(p: Handle): number;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
@@ -89,6 +92,8 @@ export interface Exports {
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_inquire(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_write_expansion_board(
     p: Handle,
@@ -779,6 +784,18 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_set_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(atMs), BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  setAutoClock(p: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_set_auto_clock(p, on ? 1 : 0);
+  }
+
+  autoClock(p: Handle): number {
+    return this.x.shimmer_logandstream_auto_clock(p);
+  }
+
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_start_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
@@ -843,6 +860,14 @@ export class WasmCore implements Core {
 
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  inquire(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_inquire(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {

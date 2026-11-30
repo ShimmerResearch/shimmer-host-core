@@ -211,6 +211,18 @@ result (a status that is not sent raises `SessionError`), `event_channel`, `audi
 `apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
 them (below).
 
+**The factory test's text, the clock, and reading again** (C ABI 27):
+`LogAndStreamProtocol.set_real_time_clock_at(at_ms)` sets the device's clock to a time in
+milliseconds since the Unix epoch, as `set_real_time_clock` sets it to now; `set_auto_clock(False)`
+keeps the library from setting the clock on its own, at the handshake and before a logging start,
+and `auto_clock` says which it does. `inquire()` asks for the channels again and
+`read_calibration_dump()` reads the calibration dump again, each ending with one COMMAND_RESULT
+(0x01, 0x9A). A factory test's report also comes as FACTORY_TEST_REPORT_TEXT events, the next part
+in `message`. `Session` has them: `Session(link, auto_clock=False)`,
+`set_real_time_clock(at_ms=None)`, `inquire()` and `read_calibration_dump()` (each returning the
+bytes read, or raising `SessionError` with the result's message), and `factory_test(suite,
+on_text=None)`.
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

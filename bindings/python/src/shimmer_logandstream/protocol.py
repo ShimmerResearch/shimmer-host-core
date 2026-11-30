@@ -72,6 +72,10 @@ class EventType(enum.Enum):
     """How ``LogAndStreamProtocol.start_factory_test`` ended, and the device's report; each test
     ends with exactly one. See ``factory_test``; ``values``: its five, as the C ABI gives them;
     ``message``: the report."""
+    FACTORY_TEST_REPORT_TEXT = _native.EVENT_FACTORY_TEST_REPORT_TEXT
+    """The factory test's report as it comes (C ABI 27): ``message`` is the next part the protocol
+    collected (the TEST START line whole, then the text as it arrives, without bytes that are not
+    text). Joined in order, the parts are the FACTORY_TEST_RESULT's report, which follows them."""
     COMMAND_RESULT = _native.EVENT_COMMAND_RESULT
     """How ``LogAndStreamProtocol.read_bluetooth_module_version``, ``toggle_led`` or
     ``update_sd_log_config`` ended; each ends with exactly one. ``values``: complete (1 if the device
@@ -1050,6 +1054,36 @@ class LogAndStreamProtocol:
         not logging (the Java driver's writeRealTimeClock)."""
         return self._call(self._lib.shimmer_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
 
+    def set_real_time_clock_at(
+        self, at_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the device's clock to ``at_ms``, milliseconds since the Unix epoch, from READY (C ABI
+        27), as the Java driver's writeRealWorldClock(long) writes a time it is given: SET_RWC with
+        that time in the device's ticks. It goes as ``set_real_time_clock`` goes: no event;
+        unanswered, the protocol fails. Raises ``ValueError`` for a time before the epoch, and sends
+        nothing."""
+        if isinstance(at_ms, bool) or not isinstance(at_ms, int) or not 0 <= at_ms < 1 << 64:
+            raise ValueError(f"set_real_time_clock_at({at_ms!r}): a time is whole milliseconds since the Unix epoch, from 0")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_real_time_clock_at(p, at_ms, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    @property
+    def auto_clock(self) -> bool:
+        """Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver
+        does: at the handshake (unless the device is logging) and before a logging start from READY.
+        True unless turned off."""
+        return self._lib.shimmer_logandstream_auto_clock(self._protocol()) == 1
+
+    def set_auto_clock(self, on: bool) -> None:
+        """Turns the protocol's own clock setting off (False) or back on (C ABI 27). Off, the
+        device's clock is set only by ``set_real_time_clock`` and ``set_real_time_clock_at``. It sends
+        nothing, can change at any time, and takes effect at the next handshake or logging start:
+        before ``connect``, for the handshake to leave the clock alone."""
+        self._check(self._lib.shimmer_logandstream_set_auto_clock(self._protocol(), 1 if on else 0))
+
     def start_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -1179,6 +1213,25 @@ class LogAndStreamProtocol:
         changed, and READY. Not complete if the device refuses it (while logging); refused unsent
         on a Shimmer3 before LogAndStream v0.6.7."""
         return self._call(self._lib.shimmer_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
+
+    def inquire(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
+        """Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+        configuration write's read-back ends, taken in as the handshake takes it
+        (``inquiry_response``). CONFIGURING meanwhile; then READY, INITIALISED (the channels may have
+        changed) and one COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first,
+        not complete."""
+        return self._call(self._lib.shimmer_logandstream_inquire, monotonic_ms, wall_ms)
+
+    def read_calibration_dump(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone,
+        taken in as the handshake takes them (``calibration_dump``, None until the read is whole).
+        CONFIGURING meanwhile; then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is
+        now held: not for one whose length reads 0xFFFF (an erased calibration memory). Refused
+        unsent, its result at once and not complete, on a Shimmer3 before LogAndStream v0.6.7.
+        Unanswered, the protocol fails, the result first, not complete."""
+        return self._call(self._lib.shimmer_logandstream_read_calibration_dump, monotonic_ms, wall_ms)
 
     def write_calibration_dump(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1865,6 +1918,9 @@ class LogAndStreamProtocol:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
+        if kind == _native.EVENT_FACTORY_TEST_REPORT_TEXT:
+            text = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            return Event(EventType.FACTORY_TEST_REPORT_TEXT, message=text)
         if kind == _native.EVENT_FACTORY_TEST_RESULT:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])

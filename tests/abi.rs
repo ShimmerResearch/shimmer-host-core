@@ -152,6 +152,13 @@ fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
                         hex(text(shimmer_logandstream_event_text(p)).as_bytes())
                     ));
                 }
+                SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT => {
+                    assert!(values(p).is_empty(), "a report's part has no values");
+                    lines.push(format!(
+                        "event\tfactorytestreporttext\t{}",
+                        hex(text(shimmer_logandstream_event_text(p)).as_bytes())
+                    ));
+                }
                 SHIMMER_EVENT_SD_RESULT => {
                     lines.push(format!(
                         "event\tsdresult\t{}\t{}",
@@ -292,6 +299,12 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             }
             "readclock" => shimmer_logandstream_read_real_time_clock(p, mono, wall),
             "setclock" => shimmer_logandstream_set_real_time_clock(p, mono, wall),
+            "setclockat" => {
+                shimmer_logandstream_set_real_time_clock_at(p, call[4].parse().unwrap(), mono, wall)
+            }
+            "autoclock" => shimmer_logandstream_set_auto_clock(p, call[4].parse().unwrap()),
+            "inquire" => shimmer_logandstream_inquire(p, mono, wall),
+            "readcalibdump" => shimmer_logandstream_read_calibration_dump(p, mono, wall),
             "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
             "stoplogging" => shimmer_logandstream_stop_logging(p, mono, wall),
             "startstreamingandlogging" => {
@@ -892,7 +905,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 26);
+    assert_eq!(shimmer_logandstream_abi_version(), 27);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

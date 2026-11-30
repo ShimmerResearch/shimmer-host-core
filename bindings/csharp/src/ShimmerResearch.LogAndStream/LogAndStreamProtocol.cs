@@ -115,6 +115,34 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_set_real_time_clock, monotonicMs, wallMs);
 
         /// <summary>
+        /// Sets the device's clock to <paramref name="atMs"/>, milliseconds since the Unix epoch, from
+        /// READY (C ABI 27), as the Java driver's writeRealWorldClock(long) writes a time it is given:
+        /// SET_RWC with that time in the device's ticks. It goes as <see cref="SetRealTimeClock"/>
+        /// goes: no event; unanswered, the protocol fails.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A time before the epoch; nothing is sent.</exception>
+        public Output SetRealTimeClockAt(long atMs, long? monotonicMs = null, long? wallMs = null)
+        {
+            if (atMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(atMs), atMs, "a time is milliseconds since the Unix epoch, from 0");
+            return Call((p, m, w) => Native.shimmer_logandstream_set_real_time_clock_at(p, (ulong)atMs, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>
+        /// Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does:
+        /// at the handshake (unless the device is logging) and before a logging start from READY. True
+        /// unless turned off. Off, the device's clock is set only by <see cref="SetRealTimeClock"/> and
+        /// <see cref="SetRealTimeClockAt"/>. Setting it sends nothing; it can change at any time, and
+        /// takes effect at the next handshake or logging start: before <see cref="Connect"/>, for the
+        /// handshake to leave the clock alone.
+        /// </summary>
+        public bool AutoClock
+        {
+            get => Native.shimmer_logandstream_auto_clock(Handle) == 1;
+            set => Library.Check(Native.shimmer_logandstream_set_auto_clock(Handle, value ? 1 : 0), "protocol");
+        }
+
+        /// <summary>
         /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
         /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends
         /// with one LoggingResult; an acknowledged start does not say the device logs, so read its
@@ -201,6 +229,28 @@ namespace ShimmerResearch.LogAndStream
         /// </summary>
         public Output UpdateCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_update_calibration_dump, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+        /// configuration write's read-back ends, taken in as the handshake takes it
+        /// (<see cref="InquiryResponse"/>). CONFIGURING meanwhile; then READY, Initialised (the
+        /// channels may have changed) and one CommandResult (0x01). Unanswered, the protocol fails, the
+        /// result first, not complete.
+        /// </summary>
+        public Output Inquire(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_inquire, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, as the
+        /// Java driver's readCalibrationDump reads them, taken in as the handshake takes them
+        /// (<see cref="CalibrationDump"/>, null until the read is whole). CONFIGURING meanwhile; then
+        /// READY and one CommandResult (0x9A), complete if a whole dump is now held: not for one whose
+        /// length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at once and
+        /// not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol fails, the
+        /// result first, not complete.
+        /// </summary>
+        public Output ReadCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_calibration_dump, monotonicMs, wallMs);
 
         /// <summary>
         /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
@@ -796,6 +846,9 @@ namespace ShimmerResearch.LogAndStream
                 case EventType.LoggingResult:
                 case EventType.CommandResult:
                     e.Values = Values();
+                    e.Message = Text();
+                    break;
+                case EventType.FactoryTestReportText:
                     e.Message = Text();
                     break;
                 case EventType.Battery:

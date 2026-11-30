@@ -85,7 +85,12 @@ class _Waiter {
 ///
 /// It takes any [Link], so the same host runs over [TraceSensor] for an app with no hardware.
 final class ShimmerSession {
-  ShimmerSession(this.link, {this.onEvent, this.onSample, this.onEnded});
+  /// [autoClock] false keeps the library from setting the device's clock on its own, at the
+  /// handshake and before a logging start ([LogAndStreamProtocol.autoClock], C ABI 27): it is then
+  /// set only by [setRealTimeClock].
+  ShimmerSession(this.link, {this.onEvent, this.onSample, this.onEnded, bool autoClock = true}) {
+    if (!autoClock) protocol.autoClock = false;
+  }
 
   final Link link;
   final LogAndStreamProtocol protocol = LogAndStreamProtocol();
@@ -214,11 +219,53 @@ final class ShimmerSession {
     protocol.readRealTimeClock,
   );
 
-  /// Sets the device's clock to now; completes once the command is sent. Its ACK is the
-  /// protocol's: one that never comes fails it, and ends the session.
-  Future<void> setRealTimeClock() async {
-    await _stepOf(() async {}, protocol.setRealTimeClock);
+  /// Sets the device's clock to now, or to [atMs], milliseconds since the Unix epoch
+  /// ([LogAndStreamProtocol.setRealTimeClockAt], C ABI 27); completes once the command is sent. Its
+  /// ACK is the protocol's: one that never comes fails it, and ends the session. Throws a
+  /// [RangeError] for a time before the epoch, and sends nothing.
+  Future<void> setRealTimeClock([int? atMs]) async {
+    if (atMs != null) RangeError.checkNotNegative(atMs, 'atMs');
+    await _stepOf(
+      () async {},
+      () => atMs == null ? protocol.setRealTimeClock() : protocol.setRealTimeClockAt(atMs),
+    );
     await _writing;
+  }
+
+  /// Asks the device for its channels again ([LogAndStreamProtocol.inquire], C ABI 27): completes
+  /// with the inquiry reply it gave ([LogAndStreamProtocol.inquiryResponse]) once READY again, with
+  /// [channels] as it gives them. Fails with the result's message if it did not finish.
+  Future<Uint8List> inquire() =>
+      _readAgain(protocol.inquire, 0x01, _step, 'the inquiry', () => protocol.inquiryResponse);
+
+  /// Reads the device's calibration dump again ([LogAndStreamProtocol.readCalibrationDump], C ABI
+  /// 27): completes with it once READY again, the calibrations in use taken from it. Fails with the
+  /// result's message when no whole dump was read: its length reads more than a dump holds (an
+  /// erased calibration memory), the firmware has none, or it did not finish.
+  Future<Uint8List> readCalibrationDump() => _readAgain(
+    protocol.readCalibrationDump,
+    0x9A,
+    _step * 2,
+    'the calibration dump read',
+    () => protocol.calibrationDump,
+  );
+
+  Future<Uint8List> _readAgain(
+    Output Function() call,
+    int opcode,
+    Duration timeout,
+    String what,
+    Uint8List? Function() held,
+  ) async {
+    final (bytes, message) = await _stepOf(
+      () => _wait<(Uint8List?, String)>(timeout, what, (event, resolve) {
+        if (event?.type != EventType.commandResult || event!.values[1] != opcode) return false;
+        resolve((event.values[0] != 0 ? held() : null, event.message ?? ''));
+        return true;
+      }),
+      call,
+    );
+    return bytes ?? (throw SessionException(message));
   }
 
   /// Starts logging to the device's SD card; completes with its result. The device then logs on
@@ -230,10 +277,13 @@ final class ShimmerSession {
 
   /// The firmware's factory test; completes with its result once the session is READY again. The
   /// everything and chips suites (0 and 2) write a test file to the device's SD card, and delete it.
-  Future<FactoryTestResult> factoryTest(int suite) {
+  /// [onText] hears each part of the report as it comes (C ABI 27), in order; joined, the result's
+  /// report.
+  Future<FactoryTestResult> factoryTest(int suite, {void Function(String text)? onText}) {
     FactoryTestResult? result;
     return _stepOf(
       () => _wait<FactoryTestResult>(_factoryTest, 'the factory test', (event, resolve) {
+        if (event?.type == EventType.factoryTestReportText) onText?.call(event!.message ?? '');
         if (event?.type == EventType.factoryTestResult) result = event!.factoryTest;
         if (result == null || protocol.state == State.factoryTesting) return false;
         resolve(result!);

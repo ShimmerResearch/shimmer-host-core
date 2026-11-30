@@ -99,6 +99,14 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The clock set to a given time, and the core's own clock set made optional (ABI 27)
+
+	int shimmer_logandstream_set_real_time_clock_at(Pointer protocol, long atMs, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_set_auto_clock(Pointer protocol, int on);
+
+	int shimmer_logandstream_auto_clock(Pointer protocol);
+
 	// SD logging (ABI 8)
 
 	int shimmer_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
@@ -132,6 +140,12 @@ interface NativeLibrary extends Library {
 	long shimmer_logandstream_crc_failures(Pointer protocol);
 
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	// The inquiry and the calibration dump read again (ABI 27)
+
+	int shimmer_logandstream_inquire(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
 
@@ -1063,7 +1077,7 @@ interface NativeLibrary extends Library {
 
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
-	int ABI_VERSION = 26;
+	int ABI_VERSION = 27;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1096,6 +1110,7 @@ interface NativeLibrary extends Library {
 	int EVENT_SD_RESULT = 16;
 	int EVENT_SD_DATA = 17;
 	int EVENT_NAMES_RESULT = 18;
+	int EVENT_FACTORY_TEST_REPORT_TEXT = 42;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
 	int EVENT_VERISENSE_READY = 25;

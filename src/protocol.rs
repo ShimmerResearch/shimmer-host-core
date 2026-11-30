@@ -211,7 +211,8 @@ pub enum State {
     Failed,
     /// The data-rate test is running, from its start command until the link is handed back.
     Testing,
-    /// A configuration is being written, read back and taken in, from READY until READY again.
+    /// A configuration is being written, read back and taken in, from READY until READY again;
+    /// or read again on its own (`inquire`, `read_calibration_dump`, C ABI 27).
     Configuring,
     /// The factory self-test is running, from its command until the link is handed back.
     FactoryTesting,
@@ -274,12 +275,19 @@ pub enum Event {
     /// How `start_factory_test` ended, and the report the device printed; each test ends with
     /// exactly one.
     FactoryTestResult(FactoryTestReport),
+    /// The factory test's report as it comes (C ABI 27): the next part the core collected, from
+    /// its `TEST START` line (which comes whole, once the line has ended) on, without the bytes
+    /// that are not text. Joined in order, the parts are the report's text as far as it came,
+    /// which the `FactoryTestResult` that follows them gives whole.
+    FactoryTestReportText(String),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
-    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`, `write_expansion_board`); each ends
-    /// with exactly one. `command` is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND,
-    /// UPD_SDLOG_CFG_COMMAND, SET_CRC_COMMAND or SET_DAUGHTER_CARD_ID_COMMAND), and `complete`
-    /// says whether the device answered it. The text is the module's version for a version read
-    /// that is complete, and otherwise says what happened, or why not.
+    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`, `write_expansion_board`, `inquire`,
+    /// `read_calibration_dump`); each ends with exactly one. `command` is its opcode
+    /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND, UPD_SDLOG_CFG_COMMAND, SET_CRC_COMMAND,
+    /// SET_DAUGHTER_CARD_ID_COMMAND, INQUIRY_COMMAND or GET_CALIB_DUMP_COMMAND), and `complete`
+    /// says whether the device answered it (for a calibration dump read, whether a whole dump is
+    /// now held). The text is the module's version for a version read that is complete, and
+    /// otherwise says what happened, or why not.
     CommandResult {
         command: u8,
         complete: bool,
@@ -825,6 +833,11 @@ pub struct LogAndStreamProtocol {
     memory_ops: VecDeque<MemoryOp>,
     /// The memory a read by address read last.
     memory_read: Option<MemoryRead>,
+    /// A read the host asked for on its own (`inquire`, `read_calibration_dump`), until its result.
+    host_read: Option<HostRead>,
+    /// Whether the core sets the device's clock on its own (`set_auto_clock`): at the handshake,
+    /// and before a logging start from READY.
+    auto_clock: bool,
 }
 
 /// A command sent while streaming, at once, whose answer is a bare ACK between two packets (or a
@@ -904,6 +917,44 @@ fn event_stream_acknowledged(enabled: bool) -> &'static str {
 /// How a refused event stream request ends (NACK).
 const EVENT_STREAM_REFUSED: &str = "refused (NACK); the firmware has no event channel";
 
+/// A read the host asked for on its own, from READY (`inquire`, `read_calibration_dump`), from its
+/// call to its result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostRead {
+    /// INQUIRY alone; the reply held before it (`inquiry_response`), to say whether it changed.
+    Inquiry { before: Option<Vec<u8>> },
+    /// GET_CALIB_DUMP's pages alone.
+    CalibrationDump,
+}
+
+impl HostRead {
+    /// The opcode its `CommandResult` carries.
+    fn command(&self) -> u8 {
+        match self {
+            HostRead::Inquiry { .. } => INQUIRY_COMMAND,
+            HostRead::CalibrationDump => GET_CALIB_DUMP_COMMAND,
+        }
+    }
+
+    /// What its result's text calls it. Not `command_result_name`'s: the handshake and a
+    /// configuration write send the same commands, which end with no result of their own.
+    fn what(&self) -> &'static str {
+        match self {
+            HostRead::Inquiry { .. } => "inquiry",
+            HostRead::CalibrationDump => "calibration dump read",
+        }
+    }
+
+    /// Its `CommandResult`: "<what>: <how>".
+    fn result(&self, complete: bool, how: &str, out: &mut Output) {
+        out.events.push(Event::CommandResult {
+            command: self.command(),
+            complete,
+            text: format!("{}: {}", self.what(), how),
+        });
+    }
+}
+
 /// A configuration write in progress.
 struct ConfigWrite {
     /// The configuration bytes written, whole.
@@ -978,6 +1029,8 @@ impl LogAndStreamProtocol {
             event_frames: false,
             memory_ops: VecDeque::new(),
             memory_read: None,
+            host_read: None,
+            auto_clock: true,
         }
     }
 
@@ -1087,6 +1140,24 @@ impl LogAndStreamProtocol {
         self.last_status.as_ref().map(|&(_, pushed)| pushed)
     }
 
+    /// Whether the core sets the device's clock on its own (`set_auto_clock`); true unless a host
+    /// turned it off.
+    pub fn auto_clock(&self) -> bool {
+        self.auto_clock
+    }
+
+    /// Whether the core sets the device's clock on its own, to the wall clock (SET_RWC, stamped
+    /// when sent), as the Java driver does (C ABI 27): at the handshake, once its status read says
+    /// the device is not logging to its SD card (as initializeShimmer3or3R's status read does),
+    /// and before a logging start from READY (`start_logging`, as startSDLogging does). On by
+    /// default. Off, the core never does: the device's clock is left as it is unless the host sets
+    /// it (`set_real_time_clock`, `set_real_time_clock_at`), and everything else is unchanged. It
+    /// takes effect at the next of those two, so a host turns it off before `connect` for the
+    /// handshake to leave the clock alone. It can be changed at any time, and sends nothing.
+    pub fn set_auto_clock(&mut self, on: bool) {
+        self.auto_clock = on;
+    }
+
     /// The device as configured by the handshake; complete once the state is READY.
     pub fn model(&self) -> &DeviceModel {
         &self.model
@@ -1194,6 +1265,7 @@ impl LogAndStreamProtocol {
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
         self.end_memory_unfinished("the link was lost", &mut out);
+        self.end_host_read_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1870,10 +1942,157 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Sets the device's clock to a given time, `at_ms` milliseconds since the Unix epoch, from
+    /// READY (C ABI 27): SET_RWC with that time in the device's ticks (`rtc_bytes`), as the Java
+    /// driver's writeRealWorldClock(long) writes a time it is given (over the dock; over Bluetooth
+    /// its writeRealTimeClock writes the PC's time, as `set_real_time_clock` does). It goes as
+    /// `set_real_time_clock` goes: from READY only, a call in another state failing the protocol;
+    /// acknowledged, it ends with no event; unanswered, the protocol fails. The firmware takes any
+    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc). From LogAndStream_Shimmer3R
+    /// v1.01.028, a device that is sensing applies it when sensing stops, as if made when it came;
+    /// earlier firmware applies it at once, stepping a running stream's or log's timestamps. The
+    /// conversion is the driver's, `(long) (ms * 32.768)`, which saturates for a time too far
+    /// ahead for the device's 64-bit tick count.
+    pub fn set_real_time_clock_at(&mut self, at_ms: u64, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_real_time_clock_at() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let data = std::iter::once(SET_RWC_COMMAND)
+            .chain(rtc_bytes(at_ms))
+            .collect();
+        self.queue.push_back(Command::ack("SET_RWC", data));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+    /// configuration write's read-back ends (and as the Java driver's inquiry sends it). The reply
+    /// gives the sampling rate's divider, the sensors' settings and the channels, which are taken
+    /// in as the handshake takes them (`inquiry_response`). The state is CONFIGURING meanwhile, as
+    /// for a configuration write, so nothing else shares the link; it ends with READY, an
+    /// `Initialised` (the channels may have changed: read them again) and one `CommandResult`
+    /// (INQUIRY_COMMAND), whose text says whether the reply is the one held before. The firmware
+    /// answers it while it logs too, keeping the channel list its session started with
+    /// (log-and-stream-common `Comms/shimmer_bt_uart.c`, ShimBt_sendRsp). Unanswered, the
+    /// protocol fails, as for any command from READY, the result coming first, not complete.
+    pub fn inquire(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("inquire() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        self.queue.push_back(Command::reply(
+            "INQUIRY",
+            vec![INQUIRY_COMMAND],
+            INQUIRY_RESPONSE,
+            Reply::Inquiry,
+        ));
+        self.host_read = Some(HostRead::Inquiry {
+            before: self.inquiry.clone(),
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the device's calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages
+    /// alone, from address 0 for as long as its first two bytes say, as the handshake reads them
+    /// (the Java driver's readCalibrationDump), and taken in as the handshake takes them, the
+    /// calibrations in use with it (`calibration_dump`). The state is CONFIGURING meanwhile, as
+    /// for a configuration write, and `calibration_dump` gives nothing until the read is whole. It
+    /// ends with READY and one `CommandResult` (GET_CALIB_DUMP_COMMAND), complete if a whole dump
+    /// is now held: not when its length reads more than a dump holds (an erased calibration
+    /// memory's 0xFFFF), or its first reply is too short to say. The firmware answers it while it
+    /// logs too (it is not among ShimBt_isCmdBlockedWhileSensing's). A release without the
+    /// calibration dump (`Feature::CalibrationDump`: a Shimmer3 before LogAndStream v0.6.7) is not
+    /// sent it: its result comes at once, not complete. Unanswered, the protocol fails, as for any
+    /// command from READY, the result coming first, not complete.
+    pub fn read_calibration_dump(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if let Some(why) = self.model.lacks(Feature::CalibrationDump) {
+            HostRead::CalibrationDump.result(false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        self.calib_dump.clear();
+        self.calib_dump_length = None;
+        self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        self.host_read = Some(HostRead::CalibrationDump);
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// A host's read (`inquire`, `read_calibration_dump`) has been answered: READY again and its
+    /// result, after an `Initialised` for an inquiry.
+    fn finish_host_read(&mut self, read: HostRead, out: &mut Output) {
+        self.set_state(State::Ready, out);
+        let (complete, how) = match &read {
+            HostRead::Inquiry { before } => {
+                out.events.push(self.initialised());
+                let how = if before.is_some() && *before == self.inquiry {
+                    "answered; the same reply as the one held before"
+                } else {
+                    "answered; the channels are as this reply gives them"
+                };
+                (true, how.to_string())
+            }
+            HostRead::CalibrationDump => match (self.calibration_dump(), self.calib_dump_length) {
+                (Some(dump), _) => (
+                    true,
+                    format!(
+                        "read; {} byte(s), its two length bytes included, taken in as the \
+                         handshake takes it",
+                        dump.len()
+                    ),
+                ),
+                (None, Some(length)) => (
+                    false,
+                    format!(
+                        "answered, but its length reads {} byte(s), more than a calibration dump \
+                         holds (an erased calibration memory reads 65535); none is held, and the \
+                         calibrations in use are as they were",
+                        length - 2
+                    ),
+                ),
+                (None, None) => (
+                    false,
+                    "answered with too few bytes to say the dump's length; none is held, and the \
+                     calibrations in use are as they were"
+                        .to_string(),
+                ),
+            },
+        };
+        read.result(complete, &how, out);
+    }
+
+    /// A host's read that cannot finish (the link lost, the protocol failed): its result.
+    fn end_host_read_unfinished(&mut self, why: &str, out: &mut Output) {
+        if let Some(read) = self.host_read.take() {
+            read.result(false, &format!("not finished; {}", why), out);
+        }
+    }
+
     /// Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
     /// startSDLogging. From READY: the device's clock set first (SET_RWC, stamped when sent),
-    /// unless it is known to be logging already (`sd_logging`), then START_LOGGING_ONLY. The
-    /// device then logs on its own, and the link stays READY. It ends with one `LoggingResult`.
+    /// unless it is known to be logging already (`sd_logging`) or the host has turned that off
+    /// (`set_auto_clock`), then START_LOGGING_ONLY. The device then logs on its own, and the link
+    /// stays READY. It ends with one `LoggingResult`.
     ///
     /// The firmware does not refuse either command for sensing (neither is among
     /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
@@ -1932,7 +2151,7 @@ impl LogAndStreamProtocol {
             return out;
         }
         let command = if start {
-            if !self.sd_logging {
+            if !self.sd_logging && self.auto_clock {
                 self.queue
                     .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
             }
@@ -3861,8 +4080,9 @@ impl LogAndStreamProtocol {
             return;
         };
         let mut data = cmd.data.clone();
-        if data[0] == SET_RWC_COMMAND {
-            // Stamped when sent, not when queued.
+        if data[0] == SET_RWC_COMMAND && data.len() == 1 {
+            // Stamped when sent, not when queued; a time the host gave (`set_real_time_clock_at`)
+            // goes as it is.
             data = std::iter::once(SET_RWC_COMMAND)
                 .chain(rtc_bytes(now.wall_ms))
                 .collect();
@@ -3996,7 +4216,10 @@ impl LogAndStreamProtocol {
                 self.set_state(State::Ready, out);
                 out.events.push(self.initialised());
             }
-            State::Configuring => self.finish_config_write(out),
+            State::Configuring => match self.host_read.take() {
+                Some(read) => self.finish_host_read(read, out),
+                None => self.finish_config_write(out),
+            },
             _ => {}
         }
     }
@@ -4820,7 +5043,11 @@ impl LogAndStreamProtocol {
         let Some(test) = self.factory_test.as_mut() else {
             return false;
         };
-        match test.receive(&self.rx, now.monotonic_ms) {
+        let end = test.receive(&self.rx, now.monotonic_ms);
+        if let Some(text) = test.new_text() {
+            out.events.push(Event::FactoryTestReportText(text));
+        }
+        match end {
             None => {
                 self.rx.clear();
                 false
@@ -5043,7 +5270,7 @@ impl LogAndStreamProtocol {
                 // it), unless the device is logging to its SD card: a log under way keeps its
                 // clock. As the Java driver's processInstreamResponse does on STATUS_RESPONSE
                 // before it is initialised.
-                if self.state == State::Connecting && !self.sd_logging {
+                if self.state == State::Connecting && !self.sd_logging && self.auto_clock {
                     self.queue
                         .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
                 }
@@ -5398,6 +5625,7 @@ impl LogAndStreamProtocol {
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
         self.end_memory_unfinished(&why, &mut out);
+        self.end_host_read_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

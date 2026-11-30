@@ -152,6 +152,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                     case EventType.FactoryTestResult:
                         lines.Add($"event\tfactorytest\t{Bits(e.Values!)}\t{Hex(Encoding.UTF8.GetBytes(e.FactoryTest!.Report))}");
                         break;
+                    case EventType.FactoryTestReportText:
+                        lines.Add($"event\tfactorytestreporttext\t{Hex(Encoding.UTF8.GetBytes(e.Message!))}");
+                        break;
                     case EventType.CommandResult:
                         lines.Add($"event\tcommandresult\t{Bits(e.Values!)}\t{e.Message}");
                         break;
@@ -261,6 +264,10 @@ namespace ShimmerResearch.LogAndStream.Tests
                 }
                 case "readclock": return p.ReadRealTimeClock(m, w);
                 case "setclock": return p.SetRealTimeClock(m, w);
+                case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
+                case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "inquire": return p.Inquire(m, w);
+                case "readcalibdump": return p.ReadCalibrationDump(m, w);
                 case "readbattery": return p.ReadBattery(m, w);
                 case "readstatus": return p.ReadStatus(m, w);
                 case "startlogging": return p.StartLogging(m, w);

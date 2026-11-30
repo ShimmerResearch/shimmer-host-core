@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 26
+ABI_VERSION = 27
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -39,6 +39,7 @@ EVENT_COMMAND_RESULT = 15
 EVENT_SD_RESULT = 16
 EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
+EVENT_FACTORY_TEST_REPORT_TEXT = 42  # the factory test's report as it comes (ABI 27)
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
 EVENT_OCCUPANCY = 21  # a base's (ABI 18)
@@ -245,6 +246,9 @@ _SIGNATURES = {
     ),
     "shimmer_logandstream_read_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_set_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_set_real_time_clock_at": (c_int32, [_PROTOCOL, c_uint64, *_TIME]),
+    "shimmer_logandstream_set_auto_clock": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_logandstream_auto_clock": (c_int32, [_PROTOCOL]),
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
@@ -263,6 +267,8 @@ _SIGNATURES = {
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_inquire": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_read_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
     # The bytes the protocol last read, and the calibration dump's write (ABI 26)
     "shimmer_logandstream_write_calibration_dump": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
     "shimmer_logandstream_calibration_dump": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),

@@ -126,6 +126,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.FACTORY_TEST_RESULT:
         lines.push(`event\tfactorytest\t${allBits(e.values)}\t${hex(new TextEncoder().encode(e.message))}`);
         break;
+      case EventType.FACTORY_TEST_REPORT_TEXT:
+        lines.push(`event\tfactorytestreporttext\t${hex(new TextEncoder().encode(e.message))}`);
+        break;
       case EventType.COMMAND_RESULT:
         lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
         break;
@@ -268,6 +271,13 @@ const CALLS: Record<string, Call> = {
   },
   readclock: (p, m, w) => p.readRealTimeClock(m, w),
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
+  setclockat: (p, m, w, at) => p.setRealTimeClockAt(Number(at), m, w),
+  autoclock: (p, _m, _w, on) => {
+    p.setAutoClock(on === "1");
+    return { writes: [], events: [] };
+  },
+  inquire: (p, m, w) => p.inquire(m, w),
+  readcalibdump: (p, m, w) => p.readCalibrationDump(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),
   stoplogging: (p, m, w) => p.stopLogging(m, w),
   startstreamingandlogging: (p, m, w) => p.startStreamingAndLogging(m, w),

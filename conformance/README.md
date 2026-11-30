@@ -68,8 +68,12 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `config_sensor_turned_on`, `config_gsr_range`, `config_expansion_power`, `config_corrected_by_the_device` | Configurations edited from the recorded Shimmer3R's own and written (`tests/config_write.rs`): a sensor turned on, a GSR range, GSR turning the expansion power on with it, and bytes the device corrects (the firmware's GSR rule) reported with the count it stored otherwise |
 | `exg_registers_written` | Both ExG chips' registers written (SET_EXG_REGS) and the configuration read back (`tests/config_write_exg.rs`) |
 | `calibration_written`, `calibration_not_a_number`, `clock_read_and_set` | One sensor's calibration written as the device's whole calibration dump with it set, and one refused at once as not a number; the device's clock read (a REAL_TIME_CLOCK event) and set (`tests/session_calibration_writes.rs`) |
+| `clock_set_to_a_given_time` | The device's clock set to a time the host gives (`setclockat`, C ABI 27; `tests/session_calibration_writes.rs`), after the recorded Shimmer3R handshake: 2026-01-01 00:00:00.123 UTC, SET_RWC with that time's ticks as the Java driver's writeRealWorldClock converts it, acknowledged with no event; then the same set behind a clock read still on its way, sent unchanged once the read is answered |
+| `inquiry_asked_again` | The inquiry asked again on its own (`inquire`, C ABI 27; `tests/session_calibration_writes.rs`): INQUIRY alone, CONFIGURING, then READY, INITIALISED and a COMMAND_RESULT (0x01) saying the reply is the one held before; then the device's divider halved by another host, the inquiry asked again, the sampling rate twice what it was and the result saying the channels are as the reply gives them; `inquiry` asked after each |
+| `calibration_dump_read_again`, `calibration_dump_read_again_erased` | The calibration dump read again on its own (`readcalibdump`, C ABI 27; `tests/session_calibration_writes.rs`): GET_CALIB_DUMP's four pages alone, CONFIGURING, then READY and a COMMAND_RESULT (0x9A), complete, with `calibdump` before and after (the gyro's calibration another host wrote, taken in); and a dump whose length reads 0xFFFF, its first page alone read, the result not complete and `calibdump` none |
+| `auto_clock_off` | The clock the core sets on its own turned off before `connect` (`autoclock 0`, C ABI 27; `tests/sd_logging.rs`): the recorded Shimmer3R handshake without its SET_RWC, a logging start from READY that is START_LOGGING_ONLY alone, and then the host's own `setclock`, sent |
 | `logging_started`, `logging_stopped`, `logging_start_unanswered`, `config_refused_while_logging`, `connected_while_logging`, `connected_status_unanswered` | SD logging (`tests/sd_logging.rs`): started (the clock set, then the start, a LOGGING_RESULT, and the status read showing it), stopped on a device its status shows logging, a start left unanswered (the result not complete, the link kept READY), a configuration write the logging device refuses, then takes once logging stops; and the handshake with a device already logging (its clock not set) and with its status read unanswered (the clock left, the handshake carried on) |
-| `factory_test_*` | The firmware's factory self-test (`tests/factory_test.rs`, `tests/factory_test_after_status_read.rs`), after the recorded handshakes, the device's status read first and answered at once, idle, unless said otherwise: each suite refused on the status of a device logging to its SD card, the command not sent; a device logging unknown to the host refused on its status; a test run after a status read unanswered; a Shimmer3R's chips suite passed, delivered a write at a time with the ACK and its checksum in the first read; everything failed, with the firmware's mask; the LEDs suite, with no verdict; a Shimmer3's chips suite; a report cut into 20-byte reads with a status pushed after its TEST END line in the same read; no ACK; a report past its suite's time, then swallowed to its end; one that goes quiet; a lost link; a suite the firmware does not run; and the LED states refused on a Shimmer3R before v1.00.031 |
+| `factory_test_*` | The firmware's factory self-test (`tests/factory_test.rs`, `tests/factory_test_after_status_read.rs`), after the recorded handshakes, the device's status read first and answered at once, idle, unless said otherwise: each suite refused on the status of a device logging to its SD card, the command not sent; a device logging unknown to the host refused on its status; a test run after a status read unanswered; a Shimmer3R's chips suite passed, delivered a write at a time with the ACK and its checksum in the first read; everything failed, with the firmware's mask; the LEDs suite, with no verdict; a Shimmer3's chips suite; a report cut into 20-byte reads with a status pushed after its TEST END line in the same read; no ACK; a report past its suite's time, then swallowed to its end; one that goes quiet; a lost link; a suite the firmware does not run; and the LED states refused on a Shimmer3R before v1.00.031. From C ABI 27 each report also comes as `factorytestreporttext` events, one for each read that added to it, before its result; `factory_test_report_text` adds a line of noise and a byte that is not text before TEST START, and the TEST START line cut across two reads |
 | `streaming_and_logging_*` | Streaming and logging together (`tests/streaming_and_logging.rs`), after the recorded Shimmer3R handshake: the combined start, its ACK with the first packets, and the combined stop and its ACK; and the combined stop from READY on a device logging alone, which ends with a LOGGING_RESULT |
 | `calibrations_read` | The device's calibrations (`tests/calibration_read.rs`): none before the recorded Shimmer3R's handshake, then every one it has, by sensor ID then range, each named and with the calibration in force and the defaults |
 | `bt_version_read*`, `red_led_*`, `sd_log_config_*`, `mac_address_*` | The commands with a COMMAND_RESULT and the MAC address (`tests/command_results.rs`, `tests/mac_address.rs`): the Bluetooth module's version as the recorded Shimmer3R sent it, in two notifications, and cut into pieces, and unanswered; the red LED toggled between two status reads, while streaming (its ACK among the packets), then a stop (the two ACKs in turn), unanswered from READY and while streaming; the SD configuration file update acknowledged, refused while logging, and unanswered; the MAC before and after the recorded handshake, and of a unit not provisioned |
@@ -127,8 +131,11 @@ factory test report run, and `button_mode_parts`) and the `utilities` vectors ar
 binding above at C ABI 23. The traces C ABI 24 added (`expansion_board_*` and
 `dock_expansion_board_written`) are replayed by every binding above at C ABI 24. The traces C ABI 26
 added (`calibration_dump_written`, `calibration_dump_erased` and `inquiry_and_status_bytes`) are
-replayed by every binding above at C ABI 26. The Swift and Dart replays were written without their
-toolchains and are still to be run (`bindings/TESTED.md`).
+replayed by every binding above at C ABI 26. The traces C ABI 27 added (`clock_set_to_a_given_time`,
+`inquiry_asked_again`, `calibration_dump_read_again`, `calibration_dump_read_again_erased`,
+`auto_clock_off` and `factory_test_report_text`), and the `factorytestreporttext` lines it added to
+the `factory_test_*` traces, are replayed by every binding above at C ABI 27. The Swift and Dart
+replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
@@ -162,6 +169,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `writecalibration` | `shimmer_logandstream_write_calibration` | three fields: the sensor ID and the range, decimal, then 15 values as the 16 lowercase hex digits of their IEEE 754 bits, separated by spaces: the offset (3), the sensitivity (3) and the alignment (9, by rows) |
 | `readclock` | `shimmer_logandstream_read_real_time_clock` | |
 | `setclock` | `shimmer_logandstream_set_real_time_clock` | |
+| `setclockat` | `shimmer_logandstream_set_real_time_clock_at` (ABI 27) | the time, milliseconds since the Unix epoch, decimal |
+| `autoclock` | `shimmer_logandstream_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
 | `readbattery` | `shimmer_logandstream_read_battery` | |
 | `readstatus` | `shimmer_logandstream_read_status` | |
 | `startlogging` | `shimmer_logandstream_start_logging` | |
@@ -174,6 +183,8 @@ digits each, no separators. Times are decimal milliseconds.
 | `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
 | `crcmode` | `shimmer_logandstream_set_crc_mode` (ABI 21) | the mode, decimal |
 | `updatecalibdump` | `shimmer_logandstream_update_calibration_dump` (ABI 21) | |
+| `inquire` | `shimmer_logandstream_inquire` (ABI 27) | |
+| `readcalibdump` | `shimmer_logandstream_read_calibration_dump` (ABI 27) | |
 | `writecalibdump` | `shimmer_logandstream_write_calibration_dump` (ABI 26) | the dump, hex |
 | `readinfomem` | `shimmer_logandstream_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
 | `writeinfomem` | `shimmer_logandstream_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
@@ -243,6 +254,9 @@ them fails.
      outcome, the suite, the verdict and the failure mask; see the header), as a sample's are
      written, then the report the device printed as hex (it has line breaks and tabs), possibly
      empty.
+   - `event  factorytestreporttext  <text>`: a part of a factory test's report as it came (ABI 27),
+     hex, as the Verisense session's event of the same name is written. The parts before a
+     `factorytest` line, joined, are its report.
    - `event  commandresult  <values>  <text>`: a command result's two values (complete, and the
      command's opcode), as a sample's are written, then the text: the Bluetooth module's version
      for a version read that is complete. A module's text can hold a line break (an RN4678's ends

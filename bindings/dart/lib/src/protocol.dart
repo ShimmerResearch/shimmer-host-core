@@ -193,6 +193,25 @@ final class LogAndStreamProtocol implements Finalizable {
   Output setRealTimeClock({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_real_time_clock(p, m, w));
 
+  /// Sets the device's clock to [atMs], milliseconds since the Unix epoch, from READY (C ABI 27), as
+  /// the Java driver's writeRealWorldClock(long) writes a time it is given: SET_RWC with that time
+  /// in the device's ticks. It goes as [setRealTimeClock] goes: no event; unanswered, the protocol
+  /// fails. Throws an [ArgumentError] for a time before the epoch, and sends nothing.
+  Output setRealTimeClockAt(int atMs, {int? monotonicMs, int? wallMs}) {
+    RangeError.checkNotNegative(atMs, 'atMs');
+    return _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_set_real_time_clock_at(p, atMs, m, w));
+  }
+
+  /// Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does: at
+  /// the handshake (unless the device is logging) and before a logging start from READY. True
+  /// unless turned off. Off, the device's clock is set only by [setRealTimeClock] and
+  /// [setRealTimeClockAt]. Setting it sends nothing; it can change at any time, and takes effect at
+  /// the next handshake or logging start: before [connect], for the handshake to leave the clock
+  /// alone.
+  bool get autoClock => shimmer_logandstream_auto_clock(_handle) == 1;
+
+  set autoClock(bool on) => check(shimmer_logandstream_set_auto_clock(_handle, on ? 1 : 0));
+
   /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
   /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends with
   /// one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its status
@@ -247,6 +266,22 @@ final class LogAndStreamProtocol implements Finalizable {
   /// unsent on a Shimmer3 before LogAndStream v0.6.7.
   Output updateCalibrationDump({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_update_calibration_dump(p, m, w));
+
+  /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+  /// configuration write's read-back ends, taken in as the handshake takes it ([inquiryResponse]).
+  /// CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
+  /// COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first, not complete.
+  Output inquire({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_inquire(p, m, w));
+
+  /// Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, taken in
+  /// as the handshake takes them ([calibrationDump], null until the read is whole). CONFIGURING
+  /// meanwhile; then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is now held: not
+  /// for one whose length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at
+  /// once and not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol
+  /// fails, the result first, not complete.
+  Output readCalibrationDump({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_calibration_dump(p, m, w));
 
   /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
   /// writeCalibrationDump: the whole dump, in [calibrationDump]'s form (its two length bytes

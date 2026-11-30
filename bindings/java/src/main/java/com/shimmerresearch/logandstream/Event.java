@@ -69,6 +69,13 @@ public final class Event {
 		 */
 		FACTORY_TEST_RESULT,
 		/**
+		 * The factory test's report as it comes (C ABI 27): {@link #message} is the next part the
+		 * protocol collected (the TEST START line whole, then the text as it arrives, without bytes
+		 * that are not text). Joined in order, the parts are the FACTORY_TEST_RESULT's report, which
+		 * follows them.
+		 */
+		FACTORY_TEST_REPORT_TEXT,
+		/**
 		 * How {@link LogAndStreamProtocol#readBluetoothModuleVersion},
 		 * {@link LogAndStreamProtocol#toggleLed} or {@link LogAndStreamProtocol#updateSdLogConfig} ended;
 		 * each ends with exactly one. {@link #values}: complete (1 if the device answered, else 0) and
@@ -164,7 +171,7 @@ public final class Event {
 	/**
 	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT,
 	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, FACTORY_TEST_RESULT's
-	 * report, and the text of EVENT_STREAM_RESULT, EVENT_RECORD, EVENT_CHANNEL_STATUS, AUDIO_SUPPORT
+	 * report and FACTORY_TEST_REPORT_TEXT's part of it, and the text of EVENT_STREAM_RESULT, EVENT_RECORD, EVENT_CHANNEL_STATUS, AUDIO_SUPPORT
 	 * and AUDIO_STATUS; null for others.
 	 */
 	public final String message;
