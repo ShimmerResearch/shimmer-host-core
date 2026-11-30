@@ -1,6 +1,7 @@
 //! The algorithm hub on a second-generation Pulse+ (SR68-9 and later): turning `algo_hub` on gives
 //! a configuration that streams, the board and firmware whose PPG needs the hub, and what in a
-//! configuration leaves the hub sending nothing, or the PPG empty or saturated.
+//! configuration leaves the hub sending nothing, or the PPG empty or saturated. Then the firmware
+//! running the PPG itself, the hub only a bridge (`ppg_fw_control`, from v2.02.000).
 //!
 //! The firmware is the reference (its behaviour found over SWD and USB on an SR68-10 with
 //! v2.01.005): its PPG streams only while the hub's algorithm runs; report mode 0 is handed to the
@@ -8,6 +9,9 @@
 //! exposure control off the PPG reads 0xB7FFFF throughout. The Java driver has no
 //! algorithm hub.
 
+use shimmer_logandstream::verisense::data_block::{
+    decode_stream_payload, ppg_fw_control_active, DataConfig, DataState, PPG,
+};
 use shimmer_logandstream::verisense::operational_config::{
     ppg_needs_algorithm_hub, AlgorithmHubIssue, OperationalConfig,
     HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE, LENGTH_SECOND_GENERATION,
@@ -347,4 +351,174 @@ fn a_board_without_the_hub_has_no_issues() {
     assert!(c.algorithm_hub_issues().is_empty());
     let imu = OperationalConfig::new(hw(61, 5), V2_01_005, &blank()).unwrap();
     assert!(with_bit(&imu, 4, 0x20).algorithm_hub_issues().is_empty());
+}
+
+// --- The firmware's own PPG (PPG_FW_CONTROL) ------------------------------------------------------
+//
+// From v2.02.000 GEN_CFG_3's bit 7 has the firmware run the PPG itself, the hub only a bridge and
+// no algorithm running, where `algo_hub` is off and one of green, IR and red is on; at 25 Hz
+// whatever PPG_SR holds (verisense-firmware's operational configuration doc, §3.4, and its sensor
+// hub doc, §4.4). The Java driver has no such bit.
+
+/// v2.02.000: the first firmware with PPG_FW_CONTROL.
+const V2_02_000: FirmwareVersion = FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+};
+
+/// GEN_CFG_3 (byte 4) as the bytes hold it.
+fn with_gen_cfg_3(
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+    byte: u8,
+) -> OperationalConfig {
+    let mut bytes = blank();
+    bytes[4] = byte;
+    OperationalConfig::new(hardware, firmware, &bytes).unwrap()
+}
+
+/// The operational configuration's vector: byte 4 0x82 reads as PPG_FW_CONTROL on, the hub off and
+/// LED mode 2; writing the bit keeps the rest of the byte as it is.
+#[test]
+fn ppg_fw_control_is_gen_cfg_3_bit_7_read_and_written_alone() {
+    let mut c = with_gen_cfg_3(hw(68, 10), V2_02_000, 0x82);
+    assert_eq!(get(&c, "ppg_fw_control"), 1);
+    assert_eq!(c.sensor_enabled("algo_hub"), Some(false));
+    assert_eq!(get(&c, "led_mode"), 2);
+    assert!(c.set("ppg_fw_control", 0).unwrap().is_empty());
+    assert_eq!(c.bytes()[4], 0x02);
+    assert_eq!(get(&c, "led_mode"), 2);
+    c.set("ppg_fw_control", 1).unwrap();
+    assert_eq!(c.bytes()[4], 0x82);
+    // Every other bit, set or clear, kept; a value past the bit held to it.
+    let mut c = with_gen_cfg_3(hw(68, 9), V2_02_000, 0x7F);
+    assert_eq!(get(&c, "ppg_fw_control"), 0);
+    c.set("ppg_fw_control", 1).unwrap();
+    assert_eq!(c.bytes()[4], 0xFF);
+    c.set("ppg_fw_control", 0).unwrap();
+    assert_eq!(c.bytes()[4], 0x7F);
+    c.set("ppg_fw_control", 7).unwrap();
+    assert_eq!((c.bytes()[4], get(&c, "ppg_fw_control")), (0xFF, 1));
+    // And the bit kept by every other setting of the byte.
+    c.set("led_mode", 1).unwrap();
+    c.set_sensor_enabled("algo_hub", false).unwrap();
+    assert_eq!(c.bytes()[4], 0xDD);
+}
+
+#[test]
+fn ppg_fw_control_is_offered_on_a_pulse_plus_from_revision_9_from_v2_02_000() {
+    for minor in [9, 10] {
+        let c = pulse_plus(minor, V2_02_000);
+        let s = c
+            .settings()
+            .into_iter()
+            .find(|s| s.key == "ppg_fw_control")
+            .unwrap();
+        assert_eq!(s.label, "PPG Firmware Control");
+        let options: Vec<(i64, &str)> = s.options.iter().map(|o| (o.0, o.1)).collect();
+        assert_eq!(options, [(0, "Disabled"), (1, "Enabled")]);
+        assert_eq!(get(&c, "ppg_fw_control"), 0);
+    }
+    // Earlier firmware ignores the bit, and a board without the hub has none.
+    for c in [
+        with_gen_cfg_3(hw(68, 10), fw(2, 1, 5), 0x80),
+        with_gen_cfg_3(hw(68, 10), V2_01_005, 0x80),
+        with_gen_cfg_3(hw(68, 8), V2_02_000, 0x80),
+        with_gen_cfg_3(hw(61, 5), V2_02_000, 0x80),
+        with_gen_cfg_3(hw(62, 7), V2_02_000, 0x80),
+    ] {
+        assert_eq!(c.get("ppg_fw_control"), None, "{:?}", c.hardware());
+        assert!(!c.ppg_fw_control_active(), "{:?}", c.hardware());
+    }
+    let mut c = pulse_plus(10, fw(2, 1, 5));
+    assert!(c.set("ppg_fw_control", 1).is_err());
+}
+
+/// The firmware runs the PPG itself with the bit set, the hub off, and one of green, IR and red on:
+/// not with the hub on, whose algorithm wins, nor with no channel or blue's bit alone, nor on
+/// earlier firmware.
+#[test]
+fn the_firmware_runs_the_ppg_with_the_bit_the_hub_off_and_a_channel_on() {
+    let mut c = pulse_plus(10, V2_02_000);
+    c.set("ppg_fw_control", 1).unwrap();
+    assert!(!c.ppg_fw_control_active());
+    for key in ["ppg_green", "ppg_ir", "ppg_red"] {
+        let mut on = c.clone();
+        on.set_sensor_enabled(key, true).unwrap();
+        assert!(on.ppg_fw_control_active(), "{}", key);
+        on.set_sensor_enabled("algo_hub", true).unwrap();
+        assert!(!on.ppg_fw_control_active(), "{}", key);
+    }
+    // Blue's bit, which this board has no LED for, alone.
+    assert!(!with_bit(&c, 2, 0x04).ppg_fw_control_active());
+    // v2.01.005 ignores the bit, set in the bytes.
+    let mut older = with_gen_cfg_3(hw(68, 10), V2_01_005, 0x80);
+    older.set_sensor_enabled("ppg_green", true).unwrap();
+    assert!(!older.ppg_fw_control_active());
+    // The rule on the bytes alone, as a payload header's 17 and 29 hold them.
+    assert!(ppg_fw_control_active(hw(68, 9), V2_02_000, 0x70, 0x82));
+    assert!(ppg_fw_control_active(hw(68, 10), fw(2, 3, 1), 0x10, 0x80));
+    assert!(!ppg_fw_control_active(hw(68, 9), V2_02_000, 0x70, 0xA2));
+    assert!(!ppg_fw_control_active(hw(68, 9), V2_02_000, 0x00, 0x82));
+    assert!(!ppg_fw_control_active(hw(68, 9), V2_02_000, 0x04, 0x82));
+    assert!(!ppg_fw_control_active(hw(68, 9), V2_02_000, 0x70, 0x02));
+    assert!(!ppg_fw_control_active(hw(68, 9), fw(2, 1, 5), 0x70, 0x82));
+    assert!(!ppg_fw_control_active(hw(68, 8), V2_02_000, 0x70, 0x82));
+    assert!(!ppg_fw_control_active(hw(61, 5), V2_02_000, 0x70, 0x82));
+}
+
+/// With the firmware running the PPG, it needs no `algo_hub`: turning the hub on would stop it.
+#[test]
+fn the_firmwares_own_ppg_is_no_ppg_without_the_hub() {
+    let mut c = pulse_plus(10, V2_02_000);
+    c.set_sensor_enabled("ppg_green", true).unwrap();
+    assert_eq!(
+        c.algorithm_hub_issues(),
+        [AlgorithmHubIssue::PpgWithoutAlgorithmHub]
+    );
+    c.set("ppg_fw_control", 1).unwrap();
+    assert!(c.algorithm_hub_issues().is_empty());
+    // Earlier firmware ignores the bit, and its PPG still needs the hub.
+    let mut older = with_gen_cfg_3(hw(68, 10), V2_01_005, 0x80);
+    older.set_sensor_enabled("ppg_green", true).unwrap();
+    assert_eq!(
+        older.algorithm_hub_issues(),
+        [AlgorithmHubIssue::PpgWithoutAlgorithmHub]
+    );
+}
+
+/// A stream carries no payload header, so its PPG is timed from the configuration: 25 Hz while
+/// the firmware runs it, whatever PPG_SR holds; 200 Hz from PPG_SR's code 2 otherwise.
+#[test]
+fn a_stream_of_the_firmwares_own_ppg_is_timed_at_25_hz_whatever_ppg_sr_holds() {
+    let mut c = pulse_plus(10, V2_02_000);
+    c.set_sensor_enabled("ppg_green", true).unwrap();
+    c.set("ppg_sample_rate", 2).unwrap();
+    let p = DataConfig::of(&c).ppg.unwrap();
+    assert_eq!((p.rate_hz, p.fw_control), (200.0, false));
+    c.set("ppg_fw_control", 1).unwrap();
+    for code in 0..8 {
+        c.set("ppg_sample_rate", code).unwrap();
+        let p = DataConfig::of(&c).ppg.unwrap();
+        assert_eq!((p.rate_hz, p.fw_control), (25.0, true), "PPG_SR {}", code);
+    }
+    // A block of two green samples, 40 ms apart, the last at the block's ticks (1 s).
+    let mut payload = vec![PPG, 0x00, 0x80, 0x00, 2, 1, 0, 0, 0xFF, 0xFF, 0xFF];
+    payload.extend_from_slice(&[0, 0]);
+    let block = decode_stream_payload(&c, &payload, &mut DataState::new()).unwrap();
+    assert_eq!(block.sampling_rate, 25.0);
+    let times: Vec<f64> = block.samples.iter().map(|s| s.time_ms).collect();
+    assert_eq!(times, [960.0, 1000.0]);
+    let green: Vec<f64> = block
+        .samples
+        .iter()
+        .map(|s| s.value("PPG_Green").unwrap().calibrated)
+        .collect();
+    assert_eq!(green, [1.0, -1.0]);
+    // With the hub on its algorithm runs, and PPG_SR applies again.
+    c.set_sensor_enabled("algo_hub", true).unwrap();
+    c.set("ppg_sample_rate", 2).unwrap();
+    let p = DataConfig::of(&c).ppg.unwrap();
+    assert_eq!((p.rate_hz, p.fw_control), (200.0, false));
 }

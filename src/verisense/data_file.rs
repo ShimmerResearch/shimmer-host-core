@@ -62,6 +62,8 @@ const CFG4: usize = 15;
 const CFG5: usize = 16;
 const CFG6: usize = 17;
 const CFG7: usize = 18;
+/// Header bytes 23-27: the LED drive while the firmware ran the PPG itself (`ppg_led_drive`).
+const PPG_LED_DRIVE: usize = 19;
 const CFG12: usize = 23;
 const CFG13: usize = 24;
 const GEN_CFG_3: usize = 25;
@@ -211,6 +213,14 @@ pub struct Payload {
     pub reset_counter: u16,
     /// The index of the first payload after the last boot or recording resume.
     pub first_index_after_reset: u16,
+    /// Whether the firmware ran the PPG itself, the hub only a bridge and no algorithm running
+    /// (`data_block::ppg_fw_control_active`, from header bytes 17 and 29), where the header records
+    /// it: a Pulse+ from revision 9 from firmware v2.02.000 (`data_block::has_ppg_fw_control`).
+    /// None elsewhere: earlier firmware copies a bit 7 set into byte 29 without acting on it.
+    pub ppg_fw_control: Option<bool>,
+    /// The LED drive the header records (bytes 23-27) where the firmware ran the PPG itself
+    /// (`ppg_fw_control`); None otherwise.
+    pub ppg_led_drive: Option<PpgLedDrive>,
     /// What decoding its blocks needs of its configuration.
     pub data_config: DataConfig,
     /// The footer's temperature, raw and in °C.
@@ -230,6 +240,34 @@ pub struct Payload {
     /// Why the parser starts afresh here; None where it carries on.
     pub restart: Option<Restart>,
     pub blocks: Vec<LoggedBlock>,
+}
+
+/// The LED drive a payload header records while the firmware runs a Pulse+'s PPG itself: each
+/// LED's current in mA when the payload was packaged (`ppg_led_drive`). The firmware's AGC may have
+/// stepped it while the payload filled.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PpgLedDrive {
+    pub green_ma: f64,
+    pub ir_ma: f64,
+    pub red_ma: f64,
+}
+
+/// The LED drive in a header's bytes 23-27, from the header's byte 4 (`PPG_LED_DRIVE`): the green,
+/// IR and red LEDs' MEASm_DRVA_PA codes (23, 24, 25), 0 (26), and their MEASm_LED_RGE ranges, two
+/// bits each (27: green 1-0, IR 3-2, red 5-4). Each LED's current is its code × 0.125 mA ×
+/// (range + 1), the range 32, 64, 96 or 128 mA full scale, so 0 to 127.5 mA (verisense-firmware's
+/// storage format doc, header bytes 21-27; its sensor hub doc, §4.4).
+fn ppg_led_drive(config: &[u8]) -> PpgLedDrive {
+    let ranges = config[PPG_LED_DRIVE + 4];
+    let ma = |led: usize| {
+        let range = (ranges >> (2 * led)) & 0x03;
+        config[PPG_LED_DRIVE + led] as f64 * 0.125 * (range + 1) as f64
+    };
+    PpgLedDrive {
+        green_ma: ma(0),
+        ir_ma: ma(1),
+        red_ma: ma(2),
+    }
 }
 
 impl Payload {
@@ -582,11 +620,12 @@ impl<'a> Header<'a> {
 ///   LSM6DSV's accel ODR and range (18), gyro ODR and range (19) and mag rate (20, 1-0); and the
 ///   GSR's range (20, 7-5);
 /// - bytes 21-22: the PPG's ADC range (21, 6-5), rate (4-2) and averaging (22, 7-5); byte 28 the
-///   ADC's rate; byte 29 the mag (2), ambient light (3) and skin temperature (4); bytes 30-32 their
-///   settings.
+///   ADC's rate; byte 29 the mag (2), ambient light (3), skin temperature (4), algorithm hub (5)
+///   and PPG_FW_CONTROL (7); bytes 30-32 their settings.
 ///
 /// On a second-generation board the PPG is the hub's, its rate 25 or 200 Hz and from firmware
-/// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`).
+/// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`); 25 Hz where the
+/// firmware ran it itself (`data_block::ppg_fw_control_active`, from bytes 17 and 29).
 ///
 /// The LSM6DS3's rate is its gyro's ODR, where streaming takes the FIFO's. The LSM6DS3 or the
 /// LSM6DSV is the board's, as the firmware has it (ShimBrd_isLsm6dsvSupported, shimmer_boards.c);
@@ -651,6 +690,8 @@ fn data_config(
         cfg2 & 0x04 != 0,
     );
     let hub = second_generation;
+    let fw_control =
+        data_block::ppg_fw_control_active(hardware, firmware, cfg2 as u8, gen_cfg_3 as u8);
     d.ppg = data_block::ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
         red,
         ir,
@@ -660,10 +701,12 @@ fn data_config(
         rate_hz: data_block::ppg_rate_hz(
             hub,
             firmware,
+            fw_control,
             (byte(CFG6) >> 2) & 0x07,
             (byte(CFG7) >> 5) & 0x07,
         ),
         hub,
+        fw_control,
     });
     let (battery, gsr, vprog) = (cfg2 & 0x02 != 0, cfg2 & 0x80 != 0, cfg2 & 0x01 != 0);
     d.adc = (design >= 12 && (battery || gsr || vprog)).then(|| Adc {
@@ -1057,6 +1100,11 @@ fn read_payload(
         };
     }
 
+    // The firmware's own PPG, where the header records it.
+    let ppg_fw_control = data_block::has_ppg_fw_control(header.hardware, header.firmware)
+        .then(|| header.data.ppg.as_ref().is_some_and(|p| p.fw_control));
+    let ppg_led_drive = (ppg_fw_control == Some(true)).then(|| ppg_led_drive(header.config));
+
     r.end_time_ms = end_time_ms;
     Ok(Payload {
         offset,
@@ -1069,6 +1117,8 @@ fn read_payload(
         reset_reason: header.reset_reason(),
         reset_counter: le(header.config, RESET_COUNTER, 2) as u16,
         first_index_after_reset: le(header.config, FIRST_INDEX, 2) as u16,
+        ppg_fw_control,
+        ppg_led_drive,
         data_config: header.data.clone(),
         temperature_raw,
         temperature_c: temperature_c(header, temperature_raw),

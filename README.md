@@ -997,6 +997,31 @@ names it and both follow the firmware's version. The hub's own data block (senso
 decoded, as the Java driver does not decode it either; when it is, its heart rate and SpO2 are in
 tenths of a bpm and of a percent, as the firmware writes them.
 
+**The firmware's own PPG** (`ppg_fw_control`). From firmware v2.02.000 a Pulse+ from revision 9
+can run its PPG without the hub's algorithm: GEN_CFG_3's bit 7 (`PPG_FW_CONTROL`), a setting there
+and only there, has the firmware set the MAX86176 up itself, regulate its LEDs and turn the visible
+ones off while the sensor is off skin, the hub only a bridge. It applies with one of green, IR and
+red on and `algo_hub` off (with `algo_hub` on the algorithm runs and the bit is ignored); earlier
+firmware ignores it (verisense-firmware's operational configuration doc, §3.4, and its sensor hub
+doc, §4.4). `OperationalConfig::ppg_fw_control_active` says whether a configuration has it on,
+and `data_block::ppg_fw_control_active` the same of the bytes alone. Then no algorithm runs, so
+there is no algorithm block; the PPG block is the counted layout as ever, at 25 Hz whatever PPG_SR
+holds, which is how a stream's blocks are timed, as a stream carries no header; the PPG needs no
+`algo_hub`, so `algorithm_hub_issues` finds no `ppg_without_algorithm_hub`; and bytes 61-64, 66
+and 71 (`ppg_led_default_current`, the two `ppg_led_max_current_` settings,
+`ppg_agc_target_percent`, `ppg_led_pilot_current` and `ppg_proximity_detection_mode`) set the LEDs
+with the meaning they have on the MAX86916: the start or fixed current, the AGC's ceilings, its
+target, IR's current off skin, and in byte 71's bits 1-0 a fixed current (0), the AGC with green
+and red dark while off skin (1), or the AGC with the MAX86176's own proximity mode, which gives no
+frames off skin (2 or 3). A logged payload's header records it
+in its byte 29, a copy of GEN_CFG_3, read from v2.02.000 only, as earlier firmware copies a bit 7
+set without acting on it: on a Pulse+ from revision 9 from v2.02.000 the payload's fields have
+`ppg_fw_control`, 1 where the firmware ran the PPG, and then the LED drive its header's bytes 23-27
+hold, `ppg_led_green_ma`, `ppg_led_ir_ma` and `ppg_led_red_ma` (each LED's code × 0.125 mA ×
+(range + 1), 0 to 127.5 mA), as it was when the payload was packaged. Like the first generation's
+LED bytes, the drive changing as the AGC steps starts no new run. The C ABI is unchanged: the
+setting is a setting by its name and the fields are a payload's fields, as any other.
+
 **The data blocks** (`verisense::data_block`): each sensor's data block decoded into samples,
 timed back from the block's end and calibrated with the sensor's default calibration, as the Java
 driver decodes them: the LIS2DW12, the LSM6DS3, the LSM6DSV's tagged FIFO with its mag, the
