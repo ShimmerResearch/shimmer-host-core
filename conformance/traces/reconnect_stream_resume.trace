@@ -1,0 +1,20 @@
+shimmer-logandstream-reconnect-trace	1
+new	1000	2000	2	15000	30000	5000	-1	-1	0
+call	resume	0	0	-1	-1
+resume	none
+call	resume	0	1	0	1
+resume	none
+call	resume	1	0	1	0
+resume	none
+call	resume	1	0	0	0
+resume	start
+call	resume	1	1	0	1
+resume	start
+call	resume	1	1	0	0
+resume	startandlog
+call	resume	1	1	-1	-1
+resume	start
+call	resume	1	1	-1	-1
+resume	start
+call	resume	1	1	0	-1
+resume	start

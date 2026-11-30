@@ -53,6 +53,11 @@ drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives 
 A multi-slot dock (a Base6 or a Base15) is driven through its command port by
 ``SmartDockProtocol``; the slot it selects is then a ``DockProtocol``'s, on the base's other port.
 
+A link that is lost (the device out of range or switched off) is reconnected by the host, a new link
+to the same device each try: a ``Reconnector``, made when it is lost, says when to start each try,
+when to release one that overran, and when to give up (``ReconnectPolicy``); ``plan_stream_resume``
+says what to send once the link is back.
+
 A Shimmer, a dock, a base or a Verisense with no hardware: ``RecordedSensor``, the library's
 recorded sensor, answers from the conformance traces it is given, and keeps what a device keeps
 across the links (``TraceSensor``) a host opens to it; its test hooks hold, fail, push and drop.
@@ -137,6 +142,16 @@ from .factory_test_report import FactoryTestReport, FailedTest, TestResult
 from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
 from .recorded_sensor import HeldReplies, RecordedSensor, RecordedUpdateChannel, TraceSensor
+from .reconnect import (
+    AbandonReason,
+    ReconnectAction,
+    ReconnectActionKind,
+    ReconnectOutcome,
+    ReconnectPolicy,
+    Reconnector,
+    StreamResumeAction,
+    plan_stream_resume,
+)
 from .sd_data_file import SdDataFile, SdDataFileError
 from .sd_session import SdSession
 from .session import (
@@ -188,6 +203,7 @@ from . import verisense_utilities
 from .verisense_utilities import VerisenseAdvertisedName
 
 __all__ = [
+    "AbandonReason",
     "ActiveSlot",
     "AudioStatus",
     "AudioSupport",
@@ -247,6 +263,11 @@ __all__ = [
     "Names",
     "NamesResult",
     "Output",
+    "ReconnectAction",
+    "ReconnectActionKind",
+    "ReconnectOutcome",
+    "ReconnectPolicy",
+    "Reconnector",
     "RecordedSensor",
     "RecordedUpdateChannel",
     "SdCommand",
@@ -264,6 +285,7 @@ __all__ = [
     "SmartDockProtocol",
     "SrBoard",
     "State",
+    "StreamResumeAction",
     "TestResult",
     "Timeline",
     "TimelineSource",
@@ -308,6 +330,7 @@ __all__ = [
     "join_button_mode",
     "library_version",
     "monotonic_ms",
+    "plan_stream_resume",
     "sd_companion_kinds",
     "split_button_mode",
     "verisense_utilities",

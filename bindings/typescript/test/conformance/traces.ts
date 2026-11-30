@@ -7,8 +7,9 @@
  * `LogAndStream.parseFactoryTestReport`, for a file records trace's through
  * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
  * button mode trace's through `LogAndStream.splitButtonMode` and the rest of the button mode's
- * calls, for a Verisense session's through VerisenseSession (its operations among them), or for a
- * Verisense DFU's through VerisenseDfu, and what it produced written back in the trace's form, must be the trace's
+ * calls, for a Verisense session's through VerisenseSession (its operations among them), for a
+ * Verisense DFU's through VerisenseDfu, or for a reconnect's through Reconnector and
+ * `LogAndStream.planStreamResume`, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
@@ -34,7 +35,9 @@ import {
   type LogAndStreamProtocol,
   type NameField,
   type Output,
+  type ReconnectAction,
   type SmartDockProtocol,
+  type StreamResume,
   type Timeline,
   type UpdateStep,
   type VerisenseConnectRetry,
@@ -61,6 +64,7 @@ const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -1045,9 +1049,78 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
   }
 }
 
+/** A reconnector's actions in the trace's form. */
+function reconnectLines(actions: readonly ReconnectAction[]): string[] {
+  return actions.map((a) => {
+    switch (a.kind) {
+      case "start":
+      case "closeLate":
+        return `action\t${a.kind.toLowerCase()}\t${a.attempt}`;
+      case "abandon":
+        return `action\tabandon\t${a.attempt}\t${a.reason}`;
+      case "failed":
+        return `action\tfailed\t${a.attempt}\t${a.timedOut ? 1 : 0}\t${a.nextDelayMs ?? "none"}`;
+      case "finished":
+        return `action\tfinished\t${a.outcome.toLowerCase()}`;
+    }
+  });
+}
+
+const RESUME_WORDS: Record<StreamResume, string> = {
+  none: "none",
+  startStreaming: "start",
+  startStreamingAndLogging: "startandlog",
+};
+
+/** A reconnect trace (C ABI 33): its calls through a Reconnector made with the trace's policy, and
+ * what to send once back through `LogAndStream.planStreamResume`. */
+function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const [kind, ...p] = lines[1]!.split("\t");
+  equal([kind!], ["new"], "line 2");
+  const n = (k: number): number => Number(p[k]);
+  const limit = (k: number): number | null => (n(k) < 0 ? null : n(k));
+  const r = lib.reconnector(n(8), {
+    initialDelayMs: n(0),
+    retryDelayMs: n(1),
+    backoffFactor: n(2),
+    maxDelayMs: n(3),
+    attemptTimeoutMs: n(4),
+    settleMs: n(5),
+    maxAttempts: limit(6),
+    maxDurationMs: limit(7),
+  });
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...a] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const v = (k: number): number => Number(a[k]);
+      let got: string[];
+      if (op === "resume") {
+        const known = (k: number): boolean | null => (v(k) < 0 ? null : v(k) === 1);
+        const after = v(2) < 0 && v(3) < 0 ? null : { streaming: known(2), sdLogging: known(3) };
+        got = [`resume\t${RESUME_WORDS[lib.planStreamResume({ streaming: v(0) === 1, sdLogging: v(1) === 1 }, after)]}`];
+      } else {
+        const actions =
+          op === "tick" ? r.tick(v(0))
+          : op === "succeeded" ? r.attemptSucceeded(v(0), v(1))
+          : op === "failed" ? r.attemptFailed(v(0), v(1))
+          : op === "cancel" ? r.cancel()
+          : unknownCall(i, op);
+        got = [...reconnectLines(actions), `deadline\t${r.nextDeadline ?? "none"}`];
+      }
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    r.close();
+  }
+}
+
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
+  if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);

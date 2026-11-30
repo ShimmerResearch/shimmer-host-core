@@ -150,6 +150,29 @@ a `Timeline` with its `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), 
 otherwise), or null before a stream's first sample is placed. `LogAndStreamSession` has
 `setSensorClockTime` and `getTimeline()`. The instrumented tests replay its traces with the rest.
 
+And C ABI 33's, shared with the Java binding: reconnecting after a lost link. A `Reconnector`, made
+when the link is lost (`new Reconnector(nowMs)` for the default policy: tries at 1 s, then 2, 4, 8
+and every 15 s after that, each allowed 30 s, until cancelled; or `new Reconnector(policy, nowMs)`
+with a `ReconnectPolicy`, whose `maxAttempts` and `maxDurationMs` are null for no limit), is driven
+like the protocol, with the app's monotonic time to every call: `tick(nowMs)` at
+`getNextDeadline()` (-1 when nothing is due), and `attemptSucceeded(attempt, nowMs)` or
+`attemptFailed(attempt, nowMs)` for each try it started; `cancel()` stops it. Each call returns a
+`List<ReconnectAction>`, to act on in order: its `kind` (`START_ATTEMPT`: open a new link to the
+same device, by its BLE address or the same serial port, and run the handshake with a new
+`LogAndStreamProtocol`; `ABANDON_ATTEMPT`: release that try, for its `reason`, `TIMEOUT` or
+`CANCELLED`, and report it failed once it has unwound; `ATTEMPT_FAILED`, `timedOut` or not, with
+`nextDelayMs` to the next try or -1 when giving up; `CLOSE_LATE_LINK`: close a link that connected
+after its try was abandoned; and `FINISHED`, with its `outcome`, `CONNECTED`, `CANCELLED` or
+`GAVE_UP`), and its `attempt`. Once back, `Reconnector.planStreamResume(streamingBefore,
+sdLoggingBefore, statusAfter)` says what to send, a `StreamResumeAction`: `NONE`,
+`START_STREAMING`, or `START_STREAMING_AND_LOGGING`. The firmware stops the stream on a lost link
+and leaves an SD log running, so a log is started again only when the status read once back
+(`readStatus`) says it ended: never without one (`statusAfter` null, or `sdLoggingAfter` null in
+the overload that takes the two values as `Boolean`s). Neither `LogAndStreamSession`
+nor the example app reconnects by itself yet: a session whose link is lost stays ended, and an app
+that reconnects drives a `Reconnector` and opens each try's link itself. The instrumented tests
+replay the reconnect traces with the rest.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

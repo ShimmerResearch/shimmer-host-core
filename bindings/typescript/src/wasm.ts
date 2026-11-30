@@ -347,6 +347,33 @@ export interface Exports {
   shimmer_logandstream_if820_module_version(p: Handle, banner: Ptr): Ptr;
   shimmer_logandstream_if820_update_available(banner: Ptr, latest: Ptr): number;
 
+  shimmer_logandstream_reconnector_new(now: Time): Handle;
+  shimmer_logandstream_reconnector_new_with_policy(
+    initialDelayMs: Time,
+    retryDelayMs: Time,
+    backoffFactor: number,
+    maxDelayMs: Time,
+    attemptTimeoutMs: Time,
+    settleMs: Time,
+    maxAttempts: bigint,
+    maxDurationMs: bigint,
+    now: Time,
+  ): Handle;
+  shimmer_logandstream_reconnector_free(r: Handle): void;
+  shimmer_logandstream_reconnector_next_deadline(r: Handle): bigint;
+  shimmer_logandstream_reconnector_tick(r: Handle, now: Time): number;
+  shimmer_logandstream_reconnector_attempt_succeeded(r: Handle, attempt: number, now: Time): number;
+  shimmer_logandstream_reconnector_attempt_failed(r: Handle, attempt: number, now: Time): number;
+  shimmer_logandstream_reconnector_cancel(r: Handle): number;
+  shimmer_logandstream_reconnector_next_action(r: Handle): number;
+  shimmer_logandstream_reconnector_action_values(r: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_plan_stream_resume(
+    streamingBefore: number,
+    sdLoggingBefore: number,
+    streamingAfter: number,
+    sdLoggingAfter: number,
+  ): number;
+
   shimmer_logandstream_dock_new(): Handle;
   shimmer_logandstream_dock_free(d: Handle): void;
   shimmer_logandstream_dock_connect(d: Handle, mono: Time, wall: Time): number;
@@ -1916,6 +1943,73 @@ export class WasmCore implements Core {
     return this.withText(banner, (b) =>
       this.withText(latest, (l) => this.x.shimmer_logandstream_if820_update_available(b, l)),
     );
+  }
+
+  // --- Reconnecting after a lost link (ABI 33) ---------------------------------------------------
+
+  reconnectorNew(nowMs: number): Handle {
+    return this.x.shimmer_logandstream_reconnector_new(BigInt(nowMs));
+  }
+
+  reconnectorNewWithPolicy(
+    initialDelayMs: number,
+    retryDelayMs: number,
+    backoffFactor: number,
+    maxDelayMs: number,
+    attemptTimeoutMs: number,
+    settleMs: number,
+    maxAttempts: number,
+    maxDurationMs: number,
+    nowMs: number,
+  ): Handle {
+    return this.x.shimmer_logandstream_reconnector_new_with_policy(
+      BigInt(initialDelayMs),
+      BigInt(retryDelayMs),
+      backoffFactor,
+      BigInt(maxDelayMs),
+      BigInt(attemptTimeoutMs),
+      BigInt(settleMs),
+      BigInt(maxAttempts),
+      BigInt(maxDurationMs),
+      BigInt(nowMs),
+    );
+  }
+
+  reconnectorFree(r: Handle): void {
+    this.x.shimmer_logandstream_reconnector_free(r);
+  }
+
+  reconnectorNextDeadline(r: Handle): number {
+    return Number(this.x.shimmer_logandstream_reconnector_next_deadline(r));
+  }
+
+  reconnectorTick(r: Handle, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_tick(r, BigInt(nowMs));
+  }
+
+  reconnectorAttemptSucceeded(r: Handle, attempt: number, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_attempt_succeeded(r, attempt, BigInt(nowMs));
+  }
+
+  reconnectorAttemptFailed(r: Handle, attempt: number, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_attempt_failed(r, attempt, BigInt(nowMs));
+  }
+
+  reconnectorCancel(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnector_cancel(r);
+  }
+
+  reconnectorNextAction(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnector_next_action(r);
+  }
+
+  reconnectorActionValues(r: Handle): Float64Array {
+    const ptr = this.x.shimmer_logandstream_reconnector_action_values(r, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  planStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number {
+    return this.x.shimmer_logandstream_plan_stream_resume(streamingBefore, sdLoggingBefore, streamingAfter, sdLoggingAfter);
   }
 
   // --- The dock protocol -----------------------------------------------------------------------

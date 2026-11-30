@@ -381,12 +381,14 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
-### Reconnecting after a lost link (no session does it yet)
+### Reconnecting after a lost link (C ABI 33)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
 means a new link to the same device, and a new session on it. The core says when and what
-(`src/reconnect.rs`, DEV-1484). It is not yet in the C ABI, so no binding offers it. When a
-session does, it does this:
+(`src/reconnect.rs`, DEV-1484), and from C ABI 33 the C ABI does too: a `ShimmerReconnector`
+(`reconnector_*`) and `plan_stream_resume`, in the header's "Reconnecting after a lost link (ABI
+33)". In TypeScript, `ReconnectingSession` does it over `ShimmerSession`, each try on a link from
+the application's factory (`bindings/typescript/README.md`). A session that offers it does this:
 
 - **It is optional, and off unless asked for.** Only a loss counts, never `close()`: the device out
   of range, switched off, the port gone. A host that needs the device to drop the link (a reboot,
@@ -405,7 +407,7 @@ session does, it does this:
 
 | Binding | Link | Session |
 |---|---|---|
-| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestBasePort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol` |
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestBasePort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol`. `ReconnectingSession` reconnects a lost link (C ABI 33), a new `ShimmerSession` on each try's link (`bleLinkFactory` over Web Bluetooth), tested against the recorded sensor, not yet on a device |
 | Python | `BleLink` meets it (with the update channel), as an informal shape: to be a named `typing.Protocol`. The Classic and USB links and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls; the capture example's `DockDeviceSession` runs `DockProtocol` over USB |
 | Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close`. Java Shimmer Capture (`examples/capture`) has a `Link` with `open` and `close`: a serial port (Bluetooth Classic, or the USB link) over the shared `SerialLink`, and the recorded sensor (on USB, the dock traces): to move into the binding | Commands return nothing; results come only as events. To return futures with their results. Java Shimmer Capture's own `Session` waits for each command's result, and runs `DockProtocol` the same way over USB: the shape to move into the binding |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |

@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 32).
+ * (ABI version 33).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -685,6 +685,26 @@
  * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
  * version is an update for that module (only for an older IF820).
  *
+ * Reconnecting after a lost link (ABI 33). A device out of range or switched off ends the link; a
+ * host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
+ * port (Classic), each try a new link and a new protocol handle. A ShimmerReconnector, made when
+ * the link is lost (reconnector_new for the default policy: tries at 1 s, then 2, 4, 8 and every
+ * 15 s after that, each allowed 30 s, until cancelled; or reconnector_new_with_policy), is driven
+ * like the protocol: the host's monotonic time to every call, reconnector_tick when
+ * reconnector_next_deadline is due, and reconnector_attempt_succeeded or _attempt_failed for each
+ * try it started; reconnector_cancel stops it. Each call queues actions, read in order with
+ * reconnector_next_action and reconnector_action_values (SHIMMER_RECONNECT_ACTION_*): start try n;
+ * abandon try n (it overran, or was cancelled) and release what it holds, then report it failed
+ * once it has unwound; try n failed, with the wait to the next or -1 when giving up; close try n's
+ * link, which connected after it was abandoned; and the reconnect over, connected, cancelled or
+ * given up. No I/O and no clock, as everywhere in the core.
+ *
+ * Once back, plan_stream_resume says what to send: the firmware stops the stream on a lost link and
+ * leaves an SD log running (log-and-stream-common Comms/shimmer_bt_uart.c, Sensing/shimmer_sensing.c),
+ * so a stream comes back as a stream, and as stream and log only when the status read after the
+ * reconnect says the log ended too; with no status it never starts a second log
+ * (SHIMMER_STREAM_RESUME_*).
+ *
  * The dock protocol (ABI 17). A Shimmer3R's USB-C port, and a Shimmer3's dock through its UART,
  * speak a different protocol from the Bluetooth one, as log-and-stream-common's
  * docs/SHIMMER3_DOCK_PROTOCOL.md specifies and the Java driver's CommsProtocolWiredShimmerViaDock
@@ -1269,7 +1289,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 32
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 33
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2030,6 +2050,48 @@ const char *shimmer_logandstream_if820_module_version(ShimmerLogAndStream *proto
                                                       const char *banner);
 /* 1 or 0 */
 int32_t shimmer_logandstream_if820_update_available(const char *banner, const char *latest);
+
+/* ABI 33: reconnecting after a lost link (above) */
+typedef struct ShimmerReconnector ShimmerReconnector;
+#define SHIMMER_RECONNECT_ACTION_NONE 0
+#define SHIMMER_RECONNECT_ACTION_START_ATTEMPT 1   /* [attempt, 0, -1] */
+#define SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT 2 /* [attempt, SHIMMER_RECONNECT_ABANDONED_*, -1] */
+#define SHIMMER_RECONNECT_ACTION_ATTEMPT_FAILED 3  /* [attempt, 1 timed out or 0, next try in ms or -1] */
+#define SHIMMER_RECONNECT_ACTION_CLOSE_LATE_LINK 4 /* [attempt, 0, -1] */
+#define SHIMMER_RECONNECT_ACTION_FINISHED 5        /* [0, SHIMMER_RECONNECT_OUTCOME_*, -1] */
+#define SHIMMER_RECONNECT_ABANDONED_TIMEOUT 1
+#define SHIMMER_RECONNECT_ABANDONED_CANCELLED 2
+#define SHIMMER_RECONNECT_OUTCOME_CONNECTED 1
+#define SHIMMER_RECONNECT_OUTCOME_CANCELLED 2
+#define SHIMMER_RECONNECT_OUTCOME_GAVE_UP 3
+#define SHIMMER_STREAM_RESUME_NONE 0
+#define SHIMMER_STREAM_RESUME_START_STREAMING 1
+#define SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING 2
+
+/* The default policy, the link lost at now_ms (monotonic) */
+ShimmerReconnector *shimmer_logandstream_reconnector_new(uint64_t now_ms);
+/* The host's policy; max_attempts and max_duration_ms negative for no limit */
+ShimmerReconnector *shimmer_logandstream_reconnector_new_with_policy(
+    uint64_t initial_delay_ms, uint64_t retry_delay_ms, double backoff_factor, uint64_t max_delay_ms,
+    uint64_t attempt_timeout_ms, uint64_t settle_ms, int64_t max_attempts, int64_t max_duration_ms,
+    uint64_t now_ms);
+void shimmer_logandstream_reconnector_free(ShimmerReconnector *reconnector);
+/* -1 if nothing is due */
+int64_t shimmer_logandstream_reconnector_next_deadline(ShimmerReconnector *reconnector);
+int32_t shimmer_logandstream_reconnector_tick(ShimmerReconnector *reconnector, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_attempt_succeeded(ShimmerReconnector *reconnector,
+                                                           uint32_t attempt, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_attempt_failed(ShimmerReconnector *reconnector,
+                                                        uint32_t attempt, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_cancel(ShimmerReconnector *reconnector);
+/* SHIMMER_RECONNECT_ACTION_*, NONE when there are no more */
+int32_t shimmer_logandstream_reconnector_next_action(ShimmerReconnector *reconnector);
+/* The current action's 3 values (above); count gets 3. Valid until the next next_action. */
+const double *shimmer_logandstream_reconnector_action_values(ShimmerReconnector *reconnector,
+                                                             uint32_t *count);
+/* SHIMMER_STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status) */
+int32_t shimmer_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before,
+                                                int32_t streaming_after, int32_t sd_logging_after);
 
 /* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
 uint32_t shimmer_logandstream_verisense_block_field_count(ShimmerVerisenseBlock *block);

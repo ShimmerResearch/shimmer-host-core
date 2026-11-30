@@ -130,7 +130,11 @@ the clock set before a configuration written over the dock, as Consensys does, o
 C ABI 32 each streamed sample's time on the device's clock, the RealTime channel, anchored by a
 clock read, and how the stream was placed (`set_sensor_clock_time`, `sensor_clock_time`,
 `timeline_values`, no new Kind; the session's `sensorClockTime` option and `timeline`): 489
-functions, likewise called on the WebAssembly core only, not yet on a device.
+functions; C ABI 33 reconnecting after a lost link (`reconnector_*` and `plan_stream_resume`,
+Kind::Reconnector; the binding's `Reconnector` and `ReconnectingSession`, the reconnect traces among
+the files): 500 functions, likewise called on the WebAssembly core only, not yet on a device. On
+React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
+once `whenModuleUpdateIdle(device)` has resolved.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.

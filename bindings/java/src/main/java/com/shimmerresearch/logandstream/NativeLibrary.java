@@ -16,7 +16,7 @@ import com.sun.jna.ptr.LongByReference;
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records and a recorded sensor are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records, a recorded sensor and a reconnector are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders, a recorded sensor's traces, version and drop reason) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -1121,6 +1121,34 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
+	// Reconnecting after a lost link (ABI 33): a reconnector per lost link, driven on the host's
+	// monotonic clock and drained of actions (Reconnector), and what to send once back.
+
+	Pointer shimmer_logandstream_reconnector_new(long nowMs);
+
+	Pointer shimmer_logandstream_reconnector_new_with_policy(long initialDelayMs, long retryDelayMs,
+			double backoffFactor, long maxDelayMs, long attemptTimeoutMs, long settleMs, long maxAttempts,
+			long maxDurationMs, long nowMs);
+
+	void shimmer_logandstream_reconnector_free(Pointer reconnector);
+
+	long shimmer_logandstream_reconnector_next_deadline(Pointer reconnector);
+
+	int shimmer_logandstream_reconnector_tick(Pointer reconnector, long nowMs);
+
+	int shimmer_logandstream_reconnector_attempt_succeeded(Pointer reconnector, int attempt, long nowMs);
+
+	int shimmer_logandstream_reconnector_attempt_failed(Pointer reconnector, int attempt, long nowMs);
+
+	int shimmer_logandstream_reconnector_cancel(Pointer reconnector);
+
+	int shimmer_logandstream_reconnector_next_action(Pointer reconnector);
+
+	Pointer shimmer_logandstream_reconnector_action_values(Pointer reconnector, IntByReference count);
+
+	int shimmer_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
+			int sdLoggingAfter);
+
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
 	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
@@ -1128,7 +1156,8 @@ interface NativeLibrary extends Library {
 	// What to tell a person about the device's calibrations, for a connection and an SD data file (ABI 30).
 	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
-	int ABI_VERSION = 32;
+	// Reconnecting after a lost link, and what to send once back (ABI 33).
+	int ABI_VERSION = 33;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1224,6 +1253,28 @@ interface NativeLibrary extends Library {
 	int RECORDED_UPDATE_BYTE_DELAY_MS = 3;
 	int RECORDED_UPDATE_LATE_RESTART = 4;
 	int RECORDED_UPDATE_REFUSE_VERIFY = 5;
+
+	/** reconnector_next_action (ABI 33); reconnector_action_values gives each its three values. */
+	int RECONNECT_ACTION_NONE = 0;
+	int RECONNECT_ACTION_START_ATTEMPT = 1;
+	int RECONNECT_ACTION_ABANDON_ATTEMPT = 2;
+	int RECONNECT_ACTION_ATTEMPT_FAILED = 3;
+	int RECONNECT_ACTION_CLOSE_LATE_LINK = 4;
+	int RECONNECT_ACTION_FINISHED = 5;
+
+	/** An ABANDON_ATTEMPT's second value. */
+	int RECONNECT_ABANDONED_TIMEOUT = 1;
+	int RECONNECT_ABANDONED_CANCELLED = 2;
+
+	/** A FINISHED's second value. */
+	int RECONNECT_OUTCOME_CONNECTED = 1;
+	int RECONNECT_OUTCOME_CANCELLED = 2;
+	int RECONNECT_OUTCOME_GAVE_UP = 3;
+
+	/** plan_stream_resume. */
+	int STREAM_RESUME_NONE = 0;
+	int STREAM_RESUME_START_STREAMING = 1;
+	int STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
 
 	/**
 	 * The library, loaded once, and always by its full path: never by name, which would let the

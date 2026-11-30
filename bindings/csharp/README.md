@@ -3,9 +3,9 @@
 The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
 protocol, SD data files and sessions, the files written beside a data file (the event file and the
 audio files), the factory test's report and the Shimmer3R's Bluetooth
-module update, and a Verisense's session, firmware update, calibration blob, factory test report and
-a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 32), by
+module update, a Verisense's session, firmware update, calibration blob, factory test report and
+a host's utilities around it, and the policy for reconnecting after a lost link, from the
+shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 33), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -33,13 +33,14 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
+| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when each try is due, when one has overrun, and when to give up, as actions for the host to take; and, once back, what to send to put back what was running (`PlanStreamResume`) |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 32 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 33 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -159,6 +160,28 @@ on both, says how the stream was placed: a `Timeline` record (`Source`, a `Timel
 `Host`, `Estimated` or `Exact`; `FirstSampleMs`; `UncertaintyMs`, NaN for the host's; `RecoveredWraps`;
 `WrapMarginMs`, NaN unless exact), or null before a stream's first sample and for a stream without
 the channel.
+
+C ABI 33 adds reconnecting after a lost link, as the core decides it (`bindings/HOST.md`). A
+`Reconnector`, made when the link is lost (`new Reconnector(nowMs)` for the library's policy: tries
+at 1 s, then 2, 4, 8 and every 15 s after that, each allowed 30 s, until cancelled; or
+`new Reconnector(policy, nowMs)` with a `ReconnectPolicy`, whose defaults are the same), has no I/O
+and no timers of its own: the host passes its monotonic time to every call, calls `Tick` at
+`NextDeadline`, reports each try it started with `AttemptSucceeded` or `AttemptFailed`, and `Cancel`
+stops it. Each call returns the actions to take, in order, as `ReconnectAction` records, their
+`Kind` saying which: `StartAttempt` (a new link to the same device, by the platform's id over BLE or
+the same serial port over Classic, and a new protocol or session on it); `AbandonAttempt` (release
+the try, `Reason` `Timeout` or `Cancelled`, then report it failed once it has unwound);
+`AttemptFailed` (`TimedOut`, and `NextDelayMs`, null when giving up); `CloseLateLink` (an abandoned
+try connected anyway); and `Finished` (`Outcome` `Connected`, `Cancelled` or `GaveUp`). The policy's
+limits (`MaxAttempts`, `MaxDurationMs`) are null for none; a negative time or limit throws
+`ArgumentOutOfRangeException`, and what the library cannot use (a factor below 1, a try timeout of 0)
+takes the default's, as in the core. Once back, `Reconnector.PlanStreamResume(streamingBefore,
+sdLoggingBefore, streamingAfter, sdLoggingAfter)` gives a `StreamResumeAction` (`None`,
+`StartStreaming` or `StartStreamingAndLogging`): the firmware stops the stream on a lost link and
+leaves an SD log running, so a stream comes back as a stream, and as stream and log only when the
+status read after the reconnect says the log ended too; the "after" values are null where unknown,
+and an overload takes the `DeviceStatus` read, null for none, when a second log is never started
+on a guess. `ShimmerSession` does not reconnect on its own yet.
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the

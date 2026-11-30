@@ -46,7 +46,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
 | `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
 | `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
-| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; not yet in the C ABI) |
+| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; in the C ABI from 33) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
 | `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
@@ -862,11 +862,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 32 there are 364 traces (240 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
+At C ABI 33 there are 369 traces (240 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 5 of reconnects, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 32. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 33. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -956,8 +956,8 @@ command not answered while connecting (`NUMBER_OF_TX_RETRIES_LIMIT` 0). Checked 
 devices and the recorded Shimmer3R's handshake (`tests/pressure_coefficients_unserved.rs`, the
 traces `pressure_raw_only_*`); not yet run on a unit that refuses it.
 
-**Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; not yet in the C ABI or any
-session). A device out of range or switched off ends the link; a host reconnects by the
+**Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; in the C ABI from 33, and an
+optional reconnect in the TypeScript session). A device out of range or switched off ends the link; a host reconnects by the
 platform's id for the same device (BLE) or by reopening the same serial port (Classic), with no
 picker. The core gives the policy around it:
 - **The schedule:** the first try 1 s after the loss, then 2, 4, 8 and at most 15 s between tries,
@@ -971,8 +971,10 @@ picker. The core gives the policy around it:
   runs, and as stream and log only when the status says the log ended too. With no status, it never
   starts a second log.
 
-`tests/reconnect.rs` holds the cases. Still to come, on DEV-1484: the calls in the C ABI and every
-binding, an optional reconnect in each session, and the setting in each Capture app.
+`tests/reconnect.rs` holds the cases, and its reconnect traces hold every binding to them (C ABI 33:
+`reconnector_*` and `plan_stream_resume`, wrapped in every binding). TypeScript's session has an
+optional reconnect over it (`ReconnectingSession`). Still to come, on DEV-1484: an optional
+reconnect in the other bindings' sessions, and the setting in each Capture app.
 
 ### Verisense
 
@@ -1372,8 +1374,8 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
    handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
    tell a person about the device's calibrations, DEV-1527), C ABI 31 (the clock set before a
-   dock configuration write, DEV-1642) and C ABI 32 (each streamed sample's time on the device's
-   clock, DEV-1643).
+   dock configuration write, DEV-1642), C ABI 32 (each streamed sample's time on the device's
+   clock, DEV-1643) and C ABI 33 (reconnecting after a lost link, DEV-1484).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

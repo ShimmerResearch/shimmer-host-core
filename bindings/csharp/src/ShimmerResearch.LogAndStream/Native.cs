@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 32;
+        public const uint Version = 33;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -245,6 +245,31 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int RecordedUpdateLateRestart = 4;
         /// <summary>1: every VERIFY refused.</summary>
         public const int RecordedUpdateRefuseVerify = 5;
+
+        // Reconnecting after a lost link (ABI 33): reconnector_next_action, each with 3 values
+        public const int ReconnectActionNone = 0;
+        /// <summary>[attempt, 0, -1]</summary>
+        public const int ReconnectActionStartAttempt = 1;
+        /// <summary>[attempt, ReconnectAbandoned*, -1]</summary>
+        public const int ReconnectActionAbandonAttempt = 2;
+        /// <summary>[attempt, 1 timed out or 0, next try in ms or -1]</summary>
+        public const int ReconnectActionAttemptFailed = 3;
+        /// <summary>[attempt, 0, -1]</summary>
+        public const int ReconnectActionCloseLateLink = 4;
+        /// <summary>[0, ReconnectOutcome*, -1]</summary>
+        public const int ReconnectActionFinished = 5;
+
+        public const int ReconnectAbandonedTimeout = 1;
+        public const int ReconnectAbandonedCancelled = 2;
+
+        public const int ReconnectOutcomeConnected = 1;
+        public const int ReconnectOutcomeCancelled = 2;
+        public const int ReconnectOutcomeGaveUp = 3;
+
+        // plan_stream_resume
+        public const int StreamResumeNone = 0;
+        public const int StreamResumeStartStreaming = 1;
+        public const int StreamResumeStartStreamingAndLogging = 2;
     }
 
     /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
@@ -397,6 +422,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         public RecordedSensorHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_recorded_free(handle); return true; }
+    }
+
+    /// <summary>A reconnect after a lost link (ShimmerReconnector *).</summary>
+    public sealed class ReconnectorHandle : SafeHandle
+    {
+        public ReconnectorHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_reconnector_free(handle); return true; }
     }
 
     /// <summary>
@@ -968,5 +1001,23 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern byte* shimmer_logandstream_recorded_action_bytes(RecordedSensorHandle r, out uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_recorded_action_text(RecordedSensorHandle r);
         [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_action_status(RecordedSensorHandle r);
+
+        // Reconnecting after a lost link (ABI 33): the host's monotonic time to every call; after each
+        // input call, its actions (reconnector_next_action), each one's values read before the next
+        [DllImport(Lib)] public static extern ReconnectorHandle shimmer_logandstream_reconnector_new(ulong nowMs);
+        // max_attempts and max_duration_ms negative for no limit
+        [DllImport(Lib)] public static extern ReconnectorHandle shimmer_logandstream_reconnector_new_with_policy(ulong initialDelayMs, ulong retryDelayMs, double backoffFactor, ulong maxDelayMs, ulong attemptTimeoutMs, ulong settleMs, long maxAttempts, long maxDurationMs, ulong nowMs);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_reconnector_free(IntPtr reconnector);
+        // -1 if nothing is due
+        [DllImport(Lib)] public static extern long shimmer_logandstream_reconnector_next_deadline(ReconnectorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_tick(ReconnectorHandle r, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_attempt_succeeded(ReconnectorHandle r, uint attempt, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_attempt_failed(ReconnectorHandle r, uint attempt, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_cancel(ReconnectorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_next_action(ReconnectorHandle r);
+        // The current action's 3 values; valid until the next next_action
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_reconnector_action_values(ReconnectorHandle r, out uint count);
+        // Before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
     }
 }

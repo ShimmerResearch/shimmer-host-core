@@ -226,6 +226,50 @@ that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update ru
 (`whenModuleUpdateIdle(device)`). `TraceSensor`'s channel answers as a healthy module, or as
 `RecordedSensor.setUpdateOptions` makes it (`test/moduleUpdate.test.ts` holds the Web Bluetooth one to its rules). Not run on a device yet.
 
+### Reconnecting after a lost link
+
+A session whose link is lost stays ended. `ReconnectingSession` (`src/reconnectingSession.ts`) is
+the optional auto-reconnect `bindings/HOST.md` describes: one `ShimmerSession` at a time, each on a
+new link from a factory the page gives it, the tries timed by the library's `Reconnector` (C ABI 33,
+below), and what was running put back once the link is back.
+
+```ts
+import { ReconnectingSession } from "@shimmerresearch/logandstream";
+import { bleLinkFactory, requestShimmer } from "@shimmerresearch/logandstream/web";
+
+const rs = new ReconnectingSession(lib, bleLinkFactory(await requestShimmer()), {
+  onSample: (values) => show(values),
+  onDisconnected: (why) => status(`lost: ${why}`),
+  onReconnecting: (attempt) => status(`reconnecting, try ${attempt}`),
+  onReconnected: ({ resume }) => status(`back (${resume})`),   // "none", "startStreaming", ...
+  onGaveUp: (why) => status(why),          // only with a policy that has a limit
+});
+await rs.start();                          // the first link: a failure rejects, and is not retried
+await rs.session!.startStreaming();        // the session of the moment; null while reconnecting
+rs.cancelReconnect();                      // stops a reconnect under way
+await rs.close();                          // and never reconnects after
+```
+
+- **Only a loss counts:** a session ending without `close()` (`onEnded`). Set `rs.enabled = false`
+  before a loss the page causes, a reboot or the Bluetooth module's update; that loss then ends it,
+  and `onEnded` says why.
+- **Each try** is a new link from the factory, with no chooser: `bleLinkFactory(device)` waits until
+  no module update holds the device (`whenModuleUpdateIdle`), then makes a new `BleLink`; a Classic
+  page's is `() => new SerialLink(port)`. A try that overruns, or one under way when the reconnect is
+  cancelled, is closed, which for a `BleLink` ends a connect still pending; so is one that connects
+  after being given up.
+- **The policy** (`{ policy }`, a `ReconnectPolicy`) is the library's by default: the first try 1 s
+  after the loss, then 2, 4, 8 and at most 15 s apart, each allowed 30 s, until cancelled.
+  `maxAttempts` and `maxDurationMs` make it give up (`onGaveUp`, then `onEnded`).
+- **Once back,** if it was streaming, the status is read and `planStreamResume` says what to send: the
+  stream, or the stream and the log only when the status says the log ended too. Whether it was
+  logging is the last status the session had, so read the status after starting a log. `{ resume:
+  false }` puts nothing back. Samples sent while the link was down are lost; only an SD log has them.
+
+`test/reconnect.test.ts` drops the recorded sensor's link mid-stream and sees the stream come back,
+with tries that fail, overrun, are cancelled or run out, and the default policy's times on a test's
+clock (`clock`). Not run on a device yet.
+
 **C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
 streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
 stopStreamingAndLogging do. `p.startFactoryTest(suite)` reads the device's status first, and does not
@@ -305,6 +349,36 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
+
+**C ABI 33: reconnecting after a lost link.** `lib.reconnector(nowMs, policy?)` is the library's
+`Reconnector`, made when the link is lost: no I/O and no timers, driven as the protocol is. Pass
+the monotonic time to every call, `tick(nowMs)` when `nextDeadline` is due, and
+`attemptSucceeded(attempt, nowMs)` or `attemptFailed(attempt, nowMs)` for each try it started;
+`cancel()` stops it. Each returns what to do next, in order, as a `ReconnectAction`:
+`{ kind: "start", attempt }`, `{ kind: "abandon", attempt, reason }` (`"timeout"` or
+`"cancelled"`: release the try, then report it failed once it has unwound),
+`{ kind: "failed", attempt, timedOut, nextDelayMs }` (`nextDelayMs` null when giving up),
+`{ kind: "closeLate", attempt }` (a try given up on connected anyway: close it) and
+`{ kind: "finished", outcome }` (`"connected"`, `"cancelled"` or `"gaveUp"`). A `ReconnectPolicy`
+gives the waits, the backoff, each try's time, the settle after an abandoned try, and the limits on
+tries and time (null for none); what it leaves out is `DEFAULT_RECONNECT_POLICY`'s.
+`lib.planStreamResume(before, after)` (or `planStreamResume(lib, before, after)`) says what to send
+once back: `"none"`, `"startStreaming"` or `"startStreamingAndLogging"`, from what was running when
+the link was lost (`{ streaming, sdLogging }`) and the status read after (`{ streaming, sdLogging }`,
+null for what it does not say, or null for no status). The firmware stops a stream on a lost link
+and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
+`Sensing/shimmer_sensing.c`), so the log is started again only when the status says it ended, and
+never on a guess. `ReconnectingSession` (above) runs both over a session. The reconnect traces
+(`conformance/traces/reconnect_*`) replay through `Reconnector` and `planStreamResume`.
+
+```ts
+const r = lib.reconnector(monotonicMs());            // the link was lost now
+r.tick(r.nextDeadline!);                             // [{ kind: "start", attempt: 1 }]
+r.attemptFailed(1, monotonicMs());                   // [{ kind: "failed", attempt: 1, timedOut: false, nextDelayMs: 2000 }]
+lib.planStreamResume({ streaming: true, sdLogging: true }, { streaming: false, sdLogging: false });
+// "startStreamingAndLogging"
+r.close();
+```
 
 **C ABI 32: each streamed sample's time on the device's clock.** `protocol.setSensorClockTime(true)`
 gives a Bluetooth stream the RealTime channel, last of the channels: each sample's time on the

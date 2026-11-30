@@ -4,9 +4,9 @@
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
 // SdSession, a factory report's through FactoryTestReport, a file records trace's through
 // FileRecords, a Verisense session's through VerisenseSession, a Verisense DFU's through
-// VerisenseDfu and a button mode trace's through Configuration's button mode calls, and what it
-// produced written back in the trace's form, must be the trace's lines exactly. Values are compared
-// as their IEEE bits.
+// VerisenseDfu, a button mode trace's through Configuration's button mode calls and a reconnect
+// trace's through Reconnector and planStreamResume, and what it produced written back in the
+// trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import Foundation
 import ShimmerLogAndStream
@@ -28,6 +28,7 @@ let fileRecordsHeader = "shimmer-logandstream-file-records-trace\t1"
 let verisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1"
 let verisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1"
 let buttonModeHeader = "shimmer-logandstream-button-mode-trace\t1"
+let reconnectHeader = "shimmer-logandstream-reconnect-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -81,6 +82,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == buttonModeHeader {
         try replayButtonMode(lines)
+        return
+    }
+    if lines[0] == reconnectHeader {
+        try replayReconnect(lines)
         return
     }
     try #require(lines[0] == header)
@@ -215,6 +220,7 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 19)
     #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)
     #expect(names.filter { $0.hasPrefix("button_mode_") }.count >= 1)
+    #expect(names.filter { $0.hasPrefix("reconnect_") }.count >= 5)
 }
 
 func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args: [String]) throws -> Output {
@@ -1003,6 +1009,74 @@ func replayButtonMode(_ lines: [String]) throws {
             got = Configuration.buttonLoggingOptions().map { "option\t\(code($0.logging))\t\($0.label)" }
         default:
             throw TraceError.unknownCall(f[1])
+        }
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
+}
+
+// MARK: - Reconnecting after a lost link (ABI 33)
+
+/// The trace's words for each reason, outcome and resume: the test's own tables, so that a case of
+/// the binding's with the wrong code fails the replay.
+let reconnectAbandonReasons: [Reconnector.AbandonReason: String] = [.timeout: "timeout", .cancelled: "cancelled"]
+let reconnectOutcomes: [Reconnector.Outcome: String] = [
+    .connected: "connected", .cancelled: "cancelled", .gaveUp: "gaveup",
+]
+let streamResumeActions: [StreamResumeAction: String] = [
+    .none: "none", .startStreaming: "start", .startStreamingAndLogging: "startandlog",
+]
+
+/// A reconnect's actions, as trace lines.
+func reconnectActionLines(_ actions: [Reconnector.Action]) -> [String] {
+    actions.map { action in
+        switch action {
+        case .startAttempt(let attempt): return "action\tstart\t\(attempt)"
+        case .abandonAttempt(let attempt, let reason):
+            return "action\tabandon\t\(attempt)\t\(reconnectAbandonReasons[reason]!)"
+        case .attemptFailed(let attempt, let timedOut, let nextDelayMs):
+            let next = nextDelayMs.map { "\($0)" } ?? "none"
+            return "action\tfailed\t\(attempt)\t\(timedOut ? 1 : 0)\t\(next)"
+        case .closeLateLink(let attempt): return "action\tcloselate\t\(attempt)"
+        case .finished(let outcome): return "action\tfinished\t\(reconnectOutcomes[outcome]!)"
+        }
+    }
+}
+
+/// A reconnect trace through Reconnector (made with the trace's policy), and its `resume` calls
+/// through planStreamResume.
+func replayReconnect(_ lines: [String]) throws {
+    let p = lines[1].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+    try #require(p[0] == "new", "line 2")
+    let limit = { (v: String) -> Int64? in Int64(v)! < 0 ? nil : Int64(v)! }
+    let policy = Reconnector.Policy(
+        initialDelayMs: UInt64(p[1])!, retryDelayMs: UInt64(p[2])!, backoffFactor: Double(p[3])!,
+        maxDelayMs: UInt64(p[4])!, attemptTimeoutMs: UInt64(p[5])!, settleMs: UInt64(p[6])!,
+        maxAttempts: limit(p[7]).map { UInt32($0) }, maxDurationMs: limit(p[8]).map { UInt64($0) })
+    let r = Reconnector(policy: policy, UInt64(p[9])!)
+    var i = 2
+    while i < lines.count {
+        let f = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(f[0] == "call", "line \(i + 1)")
+        let n = { (k: Int) -> Int64 in Int64(f[k + 2])! }
+        let got: [String]
+        if f[1] == "resume" {
+            let known = { (v: Int64) -> Bool? in v < 0 ? nil : v != 0 }
+            let action = planStreamResume(
+                streamingBefore: n(0) != 0, sdLoggingBefore: n(1) != 0, streamingAfter: known(n(2)),
+                sdLoggingAfter: known(n(3)))
+            got = ["resume\t\(streamResumeActions[action]!)"]
+        } else {
+            let actions: [Reconnector.Action]
+            switch f[1] {
+            case "tick": actions = try r.tick(UInt64(n(0)))
+            case "succeeded": actions = try r.attemptSucceeded(attempt: UInt32(n(0)), UInt64(n(1)))
+            case "failed": actions = try r.attemptFailed(attempt: UInt32(n(0)), UInt64(n(1)))
+            case "cancel": actions = try r.cancel()
+            default: throw TraceError.unknownCall(f[1])
+            }
+            got = reconnectActionLines(actions) + [r.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         }
         let end = nextCall(lines, after: i)
         try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")

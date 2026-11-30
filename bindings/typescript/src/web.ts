@@ -12,6 +12,7 @@
 export {
   SHIMMER_REQUEST_OPTIONS,
   BleLink,
+  bleLinkFactory,
   requestShimmer,
   whenModuleUpdateIdle,
   type BleDevice,

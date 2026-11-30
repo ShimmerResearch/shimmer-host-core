@@ -173,3 +173,13 @@ export class BleLink extends GattLink {
 export function whenModuleUpdateIdle(device: BleDevice): Promise<void> {
   return device.gatt ? whenGattIdle(device.gatt) : Promise.resolve();
 }
+
+/** The links a `ReconnectingSession` tries, over Web Bluetooth: each a new `BleLink` to the device it
+ * already has, with no chooser, made once no module update holds the device (`whenModuleUpdateIdle`),
+ * since a link opened while one settles would fail. */
+export function bleLinkFactory(device: BleDevice, options: OpenOptions = {}): () => Promise<BleLink> {
+  return async () => {
+    await whenModuleUpdateIdle(device);
+    return new BleLink(device, options);
+  };
+}
