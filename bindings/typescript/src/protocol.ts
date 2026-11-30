@@ -448,7 +448,8 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.sdDownload(p, path, offset, m, w), t);
   }
 
-  /** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+  /** Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's ACK,
+   * in either order, or 2 s, end it. */
   sdAbort(...t: Times): Output {
     return this.call((p, m, w) => this.core.sdAbort(p, m, w), t);
   }

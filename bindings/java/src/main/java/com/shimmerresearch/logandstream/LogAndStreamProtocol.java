@@ -556,7 +556,10 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
-	/** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+	/**
+	 * Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's ACK,
+	 * in either order, or 2 s, end it.
+	 */
 	public Output sdAbort(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_sd_abort(protocol(), monotonicMs, wallMs));
 		return drain();
