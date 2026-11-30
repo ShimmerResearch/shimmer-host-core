@@ -116,6 +116,10 @@ with VerisenseMessages() as m:
 A request the firmware would refuse, a payload it never sends and a change the configuration refuses
 raise `ValueError` with the core's reason. Which reply answers which request is the host's for now.
 
+On a Pulse+ from revision 9 (C ABI 29), `ppg_needs_algorithm_hub` says whether the PPG needs the
+algorithm hub (`algo_hub`) on, and `algorithm_hub_issues()` lists what in the configuration leaves
+the hub sending nothing, or the PPG empty or saturated, as `(key, message)` pairs for the user.
+
 Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
 calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
 one before), its `channels` (names and units), and its samples in bulk, `times` and each channel's

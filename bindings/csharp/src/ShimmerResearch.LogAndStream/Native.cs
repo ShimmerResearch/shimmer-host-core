@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 28;
+        public const uint Version = 29;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -634,6 +634,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_note_count(VerisenseConfigHandle c);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_note(VerisenseConfigHandle c, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_refusal(VerisenseConfigHandle c);
+        // A Verisense's algorithm hub (ABI 29)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_issue_count(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_issue_key(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_issue(VerisenseConfigHandle c, uint i);
 
         // A Verisense's streamed data (ABI 12)
         [DllImport(Lib)] public static extern VerisenseStreamHandle shimmer_logandstream_verisense_stream_new(VerisenseConfigHandle config);

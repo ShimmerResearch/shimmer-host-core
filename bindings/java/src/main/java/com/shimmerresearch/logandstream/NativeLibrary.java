@@ -399,6 +399,16 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_config_refusal(Pointer config);
 
+	// A Verisense's algorithm hub (ABI 29)
+
+	int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(Pointer config);
+
+	int shimmer_logandstream_verisense_config_issue_count(Pointer config);
+
+	Pointer shimmer_logandstream_verisense_config_issue_key(Pointer config, int i);
+
+	Pointer shimmer_logandstream_verisense_config_issue(Pointer config, int i);
+
 	// A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
 
 	Pointer shimmer_logandstream_verisense_stream_new(Pointer config);
@@ -1084,7 +1094,8 @@ interface NativeLibrary extends Library {
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
 	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
-	int ABI_VERSION = 28;
+	// The Verisense Pulse+ algorithm hub's rules (ABI 29).
+	int ABI_VERSION = 29;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

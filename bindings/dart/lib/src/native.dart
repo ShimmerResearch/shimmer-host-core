@@ -1758,6 +1758,21 @@ external int shimmer_logandstream_verisense_config_get(
   ffi.Pointer<ffi.Int64> value,
 );
 
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseConfig>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_config_issue(
+  ffi.Pointer<ShimmerVerisenseConfig> config,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseConfig>)>()
+external int shimmer_logandstream_verisense_config_issue_count(ffi.Pointer<ShimmerVerisenseConfig> config);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseConfig>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_config_issue_key(
+  ffi.Pointer<ShimmerVerisenseConfig> config,
+  int i,
+);
+
 @ffi.Native<
   ffi.Pointer<ShimmerVerisenseConfig> Function(
     ffi.Uint32,
@@ -1787,6 +1802,9 @@ external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_config_note(
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseConfig>)>()
 external int shimmer_logandstream_verisense_config_note_count(ffi.Pointer<ShimmerVerisenseConfig> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseConfig>)>()
+external int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(ffi.Pointer<ShimmerVerisenseConfig> config);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseConfig>)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_verisense_config_refusal(
@@ -2662,7 +2680,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 28;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 29;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

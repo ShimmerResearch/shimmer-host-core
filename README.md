@@ -839,11 +839,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 28 there are 356 traces (235 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+At C ABI 29 there are 356 traces (235 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 27 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 28. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 29. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -982,6 +982,20 @@ of four, and has no second-generation configuration. There the tests assert the 
 beside the driver's. Where the firmware leaves a choice to the host (an out-of-range value, a
 setting's label, what turning a sensor on writes besides its bit), the library makes one choice
 for every host, and each item's doc says which.
+
+**The algorithm hub** (C ABI 29). On a Pulse+ from revision 9 the PPG front end is behind
+the MAX32674C algorithm hub, and the firmware released so far measures the PPG only while the hub's
+algorithm runs (found on an SR68-10 with v2.01.005). Turning `algo_hub` on gives it the WHRM
+operating mode, report mode Basic and the AFE's automatic exposure control where each is off, and
+turns all three off with it. Report mode 0, which a configuration holds until it is set and with
+which the hub sends nothing, is an option, "Off (no samples)". `ppg_needs_algorithm_hub` says
+whether a board and firmware need the hub for the PPG, and `algorithm_hub_issues` what in a
+configuration leaves the hub sending nothing or the PPG empty or saturated, for a host to show;
+nothing is changed. A configuration says the PPG needs the hub only where its board offers
+`algo_hub` (firmware from v1.04.023). Once a release carries the firmware's fix, `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`
+names it and both follow the firmware's version. The hub's own data block (sensor ID 8) is not
+decoded, as the Java driver does not decode it either; when it is, its heart rate and SpO2 are in
+tenths of a bpm and of a percent, as the firmware writes them.
 
 **The data blocks** (`verisense::data_block`): each sensor's data block decoded into samples,
 timed back from the block's end and calibrated with the sensor's default calibration, as the Java
@@ -1332,8 +1346,8 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run;
    so are C ABI 25 (the recorded sensor, DEV-1537), C ABI 26 (the bytes the protocol last
    read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
-   alone, and the inquiry and the calibration dump read again) and C ABI 28 (the checksum mode the
-   handshake turns on).
+   alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
+   handshake turns on) and C ABI 29 (the Verisense algorithm hub, DEV-1611).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

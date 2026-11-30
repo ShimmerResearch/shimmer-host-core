@@ -214,6 +214,12 @@ class Replay {
         const c = this.c!;
         return changed(c, () => c.setSensorEnabled(a, b === "1"));
       }
+      case "ppgneedshub":
+        return [`ppgneedshub\t${this.c!.ppgNeedsAlgorithmHub ? 1 : 0}`];
+      case "hubissues": {
+        const issues = this.c!.algorithmHubIssues();
+        return [`issues\t${issues.length}`, ...issues.map((i) => `issue\t${i.key}\t${i.message}`)];
+      }
       case "stream": {
         this.stream?.close();
         const [hardwareMajor, hardwareMinor, firmwareMajor, firmwareMinor, firmwareInternal] = call

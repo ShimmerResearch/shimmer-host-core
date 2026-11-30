@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 27 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 29 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -114,6 +114,10 @@ calibration blob). A Verisense on one link is run by a `VerisenseSession`, with
 `VerisenseConnectRetry` deciding whether to connect again, and updated by a `VerisenseDfu` (Nordic's
 Secure DFU, over USB or BLE, or the buttonless entry), with `VerisenseDfuAttempts` deciding whether
 to try again. Each is fed what the link reports and returns what to write, as the protocol is.
+On a Pulse+ from revision 9 (C ABI 29), `VerisenseOperationalConfig.ppgNeedsAlgorithmHub` says
+whether the PPG needs the algorithm hub (`algo_hub`) on, and `algorithmHubIssues()` lists what in the
+configuration leaves the hub sending nothing, or the PPG empty or saturated, each a
+`(key:, message:)` record for the user.
 
 Calls throw a `LogAndStreamException`: `Refused` (a configuration change refused, with the core's
 reason), `InvalidArgument` (an argument it cannot pass on), or `InternalFailure` (the core failing).
@@ -175,7 +179,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 27 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 29 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 

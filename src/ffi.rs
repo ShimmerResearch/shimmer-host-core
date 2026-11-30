@@ -95,7 +95,7 @@ use crate::verisense::fields::{self, Columns, PayloadKind, Record, Value};
 use crate::verisense::file_names;
 use crate::verisense::identity::{self, AdvertisedName};
 use crate::verisense::message::{self, MessageAssembler, Received};
-use crate::verisense::operational_config::OperationalConfig;
+use crate::verisense::operational_config::{AlgorithmHubIssue, OperationalConfig};
 use crate::verisense::payloads::{self, ProductionConfig};
 use crate::verisense::ppg_led_test::PpgLedTestFailure;
 use crate::verisense::session::{
@@ -169,7 +169,9 @@ pub use recorded::*;
 /// inquiry and the calibration dump read again on their own (inquire, read_calibration_dump), and
 /// the clock the core sets on its own made optional (set_auto_clock, auto_clock). 28: the checksum
 /// mode the handshake turns on, chosen by the host (set_handshake_crc_mode, handshake_crc_mode).
-pub const ABI_VERSION: u32 = 28;
+/// 29: the Verisense Pulse+ algorithm hub's rules (verisense_config_ppg_needs_algorithm_hub,
+/// verisense_config_issue_count, verisense_config_issue_key, verisense_config_issue).
+pub const ABI_VERSION: u32 = 29;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -3273,12 +3275,14 @@ impl Handle for ShimmerVerisenseMessages {
 
 /// A Verisense's operational configuration under edit, and the strings it has returned, as a
 /// `ShimmerConfiguration` keeps them: the fixed names and labels, the notes the last change made,
-/// and why the last change was refused.
+/// why the last change was refused, and the algorithm hub's issues as `verisense_config_issue_count`
+/// last found them.
 pub struct ShimmerVerisenseConfig {
     config: OperationalConfig,
     names: HashMap<&'static str, CString>,
     notes: Vec<CString>,
     refusal: CString,
+    issues: Vec<AlgorithmHubIssue>,
     poisoned: bool,
 }
 
@@ -3777,6 +3781,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_new(
             names: HashMap::new(),
             notes: Vec::new(),
             refusal: CString::default(),
+            issues: Vec::new(),
             poisoned: false,
         }))
     })
@@ -4047,6 +4052,54 @@ pub extern "C" fn shimmer_logandstream_verisense_config_refusal(
     c: *mut ShimmerVerisenseConfig,
 ) -> *const c_char {
     with(c, ptr::null(), |c| c.refusal.as_ptr())
+}
+
+/// 1 if this board and firmware stream the PPG only while the algorithm hub runs
+/// (`OperationalConfig::ppg_needs_algorithm_hub`): a Pulse+ from revision 9 on every firmware
+/// released so far, where the board offers the hub (`algo_hub`, from firmware v1.04.023). 0 if not,
+/// and for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(
+    c: *mut ShimmerVerisenseConfig,
+) -> i32 {
+    with(c, 0, |c| i32::from(c.config.ppg_needs_algorithm_hub()))
+}
+
+/// How many issues the bytes as they are have that leave the algorithm hub sending nothing, or the
+/// PPG empty or saturated (`OperationalConfig::algorithm_hub_issues`), found afresh by this call and
+/// kept for `verisense_config_issue_key` and `verisense_config_issue`.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_issue_count(
+    c: *mut ShimmerVerisenseConfig,
+) -> u32 {
+    with(c, 0, |c| {
+        c.issues = c.config.algorithm_hub_issues();
+        c.issues.len() as u32
+    })
+}
+
+/// Issue `i`'s key, as `verisense_config_issue_count` last found them; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_issue_key(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        let issue = c.issues.get(i as usize).copied();
+        issue.map_or(ptr::null(), |issue| c.name(issue.key()))
+    })
+}
+
+/// Issue `i`'s message, what it means and what to set; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_verisense_config_issue(
+    c: *mut ShimmerVerisenseConfig,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| {
+        let issue = c.issues.get(i as usize).copied();
+        issue.map_or(ptr::null(), |issue| c.name(issue.message()))
+    })
 }
 
 // --- A Verisense's data (ABI 12) -------------------------------------------------------------------

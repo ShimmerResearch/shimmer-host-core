@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 28
+ABI_VERSION = 29
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -426,6 +426,11 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_config_note_count": (c_uint32, [_VERISENSE_CONFIG]),
     "shimmer_logandstream_verisense_config_note": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
     "shimmer_logandstream_verisense_config_refusal": (c_char_p, [_VERISENSE_CONFIG]),
+    # A Verisense's algorithm hub (ABI 29)
+    "shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub": (c_int32, [_VERISENSE_CONFIG]),
+    "shimmer_logandstream_verisense_config_issue_count": (c_uint32, [_VERISENSE_CONFIG]),
+    "shimmer_logandstream_verisense_config_issue_key": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
+    "shimmer_logandstream_verisense_config_issue": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
     # A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
     "shimmer_logandstream_verisense_stream_new": (_VERISENSE_STREAM, [_VERISENSE_CONFIG]),
     "shimmer_logandstream_verisense_stream_free": (None, [_VERISENSE_STREAM]),

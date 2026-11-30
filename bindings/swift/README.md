@@ -80,7 +80,10 @@ request is written), and reads every payload the same way, as named fields (`par
 `VerisensePayload`, its `fields` and `entries` records of numbers and text).
 `VerisenseOperationalConfig` edits its operational configuration, on the board and firmware the
 production configuration gives (`VerisenseBoard`); a request, payload or change refused throws
-`LogAndStreamError.refused` with the core's reason.
+`LogAndStreamError.refused` with the core's reason. On a Pulse+ from revision 9 (C ABI 29),
+`ppgNeedsAlgorithmHub` says whether the PPG needs the algorithm hub (`algo_hub`) on, and
+`algorithmHubIssues()` lists what in the configuration leaves the hub sending nothing, or the PPG
+empty or saturated, each a `(key, message)` for the user.
 
 Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
 calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
