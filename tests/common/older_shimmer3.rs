@@ -71,6 +71,8 @@ pub struct OlderShimmer3 {
     pub crc_bytes: usize,
     /// A setting command it refuses (NACK), as the firmware refuses a command it will not take.
     pub refuse: Option<u8>,
+    /// A command it does not answer at all, as firmware that does not have it.
+    pub ignore: Option<u8>,
 }
 
 /// The channels a Shimmer3 lists for the enabled-sensor bits, in the firmware's order: the
@@ -141,6 +143,7 @@ impl OlderShimmer3 {
             requests: Vec::new(),
             crc_bytes: 0,
             refuse: None,
+            ignore: None,
         }
     }
 
@@ -213,6 +216,9 @@ impl OlderShimmer3 {
         self.requests.push(w.to_vec());
         if self.refuse == Some(w[0]) {
             return self.framed(vec![0xFE]);
+        }
+        if self.ignore == Some(w[0]) {
+            return Vec::new();
         }
         if self.take_setting(w) {
             return self.framed(vec![0xFF]);
