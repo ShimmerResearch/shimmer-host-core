@@ -613,6 +613,174 @@ fn unwrap(
     (candidate, (candidate / max_ticks).floor(), false)
 }
 
+// --- The sensor's clock as the samples' time (C ABI 32) ------------------------------------------
+//
+// log-and-stream-common docs/SHIMMER3_TIMEKEEPING.md §7.1, "Placing a recording on an absolute
+// timeline", streamed data. A clock read (GET_RWC) anchors the stream:
+//
+// - Shimmer3R, exact. The packet takes RTC_get32() and the clock RTC_get64(), the same counter
+//   (shimmer3r-firmware Core/Src/rtc.c), so a packet's three bytes are the low 24 bits of the value
+//   GET_RWC returns: the first packet is the value congruent to them, mod 2^24, nearest the read
+//   plus the host's elapsed time, which has only to be good to +/-256 s to pick the wrap.
+// - Shimmer3, estimated. The clock is the counter plus an offset that never goes over Bluetooth
+//   (shimmer3-firmware hal_RTC.c), so the offset is taken from the read's midpoint against the
+//   first packet's arrival, half the read's round trip its uncertainty.
+// - Neither, host-anchored: no read, or a clock the status says was never set. The first packet's
+//   arrival, as System_Timestamp_Plot (what Consensys plots against).
+//
+// Sample spacing is the device's own counter in every case. A gap in the stream longer than half
+// the counter's period hides whole wraps from the counter; the host's clock shows them, so the
+// timeline adds them back (the Java driver's `Timestamp` is left as it computes it).
+
+/// Where a stream's `RealTime` values come from (C ABI 32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineSource {
+    /// The first packet's arrival on the host's clock.
+    Host = 1,
+    /// A Shimmer3: the clock read's offset from the counter, from the read's midpoint.
+    Estimated = 2,
+    /// A Shimmer3R: the packet timestamp is the clock's low 24 bits.
+    Exact = 3,
+}
+
+/// A clock read: the device's clock in 32768 Hz ticks, and the host's wall clock (ms since 1970)
+/// halfway between GET_RWC sent and its reply, with half the round trip.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimelineAnchor {
+    pub rwc_ticks: u64,
+    pub host_mid_ms: f64,
+    pub half_round_trip_ms: f64,
+}
+
+/// How a stream's `RealTime` values were placed (C ABI 32).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimelineState {
+    pub source: TimelineSource,
+    /// The stream's first sample, in ms since 1970 on the device's clock.
+    pub first_sample_ms: f64,
+    /// How far that may be off: 0 for exact, half the read's round trip for estimated, NaN for
+    /// the host's.
+    pub uncertainty_ms: f64,
+    /// The counter's wraps the host's clock showed a gap hid, added back.
+    pub recovered_wraps: u32,
+    /// Exact only: how far the estimate was from the nearest value another wrap would have given,
+    /// in ms (the anchor holds while it is above 0); NaN otherwise.
+    pub wrap_margin_ms: f64,
+}
+
+#[derive(Debug, Default)]
+struct Timeline {
+    anchor: Option<TimelineAnchor>,
+    /// The status's "RTC set" bit, as last read; None until then.
+    rtc_set: Option<bool>,
+    /// The stream's: its state once its first sample is placed, the offset from its counter's
+    /// ticks to the clock's, the wraps added back, and the previous sample's ticks and arrival.
+    state: Option<TimelineState>,
+    offset_ticks: f64,
+    extra_wraps: f64,
+    last: Option<(f64, f64)>,
+}
+
+impl Timeline {
+    fn start_stream(&mut self) {
+        self.state = None;
+        self.offset_ticks = 0.0;
+        self.extra_wraps = 0.0;
+        self.last = None;
+    }
+
+    /// One sample's `RealTime`: `raw` its timestamp, `unwrapped` the counter unwrapped, `pc_ms` its
+    /// arrival. The first sample of a stream places the stream.
+    fn stamp(&mut self, raw: f64, unwrapped: f64, pc_ms: f64, modulo: f64, exact: bool) -> f64 {
+        let per_ms = RTC_HZ / 1000.0;
+        if let Some((last_unwrapped, last_ms)) = self.last {
+            let host_ticks = (pc_ms - last_ms) * per_ms;
+            if host_ticks > modulo / 2.0 {
+                let missed = ((host_ticks - (unwrapped - last_unwrapped)) / modulo).round();
+                if missed > 0.0 {
+                    self.extra_wraps += missed;
+                }
+            }
+        }
+        self.last = Some((unwrapped, pc_ms));
+        let ticks = unwrapped + self.extra_wraps * modulo;
+        if self.state.is_none() {
+            let anchor = self.anchor.filter(|_| self.rtc_set != Some(false));
+            let (source, offset, uncertainty, margin) = match anchor {
+                Some(a) if exact => {
+                    let estimate = a.rwc_ticks as f64 + (pc_ms - a.host_mid_ms) * per_ms;
+                    let base = (a.rwc_ticks as f64 / modulo).floor() * modulo + raw;
+                    let candidate = base + ((estimate - base) / modulo).round() * modulo;
+                    let margin = (modulo / 2.0 - (candidate - estimate).abs()) / per_ms;
+                    (TimelineSource::Exact, candidate - ticks, 0.0, margin)
+                }
+                Some(a) => {
+                    let counter_at_read = ticks - (pc_ms - a.host_mid_ms) * per_ms;
+                    let offset = a.rwc_ticks as f64 - counter_at_read;
+                    (TimelineSource::Estimated, offset, a.half_round_trip_ms, f64::NAN)
+                }
+                None => (TimelineSource::Host, pc_ms * per_ms - ticks, f64::NAN, f64::NAN),
+            };
+            self.offset_ticks = offset;
+            self.state = Some(TimelineState {
+                source,
+                first_sample_ms: (ticks + offset) / per_ms,
+                uncertainty_ms: uncertainty,
+                recovered_wraps: 0,
+                wrap_margin_ms: margin,
+            });
+        }
+        if let Some(state) = self.state.as_mut() {
+            state.recovered_wraps = self.extra_wraps as u32;
+        }
+        (ticks + self.offset_ticks) / per_ms
+    }
+}
+
+impl DeviceModel {
+    /// Whether a Bluetooth stream gets the `RealTime` channel (C ABI 32): the sample's time on
+    /// the device's clock, in ms since 1970. Off by default. It takes effect when the channels are
+    /// next listed (the handshake's INITIALISED, and after a configuration write or an inquiry).
+    pub fn set_sensor_clock_time(&mut self, on: bool) {
+        self.sensor_clock_time = on;
+    }
+
+    pub fn sensor_clock_time(&self) -> bool {
+        self.sensor_clock_time
+    }
+
+    /// A clock read's reply: the device's clock in ticks, and when GET_RWC was sent and answered on
+    /// the host's wall clock. It anchors the streams that start after it.
+    pub fn anchor_timeline(&mut self, rwc_ticks: u64, sent_ms: f64, reply_ms: f64) {
+        self.timeline.anchor = Some(TimelineAnchor {
+            rwc_ticks,
+            host_mid_ms: (sent_ms + reply_ms) / 2.0,
+            half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
+        });
+    }
+
+    /// The clock was set (SET_RWC): the last read no longer says where it stands.
+    pub fn clear_timeline_anchor(&mut self) {
+        self.timeline.anchor = None;
+    }
+
+    /// The status's "RTC set" bit: a clock never set does not anchor a stream.
+    pub fn set_timeline_rtc_set(&mut self, set: bool) {
+        self.timeline.rtc_set = Some(set);
+    }
+
+    /// The last clock read, as it anchors a stream; None before one, and after the clock is set.
+    pub fn timeline_anchor(&self) -> Option<TimelineAnchor> {
+        self.timeline.anchor
+    }
+
+    /// How the stream's `RealTime` values were placed; None before its first sample, and when the
+    /// channel is off.
+    pub fn timeline_state(&self) -> Option<TimelineState> {
+        self.timeline.state
+    }
+}
+
 /// ShimmerBattStatusDetails.BATTERY_ERROR_VOLTAGE: above it, a reading is not a battery's.
 pub(crate) const BATTERY_ERROR_VOLTS: f64 = 4.5;
 
@@ -1089,6 +1257,11 @@ pub struct DeviceModel {
     battery_percentage: f64,
     stream: StreamState,
     sd: SdClock,
+    /// Whether a Bluetooth stream gets the `RealTime` channel (`set_sensor_clock_time`), and
+    /// whether the channels as they are now have it: fixed with `channels`.
+    sensor_clock_time: bool,
+    real_time_channel: bool,
+    timeline: Timeline,
 }
 
 impl DeviceModel {
@@ -2287,6 +2460,16 @@ impl DeviceModel {
                 units,
             });
         }
+        // The sample's time on the device's clock (`set_sensor_clock_time`), named as the SD
+        // path's (SensorShimmerClock.REAL_TIME_CLOCK).
+        self.real_time_channel = self.sensor_clock_time;
+        if self.real_time_channel {
+            c.push(Channel {
+                name: "RealTime",
+                format: Format::Calibrated,
+                units: "ms",
+            });
+        }
         self.channels = c;
     }
 
@@ -2299,6 +2482,7 @@ impl DeviceModel {
             start_ms: -1.0,
             ..Default::default()
         };
+        self.timeline.start_stream();
         if self.gyro_on_the_fly_enabled() {
             self.gyro_on_the_fly.set_window(self.sampling_rate);
         }
@@ -2371,6 +2555,11 @@ impl DeviceModel {
         let plot = ms + offset;
         let first_plot = *s.first_plot.get_or_insert(plot);
         v.extend([plot, plot - first_plot]); // System_Timestamp_Plot, and zeroed
+        if self.real_time_channel {
+            let modulo = self.timestamp_modulo();
+            let exact = self.imu == Imu::Shimmer3R && modulo == TICKS_MAX_3_BYTE;
+            v.push(self.timeline.stamp(ticks, unwrapped, pc_time_ms as f64, modulo, exact));
+        }
         debug_assert_eq!(v.len(), self.channels.len());
 
         self.run_algorithms(gyro_values);
@@ -2713,5 +2902,107 @@ impl DeviceModel {
             // UtilShimmer.nudgeDouble: Math.max and Math.min, which, as clamp, pass NaN through.
             s.reception_trial = rate.clamp(0.0, 100.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod timeline_tests {
+    //! The arithmetic of docs/SHIMMER3_TIMEKEEPING.md §7.1 (log-and-stream-common), on its own.
+
+    use super::*;
+
+    const M24: f64 = TICKS_MAX_3_BYTE;
+    const PER_MS: f64 = RTC_HZ / 1000.0;
+
+    fn anchored(rwc_ticks: u64, sent_ms: f64, reply_ms: f64) -> Timeline {
+        let mut t = Timeline::default();
+        t.anchor = Some(TimelineAnchor {
+            rwc_ticks,
+            host_mid_ms: (sent_ms + reply_ms) / 2.0,
+            half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
+        });
+        t
+    }
+
+    #[test]
+    fn a_shimmer3r_is_placed_to_the_tick() {
+        // The clock read 100 ms before the first packet arrives: the packet's three bytes are the
+        // low 24 bits of the clock then, which is the read plus 100 ms of ticks.
+        let high = (5.0e13 / M24).floor() * M24;
+        let raw = 1_000_000.0;
+        let packet_ticks = high + raw;
+        let rwc = (packet_ticks - 100.0 * PER_MS) as u64;
+        let mut t = anchored(rwc, 1000.0, 1040.0);
+        // 3 ms of buffering on the host's side makes no difference to an exact anchor.
+        let first = t.stamp(raw, raw, 1123.0, M24, true);
+        assert_eq!(first, packet_ticks / PER_MS);
+        let state = t.state.unwrap();
+        assert_eq!(state.source, TimelineSource::Exact);
+        assert_eq!(state.uncertainty_ms, 0.0);
+        assert!(state.wrap_margin_ms > 255_000.0, "{:?}", state);
+        // The next sample, 640 ticks on: the device's own spacing.
+        let next = t.stamp(raw + 640.0, raw + 640.0, 1150.0, M24, true);
+        assert_eq!(next, (packet_ticks + 640.0) / PER_MS);
+    }
+
+    #[test]
+    fn a_shimmer3r_packet_just_past_a_wrap_takes_the_next_wrap() {
+        // The read just before the counter wrapped, the packet just after: its low bits are small.
+        let high = (5.0e13 / M24).floor() * M24;
+        let rwc = (high - 50.0) as u64;
+        let mut t = anchored(rwc, 0.0, 0.0);
+        let first = t.stamp(100.0, 100.0, 10.0, M24, true);
+        assert_eq!(first, (high + 100.0) / PER_MS);
+    }
+
+    #[test]
+    fn a_shimmer3_is_placed_from_the_read_s_midpoint() {
+        // The counter is not the clock: the clock read says where the clock stood at the read's
+        // midpoint; the first packet's counter, less the host's time since then, where the counter
+        // stood. Half the round trip is how far that may be off.
+        let rwc = 58_000_000_000_000u64;
+        let mut t = anchored(rwc, 1000.0, 1040.0);
+        let first = t.stamp(5000.0, 5000.0, 1220.0, M24, false);
+        assert!((first - (rwc as f64 / PER_MS + 200.0)).abs() < 1e-6, "{}", first);
+        let state = t.state.unwrap();
+        assert_eq!(state.source, TimelineSource::Estimated);
+        assert_eq!(state.uncertainty_ms, 20.0);
+        assert!(state.wrap_margin_ms.is_nan());
+    }
+
+    #[test]
+    fn without_a_read_or_with_a_clock_never_set_the_host_s_clock_places_it() {
+        let mut t = Timeline::default();
+        assert_eq!(t.stamp(5000.0, 5000.0, 1_790_960_000_000.0, M24, true), 1_790_960_000_000.0);
+        assert_eq!(t.state.unwrap().source, TimelineSource::Host);
+        assert!(t.state.unwrap().uncertainty_ms.is_nan());
+        let mut t = anchored(58_000_000_000_000, 0.0, 10.0);
+        t.rtc_set = Some(false);
+        assert_eq!(t.stamp(5000.0, 5000.0, 1_790_960_000_000.0, M24, true), 1_790_960_000_000.0);
+        assert_eq!(t.state.unwrap().source, TimelineSource::Host);
+    }
+
+    #[test]
+    fn a_gap_longer_than_half_the_counter_s_period_adds_back_the_wraps_it_hid() {
+        // 512 s a wrap of 24 bits: 600 s of host time with the counter 88 s on is one wrap hidden.
+        let mut t = Timeline::default();
+        let first = t.stamp(0.0, 0.0, 0.0, M24, true);
+        let later = t.stamp(88.0 * RTC_HZ, 88.0 * RTC_HZ, 600_000.0, M24, true);
+        assert!((later - first - (88.0 + 512.0) * 1000.0).abs() < 1e-6, "{}", later - first);
+        assert_eq!(t.state.unwrap().recovered_wraps, 1);
+        // A gap shorter than half a period hides nothing.
+        let mut t = Timeline::default();
+        t.stamp(0.0, 0.0, 0.0, M24, true);
+        t.stamp(200.0 * RTC_HZ, 200.0 * RTC_HZ, 200_000.0, M24, true);
+        assert_eq!(t.state.unwrap().recovered_wraps, 0);
+    }
+
+    #[test]
+    fn a_new_stream_places_itself_afresh_and_keeps_the_read() {
+        let mut t = anchored(58_000_000_000_000, 0.0, 10.0);
+        t.stamp(5000.0, 5000.0, 100.0, M24, false);
+        t.start_stream();
+        assert!(t.state.is_none());
+        assert!(t.anchor.is_some());
     }
 }

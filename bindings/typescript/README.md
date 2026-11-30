@@ -306,6 +306,34 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 32: each streamed sample's time on the device's clock.** `protocol.setSensorClockTime(true)`
+gives a Bluetooth stream the RealTime channel, last of the channels: each sample's time on the
+device's clock, calibrated, in milliseconds since the Unix epoch, as log-and-stream-common's
+docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline. It is off by default,
+sends nothing, and takes effect when the channels are next listed, so set it before `connect`;
+`protocol.sensorClockTime` reads it. A session takes it as an option, `{ sensorClockTime: true }`,
+set before its handshake. The last clock read before the stream (`readRealTimeClock`) anchors it:
+exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock the read returns;
+estimated on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over
+Bluetooth, taken from the read's midpoint against the first packet's arrival; and with no read
+since the clock was last set, or a status saying it was never set, the first packet's arrival on
+the host's clock, as the Java driver's System_Timestamp_Plot. Samples are spaced by the device's
+counter in every case, and a gap longer than half the counter's period has its hidden wraps added
+back from the host's clock (Timestamp is left as the Java driver computes it). `protocol.timeline`
+(and the session's) says how the stream was placed, null until its first sample: a `Timeline`, its
+`source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`, `uncertaintyMs` (0 exact,
+half the read's round trip estimated, NaN the host's), `recoveredWraps` and `wrapMarginMs` (exact
+only, NaN otherwise).
+
+```ts
+const session = new ShimmerSession(lib, link, { sensorClockTime: true });
+await session.start();                  // the channels end with RealTime
+await session.readRealTimeClock();      // the anchor
+await session.startStreaming();
+// ... once samples have come:
+session.timeline;                       // { source: TimelineSource.EXACT, firstSampleMs, ... }
+```
+
 **C ABI 31: the clock set with a configuration written over the dock.** A `DockProtocol`'s
 `writeConfiguration` now sets the device's clock to the wall clock first (WRITE RTC_CFG_TIME,
 stamped when sent), as Consensys writes a docked device's configuration

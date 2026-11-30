@@ -1,0 +1,73 @@
+# C ABI 32: each streamed sample's time on the device's clock
+
+- **When:** 2026-12-01
+- **Commit:** the commit that records this run, on the C ABI 31 commit (`bd08dcf`)
+- **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
+- **Toolchains:**
+  - Rust 1.99.0, the `rust-toolchain.toml` channel, with the GNU host (`x86_64-pc-windows-gnu`) and
+    WinLibs gcc; `wasm32-unknown-unknown` for the WebAssembly build
+  - Node 24.16.0, TypeScript 5.9.3
+  - .NET SDK 10.0.404, the tests on .NET 8
+  - JDK 21, and Gradle 8.14.3
+  - Python 3.10.11
+- **Units:** none.
+
+## What changed
+
+A Bluetooth stream can now carry each sample's time on the device's clock: the `RealTime` channel,
+in ms since 1970, the name the SD path already uses after the Java driver.
+- **The setting:** `set_sensor_clock_time`. It is off by default, and with it off nothing changes.
+  It takes effect when the channels are next listed, so a host sets it before `connect`.
+- **The anchor:** the last clock read (`read_real_time_clock`) before the stream, as
+  log-and-stream-common's `docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream:
+  - **Shimmer3R, exact.** The packet timestamp is the low 24 bits of the clock GET_RWC reads.
+  - **Shimmer3, estimated.** Taken from the read's midpoint, with half its round trip as the
+    uncertainty.
+  - **The first packet's arrival on the host's clock** when there is no read since the clock was last
+    set, or the status says the clock was never set.
+- **Spacing:** samples are spaced by the device's counter.
+- **A long gap:** one longer than half the counter's period has its hidden wraps added back from the
+  host's clock.
+- **`Timestamp`** is unchanged, as the Java driver computes it.
+
+C ABI 32 adds `set_sensor_clock_time`, `sensor_clock_time` and `timeline_values`.
+`timeline_values` gives five values: the source, the first sample's time, its uncertainty, the
+wraps added back, and the exact anchor's wrap margin.
+
+Every binding wraps them on the protocol and the session. Swift has no session, and its protocol
+has it.
+
+**Traces:**
+- **New ops:** `sensorclocktime` and `timeline`.
+- **New traces:** `timeline_shimmer3r_exact`, `timeline_shimmer3_estimated` and
+  `timeline_host_with_a_missed_wrap`, written with `SHIMMER_UPDATE_TRACES=1` for
+  `tests/timeline.rs` alone.
+- **Unchanged:** every other trace. The setting is off in them.
+
+## The tests
+
+| Suite | Command | Result |
+|---|---|---|
+| Core (Rust) and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release --no-fail-fast` | 114 suites, 1,874 passed, 0 failed (6 new unit tests in `src/model.rs`, 4 in `tests/timeline.rs`); `--lib timeline_tests` again after a line-width tidy of two test lines, 6 of 6 |
+| WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 364 of 364 traces and 9 of 9 Verisense vector files replayed identically (ABI 32) |
+| TypeScript | `npm run typecheck`, `npm run build`, `npm test` (in `bindings/typescript`) | Typecheck and build clean, 515 of 515 (the 3 new traces and 1 new session test among them) |
+| React Native, the package's tests | `node scripts/generate-core.mjs`, `--check`, then `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` regenerated (489 functions), 40 of 40 |
+| Java | `gradlew test checkJar captureTest hilTest` | 483 of 483, checkJar passed (ABI 32), Java Shimmer Capture's tests 61 of 61, the HIL runners' tests 28 of 28 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 461 of 461, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| Python | `python -m pytest -q` (in `bindings/python`) | 586 passed, on 3.10 |
+
+**Each binding's new mapping was broken once on purpose.** That covers Java, Python, C#,
+TypeScript and the WebAssembly replay; the breaks were two of the timeline's values swapped, or the
+setter inverted. The exact and estimated traces failed in each (and, for the setter, all three).
+The host trace, whose swapped values are both NaN, could not catch that swap. Restored, every one
+passed.
+
+## Not run here, and why
+
+| What | Why |
+|---|---|
+| Dart, and Flutter Capture | No Dart or Flutter on this laptop. `lib/src/native.dart` was edited by hand, as `tool/ffigen.dart` would write it; not compiled or run |
+| Swift, and SwiftUI Capture | No Mac. Written, not compiled or run |
+| Android, instrumented | Not run this time. The AAR replays the traces through the Java binding's replay, which passed |
+| Python's offline HIL | Not run this time |
+| Any unit | Not in this run. A Shimmer3R streaming over BLE after a clock read, its `RealTime` against the PC's clock, is the check owed. So is a Shimmer3's, whose uncertainty is the read's round trip |

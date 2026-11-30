@@ -87,6 +87,22 @@ fn format_name(format: Format) -> &'static str {
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
 /// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
+/// A stream's timeline as the C ABI gives it (`shimmer_logandstream_timeline_values`, ABI 32): the
+/// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
+/// since 1970, its uncertainty in ms, the wraps added back, and the wrap margin in ms.
+pub fn timeline_values(state: Option<shimmer_logandstream::model::TimelineState>) -> [f64; 5] {
+    match state {
+        None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+        Some(s) => [
+            f64::from(s.source as u8),
+            s.first_sample_ms,
+            s.uncertainty_ms,
+            f64::from(s.recovered_wraps),
+            s.wrap_margin_ms,
+        ],
+    }
+}
+
 pub fn calibration_line(c: &CalibrationView) -> String {
     let mut values = c.in_force.to_vec();
     values.extend(c.defaults);
@@ -597,6 +613,28 @@ impl Traced {
         let out = self.p.set_real_time_clock_at(at_ms, time(t));
         let call = format!("{}\t{}", Self::call_line("setclockat", time(t)), at_ms);
         self.record(call, out)
+    }
+
+    /// `set_sensor_clock_time`, a call that sends nothing: `sensorclocktime  <1 or 0>` (C ABI 32).
+    pub fn set_sensor_clock_time(&mut self, on: bool, t: u64) -> Output {
+        self.p.set_sensor_clock_time(on);
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("sensorclocktime", time(t)),
+            u8::from(on)
+        );
+        self.record(call, Output::default())
+    }
+
+    /// How the stream's `RealTime` values were placed (C ABI 32), asked as a host asks it: a query
+    /// whose answer is `timeline  <values>`, the five values of `timeline_values`.
+    pub fn timeline(&mut self, t: u64) -> Option<shimmer_logandstream::model::TimelineState> {
+        let state = self.p.model().timeline_state();
+        self.lines.push(Self::call_line("timeline", time(t)));
+        self.lines.push(format!("timeline\t{}", bits(&timeline_values(state))));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        state
     }
 
     /// `set_auto_clock`, a call that sends nothing: `autoclock  <1 or 0>`.

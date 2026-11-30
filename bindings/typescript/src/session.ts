@@ -42,6 +42,7 @@ import {
   type Output,
   type SdEntry,
   type SdResult,
+  type Timeline,
 } from "./types.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -67,6 +68,12 @@ export interface SessionOptions extends SessionHandlers {
    * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
    * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
   handshakeCrcMode?: number;
+  /** Whether a stream gets the RealTime channel, each sample's time on the device's clock in ms
+   * since the Unix epoch, last of the channels (`LogAndStreamProtocol.setSensorClockTime`, C ABI
+   * 32). False if not given. Given here, it is set before the handshake lists the channels. Call
+   * `readRealTimeClock` before `startStreaming` to anchor the stream on the device's clock; without
+   * a read, it is anchored on the host's (`timeline` says which). */
+  sensorClockTime?: boolean;
 }
 
 /** How `factoryTest` reports as it goes, and how it is stopped. */
@@ -178,6 +185,7 @@ export class ShimmerSession {
     this.protocol = lib.protocol();
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
     if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
+    if (handlers.sensorClockTime !== undefined) this.protocol.setSensorClockTime(handlers.sensorClockTime);
   }
 
   get state(): State {
@@ -367,6 +375,12 @@ export class ShimmerSession {
    * (`LogAndStreamProtocol.calibrationWarnings`): empty until the handshake has read them. */
   get calibrationWarnings(): CalibrationWarning[] {
     return this.protocol.calibrationWarnings;
+  }
+
+  /** How the stream's RealTime values were placed (`LogAndStreamProtocol.timeline`, C ABI 32), with
+   * the `sensorClockTime` option on: null until a stream's first sample. */
+  get timeline(): Timeline | null {
+    return this.protocol.timeline;
   }
 
   /** The configuration the device holds, to edit (`LogAndStreamProtocol.editConfiguration`); write

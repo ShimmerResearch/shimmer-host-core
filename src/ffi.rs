@@ -176,8 +176,10 @@ pub use recorded::*;
 /// (calibration_warning_count, calibration_warning_key, calibration_warning, and their
 /// sd_data_file_ forms). 31: the device's clock set before a configuration write over the dock,
 /// as Consensys does, on by default (dock_set_clock_with_configuration,
-/// dock_clock_with_configuration).
-pub const ABI_VERSION: u32 = 31;
+/// dock_clock_with_configuration). 32: each streamed sample's time on the device's clock, the
+/// RealTime channel, anchored by a clock read (set_sensor_clock_time, sensor_clock_time,
+/// timeline_values).
+pub const ABI_VERSION: u32 = 32;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -548,6 +550,8 @@ pub struct ShimmerLogAndStream {
     calibrations: Vec<CalibrationView>,
     /// The calibration warnings as calibration_warning_count last found them (ABI 30).
     calibration_warnings: Vec<CalibrationWarning>,
+    /// The timeline's values as timeline_values last gave them (ABI 32).
+    current_timeline_values: [f64; 5],
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
@@ -791,6 +795,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_mac_address: CString::default(),
         calibrations: Vec::new(),
         calibration_warnings: Vec::new(),
+        current_timeline_values: [0.0; 5],
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
@@ -1072,6 +1077,63 @@ pub extern "C" fn shimmer_logandstream_set_auto_clock(p: *mut ShimmerLogAndStrea
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_auto_clock(p: *mut ShimmerLogAndStream) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.auto_clock()))
+}
+
+/// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock
+/// in ms since 1970: `on` 0 no (the default), any other value yes. It takes effect when the
+/// channels are next listed (the handshake's INITIALISED, and after a configuration write or an
+/// inquiry), so a host sets it before `connect`. Sends nothing
+/// (`LogAndStreamProtocol::set_sensor_clock_time`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_sensor_clock_time(
+    p: *mut ShimmerLogAndStream,
+    on: i32,
+) -> i32 {
+    input(p, |p| {
+        p.set_sensor_clock_time(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 32: 1 if a stream gets the RealTime channel, 0 if not, -1 for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.sensor_clock_time()))
+}
+
+/// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
+/// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
+/// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
+/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's),
+/// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
+/// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
+/// next call to this function; null for a null handle.
+///
+/// # Safety
+/// `count` must be null or point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_timeline_values(
+    p: *mut ShimmerLogAndStream,
+    count: *mut u32,
+) -> *const f64 {
+    let values = with(p, None, |p| {
+        let state = p.protocol.model().timeline_state();
+        p.current_timeline_values = match state {
+            None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+            Some(s) => [
+                f64::from(s.source as u8),
+                s.first_sample_ms,
+                s.uncertainty_ms,
+                f64::from(s.recovered_wraps),
+                s.wrap_margin_ms,
+            ],
+        };
+        Some(p.current_timeline_values.as_ptr())
+    });
+    if !count.is_null() {
+        *count = if values.is_some() { 5 } else { 0 };
+    }
+    values.unwrap_or(ptr::null())
 }
 
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a

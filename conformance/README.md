@@ -110,6 +110,7 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `calibration_dump_written`, `calibration_dump_erased` | The calibration dump as the protocol holds it, and its write (`tests/session_calibration_writes.rs`, C ABI 26), after the recorded Shimmer3R handshake against a device scripted after the firmware: `calibdump` before the handshake (none) and after it (the dump the recorded unit sent, its length's two bytes first); the device's dump with the gyro's calibration at ±250 dps set, written whole (`writecalibdump`, four SET_CALIB_DUMP chunks) and read back, the device holding one byte other than written, which the result counts and `calibdump` then shows; and UPD_CALIB_DUMP's read-back of a dump whose length reads 0xFFFF, as an erased calibration memory's does: its first page alone read, the result complete, and `calibdump` none |
 | `inquiry_and_status_bytes` | The inquiry reply and the status as the protocol last read them (`tests/inquiry_and_status_bytes.rs`, C ABI 26): `inquiry` and `statusbytes` before the handshake (none of either); after the recorded Shimmer3R handshake, its inquiry's payload and channel IDs, and its status read (not pushed); then a status pushed while READY (pushed), one read on request (not), one pushed while streaming (pushed) and one read while streaming (not), each asked after it |
 | `sd_a_file_logged_with_sd_sync_is_refused`, `sd_shimmer3_firmware_older_than_v0_1_0_is_refused`, `sd_a_file_cut_inside_its_header` | Files the library does not read: one ERROR, then nothing |
+| `timeline_shimmer3r_exact`, `timeline_shimmer3_estimated`, `timeline_host_with_a_missed_wrap` | Each sample's time on the device's clock (`tests/timeline.rs`, C ABI 32), the `RealTime` channel turned on before `connect` (`sensorclocktime 1`), after the recorded handshakes: a clock read on the Shimmer3R, then its stream placed to the tick; a clock read on the Shimmer3, then its stream placed from the read's midpoint; and no read on the Shimmer3R, its stream placed on the first arrival, with 600 s of host time before the 20th notification and one wrap of the counter added back. `timeline` before a stream and after each |
 | `calibration_warning_stale_ln_accel_default`, `calibration_warning_none`, `sd_calibration_warning_stale_ln_accel_default` | What to tell a person about the device's calibrations (`tests/calibration_warnings.rs`, C ABI 30): `calibrationwarnings` before the recorded Shimmer3's handshake (none), then after it (the pre-2025 low-noise accel default its calibration dump holds); after the recorded Shimmer3R's (none); and the recorded Shimmer3's SD file, before its header (none) and after it (the same record in the header) |
 
 ## Replaying
@@ -175,6 +176,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `setclock` | `shimmer_logandstream_set_real_time_clock` | |
 | `setclockat` | `shimmer_logandstream_set_real_time_clock_at` (ABI 27) | the time, milliseconds since the Unix epoch, decimal |
 | `autoclock` | `shimmer_logandstream_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
+| `sensorclocktime` | `shimmer_logandstream_set_sensor_clock_time` (ABI 32); it sends nothing, so only the deadline follows | 1 or 0 |
 | `handshakecrc` | `shimmer_logandstream_set_handshake_crc_mode` (ABI 28); it sends nothing, so only the deadline follows | 0, 1 or 2 |
 | `readbattery` | `shimmer_logandstream_read_battery` | |
 | `readstatus` | `shimmer_logandstream_read_status` | |
@@ -214,6 +216,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `rebootondisconnect` | `shimmer_logandstream_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
 | `macaddress` | `shimmer_logandstream_mac_address`, a query: what it produced is its answer, then the deadline | |
 | `calibrations` | `shimmer_logandstream_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
+| `timeline` | `shimmer_logandstream_timeline_values`, a query: `timeline  <values>`, its five values as a sample's are written (ABI 32) | |
 | `calibrationwarnings` | `shimmer_logandstream_calibration_warning_count`, then for each warning `calibrationwarning  <key>  <message>` (`_calibration_warning_key`, `_calibration_warning`): a query (ABI 30) | |
 | `sdbackuppath` | `shimmer_logandstream_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
 | `names` | `shimmer_logandstream_names_valid`, then each of the four `shimmer_logandstream_names`: a query | |

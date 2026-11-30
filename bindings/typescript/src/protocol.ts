@@ -19,6 +19,7 @@ import {
   nameOf,
   sdEntryFrom,
   sdResultFrom,
+  timelineFrom,
   wallMs,
   type Calibration,
   type CalibrationSource,
@@ -33,6 +34,7 @@ import {
   type Output,
   type SdEntry,
   type State,
+  type Timeline,
 } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
@@ -194,6 +196,31 @@ export class LogAndStreamProtocol {
    * handshake to leave the clock alone. */
   setAutoClock(on: boolean): void {
     check(this.core.setAutoClock(this.handle(), on), "protocol");
+  }
+
+  /** Whether a stream gets the RealTime channel (C ABI 32), each sample's time on the device's clock
+   * in milliseconds since the Unix epoch, last of the channels. False unless turned on. */
+  get sensorClockTime(): boolean {
+    return this.core.sensorClockTime(this.handle()) === 1;
+  }
+
+  /** Gives a stream the RealTime channel (true) or not (C ABI 32), as log-and-stream-common's
+   * docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline. It sends nothing and
+   * takes effect when the channels are next listed (the handshake, a configuration write, an
+   * inquiry): before `connect`, for the handshake's channels to have it. The last clock read before
+   * the stream (`readRealTimeClock`) anchors it: exact on a Shimmer3R, estimated on a Shimmer3; with
+   * none since the clock was last set, the first packet's arrival on the host's clock. Samples are
+   * spaced by the device's counter, and wraps a long gap hid are added back from the host's clock
+   * (Timestamp is left as the Java driver computes it). `timeline` says how it was placed. */
+  setSensorClockTime(on: boolean): void {
+    check(this.core.setSensorClockTime(this.handle(), on), "protocol");
+  }
+
+  /** How the stream's RealTime values were placed (C ABI 32): where they come from, the first
+   * sample's time, its uncertainty, the wraps added back and the exact anchor's wrap margin. Null
+   * until a stream's first sample has been placed. */
+  get timeline(): Timeline | null {
+    return timelineFrom(this.core.timelineValues(this.handle()));
   }
 
   /** Starts logging to the device's SD card, from READY or while streaming, as the Java driver's

@@ -54,6 +54,7 @@ from .protocol import (
     SdEntry,
     SdResult,
     State,
+    Timeline,
     monotonic_ms,
 )
 
@@ -127,6 +128,7 @@ class Session:
         open_s: float = OPEN_S,
         auto_clock: bool = True,
         handshake_crc_mode: int = 1,
+        sensor_clock_time: bool = False,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
@@ -136,7 +138,11 @@ class Session:
         logging start (``LogAndStreamProtocol.set_auto_clock``, C ABI 27): it is then set only by
         ``set_real_time_clock``. ``handshake_crc_mode`` is the checksum mode the handshake turns on,
         0 none, 1 (the default) or 2 bytes (``LogAndStreamProtocol.set_handshake_crc_mode``, C ABI
-        28), for a host that wants its own mode without a second SET_CRC after the handshake."""
+        28), for a host that wants its own mode without a second SET_CRC after the handshake.
+        ``sensor_clock_time`` True gives a stream the RealTime channel, each sample's time on the
+        device's clock (``LogAndStreamProtocol.set_sensor_clock_time``, C ABI 32), set here before
+        the handshake lists the channels; ``read_real_time_clock()`` before ``start_streaming``
+        anchors it on the device's clock, and ``timeline`` says how it was placed."""
         self.link = link
         self.identity: Optional[str] = None
         """The handshake's summary: the device, its firmware, sampling rate and packet size."""
@@ -149,6 +155,7 @@ class Session:
         self._p = LogAndStreamProtocol()
         self._p.set_auto_clock(auto_clock)
         self._p.set_handshake_crc_mode(handshake_crc_mode)
+        self._p.set_sensor_clock_time(sensor_clock_time)
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False
@@ -520,6 +527,18 @@ class Session:
         """What to tell a person about the device's calibrations
         (``LogAndStreamProtocol.calibration_warnings``, C ABI 30); empty before the handshake."""
         return self._query(lambda: self._p.calibration_warnings)
+
+    @property
+    def sensor_clock_time(self) -> bool:
+        """Whether a stream gets the RealTime channel (``LogAndStreamProtocol.sensor_clock_time``,
+        C ABI 32), as the session was opened with it."""
+        return self._query(lambda: self._p.sensor_clock_time)
+
+    @property
+    def timeline(self) -> Optional[Timeline]:
+        """How the stream's RealTime values were placed (``LogAndStreamProtocol.timeline``, C ABI
+        32); None before a stream's first sample, and when the channel is off."""
+        return self._query(lambda: self._p.timeline)
 
     @property
     def event_channel(self) -> Optional[bool]:

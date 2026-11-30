@@ -303,6 +303,12 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_set_real_time_clock_at(p, call[4].parse().unwrap(), mono, wall)
             }
             "autoclock" => shimmer_logandstream_set_auto_clock(p, call[4].parse().unwrap()),
+            "sensorclocktime" => {
+                let on: i32 = call[4].parse().unwrap();
+                let rc = shimmer_logandstream_set_sensor_clock_time(p, on);
+                assert_eq!(shimmer_logandstream_sensor_clock_time(p), on);
+                rc
+            }
             "handshakecrc" => {
                 shimmer_logandstream_set_handshake_crc_mode(p, call[4].parse().unwrap())
             }
@@ -424,7 +430,7 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
             | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes"
-            | "calibrationwarnings" => SHIMMER_OK,
+            | "calibrationwarnings" | "timeline" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -599,6 +605,13 @@ fn replay(name: &str, trace: &str) {
             // gives it.
             let path = if path.is_null() { String::new() } else { text(path) };
             got.push(format!("sdbackuppath\t{}", path));
+        }
+        if call[1] == "timeline" {
+            let mut count = 0;
+            let values = unsafe { shimmer_logandstream_timeline_values(p, &mut count) };
+            assert_eq!(count, 5);
+            let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
+            got.push(format!("timeline\t{}", bits(values)));
         }
         if call[1] == "calibrationwarnings" {
             for i in 0..shimmer_logandstream_calibration_warning_count(p) {
@@ -971,7 +984,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 31);
+    assert_eq!(shimmer_logandstream_abi_version(), 32);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -1140,6 +1153,16 @@ fn null_pointers_are_refused_not_dereferenced() {
             "no channels before the handshake"
         );
         assert_eq!(shimmer_logandstream_channel_format(p, 0), -1);
+        // ABI 32: the RealTime channel off by default, and nothing placed before a stream.
+        assert_eq!(shimmer_logandstream_sensor_clock_time(p), 0);
+        assert_eq!(shimmer_logandstream_sensor_clock_time(std::ptr::null_mut()), -1);
+        let mut count = 9;
+        let none = shimmer_logandstream_timeline_values(std::ptr::null_mut(), &mut count);
+        assert!(none.is_null());
+        assert_eq!(count, 0);
+        let values = shimmer_logandstream_timeline_values(p, &mut count);
+        assert_eq!(count, 5);
+        assert_eq!(*values, 0.0);
         // ABI 30: no calibration warnings before the handshake, and none for a null handle.
         assert_eq!(shimmer_logandstream_calibration_warning_count(p), 0);
         assert!(shimmer_logandstream_calibration_warning_key(p, 0).is_null());

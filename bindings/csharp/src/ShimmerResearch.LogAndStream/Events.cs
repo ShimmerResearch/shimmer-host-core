@@ -436,6 +436,44 @@ namespace ShimmerResearch.LogAndStream
             $"expansion board SR{ExpansionBoardId}-{ExpansionBoardRevision}-{ExpansionBoardSpecial}";
     }
 
+    /// <summary>Where a stream's RealTime values come from (C ABI 32): <see cref="Timeline.Source"/>.</summary>
+    public enum TimelineSource
+    {
+        /// <summary>
+        /// The first packet's arrival on the host's clock, as System_Timestamp_Plot: no clock read since
+        /// the clock was last set, or a status saying the clock was never set.
+        /// </summary>
+        Host = 1,
+        /// <summary>
+        /// A Shimmer3: its clock is the packet counter plus an offset the firmware never sends over
+        /// Bluetooth, so the offset is taken from a clock read's midpoint against the first packet's
+        /// arrival, half the read's round trip its uncertainty.
+        /// </summary>
+        Estimated = 2,
+        /// <summary>
+        /// A Shimmer3R: its packet timestamp is the low 24 bits of the clock a read returns, so the
+        /// first packet is placed exactly.
+        /// </summary>
+        Exact = 3,
+    }
+
+    /// <summary>
+    /// How a stream's RealTime values were placed on the device's clock (C ABI 32), as
+    /// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
+    /// timeline: <see cref="LogAndStreamProtocol.Timeline"/> and <see cref="ShimmerSession.Timeline"/>.
+    /// Samples are spaced by the device's counter whatever the source.
+    /// </summary>
+    /// <param name="FirstSampleMs">The stream's first sample, in ms since the Unix epoch on the device's clock.</param>
+    /// <param name="UncertaintyMs">How far that may be off, in ms: 0 exact, half the clock read's round trip estimated, NaN the host's.</param>
+    /// <param name="RecoveredWraps">The counter's wraps that a gap in the stream hid and the host's clock showed, added back.</param>
+    /// <param name="WrapMarginMs">Exact only: how far, in ms, the host's estimate was from where another wrap's value would have
+    /// been nearer (the anchor holds while it is above 0); NaN otherwise.</param>
+    public sealed record Timeline(TimelineSource Source, double FirstSampleMs, double UncertaintyMs, int RecoveredWraps, double WrapMarginMs)
+    {
+        /// <summary>Its 5 values, as the C ABI gives them.</summary>
+        public double[] Values => new[] { (double)(int)Source, FirstSampleMs, UncertaintyMs, RecoveredWraps, WrapMarginMs };
+    }
+
     /// <summary>
     /// One event. <see cref="Type"/> says which of the other properties it has; the rest are null.
     /// </summary>

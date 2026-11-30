@@ -46,6 +46,7 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("event_channel_")).length >= 14);
   assert.ok(names.filter((n) => n.startsWith("audio_")).length >= 10);
   assert.ok(names.filter((n) => n.startsWith("file_records_")).length >= 3);
+  assert.ok(names.filter((n) => n.startsWith("timeline_")).length >= 3);
   assert.ok(names.includes("button_mode_parts.trace"));
 });
 

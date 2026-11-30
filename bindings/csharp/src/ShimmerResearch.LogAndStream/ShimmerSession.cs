@@ -271,6 +271,25 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
+        /// Whether a stream gets the RealTime channel, each sample's time on the device's clock in ms
+        /// since the Unix epoch (<see cref="LogAndStreamProtocol.SensorClockTime"/>, C ABI 32); false
+        /// unless turned on. Set it before <see cref="OpenAsync"/>, and read the device's clock
+        /// (<see cref="ReadRealTimeClockAsync"/>) after it and before a stream for that read to anchor
+        /// the stream; <see cref="Timeline"/> then says how it was placed.
+        /// </summary>
+        public bool SensorClockTime
+        {
+            get { lock (_gate) return _protocol.SensorClockTime; }
+            set { lock (_gate) _protocol.SensorClockTime = value; }
+        }
+
+        /// <summary>
+        /// How the stream's RealTime values were placed (<see cref="LogAndStreamProtocol.Timeline"/>,
+        /// C ABI 32); null before a stream's first sample, and for a stream without the channel.
+        /// </summary>
+        public Timeline? Timeline { get { lock (_gate) return _protocol.Timeline; } }
+
+        /// <summary>
         /// The checksum mode the handshake turns on, 0, 1 (the default) or 2
         /// (<see cref="LogAndStreamProtocol.HandshakeCrcMode"/>, C ABI 28). Set it before
         /// <see cref="OpenAsync"/>, in place of a checksum mode set after it.

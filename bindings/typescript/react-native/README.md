@@ -126,8 +126,11 @@ Kind): 472 functions; C ABI 28 the checksum mode the handshake turns on (`set_ha
 connection and of an SD data file (`calibration_warning_count`, `calibration_warning_key`,
 `calibration_warning` and the same three of `sd_data_file_`, no new Kind): 484 functions; C ABI 31
 the clock set before a configuration written over the dock, as Consensys does, on by default
-(`dock_set_clock_with_configuration`, `dock_clock_with_configuration`, no new Kind): 486 functions,
-likewise called on the WebAssembly core only, not yet on a device.
+(`dock_set_clock_with_configuration`, `dock_clock_with_configuration`, no new Kind): 486 functions;
+C ABI 32 each streamed sample's time on the device's clock, the RealTime channel, anchored by a
+clock read, and how the stream was placed (`set_sensor_clock_time`, `sensor_clock_time`,
+`timeline_values`, no new Kind; the session's `sensorClockTime` option and `timeline`): 489
+functions, likewise called on the WebAssembly core only, not yet on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.

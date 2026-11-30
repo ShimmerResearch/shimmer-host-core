@@ -114,6 +114,23 @@ func replaysIdentically(_ trace: String) throws {
             // A setting that sends nothing (C ABI 27).
             p.autoClock = args[0] == "1"
             got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "sensorclocktime" {
+            // A setting that sends nothing (C ABI 32), and the setting read back.
+            let on = Int32(args[0])! != 0
+            p.sensorClockTime = on
+            try #require(p.sensorClockTime == on, "the setting read back")
+            got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "timeline" {
+            // A query (C ABI 32): its five values as their IEEE bits, then the deadline. Nil is the
+            // core's source 0, whose other values are NaN, NaN, 0 and NaN.
+            let nan = Double(bitPattern: 0x7ff8_0000_0000_0000)
+            let values: [Double] = p.timeline.map { t in
+                [Double(t.source.rawValue), t.firstSampleMs, t.uncertaintyMs, Double(t.recoveredWraps), t.wrapMarginMs]
+            } ?? [0, nan, nan, 0, nan]
+            got = [
+                "timeline\t" + values.map(bits).joined(separator: " "),
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
         } else if fields[1] == "handshakecrc" {
             // A setting that sends nothing (C ABI 28).
             try p.setHandshakeCrcMode(Int(args[0])!)

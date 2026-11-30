@@ -161,6 +161,29 @@ jsi::Value autoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n
   return number(shimmer_logandstream_auto_clock(protocol_));
 }
 
+// int32_t shimmer_logandstream_set_sensor_clock_time(ShimmerLogAndStream *protocol, int32_t on)
+jsi::Value setSensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setSensorClockTime", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_sensor_clock_time(protocol_, args.i32(1)));
+}
+
+// int32_t shimmer_logandstream_sensor_clock_time(ShimmerLogAndStream *protocol)
+jsi::Value sensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "sensorClockTime", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_sensor_clock_time(protocol_));
+}
+
+// const double *shimmer_logandstream_timeline_values(ShimmerLogAndStream *protocol, uint32_t *count)
+jsi::Value timelineValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "timelineValues", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_timeline_values(protocol_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
 // int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startLogging", a, n, 3);
@@ -3651,6 +3674,9 @@ const CoreFunction kCoreFunctions[] = {
     {"setRealTimeClockAt", 4, setRealTimeClockAt},
     {"setAutoClock", 2, setAutoClock},
     {"autoClock", 1, autoClock},
+    {"setSensorClockTime", 2, setSensorClockTime},
+    {"sensorClockTime", 1, sensorClockTime},
+    {"timelineValues", 1, timelineValues},
     {"startLogging", 3, startLogging},
     {"stopLogging", 3, stopLogging},
     {"startStreamingAndLogging", 3, startStreamingAndLogging},
@@ -4118,7 +4144,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 486;
+const size_t kCoreFunctionCount = 489;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

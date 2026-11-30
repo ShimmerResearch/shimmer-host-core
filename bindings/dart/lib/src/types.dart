@@ -819,6 +819,68 @@ final class CalibrationWarning {
   final String message;
 }
 
+/// Where a stream's RealTime values come from ([Timeline.source]). The last clock read before the
+/// stream (`LogAndStreamProtocol.readRealTimeClock`) anchors it.
+enum TimelineSource {
+  /// The first packet's arrival on the host's clock, as System_Timestamp_Plot: no clock read since
+  /// the clock was last set, or a status saying the clock was never set.
+  host(1),
+
+  /// A Shimmer3: the clock is the packet counter plus an offset the firmware never sends over
+  /// Bluetooth, so the offset is taken from the clock read's midpoint against the first packet's
+  /// arrival.
+  estimated(2),
+
+  /// A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read gave.
+  exact(3);
+
+  const TimelineSource(this.code);
+  final int code;
+}
+
+/// How a stream's RealTime values were placed (C ABI 32; `LogAndStreamProtocol.timeline`), as
+/// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline.
+/// Samples are spaced by the device's counter whatever the source.
+final class Timeline {
+  const Timeline({
+    required this.source,
+    required this.firstSampleMs,
+    required this.uncertaintyMs,
+    required this.recoveredWraps,
+    required this.wrapMarginMs,
+  });
+
+  /// From the C ABI's 5 values, in its order; null when the source is 0 (not placed yet).
+  static Timeline? fromC(List<double> v) {
+    if (v.length < 5) return null;
+    final source = TimelineSource.values.where((s) => s.code == _integer(v[0])).firstOrNull;
+    if (source == null) return null;
+    return Timeline(
+      source: source,
+      firstSampleMs: v[1],
+      uncertaintyMs: v[2],
+      recoveredWraps: _integer(v[3]),
+      wrapMarginMs: v[4],
+    );
+  }
+
+  final TimelineSource source;
+
+  /// The stream's first sample, in milliseconds since the Unix epoch on the device's clock.
+  final double firstSampleMs;
+
+  /// How far that may be off, in milliseconds: 0 exact, half the clock read's round trip estimated,
+  /// NaN on the host's clock.
+  final double uncertaintyMs;
+
+  /// The counter's wraps that a gap in the stream hid and the host's clock showed, added back.
+  final int recoveredWraps;
+
+  /// Exact only: how much further the host's estimate of the first sample could have been off before
+  /// another wrap's value would have been nearer, in milliseconds; NaN otherwise.
+  final double wrapMarginMs;
+}
+
 final class Event {
   Event(this.type, {this.state, this.message, this.values = const [], this.packet, this.sdEntries = const []});
 
