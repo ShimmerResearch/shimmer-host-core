@@ -311,6 +311,16 @@ fn deliver(
     (events, at)
 }
 
+/// The events but the report's parts (`Event::FactoryTestReportText`, C ABI 27), which the tests of
+/// the parts check on their own.
+fn without_text(events: &[Event]) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|e| !matches!(e, Event::FactoryTestReportText(_)))
+        .cloned()
+        .collect()
+}
+
 /// The one factory test result among the events.
 fn result(events: &[Event]) -> FactoryTestReport {
     let results: Vec<_> = events
@@ -445,7 +455,7 @@ fn a_chips_suite_that_passes_is_reported_whole_and_complete() {
 
     let writes = shimmer3r_chips_pass();
     let out = p.receive(&[ack(), writes[0].as_bytes().to_vec()].concat(), t + 40);
-    assert!(out.events.is_empty(), "{:?}", out.events);
+    assert!(without_text(&out.events).is_empty(), "{:?}", out.events);
     assert_eq!(
         p.next_deadline(),
         Some(t + 40 + FACTORY_TEST_QUIET_MS),
@@ -459,7 +469,7 @@ fn a_chips_suite_that_passes_is_reported_whole_and_complete() {
         "{:?}",
         events
     );
-    assert_eq!(events.len(), 2, "{:?}", events);
+    assert_eq!(without_text(&events).len(), 2, "{:?}", events);
     assert_eq!(
         result(&events),
         report(
@@ -560,11 +570,11 @@ fn a_report_split_anywhere_with_a_status_after_it_in_the_same_read() {
         at += 10;
         events.extend(p.receive(chunk, at).events);
     }
-    assert!(events.is_empty(), "{:?}", events);
+    assert!(without_text(&events).is_empty(), "{:?}", events);
     let last = [&rest[cut..], &status(IDLE)[..]].concat();
     let out = p.receive(&last, at + 10);
 
-    match &out.events[..] {
+    match &without_text(&out.events)[..] {
         [Event::FactoryTestResult(r), Event::StateChanged(State::Ready), Event::Status(s)] => {
             assert_eq!(r.outcome, FactoryTestOutcome::Complete);
             assert_eq!(r.text, text);
@@ -628,7 +638,7 @@ fn bytes_that_are_not_text_and_lines_before_test_start_are_dropped() {
     let out = p.receive(&bytes, t + 40);
 
     assert_eq!(
-        out.events[0],
+        without_text(&out.events)[0],
         Event::Discarded("10 unexpected byte(s) dropped".into()),
         "4 not text before TEST START, its line's 5, and 1 in the report"
     );
@@ -706,7 +716,7 @@ fn a_report_past_its_suite_s_time_ends_incomplete_and_the_rest_is_swallowed() {
     let leds = shimmer3r_leds();
     let first = [test_start(), "Firmware version: v1.01.016\r\n".to_string()];
     let (events, _) = deliver(&mut p, &ack(), &first, t + 40, 0);
-    assert!(events.is_empty());
+    assert!(without_text(&events).is_empty());
     // A line every 8 s, as from a slow device.
     let mut events = Vec::new();
     for (i, line) in leds[..5].iter().enumerate() {
@@ -715,7 +725,7 @@ fn a_report_past_its_suite_s_time_ends_incomplete_and_the_rest_is_swallowed() {
                 .events,
         );
     }
-    assert!(events.is_empty());
+    assert!(without_text(&events).is_empty());
     let limit = t + 10 + FACTORY_TEST_LIMIT_MS[1];
     assert_eq!(p.next_deadline(), Some(limit));
 
@@ -813,7 +823,7 @@ fn every_read_starts_the_quiet_over() {
     for _ in 0..5 {
         at += FACTORY_TEST_QUIET_MS - 500;
         assert!(p.tick(at - 1).events.is_empty());
-        assert!(p.receive(b"\t-> Idle...\r\n", at).events.is_empty());
+        assert!(without_text(&p.receive(b"\t-> Idle...\r\n", at).events).is_empty());
     }
     assert_eq!(p.state(), State::FactoryTesting);
     let out = p.tick(at + FACTORY_TEST_QUIET_MS);
@@ -1183,4 +1193,88 @@ fn a_result_s_values_are_the_c_abi_s() {
         "",
     );
     assert_eq!(r.values(), [1.0, 0.0, 0.0, 0.0, 0.0]);
+}
+
+// --- The report as it comes (C ABI 27) ---------------------------------------------------------
+
+/// The report's parts among the events, in order.
+fn parts(events: &[Event]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::FactoryTestReportText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The report comes as the core collects it, a FactoryTestReportText for each read that adds to
+/// it: the TEST START line whole once it has ended (here cut across two reads), then the bytes as
+/// they come, without a line before TEST START or bytes that are not text. Joined in order, the
+/// parts are the result's text, and every one comes before the result. Traced.
+#[test]
+fn the_report_comes_as_it_is_collected_and_its_parts_are_the_result_s_text() {
+    let (mut p, t) = ready("factory_test_report_text");
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
+    let banner = test_start();
+    let mut events = Vec::new();
+    let preamble = [
+        ack(),
+        b"boot noise\r\n\x00".to_vec(),
+        banner.as_bytes()[..30].to_vec(),
+    ];
+    events.extend(p.receive(&preamble.concat(), t + 40).events);
+    assert!(parts(&events).is_empty(), "nothing until TEST START's line ends");
+    events.extend(p.receive(&banner.as_bytes()[30..], t + 50).events);
+    assert_eq!(parts(&events), [banner.clone()], "the TEST START line whole");
+
+    let leds = shimmer3r_leds_report();
+    let (more, _) = deliver(&mut p, &[], &leds[1..], t + 60, 10);
+    events.extend(more);
+    let r = result(&events);
+    assert_eq!(r.outcome, FactoryTestOutcome::Complete);
+    let got = parts(&events);
+    assert_eq!(got.concat(), r.text, "the parts joined are the result's text");
+    assert_eq!(got.len(), leds.len(), "one part a read once started");
+    let at_result = events
+        .iter()
+        .position(|e| matches!(e, Event::FactoryTestResult(_)))
+        .unwrap();
+    assert!(parts(&events[at_result..]).is_empty(), "none after the result");
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A report given up gives no part after its result: what is swallowed of it is not the report.
+#[test]
+fn a_report_given_up_gives_no_part_after_its_result() {
+    let (mut p, t) = ready("");
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
+    let first = [ack(), test_start().into_bytes()].concat();
+    let out = p.receive(&first, t + 40);
+    assert_eq!(parts(&out.events), [test_start()]);
+    let limit = t + 10 + FACTORY_TEST_LIMIT_MS[1];
+    let line = "LED test (S3R_TEST_0027):\r\n";
+    p.receive(line.as_bytes(), limit - 1000);
+    let out = p.tick(limit);
+    assert_eq!(result(&out.events).text, format!("{}{}", test_start(), line));
+    let mut events = Vec::new();
+    events.extend(p.receive(b"\t-> Idle...\r\n", limit + 100).events);
+    events.extend(p.receive(test_end().as_bytes(), limit + 200).events);
+    assert!(parts(&events).is_empty(), "{:?}", events);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A host that stops waiting for a test (a Cancel) need do nothing: the core keeps the link
+/// FACTORY_TESTING while the device prints, and hands it back READY once the report ends, with no
+/// call from the host.
+#[test]
+fn a_host_that_stops_waiting_needs_to_call_nothing_for_the_link_to_come_back() {
+    let (mut p, t) = ready("");
+    start(&mut p, FACTORY_TEST_LEDS, t + 10);
+    p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
+    assert_eq!(p.state(), State::FactoryTesting);
+    // The host has stopped listening; the device prints on.
+    let (events, _) = deliver(&mut p, &[], &shimmer3r_leds_report()[1..], t + 1000, 2000);
+    assert_eq!(states(&events), [State::Ready]);
+    assert_eq!(result(&events).outcome, FactoryTestOutcome::Complete);
 }

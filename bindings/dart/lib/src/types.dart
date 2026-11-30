@@ -94,6 +94,10 @@ enum EventType {
   /// How the factory test ended, with its report; see [Event.factoryTest].
   factoryTestResult(14),
 
+  /// The factory test's report as it comes (C ABI 27): [Event.message] is the next part the
+  /// protocol collected; see [Event.factoryTestReportText].
+  factoryTestReportText(42),
+
   /// How a command with a result ended. [Event.values]: complete, and the command's opcode.
   commandResult(15),
 
@@ -832,6 +836,11 @@ final class Event {
 
   FactoryTestResult? get factoryTest =>
       type == EventType.factoryTestResult && values.length >= 5 ? FactoryTestResult._(values, message ?? '') : null;
+
+  /// FACTORY_TEST_REPORT_TEXT's (C ABI 27): the report's next part, the TEST START line whole, then
+  /// the text as it arrives, without bytes that are not text. Joined in order, the parts are the
+  /// [EventType.factoryTestResult]'s report, which follows them.
+  String? get factoryTestReportText => type == EventType.factoryTestReportText ? message ?? '' : null;
 
   SdResult? get sd =>
       type == EventType.sdResult && values.length >= 3 ? SdResult._(values, sdEntries, message ?? '') : null;

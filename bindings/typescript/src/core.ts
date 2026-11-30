@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 25;
+export const ABI_VERSION = 28;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -106,6 +106,12 @@ export interface Core {
   ): number;
   readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the clock set to `atMs`, milliseconds since the Unix epoch, a whole number. */
+  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: whether the core sets the device's clock on its own. */
+  setAutoClock(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  autoClock(p: Handle): number;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */
@@ -118,9 +124,18 @@ export interface Core {
   /** ABI 21: the last small commands, and a Shimmer3 before LogAndStream v0.5.4. */
   setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
   crcMode(p: Handle): number;
+  /** ABI 28: the checksum mode the handshake turns on, 0, 1 or 2. */
+  setHandshakeCrcMode(p: Handle, mode: number): number;
+  /** 0, 1 or 2; -1 for a null handle. */
+  handshakeCrcMode(p: Handle): number;
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 26: a whole calibration dump, in `calibrationDump`'s form. */
+  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the inquiry and the calibration dump read again. */
+  inquire(p: Handle, monotonicMs: number, wallMs: number): number;
+  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
     p: Handle,
@@ -177,6 +192,14 @@ export interface Core {
   channelUnits(p: Handle, i: number): string | null;
   channelFormat(p: Handle, i: number): number;
   configuration(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 26: the bytes the protocol last read; null until read. The channel IDs are empty, not
+   * null, for an inquiry that lists none. */
+  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null;
+  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null;
+  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null;
+  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** 1 pushed, 0 a reply, -1 before a status. */
+  statusPushed(p: Handle): number;
   device(p: Handle, item: number): number;
   /** Null when there is none. */
   macAddress(p: Handle): string | null;

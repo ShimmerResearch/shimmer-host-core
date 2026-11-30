@@ -99,6 +99,14 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The clock set to a given time, and the core's own clock set made optional (ABI 27)
+
+	int shimmer_logandstream_set_real_time_clock_at(Pointer protocol, long atMs, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_set_auto_clock(Pointer protocol, int on);
+
+	int shimmer_logandstream_auto_clock(Pointer protocol);
+
 	// SD logging (ABI 8)
 
 	int shimmer_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
@@ -131,7 +139,34 @@ interface NativeLibrary extends Library {
 
 	long shimmer_logandstream_crc_failures(Pointer protocol);
 
+	// The checksum mode the handshake turns on (ABI 28)
+
+	int shimmer_logandstream_set_handshake_crc_mode(Pointer protocol, int mode);
+
+	int shimmer_logandstream_handshake_crc_mode(Pointer protocol);
+
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	// The inquiry and the calibration dump read again (ABI 27)
+
+	int shimmer_logandstream_inquire(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
+
+	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	Pointer shimmer_logandstream_calibration_dump(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_response(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_channel_ids(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_status_bytes(Pointer protocol, IntByReference len);
+
+	int shimmer_logandstream_status_pushed(Pointer protocol);
 
 	// The SR number (ABI 24)
 
@@ -1046,7 +1081,10 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 25;
+	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
+	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
+	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
+	int ABI_VERSION = 28;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1079,6 +1117,7 @@ interface NativeLibrary extends Library {
 	int EVENT_SD_RESULT = 16;
 	int EVENT_SD_DATA = 17;
 	int EVENT_NAMES_RESULT = 18;
+	int EVENT_FACTORY_TEST_REPORT_TEXT = 42;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
 	int EVENT_VERISENSE_READY = 25;

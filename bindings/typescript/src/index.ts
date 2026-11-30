@@ -84,8 +84,10 @@ export {
   type ConfigurationResult,
   type DataRateResult,
   type LoggingResult,
+  type FactoryTestOptions,
   type ModuleUpdateOptions,
   type SessionHandlers,
+  type SessionOptions,
 } from "./session.ts";
 export {
   RecordedSensor,

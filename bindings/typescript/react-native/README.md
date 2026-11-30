@@ -113,8 +113,14 @@ the event channel, audio recording, the firmware's checks on a configuration and
 beside a data file (`file_records_*`, Kind::FileRecords): 401 functions; C ABI 23 a Verisense
 session's operations, the button mode in two parts and a host's Verisense utilities (no new Kind):
 428 functions; C ABI 24 the SR number (`write_expansion_board`, `dock_write_expansion_board` and
-`sr_board_*`, no new Kind): 434 functions, likewise called on the WebAssembly core only, not yet on a
-device.
+`sr_board_*`, no new Kind): 434 functions; C ABI 25 the recorded sensor (`recorded_*`,
+Kind::RecordedSensor): 461 functions; C ABI 26 the bytes the protocol last read and the calibration
+dump's write (`calibration_dump`, `write_calibration_dump`, `inquiry_response`,
+`inquiry_channel_ids`, `status_bytes`, `status_pushed`, no new Kind): 467 functions; C ABI 27 the
+clock set to a given time and left alone, and the inquiry and the calibration dump read again
+(`set_real_time_clock_at`, `set_auto_clock`, `auto_clock`, `inquire`, `read_calibration_dump`, no new
+Kind): 472 functions; C ABI 28 the checksum mode the handshake turns on (`set_handshake_crc_mode`,
+`handshake_crc_mode`, no new Kind): 474 functions, likewise called on the WebAssembly core only, not yet on a device.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.
