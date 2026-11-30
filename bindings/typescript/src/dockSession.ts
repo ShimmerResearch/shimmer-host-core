@@ -28,7 +28,7 @@ import {
   type NamesResult,
   type Output,
 } from "./types.ts";
-import type { ConfigurationResult } from "./session.ts";
+import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
 
 export interface DockSessionHandlers {
   /** Every event, as it happens. */
@@ -64,6 +64,8 @@ export class DockSession {
   private clockMs: number | null = null;
   private readonly handlers: DockSessionHandlers;
   private readonly pending: Pending[] = [];
+  /** `whenFactoryTestIdle` waiters, resolved once the session leaves FACTORY_TESTING or ends. */
+  private readonly idle: (() => void)[] = [];
   private connected: { resolve: () => void; reject: (e: Error) => void } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writing: Promise<void> = Promise.resolve();
@@ -153,9 +155,19 @@ export class DockSession {
     return this.clockMs!;
   }
 
-  /** Sets the device's clock from this host's. */
-  async setRealTimeClock(): Promise<void> {
-    await this.complete(this.request(() => this.protocol.setRealTimeClock()));
+  /** Sets the device's clock to now, or to `atMs`, milliseconds since the Unix epoch, as
+   * `ShimmerSession.setRealTimeClock` does: the dock sends the time it is given when the frame goes
+   * (`DockProtocol.setRealTimeClock`). Resolves once the device acknowledges it. Rejects, sending
+   * nothing, for an `atMs` that is not a whole number from 0. */
+  async setRealTimeClock(atMs?: number): Promise<void> {
+    if (atMs !== undefined && (!Number.isInteger(atMs) || atMs < 0)) {
+      throw new RangeError(`the clock is set to a whole number of milliseconds from 0, not ${atMs}`);
+    }
+    await this.complete(
+      this.request(() =>
+        atMs === undefined ? this.protocol.setRealTimeClock() : this.protocol.setRealTimeClock(monotonicMs(), atMs),
+      ),
+    );
   }
 
   /** The Bluetooth module's own version text (empty if the firmware has none). */
@@ -168,6 +180,20 @@ export class DockSession {
   async writeConfiguration(data: Uint8Array): Promise<ConfigurationResult> {
     const r = await this.request(() => this.protocol.writeConfiguration(data));
     return { complete: r.complete, samplingRate: this.samplingRate, message: r.message };
+  }
+
+  /** Reads `length` bytes of the configuration memory from `address` (0 its first byte), as
+   * `ShimmerSession.readConfigurationMemory` does; resolves with them. The dock reads the whole
+   * configuration (`DockProtocol.readConfiguration`), which `configuration` then holds, and this
+   * gives the range asked for. Rejects, sending nothing, for a range outside the configuration, and
+   * with the result's message if the read is not complete. */
+  async readConfigurationMemory(address: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    const size = this.protocol.configuration.length;
+    if (!Number.isInteger(address) || !Number.isInteger(length) || address < 0 || length < 1 || address + length > size) {
+      throw new Error(`the configuration memory read: ${length} byte(s) at ${address} is outside offsets 0 to ${size - 1}`);
+    }
+    await this.complete(this.request(() => this.protocol.readConfiguration()));
+    return this.protocol.configuration.slice(address, address + length);
   }
 
   /** Reads the name record from the expansion board's memory into `protocol.names`. */
@@ -213,12 +239,64 @@ export class DockSession {
     });
   }
 
-  /** Runs the factory self-test's suite; resolves with its result and report. */
-  factoryTest(suite: number): Promise<FactoryTestResult> {
-    return this.call(true, () => this.protocol.startFactoryTest(suite)).then((e) => {
+  /** Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031), as
+   * `ShimmerSession.readExpansionBoardMemory` does; resolves with them. Rejects with the result's
+   * message if the read is not complete. A range outside the memory fails the protocol, as it does
+   * over Bluetooth. */
+  async readExpansionBoardMemory(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    this.memory = null;
+    await this.complete(this.request(() => this.protocol.readExpansionBoardMemory(offset, length)));
+    if (this.memory === null) throw new Error("the expansion board memory read gave no bytes");
+    return this.memory;
+  }
+
+  /** Writes `data` to the expansion board's memory at host `offset`, as
+   * `ShimmerSession.writeExpansionBoardMemory` does; resolves with its result, complete or not.
+   * Nothing is read back. */
+  async writeExpansionBoardMemory(offset: number, data: Uint8Array): Promise<CommandResult> {
+    const r = await this.request(() => this.protocol.writeExpansionBoardMemory(offset, data));
+    return { complete: r.complete, message: r.message };
+  }
+
+  /** Programs the board's identity, its SR number (`DockProtocol.writeExpansionBoard`), as
+   * `ShimmerSession.writeExpansionBoard` does; resolves with its result, complete only if the board
+   * read back is the one written. Throws for a value that is not a byte. */
+  async writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    const r = await this.request(() => this.protocol.writeExpansionBoard(boardId, revision, specialRevision));
+    return { complete: r.complete, message: r.message };
+  }
+
+  /** Runs the factory self-test's suite, as `ShimmerSession.factoryTest` does; resolves with its
+   * result and report. The dock gives the report whole, at its end, so `onText` gets it once, then.
+   * `signal` stops waiting for it: the promise rejects at once with the signal's reason, the device
+   * finishes the test, and calls made meanwhile wait for it; `whenFactoryTestIdle` resolves once it
+   * has. */
+  factoryTest(suite: number, { onText, signal }: FactoryTestOptions = {}): Promise<FactoryTestResult> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const run = this.call(true, () => this.protocol.startFactoryTest(suite)).then((e) => {
       if (e.type !== EventType.FACTORY_TEST_RESULT) throw new Error("not a factory test's result");
+      if (!signal?.aborted && e.factoryTest.report) onText?.(e.factoryTest.report);
       return e.factoryTest;
     });
+    if (!signal) return run;
+    return new Promise<FactoryTestResult>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      run.then(
+        (r) => (signal.removeEventListener("abort", abort), resolve(r)),
+        (e: unknown) => (signal.removeEventListener("abort", abort), reject(e)),
+      );
+    });
+  }
+
+  /** Resolves once no factory test holds the link, as `ShimmerSession.whenFactoryTestIdle` does: at
+   * once if the session is not FACTORY_TESTING, otherwise once it is READY again, or the session has
+   * ended. Never rejects. */
+  whenFactoryTestIdle(): Promise<void> {
+    if (this.ended !== null || this.closed || this.protocol.state !== State.FACTORY_TESTING) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => this.idle.push(resolve));
   }
 
   /** Ends the session and the port. Anything still awaited is rejected. */
@@ -253,8 +331,18 @@ export class DockSession {
   private call(factoryTest: boolean, call: () => Output): Promise<Event> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
-    const result = new Promise<Event>((resolve, reject) => this.pending.push({ factoryTest, resolve, reject }));
-    this.apply(call());
+    let entry!: Pending;
+    const result = new Promise<Event>((resolve, reject) => this.pending.push((entry = { factoryTest, resolve, reject })));
+    let out: Output;
+    try {
+      out = call();
+    } catch (e) {
+      // A call that throws (a value that is not a byte) sends nothing, so no result is owed to it:
+      // left waiting, it would take the next call's.
+      this.pending.splice(this.pending.indexOf(entry), 1);
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+    this.apply(out);
     return result;
   }
 
@@ -269,6 +357,9 @@ export class DockSession {
     if (this.connected && this.protocol.state === State.READY) {
       this.connected.resolve();
       this.connected = null;
+    }
+    if (this.idle.length > 0 && this.protocol.state !== State.FACTORY_TESTING) {
+      for (const resolve of this.idle.splice(0)) resolve();
     }
     this.schedule();
   }
@@ -326,5 +417,6 @@ export class DockSession {
     this.connected?.reject(error);
     this.connected = null;
     for (const p of this.pending.splice(0)) p.reject(error);
+    for (const resolve of this.idle.splice(0)) resolve();
   }
 }
