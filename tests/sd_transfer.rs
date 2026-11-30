@@ -53,6 +53,12 @@ fn ack() -> Vec<u8> {
     framed(vec![0xFF])
 }
 
+/// A status as the firmware pushes it, unasked (docked, on USB), or answers GET_STATUS with it:
+/// with its ACK prefix, which the library never turns off, and the link's checksum.
+fn pushed_status(status: u8) -> Vec<u8> {
+    framed(vec![0xFF, 0x8A, 0x71, status, 0x00])
+}
+
 /// A data or status frame, with its own CRC-16 whatever the link's checksum.
 fn sd_framed(mut frame: Vec<u8>) -> Vec<u8> {
     let c = crc(&frame);
@@ -84,6 +90,14 @@ struct Node {
     bytes: Vec<u8>,
 }
 
+/// Where an ACK goes among the frames that answer a command.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AckOrder {
+    First,
+    Last,
+    Never,
+}
+
 /// The recorded Shimmer3R after its handshake, with a card.
 struct Card {
     recorded: SessionResponder,
@@ -109,6 +123,15 @@ struct Card {
     open: Option<(u8, u16, u32)>,
     /// A frame of an earlier session, sent after the next read's ACK.
     leftover: Option<Vec<u8>>,
+    /// Windows whose read's ACK comes after the window's frames. The firmware ACKs a read before
+    /// it sends the window, but the library does not count on it.
+    late_read_ack: HashSet<u32>,
+    /// Where the abort's ACK goes among what the device sends when the abort comes.
+    abort_ack: AckOrder,
+    /// What the device sends when the abort comes, in place of a HOST_ABORT status frame: frames
+    /// it had already queued (the rest of a window it finished before the abort reached it, then,
+    /// idle, it only ACKs the abort; or a frame damaged on the way, then HOST_ABORT).
+    queued_before_abort: Option<Vec<Vec<u8>>>,
     /// Commands it does not answer.
     silent: HashSet<u8>,
     /// Its replies cut into reads of this many bytes, across frames, as a serial port or 20-byte
@@ -164,6 +187,9 @@ impl Card {
             docked_at: None,
             open: None,
             leftover: None,
+            late_read_ack: HashSet::new(),
+            abort_ack: AckOrder::First,
+            queued_before_abort: None,
             silent: HashSet::new(),
             cut: None,
             roots: &["data"],
@@ -347,17 +373,21 @@ impl Card {
             SD_FILE_READ_COMMAND => self.read(w),
             SET_FEATURE_COMMAND if self.event_channel => vec![ack()],
             SD_TRANSFER_ABORT_COMMAND => {
-                let mut out = vec![ack()];
-                if let Some((session, _, offset)) = self.open.take() {
+                let mut out = Vec::new();
+                if let Some(queued) = self.queued_before_abort.take() {
+                    self.open = None;
+                    out.extend(queued);
+                } else if let Some((session, _, offset)) = self.open.take() {
                     out.push(status_frame(session, XFER_HOST_ABORT, offset));
+                }
+                match self.abort_ack {
+                    AckOrder::First => out.insert(0, ack()),
+                    AckOrder::Last => out.push(ack()),
+                    AckOrder::Never => {}
                 }
                 out
             }
-            GET_STATUS_COMMAND => {
-                let mut f = vec![0xFF, 0x8A, 0x71, IDLE | if self.busy { 0x02 } else { 0 }];
-                f.push(0x00);
-                vec![framed(f)]
-            }
+            GET_STATUS_COMMAND => vec![pushed_status(IDLE | if self.busy { 0x02 } else { 0 })],
             _ => match self.recorded.answer(w) {
                 Some((_, entries)) => entries.into_iter().map(|e| e.data).collect(),
                 None => panic!("nothing recorded for {}", hex(w)),
@@ -366,8 +396,17 @@ impl Card {
     }
 
     /// SD_FILE_READ: its ACK, then the window's frames and its status frame, a frame to a
-    /// notification.
+    /// notification; the ACK last for a window in `late_read_ack`.
     fn read(&mut self, w: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = self.window(w);
+        if self.late_read_ack.contains(&self.windows) {
+            let ack = out.remove(0);
+            out.push(ack);
+        }
+        out
+    }
+
+    fn window(&mut self, w: &[u8]) -> Vec<Vec<u8>> {
         let offset = u32::from_le_bytes([w[1], w[2], w[3], w[4]]);
         let window = u32::from_le_bytes([w[5], w[6], w[7], w[8]]);
         let block = u32::from(u16::from_le_bytes([w[9], w[10]]));
@@ -406,7 +445,7 @@ impl Card {
                 return out;
             }
             if self.docked_at == Some((n, seq)) {
-                out.push(framed(vec![0x8A, 0x71, IDLE | DOCKED, 0x00]));
+                out.push(pushed_status(IDLE | DOCKED));
                 out.push(status_frame(s, XFER_SD_LOST, at));
                 return out;
             }
@@ -1042,6 +1081,300 @@ fn a_download_is_aborted() {
         format!("SD download of {}: aborted by the host at byte 512", path)
     );
     assert_eq!(p.state(), State::Ready);
+}
+
+/// Each read passed in, one a millisecond from `at`: what each gave.
+fn feed(p: &mut Traced, reads: Vec<Vec<u8>>, at: u64) -> Vec<Output> {
+    reads
+        .iter()
+        .enumerate()
+        .map(|(i, read)| p.receive(read, at + i as u64))
+        .collect()
+}
+
+fn has_result(o: &Output) -> bool {
+    o.events.iter().any(is_result)
+}
+
+/// The command after a download gets its own reply, nothing of the download's left over: a status
+/// read, answered, and READY after it.
+fn status_read_is_answered(p: &mut Traced, card: &mut Card, at: u64) {
+    let out = p.read_status(at);
+    assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
+    let r = run(p, card, out, at, |e| matches!(e, Event::Status(_)));
+    assert!(
+        !r.events.iter().any(|e| matches!(e, Event::Error(_))),
+        "{:?}",
+        r.events
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A download of `000` (4096 bytes) stopped at its fourth block and aborted there: the protocol,
+/// the card, the abort's write and when it was sent.
+fn aborted_at_byte_1536(name: &str) -> (Traced, Card, Vec<u8>, u64) {
+    let (mut p, t, mut card) = ready(name);
+    card.stop_after.insert(1, 3);
+    let out = p.sd_download(&format!("{}/000", SESSION_DIR), 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, |e| matches!(e, Event::SdData { .. }));
+    let at = r.end + 100;
+    let out = p.sd_abort(at);
+    assert_eq!(out.writes, [vec![SD_TRANSFER_ABORT_COMMAND]]);
+    (p, card, out.writes[0].clone(), at)
+}
+
+/// The device ACKs the abort on its command path and sends the window's HOST_ABORT frame from its
+/// transfer task, so either can come first. The download ends on whichever comes second, and
+/// until then the link is its own: a second abort sends nothing, and the next command's reply is
+/// its own, not the abort's ACK (`ff` and its checksum, which a status read would take for its
+/// own ACK and then fail on).
+#[test]
+fn an_abort_ends_on_its_ack_and_the_windows_status_in_either_order() {
+    for (name, order) in [
+        ("sd_download_aborted_ack_first", AckOrder::First),
+        ("sd_download_aborted_ack_last", AckOrder::Last),
+    ] {
+        let (mut p, mut card, abort, at) = aborted_at_byte_1536(name);
+        assert!(p.sd_abort(at + 1).writes.is_empty(), "{}: one abort", name);
+        card.abort_ack = order;
+        let reply = card.answer(&abort);
+        assert_eq!(reply.len(), 2, "{}: an ACK and a status frame", name);
+        let outs = feed(&mut p, reply, at + 20);
+        assert!(!has_result(&outs[0]), "{}: not over before both have come", name);
+        assert_eq!(p.state(), State::Ready, "{}", name);
+        let res = result(&outs[1].events);
+        assert!(!res.complete);
+        assert_eq!(res.status, Some(XFER_HOST_ABORT));
+        assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            res.message,
+            format!("SD download of {}/000: aborted by the host at byte 1536", SESSION_DIR)
+        );
+        assert!(outs.iter().all(|o| o.writes.is_empty()), "{}", name);
+        status_read_is_answered(&mut p, &mut card, at + 30);
+    }
+}
+
+/// Between the window's status frame and the abort's ACK the download is still TRANSFERRING, and
+/// a second abort sends nothing.
+#[test]
+fn a_second_abort_while_the_ack_is_owed_sends_nothing() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("");
+    card.abort_ack = AckOrder::Last;
+    let reply = card.answer(&abort);
+    let status = p.receive(&reply[0], at + 20);
+    assert!(!has_result(&status));
+    assert_eq!(p.state(), State::Transferring);
+    assert!(p.sd_abort(at + 21).writes.is_empty());
+    let o = p.receive(&reply[1], at + 22);
+    assert_eq!(result(&o.events).status, Some(XFER_HOST_ABORT));
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The window's status frame and no ACK: the download ends with the frame's result once the
+/// abort's wait is over.
+#[test]
+fn an_abort_never_acknowledged_ends_after_the_wait() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("sd_download_abort_unacknowledged");
+    card.abort_ack = AckOrder::Never;
+    let r = run(&mut p, &mut card, Output { writes: vec![abort], ..Output::default() }, at, is_result);
+    assert_eq!(r.end, at + ABORT_WAIT_MS);
+    let res = result(&r.events);
+    assert_eq!(res.status, Some(XFER_HOST_ABORT));
+    assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Ready);
+    status_read_is_answered(&mut p, &mut card, r.end + 10);
+}
+
+/// An abort that crosses the window's last frame: the device sent the rest of the file and its
+/// EOF frame before the abort reached it, and then, idle, only ACKs it. The file is complete,
+/// and the ACK is still the download's.
+#[test]
+fn an_abort_that_crosses_the_end_of_the_file_still_takes_its_ack() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("sd_download_abort_crosses_the_end");
+    let s = card.session;
+    let bytes = content(4096);
+    let mut rest: Vec<Vec<u8>> = (3u16..8)
+        .map(|seq| {
+            let from = usize::from(seq) * 512;
+            data_frame(s, seq, &bytes[from..from + 512])
+        })
+        .collect();
+    rest.push(status_frame(s, XFER_EOF, 4096));
+    card.queued_before_abort = Some(rest);
+    card.abort_ack = AckOrder::Last;
+    let outs = feed(&mut p, card.answer(&abort), at + 20);
+    let (last, before) = outs.split_last().unwrap();
+    assert!(!before.iter().any(has_result), "not over before the abort's ACK");
+    let res = result(&last.events);
+    assert!(res.complete);
+    assert_eq!(res.status, Some(XFER_EOF));
+    assert_eq!(res.numbers, [4096.0, 1.0, 0.0, 0.0]);
+    let events: Vec<Event> = outs.into_iter().flat_map(|o| o.events).collect();
+    assert_eq!(downloaded(&events, 1536), bytes[1536..]);
+    assert_eq!(p.state(), State::Ready);
+    status_read_is_answered(&mut p, &mut card, at + 40);
+}
+
+/// A frame that fails its CRC once the abort is sent is not asked for again: a read then would
+/// start the window again on a device that has stopped it.
+#[test]
+fn a_bad_frame_while_aborting_is_not_asked_for_again() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("sd_download_bad_frame_while_aborting");
+    let s = card.session;
+    let mut bad = data_frame(s, 3, &content(4096)[1536..2048]);
+    bad[9] ^= 0x01;
+    card.queued_before_abort = Some(vec![bad, status_frame(s, XFER_HOST_ABORT, 1536)]);
+    let r = run(&mut p, &mut card, Output { writes: vec![abort], ..Output::default() }, at, is_result);
+    assert_eq!(r.writes, [vec![SD_TRANSFER_ABORT_COMMAND]], "no read after the abort");
+    assert!(discarded(&r.events).contains(&&*format!(
+        "SD download of {}/000: a data frame failed its CRC; not asked again, the download being \
+         aborted",
+        SESSION_DIR
+    )));
+    let res = result(&r.events);
+    assert_eq!(res.status, Some(XFER_HOST_ABORT));
+    assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+    status_read_is_answered(&mut p, &mut card, r.end + 10);
+}
+
+/// The fourth block, sent before the abort reached the device and damaged on the way, with a 0xFF
+/// among its bytes as a file's have, then the window's HOST_ABORT frame.
+fn a_bad_frame_with_a_0xff_then_host_abort(card: &Card) -> Vec<Vec<u8>> {
+    let s = card.session;
+    let mut payload = content(4096)[1536..2048].to_vec();
+    payload[100] = 0xFF;
+    payload[101] = 0x00;
+    let mut bad = data_frame(s, 3, &payload);
+    bad[9] ^= 0x01;
+    vec![bad, status_frame(s, XFER_HOST_ABORT, 1536)]
+}
+
+/// A frame that fails its CRC while aborting is passed over a byte at a time. With the link's
+/// checksum on, a 0xFF in it is not the abort's ACK, which comes with its own checksum: the
+/// download ends on the ACK after the frames, not before it.
+#[test]
+fn a_0xff_in_a_bad_frame_is_not_the_aborts_ack() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("");
+    card.queued_before_abort = Some(a_bad_frame_with_a_0xff_then_host_abort(&card));
+    card.abort_ack = AckOrder::Last;
+    let reply = card.answer(&abort);
+    assert_eq!(reply.len(), 3, "the bad frame, the status frame and the ACK");
+    let outs = feed(&mut p, reply, at + 20);
+    let (last, before) = outs.split_last().unwrap();
+    assert!(
+        !before.iter().any(has_result),
+        "ended before the abort's ACK: {:?}",
+        before.iter().flat_map(|o| o.events.clone()).collect::<Vec<_>>()
+    );
+    let res = result(&last.events);
+    assert_eq!(res.status, Some(XFER_HOST_ABORT));
+    assert_eq!(res.numbers, [1536.0, 1.0, 0.0, 0.0]);
+    assert_eq!(p.state(), State::Ready);
+    status_read_is_answered(&mut p, &mut card, at + 30);
+}
+
+/// The same as a host sees it, sending a status read as soon as the download's result comes: the
+/// read gets its own reply, not the abort's ACK, which a 0xFF in the bad frame had been taken for.
+#[test]
+fn a_0xff_in_a_bad_frame_leaves_the_next_command_its_own_reply() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("");
+    card.queued_before_abort = Some(a_bad_frame_with_a_0xff_then_host_abort(&card));
+    card.abort_ack = AckOrder::Last;
+    let mut events = Vec::new();
+    let mut asked = false;
+    let mut t = at + 20;
+    for read in card.answer(&abort) {
+        let o = p.receive(&read, t);
+        let ended = has_result(&o);
+        events.extend(o.events);
+        if ended && !asked {
+            let out = p.read_status(t);
+            assert_eq!(out.writes, [vec![GET_STATUS_COMMAND]]);
+            events.extend(out.events);
+            asked = true;
+        }
+        t += 1;
+    }
+    assert!(asked, "the download ended");
+    for read in card.answer(&[GET_STATUS_COMMAND]) {
+        events.extend(p.receive(&read, t + 20).events);
+    }
+    assert!(!events.iter().any(|e| matches!(e, Event::Error(_))), "{:?}", events);
+    assert!(events.iter().any(|e| matches!(e, Event::Status(_))), "{:?}", events);
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A status the device pushes (docked) between the window's status frame and the abort's late
+/// ACK comes with its ACK prefix, `ff 8a 71`, as the firmware sends it: reported, and not taken
+/// for the abort's ACK.
+#[test]
+fn a_status_pushed_while_aborting_is_not_the_aborts_ack() {
+    let (mut p, mut card, abort, at) = aborted_at_byte_1536("");
+    card.abort_ack = AckOrder::Last;
+    let mut reply = card.answer(&abort);
+    assert_eq!(reply.len(), 2, "a status frame and an ACK");
+    reply.insert(1, pushed_status(IDLE | DOCKED));
+    let outs = feed(&mut p, reply, at + 20);
+    let (last, before) = outs.split_last().unwrap();
+    assert!(
+        !before.iter().any(has_result),
+        "the pushed status taken for the abort's ACK: {:?}",
+        before.iter().flat_map(|o| o.events.clone()).collect::<Vec<_>>()
+    );
+    assert!(
+        outs[1].events.iter().any(|e| matches!(e, Event::Status(s) if s.docked)),
+        "{:?}",
+        outs[1].events
+    );
+    assert_eq!(result(&last.events).status, Some(XFER_HOST_ABORT));
+    assert_eq!(p.state(), State::Ready);
+    status_read_is_answered(&mut p, &mut card, at + 30);
+}
+
+/// A status the device pushes mid-window, with its ACK prefix and the link's checksum as the
+/// firmware sends it, is reported, and none of its bytes taken for an ACK or dropped.
+#[test]
+fn a_status_pushed_mid_download_is_reported() {
+    let (mut p, t, mut card) = ready("");
+    card.stop_after.insert(1, 3);
+    let out = p.sd_download(&format!("{}/000", SESSION_DIR), 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, |e| matches!(e, Event::SdData { .. }));
+    let o = p.receive(&pushed_status(IDLE | DOCKED), r.end + 50);
+    assert!(
+        o.events.iter().any(|e| matches!(e, Event::Status(s) if s.docked)),
+        "{:?}",
+        o.events
+    );
+    assert!(discarded(&o.events).is_empty(), "{:?}", discarded(&o.events));
+    assert_eq!(p.state(), State::Transferring);
+}
+
+/// A read the download sends itself (the second window's) ACKed after its window's frames: the
+/// download ends on the ACK, not on the EOF frame before it.
+#[test]
+fn a_reads_ack_after_its_window_is_still_the_downloads() {
+    let (mut p, t, mut card) = ready("sd_download_read_ack_after_the_window");
+    let path = format!("{}/002", SESSION_DIR);
+    let size = WINDOW_BYTES as usize + 1000;
+    card.file(&path, size);
+    card.late_read_ack.insert(2);
+    let out = p.sd_download(&path, 0, t + 10);
+    let first = feed(&mut p, card.answer(&out.writes[0]), t + 30);
+    let read = first.last().unwrap().writes.clone();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0][0], SD_FILE_READ_COMMAND);
+    let at = t + 30 + first.len() as u64 + 20;
+    let second = feed(&mut p, card.answer(&read[0]), at);
+    let (last, before) = second.split_last().unwrap();
+    assert!(!before.iter().any(has_result), "not over before the read's ACK");
+    let res = result(&last.events);
+    assert!(res.complete);
+    assert_eq!(res.numbers, [size as f64, 2.0, 0.0, 0.0]);
+    let events: Vec<Event> = first.into_iter().chain(second).flat_map(|o| o.events).collect();
+    assert_eq!(downloaded(&events, 0), content(size));
+    assert!(discarded(&events).is_empty(), "{:?}", discarded(&events));
+    status_read_is_answered(&mut p, &mut card, at + 300);
 }
 
 /// The first read waits for a command in flight (a status read) to be answered, as any command

@@ -385,7 +385,9 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * dump are read back, as {@link #writeCalibration} does: CONFIGURING, INITIALISED, one
 	 * {@link Event.Type#CONFIGURATION_RESULT} saying how many bytes the device holds other than
 	 * written, and READY. Not complete if the device refuses it (while logging); refused unsent on a
-	 * Shimmer3 before LogAndStream v0.6.7. No bytes write nothing; more than 4097 fail the protocol.
+	 * Shimmer3 before LogAndStream v0.6.7. No bytes write nothing. Refused unsent too (a result at
+	 * once, not complete) unless it is 10 to 1024 bytes and its first two say how many follow them, as
+	 * the firmware takes a dump whole.
 	 */
 	public Output writeCalibrationDump(byte[] bytes, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_write_calibration_dump(protocol(), bytes, bytes.length, monotonicMs,
@@ -431,6 +433,10 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI 26):
 	 * its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum (1
 	 * byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024); a copy. Null before a status.
+	 * It is the latest status received by the last call that gave the core input, not necessarily the
+	 * STATUS event being handled: two statuses in one receive (a read's reply and a push in one
+	 * notification) are two STATUS events, and while the first is handled this, and
+	 * {@link #getStatusPushed()}, are already the second's.
 	 */
 	public byte[] getStatusBytes() {
 		IntByReference len = new IntByReference();
@@ -693,7 +699,10 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return drain();
 	}
 
-	/** Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it. */
+	/**
+	 * Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's ACK,
+	 * in either order, or 2 s, end it.
+	 */
 	public Output sdAbort(long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_sd_abort(protocol(), monotonicMs, wallMs));
 		return drain();

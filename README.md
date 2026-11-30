@@ -336,7 +336,12 @@ that is not read, as an erased calibration memory's 0xFFFF is (the dump is then 
 by the Java driver). `write_calibration_dump` writes a dump in that form, as the Java driver's
 writeCalibrationDump and as `write_calibration` already did with the dump it built: chunks of 128
 from address 0 (SET_CALIB_DUMP), the configuration and the dump read back, INITIALISED, one
-CONFIGURATION_RESULT (counting the bytes the device holds other than written) and READY.
+CONFIGURATION_RESULT (counting the bytes the device holds other than written) and READY. A dump the
+firmware would not take whole is refused unsent, with a CONFIGURATION_RESULT that is not complete:
+one outside 10 to 1024 bytes, or whose first two bytes say another number follow them than do. The
+firmware NACKs a start declaring more than its 1024-byte calibration memory or less than the
+8-byte version header, applies a dump part-way when it declares fewer bytes than are sent, and
+never applies one that declares more.
 `inquiry_response` is the last inquiry reply's payload after its opcode, without the checksum (the
 divider, the configuration bytes, the channel count, the buffer size and the channel IDs), and
 `inquiry_channel_ids` its channel IDs alone, in packet order. `status_bytes` is the last status's
@@ -344,7 +349,10 @@ bytes as received, and `status_pushed` whether the firmware pushed it unasked or
 GET_STATUS the core sent. The firmware frames the two alike, so the core tells them by when they
 come: a status that arrives while a GET_STATUS is awaited is taken as its reply, and one that
 arrives when none is as pushed, so a push that crosses a read, or a reply that comes after the core
-gave up waiting for it, is taken for the other. `tests/session_calibration_writes.rs` and
+gave up waiting for it, is taken for the other. Both are the latest status received as of the
+last call that gave the core input, not the STATUS event being handled: a read's reply and a push in
+one notification are two STATUS events, and while the first is handled both already give the
+second's. `tests/session_calibration_writes.rs` and
 `tests/inquiry_and_status_bytes.rs` hold each to the bytes the recorded units and the scripted
 devices sent. In every binding, and three traces carry them (`calibration_dump_written`,
 `calibration_dump_erased` and `inquiry_and_status_bytes`). Not yet run on a device.
@@ -392,8 +400,10 @@ none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_dir
 and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
 CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
 quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
-of an earlier window passed over by their session; `sd_abort` stops it. The first read waits for a
-command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
+of an earlier window passed over by their session; `sd_abort` stops it, once the window's status
+frame and the abort's own ACK have both come, in either order (or 2 s). A download keeps the link
+until every ACK owed to it has come, so that none is taken for the next command's reply. The first
+read waits for a command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
 library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
 releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
 `<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose

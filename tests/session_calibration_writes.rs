@@ -21,8 +21,8 @@ use shimmer_logandstream::model::{
 use shimmer_logandstream::protocol::{
     rtc_bytes, Event, Output, State, CONFIG_CHUNK_PAUSE_MS, CONFIG_LAST_CHUNK_PAUSE_MS,
     DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, GET_RWC_COMMAND, INQUIRY_COMMAND,
-    MAX_CALIB_DUMP_WRITE, RWC_RESPONSE, SET_CALIB_DUMP_COMMAND, SET_RWC_COMMAND,
-    START_STREAMING_COMMAND, UPD_CALIB_DUMP_COMMAND,
+    RWC_RESPONSE, SET_CALIB_DUMP_COMMAND, SET_RWC_COMMAND, START_STREAMING_COMMAND,
+    UPD_CALIB_DUMP_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -507,30 +507,64 @@ fn a_dump_write_before_the_handshake_or_while_streaming_fails_and_sends_nothing(
     assert!(device.calibration[..76] != dump_of(2)[..]);
 }
 
-/// The Java driver writes up to 4097 bytes, the dump's addresses 0-4096, and anything from one
-/// byte: a dump longer fails, as a call in the wrong state does, and an empty one writes nothing.
+/// The firmware takes a dump whose first two bytes say how many follow them, from its 8-byte version
+/// header up to its 1024-byte calibration memory, and applies it as soon as it has that many
+/// (log-and-stream-common `Calibration/shimmer_calibration.c`, ShimCalib_ramWrite; the
+/// communication protocol's section 7.6): it NACKs a start declaring more or fewer, takes the
+/// chunks after as nothing started, and would apply a dump that declares fewer bytes than are sent
+/// part-way and never apply one that declares more. So each of those is refused unsent: a result
+/// that is not complete, nothing sent, and the device READY. An empty dump writes nothing, as in
+/// the Java driver.
 #[test]
-fn a_dump_longer_than_the_java_driver_writes_fails_and_an_empty_one_writes_nothing() {
-    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
-    let out = p.write_calibration_dump(&[0; MAX_CALIB_DUMP_WRITE + 1], t0 + 10);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["write_calibration_dump() given 4098 bytes; a calibration dump is at most 4097"]
-    );
-    assert_eq!(p.state(), State::Failed);
+fn a_dump_the_firmware_would_not_take_whole_is_refused_unsent_and_an_empty_one_writes_nothing() {
+    let declaring = |declared: u16, len: usize| {
+        let mut dump = vec![0x5A; len];
+        dump[..2].copy_from_slice(&declared.to_le_bytes());
+        dump
+    };
+    let size = |n: usize| {
+        format!(
+            "calibration dump: not sent; {} byte(s), and the device takes 10 to 1024",
+            n
+        )
+    };
+    let mismatch = |declared: usize, n: usize| {
+        format!(
+            "calibration dump: not sent; its first two bytes say {} byte(s) follow them, and {} do",
+            declared, n
+        )
+    };
+    let refused = [
+        (declaring(1498, 1500), size(1500)),
+        (declaring(1024, 1026), size(1026)),
+        (declaring(4095, 4097), size(4097)),
+        (declaring(100, 300), mismatch(100, 298)),
+        (declaring(500, 300), mismatch(500, 298)),
+        (declaring(7, 9), size(9)),
+        (vec![0x02, 0x00], size(2)),
+        (vec![0x08], size(1)),
+    ];
+    for (dump, message) in refused {
+        let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
+        let out = p.write_calibration_dump(&dump, t0 + 10);
+        assert!(out.writes.is_empty(), "{}", message);
+        assert_eq!(result(&out.events), (false, message.clone()));
+        assert!(errors(&out.events).is_empty(), "{:?}", out.events);
+        assert_eq!(p.state(), State::Ready, "{}", message);
+    }
 
-    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
-    let out = p.write_calibration_dump(&[0; MAX_CALIB_DUMP_WRITE], t0 + 10);
-    assert_eq!(out.writes.len(), 1);
-    assert_eq!(out.writes[0][..4], [SET_CALIB_DUMP_COMMAND, 128, 0, 0]);
-
-    let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
-    let out = p.write_calibration_dump(&[0x02, 0x00], t0 + 10);
-    assert_eq!(
-        out.writes,
-        vec![vec![SET_CALIB_DUMP_COMMAND, 2, 0, 0, 0x02, 0x00]]
-    );
+    // The bounds themselves are written: 10 bytes declaring 8, and 1024 declaring 1022.
+    for (len, first) in [(10, 10), (1024, 128)] {
+        let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+        let dump = declaring((len - 2) as u16, len);
+        let out = p.write_calibration_dump(&dump, t0 + 10);
+        assert_eq!(out.writes[0][..4], [SET_CALIB_DUMP_COMMAND, first, 0, 0]);
+        let all = run(&mut p, &mut device, out, t0 + 10);
+        assert_eq!(all.of(SET_CALIB_DUMP_COMMAND).len(), len.div_ceil(128));
+        assert_eq!(device.calibration[..len], dump[..]);
+        let (complete, message) = result(&all.events);
+        assert!(complete, "{}", message);
+    }
 
     let (mut p, t0, _) = ready(SHIMMER3R_SESSION);
     let out = p.write_calibration_dump(&[], t0 + 10);

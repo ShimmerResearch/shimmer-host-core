@@ -289,8 +289,9 @@ final class LogAndStreamProtocol implements Finalizable {
   /// as many bytes as its first two say, to its configuration too, so the configuration and the
   /// dump are read back, as [writeCalibration] does: one CONFIGURATION_RESULT, saying how many bytes
   /// the device holds other than written. Not complete if the device refuses it (while logging);
-  /// refused unsent on a Shimmer3 before LogAndStream v0.6.7. No bytes write nothing; more than 4097
-  /// fail the protocol.
+  /// refused unsent on a Shimmer3 before LogAndStream v0.6.7. No bytes write nothing. Refused unsent
+  /// too (a result at once, not complete) unless it is 10 to 1024 bytes and its first two say how
+  /// many follow them, as the firmware takes a dump whole.
   Output writeCalibrationDump(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
@@ -619,7 +620,11 @@ final class LogAndStreamProtocol implements Finalizable {
 
   /// The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI 26):
   /// its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's checksum (1
-  /// byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024). Null before a status.
+  /// byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024). Null before a status. It is
+  /// the latest status received by the last call that gave the core input, not necessarily the
+  /// STATUS event being handled: two statuses in one receive (a read's reply and a push in one
+  /// notification) are two STATUS events, and while the first is handled this, and [statusPushed],
+  /// are already the second's.
   Uint8List? get statusBytes => _bytesOrNull(shimmer_logandstream_status_bytes);
 
   /// Whether the last status ([statusBytes]) was pushed by the firmware unasked (true), or answered a
