@@ -789,6 +789,35 @@ test("the library leaves the device's clock alone with autoClock off: no SET_RWC
   }
 });
 
+test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC once, with 2 or with 0", async () => {
+  for (const [mode, name] of [
+    [2, "handshake_crc_two_bytes"],
+    [0, "handshake_crc_off"],
+  ] as const) {
+    const link = new TraceSensor(lib, [await trace("shimmer3r_session"), await trace(name)]);
+    const s = new ShimmerSession(lib, link, { handshakeCrcMode: mode });
+    try {
+      assert.equal(s.protocol.handshakeCrcMode, mode);
+      await s.start();
+      const sent = link.writes.filter((w) => w[0] === 0x8b).map((w) => [...w]);
+      assert.deepEqual(sent, [[0x8b, mode]], `mode ${mode}`);
+      assert.equal(s.protocol.crcMode, mode);
+      assert.equal(s.protocol.crcFailures, 0);
+      assert.equal(s.state, State.READY);
+    } finally {
+      await s.close();
+    }
+  }
+  const s = new ShimmerSession(lib, await sensor());
+  try {
+    assert.equal(s.protocol.handshakeCrcMode, 1, "one byte by default");
+    assert.throws(() => s.protocol.setHandshakeCrcMode(3), RangeError);
+    assert.equal(s.protocol.handshakeCrcMode, 1);
+  } finally {
+    await s.close();
+  }
+});
+
 test("inquire and readCalibrationDump read again on their own and resolve with what they read", async () => {
   const link = await sensor();
   const s = new ShimmerSession(lib, link);

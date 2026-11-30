@@ -632,6 +632,9 @@ external ffi.Pointer<ffi.Char> shimmer_logandstream_file_records_refusal(ffi.Poi
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external void shimmer_logandstream_free(ffi.Pointer<ShimmerLogAndStream> protocol);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_handshake_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
 external ffi.Pointer<ffi.Char> shimmer_logandstream_if820_module_version(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -1304,6 +1307,9 @@ external int shimmer_logandstream_set_event_stream(
   int monotonic_ms,
   int wall_ms,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_logandstream_set_handshake_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol, int mode);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_set_real_time_clock(
@@ -2656,7 +2662,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 27;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 28;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

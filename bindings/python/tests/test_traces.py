@@ -177,6 +177,7 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
+    "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
     "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
     "startlogging": lambda p, m, w, arg: p.start_logging(m, w),

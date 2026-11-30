@@ -276,6 +276,10 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  handshakecrc: (p, _m, _w, mode) => {
+    p.setHandshakeCrcMode(Number(mode));
+    return { writes: [], events: [] };
+  },
   inquire: (p, m, w) => p.inquire(m, w),
   readcalibdump: (p, m, w) => p.readCalibrationDump(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),

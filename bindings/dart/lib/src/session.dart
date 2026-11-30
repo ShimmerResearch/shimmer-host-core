@@ -87,9 +87,12 @@ class _Waiter {
 final class ShimmerSession {
   /// [autoClock] false keeps the library from setting the device's clock on its own, at the
   /// handshake and before a logging start ([LogAndStreamProtocol.autoClock], C ABI 27): it is then
-  /// set only by [setRealTimeClock].
-  ShimmerSession(this.link, {this.onEvent, this.onSample, this.onEnded, bool autoClock = true}) {
+  /// set only by [setRealTimeClock]. [handshakeCrcMode] is the checksum mode the handshake turns
+  /// on, 0 none, 1 (the default) or 2 bytes ([LogAndStreamProtocol.handshakeCrcMode], C ABI 28).
+  ShimmerSession(this.link,
+      {this.onEvent, this.onSample, this.onEnded, bool autoClock = true, int handshakeCrcMode = 1}) {
     if (!autoClock) protocol.autoClock = false;
+    if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
   }
 
   final Link link;

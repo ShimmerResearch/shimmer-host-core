@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 27
+ABI_VERSION = 28
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -266,6 +266,9 @@ _SIGNATURES = {
     "shimmer_logandstream_set_crc_mode": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
+    # The checksum mode the handshake turns on (ABI 28)
+    "shimmer_logandstream_set_handshake_crc_mode": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_handshake_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_inquire": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_read_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),

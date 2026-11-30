@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 27;
+export const ABI_VERSION = 28;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -124,6 +124,10 @@ export interface Core {
   /** ABI 21: the last small commands, and a Shimmer3 before LogAndStream v0.5.4. */
   setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
   crcMode(p: Handle): number;
+  /** ABI 28: the checksum mode the handshake turns on, 0, 1 or 2. */
+  setHandshakeCrcMode(p: Handle, mode: number): number;
+  /** 0, 1 or 2; -1 for a null handle. */
+  handshakeCrcMode(p: Handle): number;
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;

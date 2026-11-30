@@ -281,6 +281,32 @@ export class LogAndStreamProtocol {
     return this.core.crcMode(this.handle());
   }
 
+  /** The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise. */
+  get handshakeCrcMode(): number {
+    return this.core.handshakeCrcMode(this.handle());
+  }
+
+  /** Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in
+   * its own mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1 byte
+   * by default, as the Java driver; 2; or 0 for none, for which the handshake sends SET_CRC 0, as a
+   * device whose last link dropped unseen keeps that link's mode.
+   *
+   * With none, nothing from the device is checked: a damaged data packet is decoded as a good
+   * sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's too),
+   * and a STOP's ACK cannot be told from the stream.
+   *
+   * The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
+   * checksums, and 1 byte where it refuses 2; `crcMode` gives the mode in force. Set it before
+   * `connect`: a protocol serves one link, and the setting is read when the firmware version
+   * arrives in the handshake. It sends nothing. It throws a `RangeError` for anything but 0, 1 or
+   * 2, the setting left as it was. */
+  setHandshakeCrcMode(mode: number): void {
+    if (mode !== 0 && mode !== 1 && mode !== 2) {
+      throw new RangeError(`the handshake's checksum mode is 0, 1 or 2, not ${mode}`);
+    }
+    check(this.core.setHandshakeCrcMode(this.handle(), mode), "protocol");
+  }
+
   /** How many frames from the device failed their checksum on this link: data packets and
    * in-stream replies, each dropped, and replies to commands, reported but not enforced; a damaged
    * frame once. With checksums off nothing is checked, and it does not move. */

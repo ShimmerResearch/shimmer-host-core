@@ -107,6 +107,11 @@ ending with one COMMAND_RESULT (0x01, 0x9A); and `Event.Type.FACTORY_TEST_REPORT
 test's report as it comes. `LogAndStreamSession` has `setRealTimeClock(atMs)`, `setAutoClock`,
 `inquire()` and `readCalibrationDump()`.
 
+And C ABI 28's, shared with the Java binding: `setHandshakeCrcMode(mode)` and
+`getHandshakeCrcMode()`, the checksum mode the handshake turns on (0 none, 1 the default, or 2
+bytes), for an app that wants its own mode without a second `setCrcMode` once READY.
+`LogAndStreamSession.setHandshakeCrcMode` before `connect`.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

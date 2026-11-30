@@ -302,6 +302,19 @@ path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` 
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
+**C ABI 28: the checksum mode the handshake turns on.** `protocol.setHandshakeCrcMode(mode)`, or
+the session's `handshakeCrcMode` option, chooses it: 0 none, 1 (the default, as the Java driver) or
+2 bytes, for a host that wants its own mode without a second `setCrcMode` once READY (it throws a
+`RangeError` for anything else). Set it before `start`; for 0 the handshake sends SET_CRC 0, as a
+device whose last link dropped unseen keeps that link's mode, and nothing from the device is then
+checked. The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
+checksums, and 1 byte where it refuses 2; `protocol.crcMode` gives the mode in force and
+`protocol.handshakeCrcMode` the setting.
+
+```ts
+const session = new ShimmerSession(lib, link, { handshakeCrcMode: 2 }); // SET_CRC once, with 2
+```
+
 **C ABI 27: the factory test's text, the clock, and reading again.** `protocol.setRealTimeClockAt(atMs)`
 sets the device's clock to a time in milliseconds since the Unix epoch, as `setRealTimeClock` sets
 it to now (it throws a `RangeError` for a time that is not a whole number from 0).

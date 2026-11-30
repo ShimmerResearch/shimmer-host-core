@@ -179,6 +179,10 @@ public class TraceReplayTest {
 					p.setAutoClock(call[4].equals("1"));
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
+				case "handshakecrc":
+					p.setHandshakeCrcMode(Integer.parseInt(call[4]));
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
 				case "inquire":
 					out = p.inquire(mono, wall);
 					break;

@@ -114,6 +114,10 @@ func replaysIdentically(_ trace: String) throws {
             // A setting that sends nothing (C ABI 27).
             p.autoClock = args[0] == "1"
             got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "handshakecrc" {
+            // A setting that sends nothing (C ABI 28).
+            try p.setHandshakeCrcMode(Int(args[0])!)
+            got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "calibdump" {
             let line = p.calibrationDump.map { "calibdump\t\(hex($0))" }
             got = [line ?? "calibdump\tnone", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]

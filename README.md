@@ -250,7 +250,7 @@ comes, and the MAC of 70 configurations on both platforms (`tests/data/java_bt_v
 READY, sends SET_CRC with 0 (off), 1 or 2, as the Java driver's `writeBtCommsCrcMode`, and ends
 with a COMMAND_RESULT; the device answers already in the new mode, so the core frames for it from
 the command on, and `crc_mode` gives it (the handshake leaves it at 1 byte where the firmware
-keeps it). A mode the firmware does not take is refused unsent, with the reason, as the driver
+keeps it, or in the mode the host chose before it, C ABI 28, below). A mode the firmware does not take is refused unsent, with the reason, as the driver
 refuses it: any before version code 8 (a Shimmer3 before LogAndStream v0.13.7), on before a
 Shimmer3R's v1.00.011 (it drops checksums when sensing stops), 2 bytes on a Shimmer3R from v1.00.024
 to v1.00.049 (its pushed status overruns its buffer with them), and any mode above 2. Not while
@@ -392,6 +392,29 @@ to a device scripted after the firmware, and six traces carry them (`clock_set_t
 `inquiry_asked_again`, `calibration_dump_read_again`, `calibration_dump_read_again_erased`,
 `auto_clock_off` and `factory_test_report_text`); the `factory_test_*` traces gained the report's
 parts and nothing else. Not yet run on a device.
+
+**What C ABI 28 adds**, in every binding: **the checksum mode the handshake turns on, chosen by the
+host.** `set_handshake_crc_mode` takes 1 byte (the default, as the Java driver's
+initializeShimmer3or3R), 2, or 0 for none, for which the handshake sends SET_CRC 0, as the driver's
+disableBtCommsCrc. A host that wants its own mode then gets it from the handshake, where before it
+sent SET_CRC a second time (`set_crc_mode`) once READY, and a host that wants none no longer finds
+the link at 1 byte. Off is sent, not assumed: the firmware turns its mode off only at boot and on a
+disconnect it sees, so a device reached again over a link whose drop it never saw (Web Bluetooth's
+`disconnect()`, iOS) keeps the last link's mode until told (log-and-stream-common
+`docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3, §8.1); it answers with a bare ACK, its mode
+switched first. With none, nothing from the device is checked: a damaged data packet is decoded as a
+good sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's too),
+and a STOP's ACK cannot be told from the stream. The firmware still decides: SET_CRC 0 goes only
+where it has the command (version code 8), 1 or 2 only where it keeps checksums (not a Shimmer3R
+before v1.00.011), and 1 byte where it refuses 2 (a Shimmer3R from v1.00.024 to v1.00.049), as it
+always has; `crc_mode` gives the mode in force. Set it before `connect`: a handle serves one link,
+and the setting is read when the firmware version arrives in the handshake. It sends nothing; a
+mode above 2 is SHIMMER_ERROR_ARGUMENT and the setting kept. `handshake_crc_mode` gives it.
+`tests/crc_mode.rs` holds the recorded Shimmer3R handshake replayed in each mode, the replies from
+SET_CRC framed for it, with a status read and a stream after it, and the releases that keep their
+own mode or have no SET_CRC; `tests/crc_mode_stale_device.rs` a device still in a previous link's
+mode, brought into step by each handshake; two traces carry it (`handshake_crc_two_bytes`,
+`handshake_crc_off`). Not yet run on a device.
 
 **The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
 listed, read and deleted without docking it, as log-and-stream-common's
@@ -816,11 +839,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 27 there are 354 traces (233 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
+At C ABI 28 there are 356 traces (235 of the protocol, 11 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 27 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 27. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 28. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1291,8 +1314,9 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
    on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run;
    so are C ABI 25 (the recorded sensor, DEV-1537), C ABI 26 (the bytes the protocol last
-   read) and C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
-   alone, and the inquiry and the calibration dump read again).
+   read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
+   alone, and the inquiry and the calibration dump read again) and C ABI 28 (the checksum mode the
+   handshake turns on).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

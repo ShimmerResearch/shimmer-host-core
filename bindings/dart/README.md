@@ -21,7 +21,7 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 (C ABI 26: `calibrationDump` and `writeCalibrationDump`, `inquiryResponse` and `inquiryChannelIds`,
 `statusBytes` and `statusPushed`, each null until read), and C ABI 27's (`setRealTimeClockAt`,
 `autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
-`EventType.factoryTestReportText`). It also has the link and session
+`EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`). It also has the link and session
 `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor) and
 `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -255,6 +255,9 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   `inquire()`, `readCalibrationDump()` and `factoryTest(suite, onText: ...)` have them. Written on
   Windows without a Dart toolchain, `native.dart` by hand as `tool/ffigen.dart` would write it;
   not yet analyzed or run;
+- the checksum mode the handshake turns on (C ABI 28): `handshakeCrcMode`, 0 none, 1 (the default)
+  or 2 bytes, set before `connect` (`ShimmerSession(link, handshakeCrcMode: 2)`); a value outside
+  0 to 2 throws a `RangeError`. Written the same way, not yet analyzed or run;
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
   read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes

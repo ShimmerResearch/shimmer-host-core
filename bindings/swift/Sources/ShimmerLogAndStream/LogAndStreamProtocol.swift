@@ -256,6 +256,31 @@ public final class LogAndStreamProtocol {
     /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
     public var crcMode: Int { Int(shimmer_logandstream_crc_mode(p)) }
 
+    /// The checksum mode the handshake turns on (C ABI 28), as `setHandshakeCrcMode` left it: 1
+    /// unless chosen otherwise.
+    public var handshakeCrcMode: Int { Int(shimmer_logandstream_handshake_crc_mode(p)) }
+
+    /// Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in
+    /// its own mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1
+    /// byte by default, as the Java driver; 2; or 0 for none, for which the handshake sends SET_CRC 0,
+    /// as a device whose last link dropped unseen keeps that link's mode.
+    ///
+    /// With none, nothing from the device is checked: a damaged data packet is decoded as a good
+    /// sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's
+    /// too), and a STOP's ACK cannot be told from the stream.
+    ///
+    /// The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
+    /// checksums, and 1 byte where it refuses 2; `crcMode` gives the mode in force. Set it before
+    /// `connect`: a protocol serves one link, and the setting is read when the firmware version
+    /// arrives in the handshake. It sends nothing. Throws `LogAndStreamError.invalidArgument` for a
+    /// mode other than 0, 1 or 2, the setting left as it was.
+    public func setHandshakeCrcMode(_ mode: Int) throws {
+        guard (0...2).contains(mode) else {
+            throw LogAndStreamError.invalidArgument("the handshake's checksum mode is 0, 1 or 2, not \(mode)")
+        }
+        try check(shimmer_logandstream_set_handshake_crc_mode(p, UInt32(mode)))
+    }
+
     /// How many frames from the device failed their checksum on this link: data packets and
     /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
     /// damaged frame once. With checksums off nothing is checked, and it does not move.

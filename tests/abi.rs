@@ -303,6 +303,9 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_set_real_time_clock_at(p, call[4].parse().unwrap(), mono, wall)
             }
             "autoclock" => shimmer_logandstream_set_auto_clock(p, call[4].parse().unwrap()),
+            "handshakecrc" => {
+                shimmer_logandstream_set_handshake_crc_mode(p, call[4].parse().unwrap())
+            }
             "inquire" => shimmer_logandstream_inquire(p, mono, wall),
             "readcalibdump" => shimmer_logandstream_read_calibration_dump(p, mono, wall),
             "startlogging" => shimmer_logandstream_start_logging(p, mono, wall),
@@ -903,9 +906,41 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(audio >= 9, "only {} audio traces", audio);
 }
 
+/// ABI 28: the handshake's checksum mode, 1 until set; 0, 1 and 2 taken; a mode above 2 an invalid
+/// argument, as a mode that is not a byte is to set_crc_mode, and the setting kept; a null handle
+/// refused.
+#[test]
+fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
+    let p = shimmer_logandstream_new();
+    assert_eq!(shimmer_logandstream_handshake_crc_mode(p), 1);
+    for mode in [0u32, 2, 1, 2] {
+        assert_eq!(
+            shimmer_logandstream_set_handshake_crc_mode(p, mode),
+            SHIMMER_OK
+        );
+        assert_eq!(shimmer_logandstream_handshake_crc_mode(p), mode as i32);
+    }
+    for mode in [3u32, 255, 256, u32::MAX] {
+        assert_eq!(
+            shimmer_logandstream_set_handshake_crc_mode(p, mode),
+            SHIMMER_ERROR_ARGUMENT,
+            "mode {}",
+            mode
+        );
+        assert_eq!(shimmer_logandstream_handshake_crc_mode(p), 2);
+    }
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_logandstream_set_handshake_crc_mode(null, 1),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_logandstream_handshake_crc_mode(null), -1);
+    unsafe { shimmer_logandstream_free(p) };
+}
+
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 27);
+    assert_eq!(shimmer_logandstream_abi_version(), 28);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

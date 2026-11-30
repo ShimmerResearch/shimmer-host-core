@@ -426,6 +426,20 @@ jsi::Value crcFailures(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t
   return number(shimmer_logandstream_crc_failures(protocol_));
 }
 
+// int32_t shimmer_logandstream_set_handshake_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode)
+jsi::Value setHandshakeCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setHandshakeCrcMode", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_set_handshake_crc_mode(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_handshake_crc_mode(ShimmerLogAndStream *protocol)
+jsi::Value handshakeCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "handshakeCrcMode", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_handshake_crc_mode(protocol_));
+}
+
 // const uint8_t *shimmer_logandstream_memory_read(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value memoryRead(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "memoryRead", a, n, 1);
@@ -3589,6 +3603,8 @@ const CoreFunction kCoreFunctions[] = {
     {"channelCount", 1, channelCount},
     {"crcMode", 1, crcMode},
     {"crcFailures", 1, crcFailures},
+    {"setHandshakeCrcMode", 2, setHandshakeCrcMode},
+    {"handshakeCrcMode", 1, handshakeCrcMode},
     {"memoryRead", 1, memoryRead},
     {"memoryReadValues", 1, memoryReadValues},
     {"channelName", 2, channelName},
@@ -4006,7 +4022,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 472;
+const size_t kCoreFunctionCount = 474;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
