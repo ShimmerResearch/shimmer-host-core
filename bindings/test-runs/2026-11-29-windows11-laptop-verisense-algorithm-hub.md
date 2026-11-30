@@ -86,3 +86,15 @@ What changed: main's C ABI 26 (the bytes the protocol last read), 27 (the factor
 | Android, instrumented | no emulator or phone used |
 | The Capture apps' checks against a device, the offline HIL in Python | nothing in the merge's resolution reaches them beyond the version number, which the suites above check |
 | A unit | none needed: the merge changed no rule |
+
+## Again with the hub PPG block's change merged (#158)
+
+Main gained the hub PPG block read by firmware version. With it merged, at C ABI 29, the MSVC
+toolchain, in this branch's own target directory:
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | 112 suites, 1,853 passed, 0 failed |
+| WebAssembly | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 29) |
+| TypeScript | typecheck and build clean; 504 passed |
+| Python | 573 passed, on 3.10 |
