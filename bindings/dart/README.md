@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 34 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 35 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -182,7 +182,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 34 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 35 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -333,3 +333,6 @@ C ABI 34 was written into `native.dart` by hand on Windows, as `tool/ffigen.dart
 `sensorUnavailable`, `exgModes`/`exgMode`/`setExgMode`, `rateRows` and `settingGate`.
 
 C ABI 34 (`readConfiguration`, `configRewrittenRanges`, `sensorUnavailable`, `exgModes`, `rateRows`, `settingGate`) is in the same state: written by hand, not compiled.
+
+
+C ABI 35 (`writeRunningSettings` on `LogAndStreamProtocol`) is in the same state: written by hand, not compiled.

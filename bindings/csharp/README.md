@@ -359,3 +359,5 @@ C ABI 34: `LogAndStreamProtocol.ConfigRewrittenRanges` (`RewrittenRange(Start, L
 C ABI 34: on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMode`, `RateRows` and `SettingGate`.
 
 C ABI 34: `LogAndStreamProtocol.ReadConfiguration`: a real re-read from the unit, replacing the held copy (`Configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Nothing is written.
+
+C ABI 35: `LogAndStreamProtocol.WriteRunningSettings(rateHz, sensors, gsrRange, internalExpPower)`: the sampling rate, the three enabled-sensors bytes, the GSR range and internal expansion power set on the running device by their own commands, not a configuration write (READY only; one `ConfigurationResult`).

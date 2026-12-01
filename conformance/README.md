@@ -203,6 +203,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `inquire` | `shimmer_logandstream_inquire` (ABI 27) | |
 | `readcalibdump` | `shimmer_logandstream_read_calibration_dump` (ABI 27) | |
 | `writecalibdump` | `shimmer_logandstream_write_calibration_dump` (ABI 26) | the dump, hex |
+| `runsettings` | `shimmer_logandstream_write_running_settings` (ABI 35) | four fields: the rate as the 16 lowercase hex digits of its IEEE 754 bits (all zero: unchanged), the sensors as hex or `-` for none, the GSR range, decimal (-1: unchanged), the internal expansion power, decimal (-1: unchanged) |
 | `readinfomem` | `shimmer_logandstream_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
 | `writeinfomem` | `shimmer_logandstream_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
 | `readcardmem` | `shimmer_logandstream_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |

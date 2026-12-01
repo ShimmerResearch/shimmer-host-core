@@ -430,6 +430,9 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**Running settings** (C ABI 35): `write_running_settings(rate_hz=None, sensors=None, gsr_range=None, internal_exp_power=None)` (also on `Session`, until its `ConfigurationResult`) sets what the unit runs by setting commands, not a configuration write: the sampling rate, the enabled sensors (the three bytes of the configuration's enabled-sensors bitmap), the GSR range (0 to 7) and the internal expansion power (0 or 1); `None` leaves one as it is. READY only; one `CONFIGURATION_RESULT`. The firmware copies each value into its configuration image, as a configuration write does; the held configuration is not changed (read it afresh). A unit that logs to its SD card refuses them.
+
+
 **The bytes the firmware rewrites** (C ABI 34): `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
 
 **What a host shows beside a configuration** (C ABI 34): on a `Configuration`, `sensor_unavailable(key)`, `exg_modes`, `exg_mode`, `set_exg_mode(index)` (-1 for off), `rate_rows` (`RateRow(sensor, hz, covers)`) and `setting_gate(key)`.

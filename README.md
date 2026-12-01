@@ -150,6 +150,18 @@ the Java driver changes them; the host then writes them with `write_configuratio
   held; refused unsent, with its COMMAND_RESULT, on a Shimmer3 before LogAndStream v0.5.4. The
   calibration dump is read again by `read_calibration_dump` (C ABI 27).
   `tests/session_calibration_writes.rs` holds it; the trace is `configuration_read_again`.
+- **Settings on the running device** (C ABI 35, in every binding): `write_running_settings` sets the
+  sampling rate, the enabled sensors (the configuration's three sensor bytes), the GSR range and the
+  internal expansion power by the setting commands the Java driver sends to a running device
+  (SET_SAMPLING_RATE, SET_SENSORS, SET_GSR_RANGE, SET_INTERNAL_EXP_POWER_ENABLE), and not by writing
+  the configuration memory. Each goes only if it differs from what the device runs (the stored
+  configuration, then what these calls last set), then the channels are asked for again: one
+  CONFIGURATION_RESULT. The firmware copies each value into its configuration image, as a
+  SET_INFOMEM write does, so a later read of the configuration returns them and so do Consensys and
+  SD logging; whether the unit keeps them across a power cycle is not established. The
+  configuration the library holds is not changed (`read_configuration` takes it afresh). A device that logs refuses them. A derived sensor (a PPG's derived channel) has no
+  command. From READY only. `tests/config_write.rs` holds it; the traces are
+  `running_settings_written` and `running_settings_refused`.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
@@ -869,11 +881,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 34 there are 373 traces (244 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 35 there are 375 traces (246 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 34. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 35. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1450,9 +1462,10 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
    tell a person about the device's calibrations, DEV-1527), C ABI 31 (the clock set before a
    dock configuration write, DEV-1642), C ABI 32 (each streamed sample's time on the device's
-   clock, DEV-1643), C ABI 33 (reconnecting after a lost link, DEV-1484) and C ABI 34 (the Capture app's calls: the
+   clock, DEV-1643), C ABI 33 (reconnecting after a lost link, DEV-1484), C ABI 34 (the Capture app's calls: the
    rewritten bytes, why a sensor is unavailable, the ExG modes, the rate rows, why a setting is held,
-   and the configuration read again).
+   and the configuration read again) and C ABI 35 (the settings of a running device by their own
+   commands, DEV-1541).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
