@@ -1,6 +1,6 @@
 namespace ShimmerResearch.LogAndStream
 {
-    /// <summary>What places a stream on the time axis (C ABI 28, SHIMMER_TIMELINE_).</summary>
+    /// <summary>What places a stream on the time axis (C ABI 30, SHIMMER_TIMELINE_).</summary>
     public enum TimelineSource
     {
         /// <summary>The device is not known yet.</summary>
@@ -20,11 +20,11 @@ namespace ShimmerResearch.LogAndStream
     /// </summary>
     public sealed record StreamTimeline(TimelineSource Source, double SkewMs, double UncertaintyMs);
 
-    /// <summary>One ExG mode a device has (C ABI 28): the picker's label and the sensor key that turns it on.</summary>
+    /// <summary>One ExG mode a device has (C ABI 30): the picker's label and the sensor key that turns it on.</summary>
     public sealed record ExgMode(string Label, string Sensor);
 
     /// <summary>
-    /// One enabled sensor's own rate against the sampling rate (C ABI 28): the sensor's key, its rate in
+    /// One enabled sensor's own rate against the sampling rate (C ABI 30): the sensor's key, its rate in
     /// hertz, and whether it takes a sample at least as often as the stream's.
     /// </summary>
     public sealed record RateRow(string Sensor, double Hz, bool Covers);

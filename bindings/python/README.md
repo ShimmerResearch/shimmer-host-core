@@ -356,13 +356,13 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
-**The calibration dump and the bytes the firmware rewrites** (C ABI 27): `calibration_dump` (bytes, empty until read), `write_calibration_dump(dump)` and `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
+**The bytes the firmware rewrites** (C ABI 30): `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
 
-**The stream's time axis and what a host shows beside a configuration** (C ABI 28): `stream_timeline()` (`StreamTimeline(source, skew_ms, uncertainty_ms)`; `TimelineSource` NONE, HOST, CLOCK_ESTIMATED or CLOCK_ALIGNED: a clock read before the stream places it on the sensor's own clock); on a `Configuration`, `sensor_unavailable(key)`, `exg_modes`, `exg_mode`, `set_exg_mode(index)` (-1 for off), `rate_rows` (`RateRow(sensor, hz, covers)`) and `setting_gate(key)`.
+**The stream's time axis and what a host shows beside a configuration** (C ABI 30): `stream_timeline()` (`StreamTimeline(source, skew_ms, uncertainty_ms)`; `TimelineSource` NONE, HOST, CLOCK_ESTIMATED or CLOCK_ALIGNED: a clock read before the stream places it on the sensor's own clock); on a `Configuration`, `sensor_unavailable(key)`, `exg_modes`, `exg_mode`, `set_exg_mode(index)` (-1 for off), `rate_rows` (`RateRow(sensor, hz, covers)`) and `setting_gate(key)`.
 
-**The configuration and the calibration dump read again** (C ABI 29): `read_configuration()` and `read_calibration_dump()` re-read them from the unit and replace the held copies, each ending with one `COMMAND_RESULT` (0x8E, saying how many bytes differ from what was held; 0x9A). Nothing is written; `update_calibration_dump()` is the one that makes the unit rewrite its dump.
+**The configuration read again** (C ABI 30): `read_configuration()` re-reads it from the unit and replaces the held copy, ending with one `COMMAND_RESULT` (0x8E, saying how many bytes differ from what was held). Nothing is written. The calibration dump is read again by `read_calibration_dump()` (C ABI 27).
 
-**Reconnecting** (C ABI 26): `Reconnector(now_ms, ...)` is the library's plan for a lost link, on the host's
+**Reconnecting** (C ABI 30): `Reconnector(now_ms, ...)` is the library's plan for a lost link, on the host's
 monotonic clock and with no I/O or timers of its own: it is made when the link is lost, the host calls
 `tick(now_ms)` when `next_deadline` is due, and acts on the `ReconnectStep`s each call returns:
 "start" (open a new link to the same device, run the handshake, then `attempt_succeeded(n, now_ms)` or

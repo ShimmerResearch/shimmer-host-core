@@ -1,4 +1,4 @@
-//! The reconnect policy's C ABI (ABI 26): `reconnect::Reconnector` behind a handle, fed the host's
+//! The reconnect policy's C ABI (ABI 30): `reconnect::Reconnector` behind a handle, fed the host's
 //! monotonic time and how each try ended, and drained of what to do next as steps
 //! (`reconnect_next_step` and the `reconnect_step_` accessors). And `reconnect_plan_resume`, what
 //! to send once the link is back. The host opens the links; nothing here does I/O or keeps time.

@@ -433,7 +433,7 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
-### Reconnecting after a lost link (C ABI 26)
+### Reconnecting after a lost link (C ABI 30)
 
 A link is not reopened, so a host that wants its sensor back opens a new link to the same device
 and starts a new session on it. The library plans it (`bindings/HOST.md`, reconnecting):
@@ -518,8 +518,8 @@ the data-rate test. `?mock=1` adds the recorded sensor. See its README.
 npm run example:capture       # then open http://localhost:8129/
 ```
 
-C ABI 28: `LogAndStreamProtocol.streamTimeline` (and `ShimmerSession`'s: what places the stream on the time axis, the host's clock or the sensor's own once it has been read, with the skew and uncertainty), and on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / `setExgMode(i)`, `rateRows` and `settingGate(key)`.
+C ABI 30: `LogAndStreamProtocol.streamTimeline` (and `ShimmerSession`'s: what places the stream on the time axis, the host's clock or the sensor's own once it has been read, with the skew and uncertainty), and on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / `setExgMode(i)`, `rateRows` and `settingGate(key)`.
 
-C ABI 29: `LogAndStreamProtocol.readConfiguration()` and `readCalibrationDump()`: a real re-read from the unit, each replacing the copy the handshake took (`configuration`, `calibrationDump`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held; 0x9A). On `ShimmerSession` they are `readConfiguration()` and `readCalibrationDump()`, resolving with that result. Neither writes; `updateCalibrationDump` is the one that makes the unit rewrite its dump.
+C ABI 30: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the copy the handshake took (`configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). On `ShimmerSession` it is `readConfiguration()`, resolving with that result. It writes nothing. The calibration dump is read again by `readCalibrationDump()` (C ABI 27).
 
-C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(dump)` and `configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump as a `.bin` with them and compares a configuration's read-back apart from the bytes the library lists.
+C ABI 30: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.

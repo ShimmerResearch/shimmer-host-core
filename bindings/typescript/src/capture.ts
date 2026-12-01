@@ -1483,7 +1483,7 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
 }
 
 /** The bytes a write over the dock leaves rewritten by the firmware: the library lists them for a
- * LogAndStream session (`ShimmerSession.configRewrittenRanges`, C ABI 27) but has no such call for
+ * LogAndStream session (`ShimmerSession.configRewrittenRanges`, C ABI 30) but has no such call for
  * the dock, which writes the same Shimmer3 and Shimmer3R layouts, so a dock write uses these: the
  * Bluetooth MAC at 224 (6 bytes) and the SD configuration-file flag's bit at 230. */
 export const DOCK_READ_BACK_REWRITTEN: readonly RewrittenRange[] = [
@@ -1501,7 +1501,7 @@ export interface ReadBackVerdict {
 /** What a configuration write's read-back says: the bytes read back against the bytes written,
  * apart from those the firmware rewrites on purpose, which the library says
  * (`ShimmerSession.configRewrittenRanges`: the Bluetooth MAC and the SD configuration-file flag's
- * bit, C ABI 27). A different length is a failure. Given no ranges, every byte must match. */
+ * bit, C ABI 30). A different length is a failure. Given no ranges, every byte must match. */
 export function readBackVerdict(
   written: ArrayLike<number>,
   readBack: ArrayLike<number>,
@@ -1537,7 +1537,7 @@ export function readBackVerdict(
 // --- A calibration file (DEV-1542, row 26) ------------------------------------------------------
 //
 // shimmer-capture-web saves the calibration dump's raw bytes as a `.bin`; the library hands those out
-// since C ABI 27 (`ShimmerSession.calibrationDump`, `writeCalibrationDump`), and the page saves and
+// since C ABI 30 (`ShimmerSession.calibrationDump`, `writeCalibrationDump`), and the page saves and
 // loads that `.bin` too (below). This JSON file holds each calibration's offset, sensitivity and
 // alignment, per sensor and range, as the card shows them. Loading it fills the card; only Write,
 // which asks, reaches the sensor.
@@ -1603,7 +1603,7 @@ export function parseCalibrationFile(text: string): { entries: CalibrationFileEn
   return { entries, problem: null };
 }
 
-// --- The calibration dump as a `.bin` (DEV-1542, C ABI 27) --------------------------------------
+// --- The calibration dump as a `.bin` (DEV-1542, C ABI 30) --------------------------------------
 //
 // The raw bytes of the sensor's calibration dump, as shimmer-capture-web saves them: what
 // `calibrationDump` hands out, written back whole by `writeCalibrationDump`. Loading one only holds

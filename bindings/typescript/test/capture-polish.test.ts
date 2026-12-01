@@ -184,15 +184,14 @@ test("Read from device and Read from sensor: the library's re-read, over Bluetoo
   const s = await bluetooth();
   try {
     const held = Uint8Array.from(s.configuration);
-    const dump = Uint8Array.from(s.calibrationDump);
+    const dump = Uint8Array.from(s.calibrationDump!);
     const c = await s.readConfiguration();
     assert.equal(c.complete, true);
     assert.match(c.message, /^configuration read: \d+ byte\(s\) read; /);
     assert.equal(s.configuration.length, held.length, "the held copy is whole again");
     const d = await s.readCalibrationDump();
-    assert.equal(d.complete, true);
-    assert.match(d.message, /^calibration dump read: \d+ byte\(s\) read$/);
-    assert.deepEqual(Array.from(s.calibrationDump), Array.from(dump), "the same dump, read again");
+    assert.deepEqual(Array.from(d), Array.from(dump), "the same dump, read again");
+    assert.deepEqual(Array.from(s.calibrationDump!), Array.from(dump));
     assert.equal(s.state, State.READY);
   } finally {
     await s.close();

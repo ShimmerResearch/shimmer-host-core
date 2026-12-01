@@ -60,7 +60,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile double mSamplingRate = Double.NaN;
 	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile byte[] mConfiguration = new byte[0];
-	private volatile byte[] mCalibrationDump = new byte[0];
+	private volatile byte[] mCalibrationDump = null;
 	private volatile List<RewrittenRange> mConfigRewrittenRanges = Collections.emptyList();
 	private volatile StreamTimeline mStreamTimeline = new StreamTimeline(StreamTimeline.Source.NONE, Double.NaN,
 			Double.NaN);
@@ -422,9 +422,10 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mConfiguration.clone();
 	}
 
-	/** See {@link LogAndStreamProtocol#getCalibrationDump()}; a copy. */
+	/** See {@link LogAndStreamProtocol#getCalibrationDump()}; a copy, null until a whole dump is held. */
 	public byte[] getCalibrationDump() {
-		return mCalibrationDump.clone();
+		byte[] dump = mCalibrationDump;
+		return dump == null ? null : dump.clone();
 	}
 
 	/** See {@link LogAndStreamProtocol#getStreamTimeline()}. */

@@ -207,14 +207,14 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
-        /// Why a sensor cannot be turned on, or null when it can (C ABI 28): the board does not carry it
+        /// Why a sensor cannot be turned on, or null when it can (C ABI 30): the board does not carry it
         /// (the boards that do, and this one, are named), the hardware has no such part, or this release
         /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
         /// </summary>
         public string? SensorUnavailable(string key) =>
             Utf8.Read(Native.shimmer_logandstream_config_sensor_unavailable(Handle, Utf8.Z(key)));
 
-        /// <summary>The ExG modes this device has, in a picker's order (C ABI 28); none without ExG.</summary>
+        /// <summary>The ExG modes this device has, in a picker's order (C ABI 30); none without ExG.</summary>
         public IReadOnlyList<ExgMode> ExgModes
         {
             get
@@ -249,7 +249,7 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
-        /// Each enabled sensor's own rate against the sampling rate (C ABI 28): the gyroscope, the
+        /// Each enabled sensor's own rate against the sampling rate (C ABI 30): the gyroscope, the
         /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down has no row.
         /// </summary>
         public IReadOnlyList<RateRow> RateRows
@@ -269,7 +269,7 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
-        /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 28): the
+        /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 30): the
         /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
         /// </summary>
         public string? SettingGate(string key) =>

@@ -78,7 +78,7 @@ public final class Configuration implements AutoCloseable {
 		}
 	}
 
-	/** One ExG mode a device has, as a picker lists it (C ABI 28). */
+	/** One ExG mode a device has, as a picker lists it (C ABI 30). */
 	public static final class ExgMode {
 		public final String label;
 		/** The sensor key {@link #setSensorEnabled} takes for it. */
@@ -90,7 +90,7 @@ public final class Configuration implements AutoCloseable {
 		}
 	}
 
-	/** One enabled sensor's own rate against the sampling rate (C ABI 28). */
+	/** One enabled sensor's own rate against the sampling rate (C ABI 30). */
 	public static final class RateRow {
 		public final String sensor;
 		public final double hz;

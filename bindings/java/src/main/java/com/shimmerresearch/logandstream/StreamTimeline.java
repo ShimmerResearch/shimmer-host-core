@@ -1,7 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 /**
- * What places a stream on the time axis, and how far to trust it (C ABI 28), as
+ * What places a stream on the time axis, and how far to trust it (C ABI 30), as
  * {@link LogAndStreamProtocol#getStreamTimeline()} gives it.
  */
 public final class StreamTimeline {

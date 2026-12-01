@@ -381,23 +381,19 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
-### The calibration dump and the bytes the firmware rewrites (C ABI 27)
+### The bytes the firmware rewrites on a write (C ABI 30)
 
-`calibration_dump` hands out the device's calibration dump as the handshake or the last write read it
-(its own first two bytes give its length; none until it is all read), and `write_calibration_dump`
-writes a whole dump from READY, as `write_calibration` writes one with a calibration set: the same
-chunks, refusal while logging, read-back and one result. A host can save the bytes as a `.bin` and write
-a file back; the calls check no more than the length. `config_rewritten_range_count` and
-`config_rewritten_range_start`, `_length` and `_mask` list the configuration bytes the firmware rewrites
-on a write (the Bluetooth MAC at 224, 6 bytes; the SD configuration-file flag at 230, bit 0), so a
-read-back comparison ignores exactly those. Every binding has them: `calibrationDump`,
-`writeCalibrationDump`, `configRewrittenRanges`. The dock has no such calls.
+`config_rewritten_range_count` and `config_rewritten_range_start`, `_length` and `_mask` list the
+configuration bytes the firmware rewrites on a write (the Bluetooth MAC at 224, 6 bytes; the SD
+configuration-file flag at 230, bit 0), so a read-back comparison ignores exactly those. Every binding has
+them: `configRewrittenRanges`. The dock has no such calls. The calibration dump as bytes, to save as a
+`.bin` and write back, is `calibration_dump` and `write_calibration_dump` (C ABI 26, above).
 
-### The stream's time anchor (C ABI 28)
+### The stream's time anchor (C ABI 30)
 
 `stream_timeline` says what places the next packet, or the stream running, on the time axis:
 `SHIMMER_TIMELINE_HOST`, the host's clock at the first packet with the device's own time added to it (as
-before ABI 28, and still until the clock has been read); `_CLOCK_ESTIMATED`, the device's real-time clock as
+before ABI 30, and still until the clock has been read); `_CLOCK_ESTIMATED`, the device's real-time clock as
 the last `read_real_time_clock` gave it, taken forward by the host's time since the middle of the round
 trip (a Shimmer3's counter and clock differ by an offset the host cannot read); or `_CLOCK_ALIGNED`, the same
 on a Shimmer3R, moved to the value its packet's own 24-bit counter gives nearest, exact to the tick while the
@@ -410,7 +406,7 @@ such placement (SystemTimestampPlot is the host's clock alone), so the rule is t
 `tests/stream_timeline.rs` against the first rows of a real recording's clock times to the bit. Every
 binding has it: `streamTimeline`.
 
-### What a host shows beside a configuration (C ABI 28)
+### What a host shows beside a configuration (C ABI 30)
 
 Four views of a `Configuration`, for a form that says why: `config_sensor_unavailable` (why a sensor cannot
 be turned on: the board does not carry it, with the boards that do and this one named; the hardware has no
@@ -426,7 +422,7 @@ one is a fault); and `config_setting_gate` (why `button_mode`, `log_triggers` an
 Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every binding has them:
 `sensorUnavailable`, `exgModes`, `exgMode`, `setExgMode`, `rateRows`, `settingGate`.
 
-### Reconnecting after a lost link (C ABI 26; no session does it yet)
+### Reconnecting after a lost link (C ABI 30; no session does it yet)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
 means a new link to the same device, and a new session on it. The core says when and what

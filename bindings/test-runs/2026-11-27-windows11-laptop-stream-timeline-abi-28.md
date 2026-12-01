@@ -1,5 +1,7 @@
 # The stream's time anchor and the configuration views, C ABI 28 (DEV-1542): recorded sensor, Node and cargo only, no hardware
 
+> **Renumbered.** The stream's time anchor and the configuration views are C ABI 30 now, after main took 26 to 29 (`2026-11-30-windows11-laptop-main-merged-abi-30.md`). This record is of the run as it was made, at the number it had then.
+
 - **When:** 2026-11-27
 - **Commit:** `e117c33` (the capture-parity branch, C ABI 27) with the DEV-1542 ABI 28 change applied
   (`DEV-1542_abi28`)

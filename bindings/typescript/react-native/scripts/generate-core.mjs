@@ -99,7 +99,7 @@ function emitFunction(f) {
   let argc = 0;
   let outLen = false;
   let outValue = false;
-  /** Out-parameters of any other kind (ABI 28): the return code comes back with them, in an array. */
+  /** Out-parameters of any other kind (ABI 30): the return code comes back with them, in an array. */
   const outs = [];
   let firstHandle = null;
   for (let i = 0; i < f.params.length; i++) {

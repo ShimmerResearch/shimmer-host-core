@@ -145,7 +145,7 @@ final class ShimmerSession {
   StreamTimeline get streamTimeline => protocol.streamTimeline;
 
   /// The calibration dump the device holds ([LogAndStreamProtocol.calibrationDump]).
-  Uint8List get calibrationDump => protocol.calibrationDump;
+  Uint8List? get calibrationDump => protocol.calibrationDump;
 
   /// The configuration bytes the firmware rewrites on a write ([LogAndStreamProtocol.configRewrittenRanges]).
   List<RewrittenRange> get configRewrittenRanges => protocol.configRewrittenRanges;

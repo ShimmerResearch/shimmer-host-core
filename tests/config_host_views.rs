@@ -1,4 +1,4 @@
-//! What a host shows beside a configuration's sensors and settings (C ABI 28): why a sensor cannot
+//! What a host shows beside a configuration's sensors and settings (C ABI 30): why a sensor cannot
 //! be turned on, the ExG modes as a picker's choices, each sensor's rate against the sampling rate,
 //! and why a setting is held or hidden. The rules are the library's own; these tests hold the
 //! views to them. The reference for the ExG modes' bytes is the Java driver's

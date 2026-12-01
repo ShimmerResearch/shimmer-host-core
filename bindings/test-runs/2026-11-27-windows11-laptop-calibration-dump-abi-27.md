@@ -1,5 +1,7 @@
 # The calibration dump as bytes and the bytes the firmware rewrites, C ABI 27 (DEV-1542): recorded sensor, Node and cargo only, no hardware
 
+> **Renumbered, and in part superseded.** Main took C ABI 26 to 29 for other changes. Its `calibration_dump` and `write_calibration_dump` (ABI 26) and `read_calibration_dump` (ABI 27) are the calibration dump's calls now, and the bytes the firmware rewrites on a write are C ABI 30 (`2026-11-30-windows11-laptop-main-merged-abi-30.md`). This record is of the run as it was made, at the number it had then.
+
 - **When:** 2026-11-27
 - **Commit:** `b487b29` (the capture-parity branch, C ABI 26) with the DEV-1542 ABI 27 change applied
   (`DEV-1542_abi27`)

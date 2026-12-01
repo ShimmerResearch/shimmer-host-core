@@ -1,7 +1,7 @@
 namespace ShimmerResearch.LogAndStream
 {
     /// <summary>
-    /// A run of configuration bytes the firmware rewrites itself on a write (C ABI 27): from byte
+    /// A run of configuration bytes the firmware rewrites itself on a write (C ABI 30): from byte
     /// <paramref name="Start"/>, <paramref name="Length"/> bytes, and in each the bits in
     /// <paramref name="Mask"/> (0xFF the whole byte).
     /// </summary>

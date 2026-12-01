@@ -1,7 +1,7 @@
 import CShimmerLogAndStream
 import Foundation
 
-/// When to try reconnecting, and when to stop (C ABI 26). Times in milliseconds; what is left out
+/// When to try reconnecting, and when to stop (C ABI 30). Times in milliseconds; what is left out
 /// is the library's default: tries at 1 s, then 2, 4, 8 and every 15 s after that, each allowed 30 s,
 /// until cancelled.
 public struct ReconnectPolicy: Equatable, Sendable {

@@ -216,7 +216,7 @@ folders `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the
 `LogAndStreamError.refused` with its reason; a number out of its field's range throws
 `LogAndStreamError.invalidArgument`.
 
-C ABI 26's reconnect policy, the core's (`bindings/HOST.md`): `Reconnector(nowMs:policy:)` plans
+C ABI 30's reconnect policy, the core's (`bindings/HOST.md`): `Reconnector(nowMs:policy:)` plans
 what to do after a lost link, on the host's monotonic clock and with no I/O or timers of its own: the
 host calls `tick(_:)` at `nextDeadline` and reports each try with `attemptSucceeded(_:_:)` and
 `attemptFailed(_:_:)`, and does the `Step`s each call returns (`.start`, `.abandon`, `.failed`,
@@ -308,8 +308,8 @@ the host utilities' through `VerisenseUtilities`;
 update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
 
-C ABI 27: `LogAndStreamProtocol.calibrationDump`, `writeCalibrationDump(_:)` and `configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
+C ABI 30: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
 
-C ABI 28: `LogAndStreamProtocol.streamTimeline` (`StreamTimeline`, `TimelineSource`) and, on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`setExgMode(_:)`, `rateRows` and `settingGate(_:)`. Written on Windows, not compiled.
+C ABI 30: `LogAndStreamProtocol.streamTimeline` (`StreamTimeline`, `TimelineSource`) and, on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`setExgMode(_:)`, `rateRows` and `settingGate(_:)`. Written on Windows, not compiled.
 
-C ABI 29: `LogAndStreamProtocol.readConfiguration()` and `readCalibrationDump()`: a real re-read from the unit, each replacing the held copy and ending with one `CommandResult` (0x8E, how many bytes differ from what was held; 0x9A). Written on Windows, not compiled.
+C ABI 30: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the held copy and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Written on Windows, not compiled.

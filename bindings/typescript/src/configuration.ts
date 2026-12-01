@@ -141,7 +141,7 @@ export class Configuration {
     return notes;
   }
 
-  /** Why a sensor cannot be turned on (C ABI 28), or null when it can: the board does not carry it
+  /** Why a sensor cannot be turned on (C ABI 30), or null when it can: the board does not carry it
    * (the boards that do, and this one, are named), the hardware has no such part, or this firmware
    * release has no command that writes it. A sensor that conflicts with one that is on can be turned
    * on, which turns the other off, and is not held here. A name the library has no sensor of gets
@@ -151,7 +151,7 @@ export class Configuration {
   }
 
   /** The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration, three
-   * unipolar inputs, custom); none for a device without ExG (C ABI 28). */
+   * unipolar inputs, custom); none for a device without ExG (C ABI 30). */
   get exgModes(): ExgMode[] {
     const c = this.handle();
     const modes: ExgMode[] = [];
@@ -178,7 +178,7 @@ export class Configuration {
     return notes;
   }
 
-  /** Each enabled sensor's own rate against the sampling rate (C ABI 28): the gyroscope, the
+  /** Each enabled sensor's own rate against the sampling rate (C ABI 30): the gyroscope, the
    * wide-range accelerometer and the magnetometer, in that order; a sensor that is off or powered
    * down has no row. Whether a slower sensor is a fault is `problems`'s. */
   get rateRows(): RateRow[] {
@@ -192,7 +192,7 @@ export class Configuration {
     return rows;
   }
 
-  /** Why a setting is held or hidden on this configuration (C ABI 28), or null when it is free: the
+  /** Why a setting is held or hidden on this configuration (C ABI 30), or null when it is free: the
    * event channel's settings until the device has said it has the channel, the audio ones on a
    * Shimmer3 (no microphone) and on a Shimmer3R until the device has said it records audio, and
    * "tcxo", which is no setting here, always: the firmware clears it on every write. */

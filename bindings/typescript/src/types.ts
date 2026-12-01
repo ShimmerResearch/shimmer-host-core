@@ -491,7 +491,7 @@ export interface MemoryRead {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
-/** What places a stream on the time axis (C ABI 28): `LogAndStreamProtocol.streamTimeline`. */
+/** What places a stream on the time axis (C ABI 30): `LogAndStreamProtocol.streamTimeline`. */
 export const TimelineSource = {
   /** The device is not known yet. */
   NONE: 0,
@@ -507,7 +507,7 @@ export const TimelineSource = {
 export type TimelineSource = (typeof TimelineSource)[keyof typeof TimelineSource];
 
 /** Where the next packet, or the stream running, is placed on the time axis, and how far to trust
- * it (C ABI 28): `LogAndStreamProtocol.streamTimeline`. With a source of `CLOCK_ESTIMATED` or
+ * it (C ABI 30): `LogAndStreamProtocol.streamTimeline`. With a source of `CLOCK_ESTIMATED` or
  * `CLOCK_ALIGNED`, `System_Timestamp_Plot` is the device's clock in milliseconds since 1970. */
 export interface StreamTimeline {
   readonly source: TimelineSource;
@@ -519,7 +519,7 @@ export interface StreamTimeline {
   readonly uncertaintyMs: number;
 }
 
-/** An ExG mode a configuration offers (C ABI 28): `Configuration.exgModes`. */
+/** An ExG mode a configuration offers (C ABI 30): `Configuration.exgModes`. */
 export interface ExgMode {
   /** What a picker shows: "ECG", "EMG", "Test signal"... */
   readonly label: string;
@@ -527,7 +527,7 @@ export interface ExgMode {
   readonly sensor: string;
 }
 
-/** One enabled sensor's own rate against the sampling rate (C ABI 28): `Configuration.rateRows`. */
+/** One enabled sensor's own rate against the sampling rate (C ABI 30): `Configuration.rateRows`. */
 export interface RateRow {
   /** The sensor's key: "gyro", "accel_wr" or "mag". */
   readonly sensor: string;
@@ -536,7 +536,7 @@ export interface RateRow {
   readonly covers: boolean;
 }
 
-/** A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+/** A run of configuration bytes the firmware rewrites itself on a write (C ABI 30):
  * `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written
  * only there is no fault. */
 export interface RewrittenRange {

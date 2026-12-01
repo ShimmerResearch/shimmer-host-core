@@ -595,21 +595,7 @@ impl Traced {
         self.record(call, out)
     }
 
-    /// The calibration dump as the device's handshake or last write read it (C ABI 27), asked as
-    /// a host asks it; the trace keeps the answer, `none` for no dump.
-    pub fn calibration_dump(&mut self, t: u64) -> Vec<u8> {
-        let dump = self.p.calibration_dump().to_vec();
-        self.lines.push(Self::call_line("calibrationdump", time(t)));
-        self.lines.push(format!(
-            "calibrationdump	{}",
-            if dump.is_empty() { "none".into() } else { hex(&dump) }
-        ));
-        let lines = output_lines(&Output::default(), &self.p);
-        self.lines.extend(lines);
-        dump
-    }
-
-    /// The configuration bytes the firmware rewrites on a write (C ABI 27): `start+length/mask`
+    /// The configuration bytes the firmware rewrites on a write (C ABI 30): `start+length/mask`
     /// for each, the mask in hex, or `none`.
     pub fn config_rewritten_bytes(&mut self, t: u64) -> Vec<RewrittenBytes> {
         let ranges = self.p.model().config_rewritten_bytes().to_vec();
@@ -627,7 +613,7 @@ impl Traced {
         ranges
     }
 
-    /// What places the stream on the time axis (C ABI 28), asked as a host asks it:
+    /// What places the stream on the time axis (C ABI 30), asked as a host asks it:
     /// `timeline  <source>  <skew bits or none>  <uncertainty bits or none>`, a query. The skew
     /// and uncertainty travel as their IEEE bits, `none` where they are NaN.
     pub fn stream_timeline(&mut self, t: u64) -> (TimelineSource, f64, f64) {
@@ -645,7 +631,7 @@ impl Traced {
         (source, skew, uncertainty)
     }
 
-    /// What a host shows beside the connected device's configuration (C ABI 28), asked as a host
+    /// What a host shows beside the connected device's configuration (C ABI 30), asked as a host
     /// asks it: a configuration made of the device's (`config_new_from_device`), then `edits`
     /// applied in order, then the query `op` with `key` where it takes one. `edits` is `-` or
     /// comma-separated `name=value`: `sensor:<key>=0|1`, `exgmode=<index, -1 for off>`,
@@ -1083,11 +1069,6 @@ impl Traced {
     pub fn read_configuration(&mut self, t: u64) -> Output {
         let out = self.p.read_configuration(time(t));
         self.record(Self::call_line("readconfig", time(t)), out)
-    }
-
-    pub fn read_calibration_dump(&mut self, t: u64) -> Output {
-        let out = self.p.read_calibration_dump(time(t));
-        self.record(Self::call_line("readcalibdump", time(t)), out)
     }
 
     pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {

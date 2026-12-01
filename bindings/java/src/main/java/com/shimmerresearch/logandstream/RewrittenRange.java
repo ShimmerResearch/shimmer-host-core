@@ -1,7 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 /**
- * A run of configuration bytes the firmware rewrites itself on a write (C ABI 27), as
+ * A run of configuration bytes the firmware rewrites itself on a write (C ABI 30), as
  * {@link LogAndStreamProtocol#getConfigRewrittenRanges()} gives them: a read-back that differs from
  * what was written only there is no fault.
  */

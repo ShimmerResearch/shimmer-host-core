@@ -136,8 +136,8 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The configuration bytes the device holds.</summary>
         public byte[] ConfigurationBytes { get { lock (_gate) return _protocol.ConfigurationBytes; } }
 
-        /// <summary>The calibration dump the device holds (<see cref="LogAndStreamProtocol.CalibrationDump"/>).</summary>
-        public byte[] CalibrationDump { get { lock (_gate) return _protocol.CalibrationDump; } }
+        /// <summary>The calibration dump the device holds, null until it is read (<see cref="LogAndStreamProtocol.CalibrationDump"/>).</summary>
+        public byte[]? CalibrationDump { get { lock (_gate) return _protocol.CalibrationDump; } }
 
         /// <summary>The configuration bytes the firmware rewrites on a write (<see cref="LogAndStreamProtocol.ConfigRewrittenRanges"/>).</summary>
         public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges { get { lock (_gate) return _protocol.ConfigRewrittenRanges; } }

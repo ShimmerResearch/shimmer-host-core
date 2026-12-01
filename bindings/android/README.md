@@ -170,7 +170,7 @@ unless `setUpdateOptions` says otherwise. What it answers is the library's; the 
 on a thread of its own, and moves bytes. The desktop's `RecordedDeviceTest` reads the traces from
 the checkout, so the instrumented tests leave it out.
 
-And C ABI 26's, shared with the Java binding: `Reconnector`, the library's plan for reconnecting after a
+And C ABI 30's, shared with the Java binding: `Reconnector`, the library's plan for reconnecting after a
 lost link (when to try, when a try has run too long, when to give up, in steps the host acts on), and
 `Reconnector.planStreamResume`, what to send once back (`HOST.md`, reconnecting). Its traces
 (`reconnect_*`) are replayed by the desktop's `TraceReplayTest`, and by the instrumented replay with
@@ -336,7 +336,7 @@ interval, so halving it only doubles 11 KiB/s to 22, and on 1M it is slower at 7
 Hinting a connection event as long as the interval (the hidden call's last two arguments) changed
 nothing. High priority on 1M, the test's default, is this phone's fastest.
 
-And C ABI 27's, shared with the Java binding: `getCalibrationDump`, `writeCalibrationDump` and `getConfigRewrittenRanges` on `LogAndStreamProtocol` and `LogAndStreamSession`. The AAR was not built here.
-And C ABI 28's, shared with the Java binding: `getStreamTimeline` on `LogAndStreamProtocol` and `LogAndStreamSession`, and `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
+And C ABI 30's, shared with the Java binding: `getConfigRewrittenRanges` on `LogAndStreamProtocol` and `LogAndStreamSession`. The AAR was not built here.
+And C ABI 30's, shared with the Java binding: `getStreamTimeline` on `LogAndStreamProtocol` and `LogAndStreamSession`, and `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
 
-And C ABI 29's, shared with the Java binding: `readConfiguration` and `readCalibrationDump` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.
+And C ABI 30's, shared with the Java binding: `readConfiguration` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.

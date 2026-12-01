@@ -143,7 +143,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
       },
     ],
     [
-      "what a host shows beside the configuration: why a sensor is held, the ExG modes, the rate rows, a setting's gate (ABI 28)",
+      "what a host shows beside the configuration: why a sensor is held, the ExG modes, the rate rows, a setting's gate (ABI 30)",
       () =>
         edited((c) => {
           // A GSR+ board has no ExG: ecg is held, naming both boards; gsr is free.

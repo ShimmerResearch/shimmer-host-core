@@ -3058,7 +3058,7 @@ function applyStopped(step, total, why) {
 }
 
 // Read from device: the library reads the whole configuration memory again and replaces the copy it
-// holds (C ABI 29; over USB the dock's own read does the same). The bytes that differ from what this
+// holds (C ABI 30; over USB the dock's own read does the same). The bytes that differ from what this
 // page held are marked, and the edit is taken again from the new copy, so unsaved edits go: asked first.
 $("btnCfgRead").addEventListener("click", () =>
   step("reading the configuration from the device", async (s) => {
@@ -3088,7 +3088,7 @@ $("btnCfgRead").addEventListener("click", () =>
 );
 
 // Read from sensor: the calibration dump asked for again, which replaces the one the library holds
-// (C ABI 29); the table shows what the sensor holds now. Not Bluetooth's calibration write: nothing
+// (C ABI 30); the table shows what the sensor holds now. Not Bluetooth's calibration write: nothing
 // is written, and over USB, where there is no dump, the button is held.
 $("btnCalRead").addEventListener("click", () =>
   step("reading the calibration from the sensor", async (s) => {
@@ -3101,15 +3101,14 @@ $("btnCalRead").addEventListener("click", () =>
       log.log("reading the calibration from the sensor was cancelled; the edits are kept");
       return;
     }
-    const r = await s.readCalibrationDump();
-    if (!r.complete) throw new Error(r.message);
+    const dump = await s.readCalibrationDump();
     loadedCal.clear();
     loadedDump = null;
     renderDump();
     takeCalibrations();
     $("calResult").textContent = "read from the sensor";
     $("calResult").className = "pill on";
-    log.log(r.message);
+    log.log(`calibration dump read: ${dump.length} byte(s) read`);
   }),
 );
 
@@ -3378,13 +3377,13 @@ $("fileCalLoad").addEventListener("change", async (e) => {
   else loadCalibrationFile(file.name, new TextDecoder().decode(bytes));
 });
 
-// The sensor's calibration dump, raw, as the library hands it out (C ABI 27): saved as a .bin, and a
+// The sensor's calibration dump, raw, as the library hands it out (C ABI 30): saved as a .bin, and a
 // .bin loaded is only held; Write the dump, which asks, is the only way it reaches the sensor.
 $("btnCalDumpSave").addEventListener("click", () => {
   const s = session;
   if (!s) return;
   const dump = s.calibrationDump;
-  if (!dump.length) {
+  if (!dump || !dump.length) {
     log.warn("the calibration dump was not saved: the sensor's dump has not been read");
     showToast("the sensor's calibration dump has not been read", "warn");
     return;
@@ -3665,9 +3664,9 @@ globalThis.capture = {
   get heldConfiguration() {
     return session ? Array.from(session.configuration) : null;
   },
-  /** The calibration dump the library holds (C ABI 29's Read from sensor replaces it): for a test. */
+  /** The calibration dump the library holds (C ABI 30's Read from sensor replaces it): for a test. */
   get heldCalibrationDump() {
-    return session && !overUsb(session) ? Array.from(session.calibrationDump) : null;
+    return session && !overUsb(session) ? Array.from(session.calibrationDump ?? []) : null;
   },
   get configurationRead() {
     return configRead && configRead.session === session ? { differ: configRead.differ } : null;
@@ -3721,7 +3720,7 @@ globalThis.capture = {
   },
   /** The raw calibration dump: how many bytes the sensor's is, and the file held to write, if any. */
   get calibrationDump() {
-    return { sensorBytes: session ? session.calibrationDump.length : 0, loaded: loadedDump ? { name: loadedDump.name, bytes: loadedDump.bytes.length } : null, state: $("calDumpState").textContent };
+    return { sensorBytes: session ? (session.calibrationDump?.length ?? 0) : 0, loaded: loadedDump ? { name: loadedDump.name, bytes: loadedDump.bytes.length } : null, state: $("calDumpState").textContent };
   },
   /** The names: the record read (null before), the fields as typed, each one's preview and problem,
    * and the last result. */

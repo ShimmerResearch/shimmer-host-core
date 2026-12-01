@@ -1,6 +1,6 @@
 import Foundation
 
-/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 30):
 /// `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written only
 /// there is no fault.
 public struct RewrittenRange: Equatable, Sendable {
@@ -11,7 +11,7 @@ public struct RewrittenRange: Equatable, Sendable {
     public var mask: Int
 }
 
-/// What places a stream on the time axis (C ABI 28): `LogAndStreamProtocol.streamTimeline`.
+/// What places a stream on the time axis (C ABI 30): `LogAndStreamProtocol.streamTimeline`.
 public enum TimelineSource: Int32, Sendable {
     /// The device is not known yet.
     case none = 0
@@ -23,7 +23,7 @@ public enum TimelineSource: Int32, Sendable {
     case clockAligned = 3
 }
 
-/// `LogAndStreamProtocol.streamTimeline` (C ABI 28): the source, the device's clock minus the host's
+/// `LogAndStreamProtocol.streamTimeline` (C ABI 30): the source, the device's clock minus the host's
 /// at the middle of the read's round trip, and the most the placement can be out by, in
 /// milliseconds; the last two NaN where there is no read (`none`, `host`).
 public struct StreamTimeline: Equatable, Sendable {
@@ -32,7 +32,7 @@ public struct StreamTimeline: Equatable, Sendable {
     public var uncertaintyMs: Double
 }
 
-/// One ExG mode a device has (C ABI 28): `Configuration.exgModes`.
+/// One ExG mode a device has (C ABI 30): `Configuration.exgModes`.
 public struct ExgMode: Equatable, Sendable {
     /// What a picker shows.
     public var label: String
@@ -40,7 +40,7 @@ public struct ExgMode: Equatable, Sendable {
     public var sensor: String
 }
 
-/// One enabled sensor's own rate against the sampling rate (C ABI 28): `Configuration.rateRows`.
+/// One enabled sensor's own rate against the sampling rate (C ABI 30): `Configuration.rateRows`.
 public struct RateRow: Equatable, Sendable {
     public var sensor: String
     public var hz: Double

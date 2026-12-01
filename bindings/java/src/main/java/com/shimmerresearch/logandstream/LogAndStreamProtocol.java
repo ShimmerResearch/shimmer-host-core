@@ -141,17 +141,6 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Writes a whole calibration dump, from {@link State#READY}: the bytes {@link #getCalibrationDump()}
-	 * gives (or your own), in chunks of 128 from address 0, then read back and reported as
-	 * {@link #setSamplingRate}. An empty dump writes nothing; one over 4097 bytes fails the protocol,
-	 * as a call in the wrong state does.
-	 */
-	public Output writeCalibrationDump(byte[] dump, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_logandstream_write_calibration_dump(protocol(), dump, dump.length, monotonicMs, wallMs));
-		return drain();
-	}
-
-	/**
 	 * Writes one sensor's calibration at one range, from {@link State#READY}, as the Java driver writes
 	 * one: its sensor ID and range, then the offset (3 values), sensitivity (3) and alignment (9, by
 	 * rows). The device's whole calibration dump, with that one set, is written, read back and reported
@@ -505,14 +494,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Reads {@code length} bytes of the configuration memory from {@code offset} (0 its first byte),
-	 * in chunks of 128 (GET_INFOMEM), leaving {@link #getConfiguration()} as it is: one
-	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
-	 * outside the configuration fails the protocol and is not sent.
-	 */
-	/**
 	 * Reads the device's whole configuration memory again and replaces the held configuration with
-	 * it (C ABI 29): CONFIGURING, INITIALISED, one {@link Event.Type#COMMAND_RESULT} (0x8E, saying
+	 * it (C ABI 30): CONFIGURING, INITIALISED, one {@link Event.Type#COMMAND_RESULT} (0x8E, saying
 	 * how many bytes differ from what was held) and READY. Nothing is written. READY only; refused
 	 * unsent on a Shimmer3 before LogAndStream v0.5.4.
 	 */
@@ -522,16 +505,11 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Requests the device's calibration dump again and replaces the held one (C ABI 29), as
-	 * {@link #readConfiguration} does: one COMMAND_RESULT (0x9A), not complete if the device holds no
-	 * dump this library reads. Not {@link #updateCalibrationDump}: nothing is written. READY only;
-	 * refused unsent on a Shimmer3 before LogAndStream v0.6.7.
+	 * Reads {@code length} bytes of the configuration memory from {@code offset} (0 its first byte),
+	 * in chunks of 128 (GET_INFOMEM), leaving {@link #getConfiguration()} as it is: one
+	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
+	 * outside the configuration fails the protocol and is not sent.
 	 */
-	public Output readCalibrationDump(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_logandstream_read_calibration_dump(protocol(), monotonicMs, wallMs));
-		return drain();
-	}
-
 	public Output readConfigurationMemory(int offset, int length, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
 		return drain();
@@ -969,16 +947,6 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * The calibration dump the device holds, as the handshake or the last write read it back, as long
-	 * as its own first two bytes say; empty until it is all read. See {@link #writeCalibrationDump}.
-	 */
-	public byte[] getCalibrationDump() {
-		IntByReference len = new IntByReference();
-		Pointer bytes = mLib.shimmer_logandstream_calibration_dump(protocol(), len);
-		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
-	}
-
-	/**
 	 * The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and the
 	 * SD configuration-file flag's bit), for this device's layout; empty before the handshake.
 	 */
@@ -995,7 +963,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * What places this device's stream on the time axis (C ABI 28): the host's clock at the first
+	 * What places this device's stream on the time axis (C ABI 30): the host's clock at the first
 	 * packet, or the device's own real-time clock once {@link #readRealTimeClock} has read it. The
 	 * source is the one the next packet, or the stream running, uses.
 	 */

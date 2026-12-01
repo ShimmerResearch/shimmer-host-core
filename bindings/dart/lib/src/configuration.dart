@@ -202,13 +202,13 @@ final class Configuration implements Finalizable {
     );
   }
 
-  /// Why a sensor cannot be turned on, or null when it can (C ABI 28): the board does not carry it
+  /// Why a sensor cannot be turned on, or null when it can (C ABI 30): the board does not carry it
   /// (the boards that do, and this one, are named), the hardware has no such part, or this release
   /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
   String? sensorUnavailable(String key) =>
       using((a) => string(shimmer_logandstream_config_sensor_unavailable(_handle, stringIn(a, key))));
 
-  /// The ExG modes this device has, in a picker's order (C ABI 28); none without ExG.
+  /// The ExG modes this device has, in a picker's order (C ABI 30); none without ExG.
   List<ExgMode> get exgModes => List.generate(
     shimmer_logandstream_config_exg_mode_count(_handle),
     (i) => ExgMode(
@@ -231,7 +231,7 @@ final class Configuration implements Finalizable {
     );
   }
 
-  /// Each enabled sensor's own rate against the sampling rate (C ABI 28): the gyroscope, the
+  /// Each enabled sensor's own rate against the sampling rate (C ABI 30): the gyroscope, the
   /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
   /// has no row.
   List<RateRow> get rateRows => List.generate(shimmer_logandstream_config_rate_row_count(_handle), (i) {
@@ -243,7 +243,7 @@ final class Configuration implements Finalizable {
     });
   });
 
-  /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 28): the
+  /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 30): the
   /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
   String? settingGate(String key) =>
       using((a) => string(shimmer_logandstream_config_setting_gate(_handle, stringIn(a, key))));

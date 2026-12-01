@@ -284,7 +284,7 @@ test("a configuration image's file name and the lengths that fit", () => {
   );
 });
 
-// What the library says the firmware rewrites (C ABI 27), as a Shimmer3R and a Shimmer3 give it.
+// What the library says the firmware rewrites (C ABI 30), as a Shimmer3R and a Shimmer3 give it.
 const REWRITTEN = [
   { start: 224, length: 6, mask: 0xff },
   { start: 230, length: 1, mask: 0x01 },
@@ -336,9 +336,9 @@ test("the library lists the bytes the firmware rewrites, and the app's read-back
 test("the calibration dump: handed out as the sensor holds it, and a .bin of it is checked before it is held", async () => {
   const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
   try {
-    assert.equal(s.calibrationDump.length, 0);
+    assert.equal(s.calibrationDump, null, "none before the handshake");
     await s.start();
-    const dump = s.calibrationDump;
+    const dump = s.calibrationDump!;
     assert.ok(dump.length > 2);
     assert.equal(dump[0]! | (dump[1]! << 8), dump.length - 2, "its first two bytes give its length");
     assert.equal(calibrationDumpProblem(dump), null);

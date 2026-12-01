@@ -1034,7 +1034,7 @@ impl Configuration {
     }
 }
 
-// --- Why a sensor cannot be turned on, the ExG modes and the rate rows (ABI 28) ----------------
+// --- Why a sensor cannot be turned on, the ExG modes and the rate rows (ABI 30) ----------------
 
 /// An ExG mode a host picks: the library's sensor, and the label a picker shows. The order is the
 /// picker's.

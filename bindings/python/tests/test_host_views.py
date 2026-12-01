@@ -1,4 +1,4 @@
-"""The stream's time axis and what a host shows beside a configuration (C ABI 28); the traces
+"""The stream's time axis and what a host shows beside a configuration (C ABI 30); the traces
 `stream_timeline`, `config_host_views_gsr` and `config_host_views_exg` are replayed by
 test_traces.py, and these check the calls on a configuration of bytes and before any handshake."""
 

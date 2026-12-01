@@ -1,4 +1,4 @@
-//! Where a stream sits on the time axis (C ABI 28): the host's clock at the first packet, or the
+//! Where a stream sits on the time axis (C ABI 30): the host's clock at the first packet, or the
 //! device's own real-time clock once a read of it has been made, and how far to believe either.
 //!
 //! A read of the clock before the stream places the first sample on it: the clock as the reply gave
@@ -207,7 +207,7 @@ fn a_clock_read_before_a_stream_places_it_on_the_device_s_clock() {
 }
 
 /// The same stream with no clock read keeps the host's clock at the first packet (what every trace
-/// before ABI 28 holds).
+/// before ABI 30 holds).
 #[test]
 fn a_stream_with_no_clock_read_keeps_the_host_s_clock() {
     let mut p = Traced::untraced();

@@ -253,6 +253,13 @@ jsi::Value writeCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_logandstream_write_calibration_dump(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value readConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "readConfiguration", a, n, 3);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_read_configuration(protocol_, args.u64(1), args.u64(2)));
+}
+
 // int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfigurationMemory", a, n, 5);
@@ -529,6 +536,45 @@ jsi::Value statusPushed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_
   Args args(rt, "statusPushed", a, n, 1);
   auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   return number(shimmer_logandstream_status_pushed(protocol_));
+}
+
+// uint32_t shimmer_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol)
+jsi::Value configRewrittenRangeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeCount", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_count(protocol_));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeStart", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_start(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeLength(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeLength", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_length(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i)
+jsi::Value configRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRewrittenRangeMask", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_logandstream_config_rewritten_range_mask(protocol_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_stream_timeline(ShimmerLogAndStream *protocol, int32_t *source, double *skew_ms, double *uncertainty_ms)
+jsi::Value streamTimeline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "streamTimeline", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  int32_t out_source = 0;
+  double out_skew_ms = 0;
+  double out_uncertainty_ms = 0;
+  int32_t code = shimmer_logandstream_stream_timeline(protocol_, &out_source, &out_skew_ms, &out_uncertainty_ms);
+  return outputs(rt, code, out_source, out_skew_ms, out_uncertainty_ms);
 }
 
 // int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item)
@@ -920,6 +966,75 @@ jsi::Value configMessage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   Args args(rt, "configMessage", a, n, 1);
   auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
   return text(rt, shimmer_logandstream_config_message(config_));
+}
+
+// const char *shimmer_logandstream_config_sensor_unavailable(ShimmerConfiguration *config, const char *key)
+jsi::Value configSensorUnavailable(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSensorUnavailable", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  std::string key_ = args.text(1);
+  return text(rt, shimmer_logandstream_config_sensor_unavailable(config_, key_.c_str()));
+}
+
+// uint32_t shimmer_logandstream_config_exg_mode_count(ShimmerConfiguration *config)
+jsi::Value configExgModeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeCount", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_exg_mode_count(config_));
+}
+
+// const char *shimmer_logandstream_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i)
+jsi::Value configExgModeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeLabel", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_logandstream_config_exg_mode_label(config_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i)
+jsi::Value configExgModeSensor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgModeSensor", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_logandstream_config_exg_mode_sensor(config_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_config_exg_mode(ShimmerConfiguration *config)
+jsi::Value configExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configExgMode", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_exg_mode(config_));
+}
+
+// int32_t shimmer_logandstream_config_set_exg_mode(ShimmerConfiguration *config, int32_t i)
+jsi::Value configSetExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSetExgMode", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_set_exg_mode(config_, args.i32(1)));
+}
+
+// uint32_t shimmer_logandstream_config_rate_row_count(ShimmerConfiguration *config)
+jsi::Value configRateRowCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRateRowCount", a, n, 1);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_logandstream_config_rate_row_count(config_));
+}
+
+// int32_t shimmer_logandstream_config_rate_row(ShimmerConfiguration *config, uint32_t i, const char **sensor, double *hz, int32_t *covers)
+jsi::Value configRateRow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configRateRow", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  const char* out_sensor = nullptr;
+  double out_hz = 0;
+  int32_t out_covers = 0;
+  int32_t code = shimmer_logandstream_config_rate_row(config_, args.u32(1), &out_sensor, &out_hz, &out_covers);
+  return outputs(rt, code, out_sensor, out_hz, out_covers);
+}
+
+// const char *shimmer_logandstream_config_setting_gate(ShimmerConfiguration *config, const char *key)
+jsi::Value configSettingGate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "configSettingGate", a, n, 2);
+  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  std::string key_ = args.text(1);
+  return text(rt, shimmer_logandstream_config_setting_gate(config_, key_.c_str()));
 }
 
 // ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void)
@@ -3571,6 +3686,105 @@ jsi::Value recordedActionStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_logandstream_recorded_action_status(sensor_));
 }
 
+// ShimmerReconnect *shimmer_logandstream_reconnect_new(uint64_t now_ms, uint64_t initial_delay_ms, uint64_t retry_delay_ms, double backoff_factor, uint64_t max_delay_ms, uint64_t attempt_timeout_ms, uint64_t settle_ms, uint32_t max_attempts, uint64_t max_duration_ms)
+jsi::Value reconnectNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectNew", a, n, 9);
+  return h.own(Kind::Reconnect, shimmer_logandstream_reconnect_new(args.u64(0), args.u64(1), args.u64(2), args.f64(3), args.u64(4), args.u64(5), args.u64(6), args.u32(7), args.u64(8)));
+}
+
+// void shimmer_logandstream_reconnect_free(ShimmerReconnect *reconnect)
+jsi::Value reconnectFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectFree", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  shimmer_logandstream_reconnect_free(reconnect_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_logandstream_reconnect_tick(ShimmerReconnect *reconnect, uint64_t monotonic_ms)
+jsi::Value reconnectTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectTick", a, n, 2);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_tick(reconnect_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_reconnect_attempt_succeeded(ShimmerReconnect *reconnect, uint32_t attempt, uint64_t monotonic_ms)
+jsi::Value reconnectAttemptSucceeded(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectAttemptSucceeded", a, n, 3);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_attempt_succeeded(reconnect_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_reconnect_attempt_failed(ShimmerReconnect *reconnect, uint32_t attempt, uint64_t monotonic_ms)
+jsi::Value reconnectAttemptFailed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectAttemptFailed", a, n, 3);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_attempt_failed(reconnect_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_reconnect_cancel(ShimmerReconnect *reconnect)
+jsi::Value reconnectCancel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectCancel", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_cancel(reconnect_));
+}
+
+// int64_t shimmer_logandstream_reconnect_next_deadline(ShimmerReconnect *reconnect)
+jsi::Value reconnectNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectNextDeadline", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_next_deadline(reconnect_));
+}
+
+// uint32_t shimmer_logandstream_reconnect_attempts(ShimmerReconnect *reconnect)
+jsi::Value reconnectAttempts(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectAttempts", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_attempts(reconnect_));
+}
+
+// int32_t shimmer_logandstream_reconnect_outcome(ShimmerReconnect *reconnect)
+jsi::Value reconnectOutcome(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectOutcome", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_outcome(reconnect_));
+}
+
+// int32_t shimmer_logandstream_reconnect_next_step(ShimmerReconnect *reconnect)
+jsi::Value reconnectNextStep(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectNextStep", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_next_step(reconnect_));
+}
+
+// uint32_t shimmer_logandstream_reconnect_step_attempt(ShimmerReconnect *reconnect)
+jsi::Value reconnectStepAttempt(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectStepAttempt", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_step_attempt(reconnect_));
+}
+
+// int32_t shimmer_logandstream_reconnect_step_code(ShimmerReconnect *reconnect)
+jsi::Value reconnectStepCode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectStepCode", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_step_code(reconnect_));
+}
+
+// int64_t shimmer_logandstream_reconnect_step_delay_ms(ShimmerReconnect *reconnect)
+jsi::Value reconnectStepDelayMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectStepDelayMs", a, n, 1);
+  auto* reconnect_ = static_cast<ShimmerReconnect*>(h.get(args, 0, Kind::Reconnect));
+  return number(shimmer_logandstream_reconnect_step_delay_ms(reconnect_));
+}
+
+// int32_t shimmer_logandstream_reconnect_plan_resume(int32_t was_streaming, int32_t was_sd_logging, int32_t now_streaming, int32_t now_sd_logging)
+jsi::Value reconnectPlanResume(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectPlanResume", a, n, 4);
+  (void)h;
+  return number(shimmer_logandstream_reconnect_plan_resume(args.i32(0), args.i32(1), args.i32(2), args.i32(3)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -3608,6 +3822,7 @@ const CoreFunction kCoreFunctions[] = {
     {"inquire", 3, inquire},
     {"readCalibrationDump", 3, readCalibrationDump},
     {"writeCalibrationDump", 4, writeCalibrationDump},
+    {"readConfiguration", 3, readConfiguration},
     {"readConfigurationMemory", 5, readConfigurationMemory},
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
@@ -3644,6 +3859,11 @@ const CoreFunction kCoreFunctions[] = {
     {"inquiryChannelIds", 1, inquiryChannelIds},
     {"statusBytes", 1, statusBytes},
     {"statusPushed", 1, statusPushed},
+    {"configRewrittenRangeCount", 1, configRewrittenRangeCount},
+    {"configRewrittenRangeStart", 2, configRewrittenRangeStart},
+    {"configRewrittenRangeLength", 2, configRewrittenRangeLength},
+    {"configRewrittenRangeMask", 2, configRewrittenRangeMask},
+    {"streamTimeline", 1, streamTimeline},
     {"device", 2, device},
     {"macAddress", 1, macAddress},
     {"calibrationCount", 1, calibrationCount},
@@ -3696,6 +3916,15 @@ const CoreFunction kCoreFunctions[] = {
     {"configProblemCount", 1, configProblemCount},
     {"configProblem", 2, configProblem},
     {"configMessage", 1, configMessage},
+    {"configSensorUnavailable", 2, configSensorUnavailable},
+    {"configExgModeCount", 1, configExgModeCount},
+    {"configExgModeLabel", 2, configExgModeLabel},
+    {"configExgModeSensor", 2, configExgModeSensor},
+    {"configExgMode", 1, configExgMode},
+    {"configSetExgMode", 2, configSetExgMode},
+    {"configRateRowCount", 1, configRateRowCount},
+    {"configRateRow", 2, configRateRow},
+    {"configSettingGate", 2, configSettingGate},
     {"sdDataFileNew", 0, sdDataFileNew},
     {"sdDataFileFree", 1, sdDataFileFree},
     {"sdDataFileReceive", 2, sdDataFileReceive},
@@ -4052,9 +4281,23 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionBytes", 1, recordedActionBytes},
     {"recordedActionText", 1, recordedActionText},
     {"recordedActionStatus", 1, recordedActionStatus},
+    {"reconnectNew", 9, reconnectNew},
+    {"reconnectFree", 1, reconnectFree},
+    {"reconnectTick", 2, reconnectTick},
+    {"reconnectAttemptSucceeded", 3, reconnectAttemptSucceeded},
+    {"reconnectAttemptFailed", 3, reconnectAttemptFailed},
+    {"reconnectCancel", 1, reconnectCancel},
+    {"reconnectNextDeadline", 1, reconnectNextDeadline},
+    {"reconnectAttempts", 1, reconnectAttempts},
+    {"reconnectOutcome", 1, reconnectOutcome},
+    {"reconnectNextStep", 1, reconnectNextStep},
+    {"reconnectStepAttempt", 1, reconnectStepAttempt},
+    {"reconnectStepCode", 1, reconnectStepCode},
+    {"reconnectStepDelayMs", 1, reconnectStepDelayMs},
+    {"reconnectPlanResume", 4, reconnectPlanResume},
 };
 
-const size_t kCoreFunctionCount = 478;
+const size_t kCoreFunctionCount = 507;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4116,6 +4359,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::RecordedSensor:
       shimmer_logandstream_recorded_free(static_cast<ShimmerRecordedSensor*>(ptr));
+      return;
+    case Kind::Reconnect:
+      shimmer_logandstream_reconnect_free(static_cast<ShimmerReconnect*>(ptr));
       return;
   }
 }

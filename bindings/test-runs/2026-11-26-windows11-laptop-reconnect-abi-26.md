@@ -1,5 +1,7 @@
 # The reconnect policy in the C ABI 26, and Shimmer Capture's automatic reconnect (DEV-1542): no hardware
 
+> **Renumbered.** Main took C ABI 26 to 29 for other changes on 29 to 30 November; the reconnect policy and every other call this branch added are C ABI 30 now, after the merge (`2026-11-30-windows11-laptop-main-merged-abi-30.md`). This record is of the run as it was made, at the number it had then.
+
 - **When:** 2026-11-26
 - **Commit:** `cc3a17c` (main after #143) with the DEV-1542 reconnect change applied, not yet committed
   (`DEV-1542_auto_reconnect`)

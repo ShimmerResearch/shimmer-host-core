@@ -615,7 +615,7 @@ fn a_configuration_the_device_corrects_is_reported_with_the_bytes_it_stored_othe
     );
 }
 
-// --- The bytes the firmware rewrites (C ABI 27) -----------------------------------------------
+// --- The bytes the firmware rewrites (C ABI 30) -----------------------------------------------
 
 /// What the model lists as the firmware's own: the MAC address (bytes 224-229) and the
 /// configuration-file flag (byte 230, bit 0), on a Shimmer3R and a Shimmer3 alike; nothing for a

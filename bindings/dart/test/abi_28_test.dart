@@ -1,4 +1,4 @@
-// The calls of C ABI 28 through the Dart binding, beyond what the traces replay: the stream's time
+// The calls of C ABI 30 through the Dart binding, beyond what the traces replay: the stream's time
 // axis and the host views of a configuration, on the recorded Shimmer3R (GSR+, LogAndStream
 // v1.01.016) the config_host_views_gsr trace's handshake leaves.
 

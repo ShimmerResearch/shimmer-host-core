@@ -977,7 +977,7 @@ final class Output {
   bool get isEmpty => writes.isEmpty && events.isEmpty;
 }
 
-/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 27):
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 30):
 /// [LogAndStreamProtocol.configRewrittenRanges]. A read-back that differs from what was written only
 /// there is no fault.
 final class RewrittenRange {
@@ -991,7 +991,7 @@ final class RewrittenRange {
   final int mask;
 }
 
-/// What places a stream on the time axis (C ABI 28, `SHIMMER_TIMELINE_`).
+/// What places a stream on the time axis (C ABI 30, `SHIMMER_TIMELINE_`).
 enum TimelineSource {
   /// The device is not known yet.
   none,
@@ -1006,7 +1006,7 @@ enum TimelineSource {
   clockAligned,
 }
 
-/// [LogAndStreamProtocol.streamTimeline] (C ABI 28): the source, the device's clock minus the host's
+/// [LogAndStreamProtocol.streamTimeline] (C ABI 30): the source, the device's clock minus the host's
 /// at the middle of the read's round trip, and the most the placement can be out by, in
 /// milliseconds; the last two NaN where there is no read ([TimelineSource.none], [TimelineSource.host]).
 final class StreamTimeline {
@@ -1017,7 +1017,7 @@ final class StreamTimeline {
   final double uncertaintyMs;
 }
 
-/// One ExG mode a device has (C ABI 28): [Configuration.exgModes].
+/// One ExG mode a device has (C ABI 30): [Configuration.exgModes].
 final class ExgMode {
   const ExgMode({required this.label, required this.sensor});
 
@@ -1028,7 +1028,7 @@ final class ExgMode {
   final String sensor;
 }
 
-/// One enabled sensor's own rate against the sampling rate (C ABI 28): [Configuration.rateRows].
+/// One enabled sensor's own rate against the sampling rate (C ABI 30): [Configuration.rateRows].
 final class RateRow {
   const RateRow({required this.sensor, required this.hz, required this.covers});
 

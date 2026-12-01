@@ -1,5 +1,7 @@
 # The configuration and the calibration dump read again, C ABI 29, and three Capture fixes (DEV-1542): recorded sensor, Node and cargo only, no hardware
 
+> **Renumbered, and in part superseded.** The configuration read again is C ABI 30 now; the calibration dump read again is main's `read_calibration_dump` (ABI 27) (`2026-11-30-windows11-laptop-main-merged-abi-30.md`). This record is of the run as it was made, at the number it had then.
+
 - **When:** 2026-11-27
 - **Commit:** `f94f834` (the capture-parity branch, C ABI 28) with the DEV-1542 ABI 29 change applied
   (`DEV-1542_abi29`, `5196e40` the ABI and every binding, `beb2fce` the Capture page)
