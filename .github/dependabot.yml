@@ -89,6 +89,12 @@ updates:
       - dependency-name: 'Microsoft.Bcl.AsyncInterfaces'
         update-types:
           - 'version-update:semver-major'
+      # The UI tests' Avalonia.Headless.XUnit (12.2.0, the newest) is built against xunit.v3 3.x;
+      # under xunit.v3 4 its discoverer fails with MissingMethodException and no UI test is found.
+      # Lift this once an Avalonia.Headless.XUnit release takes xunit.v3 4.
+      - dependency-name: 'xunit.v3'
+        update-types:
+          - 'version-update:semver-major'
     groups:
       # Avalonia's packages are released together and have to match, majors included.
       avalonia:
