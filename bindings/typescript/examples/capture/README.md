@@ -25,13 +25,91 @@ Over USB the page does what the dock protocol does: the sensor's identity (the M
 the expansion board), the battery, the clock (read, set, the drift), the configuration (read, edited,
 written), the names (read and written through the expansion board's memory), the factory self-test
 and the Bluetooth module's version. What it cannot do (streaming and recording, the status, the
-sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration, the red LED,
+sampling-rate shortcut, the data-rate test, SD logging and the card, the calibration's writing (it shows
+the configuration image's calibration, read-only), the red LED,
 the reboot on disconnect, the event markers and the two statuses beside them, the module's update)
 is greyed out, its tooltip saying why.
 
 It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
 and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
-`bindings/CAPTURE.md` lists, in order, what shimmer-capture-web does that this page does not do yet.
+`bindings/CAPTURE.md` lists what shimmer-capture-web does that this page does not do yet, row by
+row, and which of those differences block the swap.
+
+Beyond that list, since DEV-1542 the page also: starts and stops the stream and the SD log together;
+holds the clock's Set while the sensor streams, logs or is finishing a stop, saying why; says why the
+sensor would not log (docked, on USB power, no card, a card error, logging off in the configuration);
+shows the battery as volts and percent, with a Refresh for the battery, status and clock and a read
+interval of its own; sets the link's checksum mode and shows the frames it failed; pauses the plot;
+asks for confirmation of what a configuration Write changes, and says where an Apply stopped; warns,
+once per connection, of a Shimmer3 whose low-noise accelerometer still has the pre-2025 default
+calibration; says what a browser cannot reach (iOS, Android's Classic pairing); toasts a recording
+whose file stopped taking writes; reads Disconnect as Cancel while connecting; and, on `?factory=1`,
+programs the board's SR number.
+
+**Reconnecting.** When a BLE or Bluetooth Classic link drops without Disconnect being pressed, the
+page reconnects to the same sensor with no chooser (the **Reconnect automatically if the link
+drops** setting, on by default, remembered by the browser): a banner says which try it is, and how
+long until the next, with a **Cancel** button (Disconnect reads Cancel meanwhile, and the connect
+buttons are held). The tries are the library's `Reconnector`'s (driven by the page's own timers): 1 s after the drop, then 2, 4, 8
+and every 15 s, each allowed 30 s, a BLE connect that never settles released by disconnecting the
+device. Once the handshake is done the page reads the status and puts back what the library plans:
+the stream (a stream and the SD log only if the log ended with the link), and a CSV recording that
+was open, saved whole at the drop, goes on in a new file, held and saved at the end since the file
+picker needs a click. With the recorded sensor (`?mock=1`), `capture.dropLink()` ends the link,
+`capture.refuseTries(n)` makes the next n tries fail to open, and `&reconnectMs=50` shortens the
+waits; `verify.mjs` drops the link mid-stream and mid-recording, cancels a reconnect, and turns the
+setting off.
+
+**The connection strip and the module.** A strip slides in at the top while the Sensor link card is
+scrolled out of view, with the link pill, the sensor's name and battery, what it is doing (streaming,
+SD logging, recording) and the reconnect's line while one runs. The Bluetooth module's version is read
+as the sensor connects (over Bluetooth; over USB the dock has no such read), so the Sensor card shows
+it without the button; a sensor that does not answer costs a warning in the log.
+
+**The raw byte log.** Tick **Log raw bytes** under the event log to list every chunk written to the
+sensor (TX) and read from it (RX) as lowercase hex, every byte, beside the log's other lines; the log's
+**TX / RX** filter shows them alone, and Copy and Download are the log's. The tap is
+`tapLink` (`src/linkTap.ts`), a wrapper on the session's link that is off until enabled; streaming
+frames are counted, not printed, unless **include data packets** is ticked (a Shimmer3R at 1024 Hz
+sends a thousand a second), and more than 100 lines a second are counted and said once. The log shows
+the second each line arrived; the tap's chunks carry the millisecond.
+
+**The configuration image.** The Configure tab ends with the working configuration as a hex view, 16
+bytes to a row, the bytes that differ from the sensor's own marked. **Save .bin** writes the edit's
+bytes to `Shimmer3R_<MAC4>_config_<time>.bin`; **Load .bin** takes a file of the same length in place of
+the edit (another length is refused), to be edited and written like any other: nothing reaches the
+sensor until Write, which asks. After a write the sensor's configuration is read back and compared with
+what was written, apart from the MAC address and the configuration-file flag, which the firmware
+rewrites; a banner says verified, or how many bytes differ and where the first is.
+
+**The calibration file.** The Calibration tab's **Save to a file** keeps every calibration as the card
+shows it (the one on screen with its edits) in a JSON file; **Load from a file** puts a file's
+calibrations on the card in place of the sensor's, saying they are not written. Only Write reaches the
+sensor, and for values from a file it asks first. This is not shimmer-capture-web's raw dump `.bin`:
+the library does not hand out the dump's bytes (see `bindings/CAPTURE.md`, row 26).
+
+**The configuration form.** The sensors are in groups (Inertial, Environment and power, Biophysical, ExG,
+the two ADC groups), each saying how many are on. What the library's rules did to the edit (a sensor
+turned off for a conflict, defaults applied) and what the bytes still break show as banners above the
+grid. On a board with ExG the six ExG sensors are a picker: Off, or one mode, from the library's
+`exgModes` and `setExgMode`, which turns the others off. Under Rates, each enabled sensor's own rate
+(`rateRows`) is set beside the sampling rate, and a slower one is marked; whether that is a fault is the
+library's (the problems banner). A sensor the board does not carry is shown held, the library's reason
+(`sensorUnavailable`) as its tooltip, and the settings the library holds back (the event channel's and
+audio's until the device says it has them, the TCXO always) are listed under the settings with
+`settingGate`'s reason (`bindings/CAPTURE.md`, row 21). `capture.useExgBoardForTest()` takes the recorded sensor's edit as an ECG/EMG/Resp board's, to
+exercise the picker; it has not been seen on a real ExG board.
+
+**The SD card.** Over Bluetooth only. A sensor that cannot transfer files (a Shimmer3, or a Shimmer3R
+before LogAndStream v1.01.011) is told so at connect, in shimmer-capture-web's words, one sentence per
+cause, and the card's buttons are held with the reason beside them; `capture.setSdIdentityForTest()`
+judges by another unit's identity, for the recorded sensor. A download that the link ended is logged
+once by the library, then by the page, naming the file, the bytes held and that the unit dropped the
+link while reading it (a damaged card or file can do this: the firmware drops the link when a card
+read stalls). Resume needs the run, not the card's listing, so it works after the automatic
+reconnect; `capture.dropSdDownloadAfter(bytes)` drops the link mid-download for a test. The recorded
+sensor answers a read from the start of a file only, so a resumed download's end is not shown by
+`verify.mjs`, only that Resume starts and asks from the bytes held.
 
 ## Running it
 
@@ -72,7 +150,11 @@ the TTL input recorded, the audio fingerprint), and a stream
 runs for the 12 s or so that were recorded. It also adds **Connect (recorded, USB)**, the same
 sensor on USB, answering the dock protocol from `dock_capture_view`; and **Connect base
 (recorded)**, a recorded Base6 answering its command port from `smart_dock_capture_view`, with that
-sensor on USB in whichever slot is selected.
+sensor on USB in whichever slot is selected. `&factory=1` shows the SR number card, which is
+factory work and not offered by default; `&stopLimitMs=3000` shortens how long the page waits, after
+a stop, for the sensor to say it has stopped sensing (15 s otherwise; the recorded sensor only).
+The recorded sensor is stateful (what is written to it, such as a configuration, an SR number or the
+clock, reads back), so a check that writes to it puts it back for the checks after.
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
 - `vendor/logandstream/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
@@ -92,16 +174,20 @@ sensor on USB in whichever slot is selected.
 | `hil-serial.mjs`, `hil-serial.test.mjs` | The web HIL over Web Serial, USB and a base; its offline tests |
 
 The plot groups the library's channels into panels by their names, which are the Java
-driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and units.
+driver's (`Accel_LN_X`). The CSV's layout is chosen on the Record card: `as shimmer-capture-web`
+(the default) writes that page's columns (`HostTime_ms`, `TIMESTAMP`, `TIMESTAMP_CAL`,
+`Timestamp_Unix_CAL` when the sensor's clock was read before the stream, every `_RAW`, then every
+`_CAL`, in its upper-case names) and `the library's` keeps the Java driver's names, each channel as a
+`_CAL`/`_RAW` pair, with their units. It is remembered, and read when a recording starts.
 
 ## Not here yet
 
 - **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
   `bindings/CAPTURE.md`.
-- **Device names.**
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
-- **A Shimmer3R's high-g accelerometer and second magnetometer**, which the library does not
-  decode yet. Its ExG channels land on the plot's "other" panel.
+- **Seen drawn: a Shimmer3R's high-g accelerometer and second magnetometer.** Each has a panel of its own
+  (`Accel_HighG_*`, `Mag_Alt_*`); the recorded sensor's board has neither, so only the channel-to-panel
+  rule is tested (`plot.test.mjs`).
 
 ## Verified
 
@@ -125,7 +211,13 @@ driver's (`Accel_LN_X`), and the CSV keeps those names with their formats and un
   files each with its event file, WAV and fingerprint file (eight, in that order, each verified, at
   its path on the card) and delete the eight and their folders under `data/`, `events/` and
   `audio/`, read and set the clock, toggle the red LED, read the
-  Bluetooth module, measure and save the clock drift, then disconnect and connect again. Over the
+  Bluetooth module, measure and save the clock drift, then disconnect and connect again. DEV-1542
+  adds: the clock held while the sensor logs and while a stop finishes, and the SD log's blockers
+  from the sensor's status; the stream and the log started and stopped together; Refresh all and the
+  battery's own interval; the checksum mode set to 2 bytes and back; the SR number's boards, the
+  sensor's own filled in, one programmed and the recording's put back; a recording whose file fails
+  (a toast, and the recording ends); the configuration Write's confirmation with its change list;
+  and Cancel while connecting leaving no toast and no error. Over the
   recorded base: its version and slots, slot 1 selected and its Shimmer docked (what the dock
   protocol cannot do greyed out, its battery read), slot 2 selected with its SD card once slot 1's
   device has ended, then every slot released and the base disconnected. It fails on any uncaught exception or console error. To run it here:
