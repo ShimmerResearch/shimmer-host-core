@@ -1033,3 +1033,179 @@ impl Configuration {
         Rules::read(self).expansion_power(self, requested)
     }
 }
+
+// --- Why a sensor cannot be turned on, the ExG modes and the rate rows (ABI 34) ----------------
+
+/// An ExG mode a host picks: the library's sensor, and the label a picker shows. The order is the
+/// picker's.
+const EXG_MODES: [(&str, &str); 6] = [
+    ("ecg", "ECG"),
+    ("emg", "EMG"),
+    ("exg_test", "Test signal"),
+    ("exg_respiration", "Respiration"),
+    ("exg_three_unipolar", "Three unipolar inputs"),
+    ("exg_custom", "Custom"),
+];
+
+/// One enabled sensor's own rate against the sampling rate (`Configuration::rate_rows`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateRow {
+    /// The sensor's key: "gyro", "accel_wr" or "mag".
+    pub sensor: &'static str,
+    /// The rate its setting holds, in hertz.
+    pub hz: f64,
+    /// The sensor takes a sample at least as often as the stream's.
+    pub covers: bool,
+}
+
+/// The hertz in a setting option's label ("102.4 Hz", or the same in markup), if it has one.
+fn hz_of_label(label: &str) -> Option<f64> {
+    let mut plain = String::new();
+    let mut in_tag = false;
+    for c in label.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => plain.push(c),
+            _ => {}
+        }
+    }
+    let lower = plain.to_ascii_lowercase();
+    let end = lower.find("hz")?;
+    let before = plain[..end].trim_end();
+    let start = before
+        .char_indices()
+        .rfind(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let number = &before[start..];
+    let digits = number.trim_start_matches('.');
+    (!digits.is_empty() && digits.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+impl Configuration {
+    /// Why the sensor cannot be turned on, or None when it can. A sensor that conflicts with one
+    /// that is on can be: turning it on turns the other off (`set_sensor_enabled`), so that is no
+    /// reason. The reasons are the ones `sensors` leaves a sensor out for: the board does not carry
+    /// it (with the boards that do, and this one named), the hardware has no such part, or this
+    /// release cannot write it. A key the library has no sensor of is its own reason.
+    pub fn sensor_unavailable(&self, key: &str) -> Option<String> {
+        let Some(s) = SENSORS.iter().find(|s| s.key == key && !s.hidden) else {
+            return Some(format!("this library has no sensor {}", key));
+        };
+        let r3 = self.device.hardware_version == SHIMMER_3R;
+        if !present(self, s) {
+            return Some(match s.boards {
+                Boards::Never => format!("{} is a Shimmer3 part: a Shimmer3R does not have it", key),
+                Boards::HighG => format!("{}: this Shimmer3R's board has no high-g accelerometer", key),
+                _ => format!("{}: this Shimmer3R's board has no second magnetometer", key),
+            });
+        }
+        if !fitted(self, s) {
+            let board = crate::expansion_board::board_label(self.device.expansion_board[0]);
+            let needs = |id: u8, rev: Option<u8>| {
+                let label = crate::expansion_board::board_label(id);
+                match rev {
+                    Some(rev) if rev > 0 => format!("{} from revision {}", label, rev),
+                    _ => label,
+                }
+            };
+            let list: Vec<String> = match s.boards {
+                Boards::Of(_, shimmer3r) if r3 => {
+                    shimmer3r.iter().map(|&(id, rev)| needs(id, Some(rev))).collect()
+                }
+                Boards::Of(shimmer3, _) => shimmer3.iter().map(|&id| needs(id, None)).collect(),
+                _ => Vec::new(),
+            };
+            return Some(if list.is_empty() {
+                format!("{}: this board does not have it (it is {})", key, board)
+            } else {
+                format!(
+                    "{} needs one of these boards: {}; this one is {}",
+                    key,
+                    list.join(", "),
+                    board
+                )
+            });
+        }
+        if !offered(self, s) {
+            return Some(format!(
+                "{}: this firmware release has no command that writes it (it needs configuration memory)",
+                key
+            ));
+        }
+        None
+    }
+
+    /// The ExG modes this device has, each the library's sensor and the label a picker shows, in
+    /// the picker's order: none for a device without ExG.
+    pub fn exg_modes(&self) -> Vec<(&'static str, &'static str)> {
+        let sensors = self.sensors();
+        EXG_MODES
+            .iter()
+            .filter(|(key, _)| sensors.contains(key))
+            .copied()
+            .collect()
+    }
+
+    /// The index in `exg_modes` of the mode that is on (the first, where more are), None for off.
+    pub fn exg_mode(&self) -> Option<usize> {
+        self.exg_modes()
+            .iter()
+            .position(|(key, _)| self.sensor_enabled(key) == Some(true))
+    }
+
+    /// Puts the ExG chips in mode `mode`, an index in `exg_modes`, or off for None: the sensor on
+    /// (its preset's registers and the resolution's enable bits, the other ExG sensors turned off
+    /// with it), or the one that is on turned off. Two modes are never on together. The notes are
+    /// `set_sensor_enabled`'s. Refused for an index the device does not have.
+    pub fn set_exg_mode(&mut self, mode: Option<usize>) -> Result<Vec<String>, String> {
+        match mode {
+            Some(i) => {
+                let (key, _) = *self
+                    .exg_modes()
+                    .get(i)
+                    .ok_or_else(|| format!("this device has no ExG mode {}", i))?;
+                self.set_sensor_enabled(key, true)
+            }
+            None => match self.exg_mode() {
+                Some(i) => {
+                    let (key, _) = self.exg_modes()[i];
+                    self.set_sensor_enabled(key, false)
+                }
+                None => Ok(Vec::new()),
+            },
+        }
+    }
+
+    /// Each enabled sensor's own rate against the sampling rate: the gyroscope's (`imu_rate`), the
+    /// wide-range accelerometer's (`wr_accel_rate`) and the magnetometer's (`mag_rate`), in that
+    /// order, each as its setting's option reads. A sensor that is off, or whose rate has no hertz
+    /// (power-down), has no row. Whether a slower sensor is a fault is `problems`'s.
+    pub fn rate_rows(&self) -> Vec<RateRow> {
+        let sampling = self.sampling_rate();
+        let mut rows = Vec::new();
+        for (sensor, setting) in [
+            ("gyro", "imu_rate"),
+            ("accel_wr", "wr_accel_rate"),
+            ("mag", "mag_rate"),
+        ] {
+            if self.sensor_enabled(sensor) != Some(true) {
+                continue;
+            }
+            let (Some(value), Some(setting)) = (self.get(setting), self.setting(setting)) else {
+                continue;
+            };
+            let hz = setting
+                .options
+                .iter()
+                .find(|(v, _)| *v == value)
+                .and_then(|(_, label)| hz_of_label(label));
+            if let Some(hz) = hz {
+                rows.push(RateRow { sensor, hz, covers: hz >= sampling });
+            }
+        }
+        rows
+    }
+}

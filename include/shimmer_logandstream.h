@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 33).
+ * (ABI version 34).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -28,7 +28,7 @@
  *   start_streaming_and_logging / stop_streaming_and_logging
  *   start_factory_test
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
- *   set_crc_mode / update_calibration_dump
+ *   set_crc_mode / update_calibration_dump / read_configuration
  *   inquire / read_calibration_dump
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
@@ -302,6 +302,13 @@
  *     how many configuration bytes changed, and READY. The device refuses it while it logs (not
  *     complete; what it holds is still read back). A Shimmer3 before LogAndStream v0.6.7, without
  *     the calibration dump, is not sent it: a CONFIGURATION_RESULT at once, not complete.
+ *   read_configuration (ABI 34) reads the device's whole configuration memory again, in chunks of
+ *     128 (the handshake's own read, GET_INFOMEM, then the inquiry for the channels), and replaces
+ *     the configuration the library holds with it: CONFIGURING, INITIALISED, one COMMAND_RESULT
+ *     (0x8E; its text says how many bytes differ from what was held) and READY. Nothing is written.
+ *     From READY only: streaming fails the protocol, as a write does. A Shimmer3 before LogAndStream
+ *     v0.5.4 is not sent it: a COMMAND_RESULT at once, not complete, saying why. The calibration dump is
+ *     read again by read_calibration_dump (below).
  *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
  *     outside the memory, or of no bytes, fails the protocol and is not sent (the firmware answers
  *     one with a bare ACK and nothing more).
@@ -1308,7 +1315,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 33
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 34
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1563,6 +1570,10 @@ int32_t shimmer_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol
 int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol,
                                                     const uint8_t *data, uint32_t len,
                                                     uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 34: the configuration read again from the unit and held in place of the copy the handshake
+ * read (see above). READY only. */
+int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol,
+                                                uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
                                                        uint32_t offset, uint32_t length,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -1656,6 +1667,16 @@ const uint8_t *shimmer_logandstream_status_bytes(ShimmerLogAndStream *protocol, 
 /* ABI 26. 1 the last status was pushed, 0 it answered a GET_STATUS, -1 before a status (or for a
  * null handle) */
 int32_t shimmer_logandstream_status_pushed(ShimmerLogAndStream *protocol);
+/* ABI 34. The configuration bytes the firmware rewrites itself on a write, for the device's layout
+ * (a Shimmer3's or a Shimmer3R's: the Bluetooth MAC address at 224, 6 bytes, and the SD
+ * configuration-file flag at 230, 1 byte, bit 0 only): a read-back that differs from what was
+ * written only there is no fault. The count is 0 before the handshake says which device this is;
+ * range i gives its first byte's offset in the configuration, its length and the bits of each byte
+ * that are the firmware's (0xFF the whole byte), -1 if i is out of range. */
+uint32_t shimmer_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol);
+int32_t shimmer_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
  * unknown item */
 int32_t shimmer_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);
@@ -1779,6 +1800,41 @@ uint32_t shimmer_logandstream_config_problem_count(ShimmerConfiguration *config)
 const char *shimmer_logandstream_config_problem(ShimmerConfiguration *config, uint32_t i);
 /* Why the last change was refused; empty after one that was not */
 const char *shimmer_logandstream_config_message(ShimmerConfiguration *config);
+/* ABI 34. Why a sensor cannot be turned on, NULL when it can: the board does not carry it (the
+ * boards that do, and this one, are named), the hardware has no such part, this firmware release
+ * has no command that writes it, or the library has no such sensor. A sensor that conflicts with
+ * one that is on can be turned on (it turns the other off) and is not held here. Valid until the
+ * next call to this function on the handle. */
+const char *shimmer_logandstream_config_sensor_unavailable(ShimmerConfiguration *config,
+                                                           const char *key);
+/* ABI 34. The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration,
+ * three unipolar inputs, custom; none without ExG): each a label and the sensor key
+ * config_set_sensor_enabled takes. config_exg_mode is the mode the chips are in, -1 for none.
+ * config_set_exg_mode puts them in mode i, or off for -1: the mode's preset registers and the
+ * resolution's enable bits as the Java driver sets them, the other modes off with it (two are
+ * never on together); its notes are config_note's. SHIMMER_ERROR_REFUSED for an index the device
+ * does not have (config_message says why). */
+uint32_t shimmer_logandstream_config_exg_mode_count(ShimmerConfiguration *config);
+const char *shimmer_logandstream_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i);
+const char *shimmer_logandstream_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i);
+int32_t shimmer_logandstream_config_exg_mode(ShimmerConfiguration *config);
+int32_t shimmer_logandstream_config_set_exg_mode(ShimmerConfiguration *config, int32_t i);
+/* ABI 34. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
+ * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
+ * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
+ * sensor's key (valid for the life of the handle), its rate in hertz, and whether it takes a
+ * sample at least as often as the stream's (1) or not (0; config_problem then says so too).
+ * SHIMMER_ERROR_ARGUMENT for a null pointer or an i out of range. */
+uint32_t shimmer_logandstream_config_rate_row_count(ShimmerConfiguration *config);
+int32_t shimmer_logandstream_config_rate_row(ShimmerConfiguration *config, uint32_t i,
+                                             const char **sensor, double *hz, int32_t *covers);
+/* ABI 34. Why a setting is held or hidden on this configuration, NULL when it is free: the event
+ * channel's (button_mode, log_triggers, ttl_input) until the device has said its firmware has the
+ * channel; the audio ones (audio_mode, sound_level) on a Shimmer3, which has no microphone, and on
+ * a Shimmer3R until the device has said its firmware records audio (v1.01.026 and later); and
+ * "tcxo", which is no setting here, always, since the firmware clears it on every write. The text
+ * is valid for the life of the handle. */
+const char *shimmer_logandstream_config_setting_gate(ShimmerConfiguration *config, const char *key);
 
 /* SD data files (ABI 3) */
 ShimmerSdDataFile *shimmer_logandstream_sd_data_file_new(void);

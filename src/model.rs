@@ -1169,6 +1169,21 @@ fn exg_channel_names(chip: usize, mode: ExgMode, sixteen_bit: bool) -> Vec<(usiz
     }
 }
 
+/// A run of configuration bytes the firmware rewrites on a write (`config_rewritten_bytes`): the
+/// bytes `start` to `start + length`, and in each the bits in `mask` (0xFF for the whole byte).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RewrittenBytes {
+    pub start: usize,
+    pub length: usize,
+    pub mask: u8,
+    pub what: &'static str,
+}
+
+const SHIMMER_REWRITTEN_BYTES: [RewrittenBytes; 2] = [
+    RewrittenBytes { start: 224, length: 6, mask: 0xFF, what: "the Bluetooth MAC address" },
+    RewrittenBytes { start: 230, length: 1, mask: 0x01, what: "the SD configuration-file flag" },
+];
+
 #[derive(Debug, Default)]
 pub struct DeviceModel {
     pub hardware_version: u8,
@@ -1454,6 +1469,21 @@ impl DeviceModel {
             return None;
         }
         Some(mac.iter().map(|b| format!("{:02X}", b)).collect())
+    }
+
+    /// The configuration bytes the firmware rewrites itself on a configuration write, which a
+    /// read-back must not hold against the host: the Bluetooth MAC address, bytes 224-229, which
+    /// it overwrites with the address its own Bluetooth module reports, and the SD
+    /// configuration-file flag, byte 230 bit 0, which it rewrites as it regenerates its SD
+    /// configuration (log-and-stream-common `shimmer_config.c`; the Java driver's
+    /// `idxSDConfigDelayFlag`, 128 + 102). The two layouts the model knows, a Shimmer3's and a
+    /// Shimmer3R's, share them; none for any other hardware, and before the handshake has said
+    /// which this is.
+    pub fn config_rewritten_bytes(&self) -> &'static [RewrittenBytes] {
+        match self.hardware_version {
+            SHIMMER_3 | SHIMMER_3R => &SHIMMER_REWRITTEN_BYTES,
+            _ => &[],
+        }
     }
 
     /// None if supported, otherwise why not. Every LogAndStream release is supported: on a

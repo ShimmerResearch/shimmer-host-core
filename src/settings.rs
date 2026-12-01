@@ -562,7 +562,7 @@ impl Configuration {
         settings
     }
 
-    fn setting(&self, key: &str) -> Option<&'static Setting> {
+    pub(crate) fn setting(&self, key: &str) -> Option<&'static Setting> {
         self.settings().into_iter().find(|s| s.key == key)
     }
 

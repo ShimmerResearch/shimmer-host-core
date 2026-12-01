@@ -492,6 +492,7 @@ fn the_probe_finds_audio_when_the_unit_answers() {
     let c = Configuration::of(p.model()).unwrap();
     assert!(!c.audio());
     assert!(!keys(&c).contains(&"audio_mode"));
+    assert!(c.setting_gate("audio_mode").is_some(), "held until the device says so");
     let mut bytes = c.bytes().to_vec();
     bytes[AUDIO_MODE_BYTE] = 0x73; // raw audio and the sound level, with bits 5 and 6
     bytes[232] = 0x7C;
@@ -514,6 +515,8 @@ fn the_probe_finds_audio_when_the_unit_answers() {
     assert!(c.audio());
     assert!(keys(&c).contains(&"audio_mode"));
     assert!(keys(&c).contains(&"sound_level"));
+    assert_eq!(c.setting_gate("audio_mode"), None);
+    assert_eq!(c.setting_gate("sound_level"), None);
     // And the firmware's check is made for it: byte 233 corrected, the TCXO cleared, and byte
     // 232 left, the device not having said it has the event channel.
     let (changed, after) = p.firmware_rules(&bytes, t + 2).unwrap();
@@ -588,6 +591,7 @@ fn the_first_release_with_audio_is_not_asked_and_has_it() {
     let c = Configuration::of(p.model()).unwrap();
     assert!(c.audio());
     assert!(keys(&c).contains(&"audio_mode"));
+    assert_eq!(c.setting_gate("audio_mode"), None, "v1.01.026, once the probe has run");
 }
 
 #[test]

@@ -979,6 +979,10 @@ struct ConfigWrite {
     /// Nothing was written: the device applied what it holds (UPD_CALIB_DUMP), and `bytes` is
     /// the configuration as it was before.
     applied: bool,
+    /// Nothing was written and nothing is compared: the held configuration or calibration dump was
+    /// read again from the device (`read_configuration`, `read_calibration_dump`), and the
+    /// command it ends with a `CommandResult` for is here.
+    reads: Option<u8>,
 }
 
 impl Default for LogAndStreamProtocol {
@@ -1668,6 +1672,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: true,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1772,6 +1777,7 @@ impl LogAndStreamProtocol {
             calib_dump: true,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1819,6 +1825,47 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: true,
+            reads: None,
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the device's whole configuration memory again, from READY, and replaces the held
+    /// configuration (`DeviceModel::config`) with what it answers: the handshake's own read,
+    /// GET_INFOMEM in chunks of 128, then the inquiry, which gives the channels and packet size
+    /// the configuration decides. Nothing is written. It ends with one `CommandResult`
+    /// (`GET_INFOMEM_COMMAND`) that says how many configuration bytes differ from what was held,
+    /// an INITIALISED and READY. A Shimmer3 before LogAndStream v0.5.4 has no configuration
+    /// memory: the result says so, and nothing is sent. Not READY (streaming, or already busy)
+    /// fails the protocol, as a configuration write does. Unanswered, the protocol fails.
+    pub fn read_configuration(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_configuration() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if let Some(why) = self.model.lacks(Feature::ConfigurationMemory) {
+            let how = format!("{}: not sent; {}", memory_what(GET_INFOMEM_COMMAND), why);
+            Self::memory_result(GET_INFOMEM_COMMAND, false, &how, &mut out);
+            return out;
+        }
+        self.queue_config_bytes_read();
+        self.queue_inquiry();
+        self.config_write = Some(ConfigWrite {
+            bytes: self.model.config.clone(),
+            written: Vec::new(),
+            what: "configuration read".into(),
+            sent: String::new(),
+            refused: false,
+            calib_dump: false,
+            by_commands: false,
+            applied: false,
+            reads: Some(GET_INFOMEM_COMMAND),
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1958,6 +2005,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -4368,6 +4416,7 @@ impl LogAndStreamProtocol {
             calib_dump: false,
             by_commands: false,
             applied: false,
+            reads: None,
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -4377,6 +4426,14 @@ impl LogAndStreamProtocol {
     /// The handshake's configuration reads, again: the configuration bytes, the calibration dump
     /// and the inquiry, which gives the channels and the packet size.
     fn queue_config_refresh(&mut self) {
+        self.queue_config_bytes_read();
+        self.queue_calibration_dump_read();
+        self.queue_inquiry();
+    }
+
+    /// The handshake's read of the configuration bytes, again, into a fresh copy that replaces the
+    /// model's once it is whole.
+    fn queue_config_bytes_read(&mut self) {
         self.config_length = self.model.config_byte_length();
         self.config.clear();
         let start = self.model.config_byte_start_address();
@@ -4393,11 +4450,19 @@ impl LogAndStreamProtocol {
             ));
             offset += MEM_CHUNK;
         }
+    }
+
+    /// The handshake's read of the calibration dump, again (its first page; the rest follows
+    /// once the first says how long the dump is).
+    fn queue_calibration_dump_read(&mut self) {
         self.calib_dump.clear();
         self.calib_dump_length = None;
         if self.model.has(Feature::CalibrationDump) {
             self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
         }
+    }
+
+    fn queue_inquiry(&mut self) {
         self.queue.push_back(Command::reply(
             "INQUIRY",
             vec![INQUIRY_COMMAND],
@@ -4429,14 +4494,15 @@ impl LogAndStreamProtocol {
         }
         self.rx.drain(..1 + self.crc_bytes);
         self.report_dropped(out);
-        self.in_flight = None;
+        let refused_cmd = self.in_flight.take().map(|c| c.data[0]);
         self.deadline = None;
         let by_commands = self.writing_by_commands();
         self.queue.retain(|c| {
             !(matches!(
                 c.data[0],
                 SET_INFOMEM_COMMAND | SET_CALIB_DUMP_COMMAND | SET_EXG_REGS_COMMAND
-            ) || by_commands && setting_commands::is_setting_command(c.data[0]))
+            ) || (refused_cmd == Some(GET_INFOMEM_COMMAND) && c.data[0] == GET_INFOMEM_COMMAND)
+                || by_commands && setting_commands::is_setting_command(c.data[0]))
         });
         if let Some(write) = self.config_write.as_mut() {
             write.refused = true;
@@ -4470,6 +4536,39 @@ impl LogAndStreamProtocol {
         };
         self.set_state(State::Ready, out);
         out.events.push(self.initialised());
+        if let Some(command) = write.reads {
+            let (complete, how) = if write.refused {
+                (false, format!("{}: refused (NACK)", write.what))
+            } else if self.config.len() < self.config_length {
+                (
+                    false,
+                    format!(
+                        "{}: short read ({} of {} byte(s))",
+                        write.what,
+                        self.config.len(),
+                        self.config_length
+                    ),
+                )
+            } else {
+                let held = &self.model.config;
+                let changed = (0..held.len().max(write.bytes.len()))
+                    .filter(|&i| held.get(i) != write.bytes.get(i))
+                    .count();
+                let how = if changed == 0 {
+                    format!("{}: {} byte(s) read; as held", write.what, held.len())
+                } else {
+                    format!(
+                        "{}: {} byte(s) read; {} differ from what was held",
+                        write.what,
+                        held.len(),
+                        changed
+                    )
+                };
+                (true, how)
+            };
+            Self::memory_result(command, complete, &how, out);
+            return;
+        }
         let message = if write.refused && write.by_commands {
             format!(
                 "{}: refused (NACK); the setting commands after it were not sent, and the device's \
@@ -4509,20 +4608,23 @@ impl LogAndStreamProtocol {
             }
             m
         } else {
-            // The firmware corrects what it is sent, and owns the MAC address (bytes 224-229)
-            // and its configuration-file flag (byte 230 bit 0).
+            // The firmware corrects what it is sent, and owns the bytes the model lists
+            // (`config_rewritten_bytes`: the MAC address and the configuration-file flag).
             let stored = if write.by_commands {
                 self.model.older_config().unwrap_or_default()
             } else {
                 &self.model.config[..]
             };
+            let rewritten = self.model.config_rewritten_bytes();
             let corrected = write
                 .written
                 .iter()
                 .flat_map(|range| range.clone())
-                .filter(|&i| !(224..=229).contains(&i))
                 .filter(|&i| {
-                    let mask = if i == 230 { 0xFE } else { 0xFF };
+                    let mask = rewritten
+                        .iter()
+                        .find(|r| (r.start..r.start + r.length).contains(&i))
+                        .map_or(0xFF, |r| !r.mask);
                     stored
                         .get(i)
                         .is_some_and(|&s| (s ^ write.bytes[i]) & mask != 0)
@@ -4547,6 +4649,11 @@ impl LogAndStreamProtocol {
     /// A configuration write that cannot finish (the link lost, the protocol failed): its result.
     fn end_config_write_unfinished(&mut self, why: &str, out: &mut Output) {
         if let Some(write) = self.config_write.take() {
+            if let Some(command) = write.reads {
+                let how = format!("{}: not finished; {}", write.what, why);
+                Self::memory_result(command, false, &how, out);
+                return;
+            }
             out.events.push(Event::ConfigurationResult {
                 complete: false,
                 sampling_rate: self.model.sampling_rate,
@@ -4610,6 +4717,7 @@ impl LogAndStreamProtocol {
                 START_LOGGING_ONLY_COMMAND
                     | START_SDBT_COMMAND
                     | SET_DATA_RATE_TEST
+                    | GET_INFOMEM_COMMAND
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND

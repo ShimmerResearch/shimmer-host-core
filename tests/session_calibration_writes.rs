@@ -1277,3 +1277,115 @@ fn the_new_calls_outside_ready_fail_and_send_nothing() {
         );
     }
 }
+
+// --- The configuration read again (C ABI 34) ----------------------------------------------------
+
+/// The configuration read again replaces the held one with what the device holds now, and
+/// nothing else: the configuration's chunks and the inquiry go out (no dump read, nothing
+/// written), one `CommandResult` says how many bytes differ, and the protocol is READY. Traced.
+#[test]
+fn the_configuration_read_again_replaces_the_held_one() {
+    let (mut p, t0, mut device) = ready_traced(SHIMMER3R_SESSION, "configuration_read_again");
+    let held = p.model().config.clone();
+    let at = 40;
+    device.config[at] ^= 0x5A;
+    let out = p.read_configuration(t0 + 10);
+    assert_eq!(out.events, vec![Event::StateChanged(State::Configuring)]);
+    assert_eq!(out.writes[0][..], [GET_INFOMEM_COMMAND, 0x80, 0x00, 0x00]);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+
+    assert_eq!(all.of(GET_INFOMEM_COMMAND).len(), 3);
+    assert_eq!(all.of(INQUIRY_COMMAND).len(), 1);
+    assert!(all.of(GET_CALIB_DUMP_COMMAND).is_empty());
+    assert!(all.of(SET_CALIB_DUMP_COMMAND).is_empty());
+    assert!(all.of(UPD_CALIB_DUMP_COMMAND).is_empty());
+    assert_eq!(
+        command_result(&all.events),
+        (
+            GET_INFOMEM_COMMAND,
+            true,
+            format!(
+                "configuration read: {} byte(s) read; 1 differ from what was held",
+                held.len()
+            )
+        )
+    );
+    assert!(all.events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    assert!(errors(&all.events).is_empty(), "{:?}", all.events);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config[at], held[at] ^ 0x5A);
+    assert_eq!(p.model().config, device.config);
+}
+
+#[test]
+fn the_configuration_read_again_with_nothing_changed_says_so() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.read_configuration(t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    let (_, complete, text) = command_result(&all.events);
+    assert!(complete);
+    assert!(text.ends_with("as held"), "{}", text);
+}
+
+/// The read fails the protocol outside READY, sending nothing, as a write does.
+#[test]
+fn the_configuration_read_outside_ready_fails_and_sends_nothing() {
+    let mut p = Traced::untraced();
+    let out = p.read_configuration(START_MS);
+    assert!(out.writes.is_empty());
+    assert_eq!(errors(&out.events), ["read_configuration() called in state Disconnected"]);
+
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let out = p.start_streaming(t0 + 10);
+    let ack = device.answer(&out.writes[0]);
+    p.receive(&ack, t0 + 30);
+    assert_eq!(p.state(), State::Streaming);
+    let out = p.read_configuration(t0 + 40);
+    assert!(out.writes.is_empty());
+    assert_eq!(errors(&out.events), ["read_configuration() called in state Streaming"]);
+}
+
+/// Unanswered, the protocol fails and the result is not complete.
+#[test]
+fn a_configuration_read_unanswered_fails_the_protocol() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    device.silent.push(GET_INFOMEM_COMMAND);
+    p.read_configuration(t0 + 10);
+    let deadline = p.next_deadline().unwrap();
+    let events = p.tick(deadline).events;
+    assert_eq!(p.state(), State::Failed);
+    let (_, complete, _) = command_result(&events);
+    assert!(!complete);
+}
+
+/// Refused (NACK) on GET_INFOMEM: not complete, and the held configuration is untouched.
+#[test]
+fn a_configuration_read_refused_is_not_complete() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let held = p.model().config.clone();
+    device.config[40] ^= 0x5A;
+    let out = p.read_configuration(t0 + 10);
+    assert_eq!(out.writes[0][0], GET_INFOMEM_COMMAND);
+    // NACK the first GET_INFOMEM chunk (0xFE) with CRC; remaining GET_INFOMEM chunks are dropped
+    // and INQUIRY proceeds.
+    let mut nack = vec![0xFE];
+    let c = crc(&nack);
+    nack.extend_from_slice(&c[..usize::from(p.model().crc_mode)]);
+    let next = p.receive(&nack, t0 + 20);
+    let mut events = next.events;
+    let mut t = t0 + 30;
+    let mut writes = next.writes;
+    while let Some(w) = writes.first().cloned() {
+        let reply = device.answer(&w);
+        let step = p.receive(&reply, t);
+        events.extend(step.events);
+        writes = step.writes;
+        t += 10;
+    }
+    let (cmd, complete, msg) = command_result(&events);
+    assert_eq!(cmd, GET_INFOMEM_COMMAND);
+    assert!(!complete, "{}", msg);
+    assert!(msg.contains("refused"), "{}", msg);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, held);
+}

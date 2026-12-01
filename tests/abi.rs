@@ -272,6 +272,16 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                     wall,
                 )
             }
+            "writecalibdump" => {
+                let data = unhex(call[4]);
+                shimmer_logandstream_write_calibration_dump(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
+            }
             "writeexg" => {
                 let data = unhex(call[4]);
                 shimmer_logandstream_write_exg_registers(
@@ -331,16 +341,7 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "updatesdlogconfig" => shimmer_logandstream_update_sd_log_config(p, mono, wall),
             "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
             "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
-            "writecalibdump" => {
-                let data = unhex(call[4]);
-                shimmer_logandstream_write_calibration_dump(
-                    p,
-                    data.as_ptr(),
-                    data.len() as u32,
-                    mono,
-                    wall,
-                )
-            }
+            "readconfig" => shimmer_logandstream_read_configuration(p, mono, wall),
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
                 shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
@@ -431,7 +432,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
             | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes"
-            | "calibrationwarnings" | "timeline" => SHIMMER_OK,
+            | "calibrationwarnings" | "timeline" | "rewrittenbytes" | "sensorunavailable"
+            | "exgmodes" | "raterows" | "settinggate" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -445,6 +447,93 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
 
 /// Replays one trace: each call is made through the ABI, and what it produced must be the
 /// trace's lines up to the next call.
+/// A connected device's configuration with a trace's `edits` made, and the view `call` asks of it
+/// (see `Traced::config_view`): the answer line without its op.
+fn config_view(p: *mut ShimmerLogAndStream, call: &[&str]) -> String {
+    let c = shimmer_logandstream_config_new_from_device(p);
+    assert!(!c.is_null(), "a configuration after the handshake");
+    let edits = call[4];
+    if edits != "-" {
+        for edit in edits.split(',') {
+            let (name, value) = edit.split_once('=').unwrap();
+            let number = || value.parse::<i64>().unwrap();
+            let key = |k: &str| CString::new(k).unwrap();
+            let rc = unsafe {
+                if let Some(sensor) = name.strip_prefix("sensor:") {
+                    shimmer_logandstream_config_set_sensor_enabled(
+                        c,
+                        key(sensor).as_ptr(),
+                        number() as i32,
+                    )
+                } else {
+                    match name {
+                        "exgmode" => shimmer_logandstream_config_set_exg_mode(c, number() as i32),
+                        "eventchannel" => {
+                            shimmer_logandstream_config_set_event_channel(c, number() as u32)
+                        }
+                        "audio" => shimmer_logandstream_config_set_audio(c, number() as u32),
+                        "sampling" => shimmer_logandstream_config_set_sampling_rate(
+                            c,
+                            value.parse().unwrap(),
+                        ),
+                        _ => shimmer_logandstream_config_set(c, key(name).as_ptr(), number()),
+                    }
+                }
+            };
+            assert_eq!(rc, SHIMMER_OK, "{}", edit);
+        }
+    }
+    let reason = |t: *const std::os::raw::c_char| if t.is_null() { "none".to_string() } else { text(t) };
+    let answer = match call[1] {
+        "sensorunavailable" => {
+            let key = CString::new(call[5]).unwrap();
+            let why = unsafe { shimmer_logandstream_config_sensor_unavailable(c, key.as_ptr()) };
+            format!("{}	{}", call[5], reason(why))
+        }
+        "settinggate" => {
+            let key = CString::new(call[5]).unwrap();
+            let why = unsafe { shimmer_logandstream_config_setting_gate(c, key.as_ptr()) };
+            format!("{}	{}", call[5], reason(why))
+        }
+        "exgmodes" => {
+            let labels: Vec<String> = (0..shimmer_logandstream_config_exg_mode_count(c))
+                .map(|i| text(shimmer_logandstream_config_exg_mode_label(c, i)))
+                .collect();
+            let mut len = 0;
+            let bytes = unsafe { shimmer_logandstream_config_bytes(c, &mut len) };
+            let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
+            format!(
+                "{}	{}	{}",
+                shimmer_logandstream_config_exg_mode(c),
+                if labels.is_empty() { "none".to_string() } else { labels.join("|") },
+                hex(bytes)
+            )
+        }
+        _ => {
+            let rows: Vec<String> = (0..shimmer_logandstream_config_rate_row_count(c))
+                .map(|i| {
+                    let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
+                    let rc = unsafe {
+                        shimmer_logandstream_config_rate_row(c, i, &mut sensor, &mut hz, &mut covers)
+                    };
+                    assert_eq!(rc, SHIMMER_OK);
+                    format!("{}:{:016x}:{}", text(sensor), f64::to_bits(hz), covers)
+                })
+                .collect();
+            let problems: Vec<String> = (0..shimmer_logandstream_config_problem_count(c))
+                .map(|i| text(shimmer_logandstream_config_problem(c, i)))
+                .collect();
+            format!(
+                "{}	{}",
+                if rows.is_empty() { "none".to_string() } else { rows.join(" ") },
+                if problems.is_empty() { "none".to_string() } else { problems.join("|") }
+            )
+        }
+    };
+    unsafe { shimmer_logandstream_config_free(c) };
+    answer
+}
+
 fn replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], TRACE_HEADER, "{}", name);
@@ -467,6 +556,20 @@ fn replay(name: &str, trace: &str) {
                 text(mac)
             };
             got.push(format!("macaddress\t{}", mac));
+        }
+        if call[1] == "rewrittenbytes" {
+            let ranges: Vec<String> = (0..shimmer_logandstream_config_rewritten_range_count(p))
+                .map(|i| {
+                    let start = shimmer_logandstream_config_rewritten_range_start(p, i);
+                    let length = shimmer_logandstream_config_rewritten_range_length(p, i);
+                    let mask = shimmer_logandstream_config_rewritten_range_mask(p, i);
+                    format!("{}+{}/{:02x}", start, length, mask)
+                })
+                .collect();
+            got.push(format!(
+                "rewrittenbytes	{}",
+                if ranges.is_empty() { "none".into() } else { ranges.join(" ") }
+            ));
         }
         if call[1] == "if820unsupported" {
             let why = shimmer_logandstream_if820_unsupported(p);
@@ -598,6 +701,9 @@ fn replay(name: &str, trace: &str) {
                 unsafe { shimmer_logandstream_config_free(c) };
                 line
             });
+        }
+        if matches!(call[1], "sensorunavailable" | "exgmodes" | "raterows" | "settinggate") {
+            got.push(format!("{}	{}", call[1], config_view(p, &call)));
         }
         if call[1] == "sdbackuppath" {
             let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
@@ -1129,7 +1235,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 33);
+    assert_eq!(shimmer_logandstream_abi_version(), 34);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -7041,6 +7147,155 @@ fn the_header_gives_the_abi_23_codes_the_library_uses() {
         ),
     ] {
         assert_eq!(defined(name), format!("\"{}\"", folder), "{}", name);
+    }
+}
+
+// --- The calibration dump and the rewritten bytes (ABI 34) ------------------------------------
+
+#[test]
+fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
+    let p = shimmer_logandstream_new();
+    let mut len = 7u32;
+    unsafe {
+        assert!(shimmer_logandstream_calibration_dump(p, &mut len).is_null());
+        assert_eq!(len, 0, "none before the handshake");
+        assert!(shimmer_logandstream_calibration_dump(p, std::ptr::null_mut()).is_null());
+        assert!(shimmer_logandstream_calibration_dump(std::ptr::null_mut(), &mut len).is_null());
+        assert_eq!(shimmer_logandstream_config_rewritten_range_count(p), 0);
+        assert_eq!(shimmer_logandstream_config_rewritten_range_count(std::ptr::null_mut()), 0);
+        for f in [
+            shimmer_logandstream_config_rewritten_range_start,
+            shimmer_logandstream_config_rewritten_range_length,
+            shimmer_logandstream_config_rewritten_range_mask,
+        ] {
+            assert_eq!(f(p, 0), -1, "out of range before the handshake");
+            assert_eq!(f(std::ptr::null_mut(), 0), -1);
+        }
+        // A dump with no bytes behind its pointer; before READY the call fails the protocol, as
+        // any call in the wrong state, and sends nothing.
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, std::ptr::null(), 4, 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_write_calibration_dump(p, std::ptr::null(), 0, 1000, 2000),
+            SHIMMER_OK
+        );
+    }
+    let lines = drain(p);
+    assert!(
+        lines.contains(
+            &"event	error	write_calibration_dump() called in state Disconnected".to_string()
+        ),
+        "{:?}",
+        lines
+    );
+    unsafe { shimmer_logandstream_free(p) };
+}
+
+// --- The host views (ABI 34) -------------------------------------------
+
+#[test]
+fn the_host_view_calls_refuse_bad_arguments() {
+    // A configuration of the recorded unit (a GSR+ Shimmer3R) and the calls that take its handle.
+    let held = unhex(&repo_first_config_hex());
+    let c = unsafe { shimmer_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), held.len() as u32) };
+    assert!(!c.is_null());
+    let key = |k: &str| CString::new(k).unwrap();
+    unsafe {
+        let why = shimmer_logandstream_config_sensor_unavailable(c, key("ecg").as_ptr());
+        assert!(text(why).contains("GSR+ (SR48)"));
+        assert!(shimmer_logandstream_config_sensor_unavailable(c, key("gsr").as_ptr()).is_null());
+        assert!(shimmer_logandstream_config_sensor_unavailable(c, std::ptr::null()).is_null());
+        assert!(shimmer_logandstream_config_sensor_unavailable(std::ptr::null_mut(), key("ecg").as_ptr()).is_null());
+
+        assert_eq!(shimmer_logandstream_config_exg_mode_count(c), 0);
+        assert_eq!(shimmer_logandstream_config_exg_mode(c), -1);
+        assert!(shimmer_logandstream_config_exg_mode_label(c, 0).is_null());
+        assert!(shimmer_logandstream_config_exg_mode_sensor(c, 0).is_null());
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, 0), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_logandstream_config_message(c)).contains("no ExG mode 0"));
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, -1), SHIMMER_OK, "off is always allowed");
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(c, -2), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_config_set_exg_mode(std::ptr::null_mut(), 0), SHIMMER_ERROR_ARGUMENT);
+        assert_eq!(shimmer_logandstream_config_exg_mode_count(std::ptr::null_mut()), 0);
+        assert_eq!(shimmer_logandstream_config_exg_mode(std::ptr::null_mut()), -1);
+
+        let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
+        let rows = shimmer_logandstream_config_rate_row_count(c);
+        assert!(rows >= 1);
+        assert_eq!(shimmer_logandstream_config_rate_row(c, 0, &mut sensor, &mut hz, &mut covers), SHIMMER_OK);
+        assert_eq!((text(sensor), hz, covers), ("gyro".to_string(), 60.0, 1));
+        for bad in [
+            shimmer_logandstream_config_rate_row(c, rows, &mut sensor, &mut hz, &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, std::ptr::null_mut(), &mut hz, &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, &mut sensor, std::ptr::null_mut(), &mut covers),
+            shimmer_logandstream_config_rate_row(c, 0, &mut sensor, &mut hz, std::ptr::null_mut()),
+            shimmer_logandstream_config_rate_row(std::ptr::null_mut(), 0, &mut sensor, &mut hz, &mut covers),
+        ] {
+            assert_eq!(bad, SHIMMER_ERROR_ARGUMENT);
+        }
+        assert_eq!(shimmer_logandstream_config_rate_row_count(std::ptr::null_mut()), 0);
+
+        assert!(text(shimmer_logandstream_config_setting_gate(c, key("tcxo").as_ptr())).contains("firmware clears"));
+        assert!(shimmer_logandstream_config_setting_gate(c, key("gyro_range").as_ptr()).is_null());
+        assert!(shimmer_logandstream_config_setting_gate(c, std::ptr::null()).is_null());
+        assert!(shimmer_logandstream_config_setting_gate(std::ptr::null_mut(), key("tcxo").as_ptr()).is_null());
+        shimmer_logandstream_config_free(c);
+
+        // An ExG board (SR47): exercise config_exg_mode_sensor and config_set_exg_mode.
+        let exg = shimmer_logandstream_config_new(10, 1, 1, 16, 47, 8, 1, held.as_ptr(), held.len() as u32);
+        assert!(!exg.is_null());
+        let modes = shimmer_logandstream_config_exg_mode_count(exg);
+        assert!(modes > 0);
+        for i in 0..modes {
+            let s = shimmer_logandstream_config_exg_mode_sensor(exg, i);
+            assert!(!s.is_null());
+            assert_eq!(shimmer_logandstream_config_set_exg_mode(exg, i as i32), SHIMMER_OK);
+            assert_eq!(shimmer_logandstream_config_exg_mode(exg), i as i32);
+        }
+        assert!(shimmer_logandstream_config_exg_mode_sensor(exg, modes).is_null());
+        shimmer_logandstream_config_free(exg);
+    }
+}
+
+/// The recorded Shimmer3R's configuration bytes, as its handshake trace reads them.
+fn repo_first_config_hex() -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("config_host_views_gsr.trace")).unwrap();
+    let line = trace
+        .lines()
+        .find(|l| l.starts_with("exgmodes	"))
+        .expect("the exgmodes answer");
+    line.rsplit('\t').next().unwrap().to_string()
+}
+
+#[test]
+fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
+    {
+        assert_eq!(
+            shimmer_logandstream_read_configuration(std::ptr::null_mut(), 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_logandstream_read_calibration_dump(std::ptr::null_mut(), 1, 2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+    for call in ["read_configuration", "read_calibration_dump"] {
+        let p = shimmer_logandstream_new();
+        if call == "read_configuration" {
+            shimmer_logandstream_read_configuration(p, 1000, 2000);
+        } else {
+            shimmer_logandstream_read_calibration_dump(p, 1000, 2000);
+        }
+        let lines = drain(p);
+        assert!(
+            lines.contains(&format!("event	error	{}() called in state Disconnected", call)),
+            "{:?}",
+            lines
+        );
+        unsafe { shimmer_logandstream_free(p) };
     }
 }
 

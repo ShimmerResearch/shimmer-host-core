@@ -14,7 +14,7 @@ use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
 use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
 use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
-use shimmer_logandstream::model::{Channel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_logandstream::model::{Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R};
 use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
 use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_logandstream::sd_data_file::SdDataFile;
@@ -604,6 +604,99 @@ impl Traced {
         self.record(call, out)
     }
 
+    /// The configuration bytes the firmware rewrites on a write (C ABI 34): `start+length/mask`
+    /// for each, the mask in hex, or `none`.
+    pub fn config_rewritten_bytes(&mut self, t: u64) -> Vec<RewrittenBytes> {
+        let ranges = self.p.model().config_rewritten_bytes().to_vec();
+        self.lines.push(Self::call_line("rewrittenbytes", time(t)));
+        let text: Vec<String> = ranges
+            .iter()
+            .map(|r| format!("{}+{}/{:02x}", r.start, r.length, r.mask))
+            .collect();
+        self.lines.push(format!(
+            "rewrittenbytes	{}",
+            if text.is_empty() { "none".into() } else { text.join(" ") }
+        ));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        ranges
+    }
+
+    /// What a host shows beside the connected device's configuration (C ABI 34), asked as a host
+    /// asks it: a configuration made of the device's (`config_new_from_device`), then `edits`
+    /// applied in order, then the query `op` with `key` where it takes one. `edits` is `-` or
+    /// comma-separated `name=value`: `sensor:<key>=0|1`, `exgmode=<index, -1 for off>`,
+    /// `eventchannel=0|1`, `audio=0|1`, `sampling=<hertz>`, or a setting's key and number. A
+    /// query: the call line holds `edits` and `key` (none for the queries that take no key), the
+    /// answer line is `<op>` and the fields below, `none` for no text.
+    ///
+    /// - `sensorunavailable`: the key, the reason.
+    /// - `exgmodes`: the mode the chips are in (-1 none), the labels joined by `|` and the
+    ///   configuration's bytes after the edits.
+    /// - `raterows`: each row as `sensor:hz bits:covers`, space-separated, then the problems
+    ///   joined by `|`.
+    /// - `settinggate`: the key, the reason.
+    pub fn config_view(&mut self, op: &str, edits: &str, key: &str, t: u64) -> String {
+        let mut c = shimmer_logandstream::configure::Configuration::of(self.p.model())
+            .expect("a configuration after the handshake");
+        if edits != "-" {
+            for edit in edits.split(',') {
+                let (name, value) = edit.split_once('=').expect("name=value");
+                let number = || value.parse::<i64>().expect("a number");
+                if let Some(sensor) = name.strip_prefix("sensor:") {
+                    c.set_sensor_enabled(sensor, number() != 0).unwrap();
+                } else {
+                    match name {
+                        "exgmode" => {
+                            c.set_exg_mode(usize::try_from(number()).ok()).unwrap();
+                        }
+                        "eventchannel" => c.set_event_channel(number() != 0),
+                        "audio" => c.set_audio(number() != 0),
+                        "sampling" => c.set_sampling_rate(value.parse().expect("hertz")),
+                        _ => c.set(name, number()).unwrap(),
+                    }
+                }
+            }
+        }
+        let text = |why: Option<String>| why.unwrap_or_else(|| "none".to_string());
+        let answer = match op {
+            "sensorunavailable" => format!("{}	{}", key, text(c.sensor_unavailable(key))),
+            "exgmodes" => {
+                let labels: Vec<&str> = c.exg_modes().iter().map(|m| m.1).collect();
+                format!(
+                    "{}	{}	{}",
+                    c.exg_mode().map_or(-1, |i| i as i32),
+                    if labels.is_empty() { "none".to_string() } else { labels.join("|") },
+                    hex(c.bytes())
+                )
+            }
+            "raterows" => {
+                let rows: Vec<String> = c
+                    .rate_rows()
+                    .iter()
+                    .map(|r| format!("{}:{:016x}:{}", r.sensor, r.hz.to_bits(), u8::from(r.covers)))
+                    .collect();
+                let problems = c.problems();
+                format!(
+                    "{}	{}",
+                    if rows.is_empty() { "none".to_string() } else { rows.join(" ") },
+                    if problems.is_empty() { "none".to_string() } else { problems.join("|") }
+                )
+            }
+            "settinggate" => format!("{}	{}", key, text(c.setting_gate(key).map(str::to_string))),
+            _ => panic!("no such view: {}", op),
+        };
+        let mut call = format!("{}	{}", Self::call_line(op, time(t)), edits);
+        if matches!(op, "sensorunavailable" | "settinggate") {
+            call.push_str(&format!("	{}", key));
+        }
+        self.lines.push(call);
+        self.lines.push(format!("{}	{}", op, answer));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        answer
+    }
+
     pub fn read_real_time_clock(&mut self, t: u64) -> Output {
         let out = self.p.read_real_time_clock(time(t));
         self.record(Self::call_line("readclock", time(t)), out)
@@ -996,6 +1089,11 @@ impl Traced {
     pub fn update_calibration_dump(&mut self, t: u64) -> Output {
         let out = self.p.update_calibration_dump(time(t));
         self.record(Self::call_line("updatecalibdump", time(t)), out)
+    }
+
+    pub fn read_configuration(&mut self, t: u64) -> Output {
+        let out = self.p.read_configuration(time(t));
+        self.record(Self::call_line("readconfig", time(t)), out)
     }
 
     pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
