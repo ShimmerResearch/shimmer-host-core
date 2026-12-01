@@ -39,7 +39,7 @@
     "hil:serial": "npm run build && node examples/capture/hil-serial.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.18.0",
+    "@types/node": "^22.20.7",
     "@types/web-bluetooth": "^0.0.22",
     "typescript": "~7.0.2"
   }
