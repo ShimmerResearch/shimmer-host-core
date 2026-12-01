@@ -283,7 +283,9 @@ the read's round trip the uncertainty; and, with no read or a clock never set, t
 arrival on the host's clock.
 A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
 and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
-computes it. `tests/timeline.rs` and three traces hold it; not yet run on a device.
+computes it. `tests/timeline.rs` and four traces hold it. The estimated placement has run on
+Shimmer3s over BLE on 2026-12-01, each stream within its stated uncertainty
+(`bindings/test-runs/2026-12-01-windows11-laptop-estimate-by-least-delay.md`).
 
 **What to tell a person about them** (DEV-1527, C ABI 30): `calibration_warning_count`, with each
 warning's key and message, for a connection and for an SD data file's header. Today there is one,
