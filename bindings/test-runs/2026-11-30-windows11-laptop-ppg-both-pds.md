@@ -37,3 +37,22 @@ What changed, in the core:
 | C# | it replays only the `utilities` vectors and the traces, which did not change, and the C ABI is unchanged |
 | Swift, Dart (and Flutter), Android, React Native's own tests | no Swift, Dart or Android toolchain on this machine; Swift's change is a doc comment, and Dart's `native.dart` holds none of the header's block comment |
 | A unit | none in this sitting; the firmware's behaviour is from its own bench run on an SR68-10 (verisense-firmware#739) |
+
+## Again, on main after DEV-1624's rate rule, 2026-12-01
+
+This change rebuilt on main once DEV-1624 merged with its rate rule (the firmware's own PPG at
+PPG_SR over SMP_AVE): the hub block's both-photodiode code was taken onto main as it was, and the
+two tests that assumed the firmware's own PPG at 25 Hz now take the rate rule's 200 Hz for PPG_SR
+code 2 and SMP_AVE 1.
+
+- **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200.
+- **Toolchain:** Rust 1.99.0, the `rust-toolchain.toml` channel, with the MSVC host from the Visual
+  Studio Build Tools environment, in a fresh target directory.
+- **Vectors:** `SHIMMER_UPDATE_TRACES=1 cargo test --release --test verisense_vectors`, 9 passed.
+  `data_blocks` and `data_files` regained this change's additions, 70 and 159 lines, and nothing
+  else moved; the streamed blocks at 25 and 200 Hz with the hub, and 200 Hz with the firmware's own
+  PPG.
+- **Core (Rust):** `cargo test --release --no-fail-fast`, 1,871 passed, 0 failed.
+
+Not run again: the bindings and the WebAssembly replay, which wait for the test pass after the open
+pull requests are merged; and a unit.

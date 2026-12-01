@@ -1284,20 +1284,39 @@ fn streamed_data_payloads_are_written_as_vectors() {
     );
 
     // The firmware's own PPG (tests/verisense_algorithm_hub.rs,
-    // a_stream_of_the_firmwares_own_ppg_is_timed_at_25_hz_whatever_ppg_sr_holds): GEN_CFG_3's
-    // bit 7 on v2.02.000, all three channels with PPG_SR at 200 Hz, the block at 25 Hz; with
-    // ALGO_HUB_EN set as well the hub's algorithm runs it, at 200 Hz.
-    for gen_cfg_3 in [0x80u8, 0xA0] {
-        let mut op = hub_op(0x70, 2);
+    // the_firmwares_own_ppg_runs_at_ppg_sr_over_smp_ave_200_hz_at_most and
+    // a_stream_of_the_firmwares_own_ppg_is_timed_at_the_rate_it_runs): GEN_CFG_3's bit 7 on
+    // v2.02.000, all three channels, three samples a block, at PPG_SR's rate over SMP_AVE's
+    // samples, PPG_SR stepped down as the firmware steps it, for the shared vectors V7-V15 (PPG_SR
+    // and SMP_AVE codes): 25, 50, 200, 200 (400 Hz stepped to 200), 200 (1000 / 4 stepped to
+    // 800 / 4), 125, 31.25, 1.5625 and 12.5 Hz. Then with ALGO_HUB_EN set as well the hub's
+    // algorithm runs it, at 200 Hz from PPG_SR's code 2.
+    let three_samples: Vec<u8> = std::iter::once(3)
+        .chain((0..27).map(|i| 0x21 + i as u8))
+        .collect();
+    for (gen_cfg_3, sample_rate, average) in [
+        (0x80u8, 0u8, 1u8),
+        (0x80, 0, 0),
+        (0x80, 2, 0),
+        (0x80, 3, 0),
+        (0x80, 5, 2),
+        (0x80, 5, 3),
+        (0x80, 5, 5),
+        (0x80, 0, 7),
+        (0x80, 0, 2),
+        (0xA0, 2, 0),
+    ] {
+        let mut op = hub_op(0x70, sample_rate);
         op[4] = gen_cfg_3;
+        op[59] = average << 5;
         let mut s = v.stream(hw(68, 10), fw(2, 2, 0), &op);
-        v.decode(&mut s, &hub_payload(500_000, &all_three));
+        v.decode(&mut s, &hub_payload(500_000, &three_samples));
     }
 
     // Both photodiodes of each PPG colour (tests/verisense_data_block_cases.rs,
     // a_hub_ppg_block_with_both_photodiodes_holds_two_values_for_each_channel_on): GEN_CFG_3's
     // bit 6 on v2.02.000. The firmware change's V1, all three channels in one sample, the six FIFO
-    // words, with the hub at 25 and at 200 Hz and with the firmware's own PPG, at 25 Hz; its V2, IR
+    // words, with the hub at 25 and at 200 Hz and with the firmware's own PPG, at 200 Hz; its V2, IR
     // and red in two samples with their second photodiodes at full scale; and on v2.01.005, which
     // ignores the bit, all three columns of a sample with no count.
     let six = [
@@ -1331,11 +1350,17 @@ fn streamed_data_payloads_are_written_as_vectors() {
 
 /// One payload of a Pulse+ (SR68-9), as the firmware packages it (recordBuffers.c,
 /// PayloadPackaging; tests/verisense_data_file_cases.rs's `Device`): the channels on (header byte
-/// 17), PPG_SR at 200 Hz (byte 21), the LED bytes (23-27) and GEN_CFG_3 (29); a PPG block of two
-/// samples of green, IR and red, each followed by its second photodiode where GEN_CFG_3's bit 6
-/// (PPG_BOTH_PDS) is set (before v2.02.000, the hub's 32 samples of all three with no count), or
-/// none with no channel on; the clock never set.
-fn fw_control_file(firmware: (u8, u8, u16), channels: u8, gen_cfg_3: u8, leds: [u8; 5]) -> Vec<u8> {
+/// 17), the PPG_SR code run (byte 21) and SMP_AVE (byte 22), the LED bytes (23-27) and GEN_CFG_3
+/// (29); a PPG block of two samples of green, IR and red, each followed by its second photodiode
+/// where GEN_CFG_3's bit 6 (PPG_BOTH_PDS) is set (before v2.02.000, the hub's 32 samples of all
+/// three with no count), or none with no channel on; the clock never set.
+fn fw_control_file(
+    firmware: (u8, u8, u16),
+    channels: u8,
+    gen_cfg_3: u8,
+    leds: [u8; 5],
+    (sample_rate, average): (u8, u8),
+) -> Vec<u8> {
     const TICKS_PER_MINUTE: u64 = 60 * 32768;
     let mut body = vec![0u8; 32];
     body[0] = 0x10;
@@ -1346,7 +1371,8 @@ fn fw_control_file(firmware: (u8, u8, u16), channels: u8, gen_cfg_3: u8, leds: [
     body[11] = 68;
     body[12] = 9;
     body[13] = channels;
-    body[17] = 2 << 2;
+    body[17] = sample_rate << 2;
+    body[18] = average << 5;
     body[19..24].copy_from_slice(&leds);
     body[25] = gen_cfg_3;
     if channels != 0 {
@@ -1419,9 +1445,10 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
 
     // The firmware's own PPG, its six vectors (tests/verisense_data_file_cases.rs,
     // a_payload_header_says_whether_the_firmware_ran_the_ppg_and_its_led_drive): on a Pulse+ with
-    // green, IR and red on and PPG_SR at 200 Hz, header byte 29's bit 7 with the LED drive of
-    // bytes 23-27, 10 mA each; green and red 40 mA, IR 0; 127.5 mA each; with ALGO_HUB_EN, the
-    // algorithm's; on v2.01.005, which ignores the bit; and with no channel on, no PPG block.
+    // green, IR and red on and PPG_SR at 200 Hz with SMP_AVE 1, header byte 29's bit 7 with the
+    // LED drive of bytes 23-27, 10 mA each; green and red 40 mA, IR 0; 127.5 mA each (each of the
+    // three at 200 Hz); with ALGO_HUB_EN, the algorithm's, at 200 Hz; on v2.01.005, which ignores
+    // the bit; and with no channel on, no PPG block.
     for (firmware, channels, gen_cfg_3, leds) in [
         ((2, 2, 0), 0x70, 0x82, [0x50, 0x50, 0x50, 0, 0]),
         ((2, 2, 0), 0x70, 0x82, [0xA0, 0x00, 0xA0, 0, 0x11]),
@@ -1432,7 +1459,28 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
     ] {
         v.read(
             &mut files,
-            &fw_control_file(firmware, channels, gen_cfg_3, leds),
+            &fw_control_file(firmware, channels, gen_cfg_3, leds, (2, 0)),
+        );
+    }
+
+    // Its rate as a header records it (tests/verisense_data_file_cases.rs,
+    // the_firmwares_own_ppg_is_timed_at_ppg_sr_over_smp_ave): the shared vectors V7-V15, header
+    // byte 21 holding the PPG_SR code the firmware ran and byte 22 SMP_AVE, the rate the one over
+    // the other: 25, 50, 200 (V9, and V10, whose 400 Hz ran at 200 and is recorded so), 200
+    // (800 / 4), 125, 31.25, 1.5625 and 12.5 Hz.
+    for codes in [
+        (0, 1),
+        (0, 0),
+        (2, 0),
+        (4, 2),
+        (5, 3),
+        (5, 5),
+        (0, 7),
+        (0, 2),
+    ] {
+        v.read(
+            &mut files,
+            &fw_control_file((2, 2, 0), 0x70, 0x82, [0x50, 0x50, 0x50, 0, 0], codes),
         );
     }
 
@@ -1446,7 +1494,7 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
     ] {
         v.read(
             &mut files,
-            &fw_control_file(firmware, 0x70, gen_cfg_3, leds),
+            &fw_control_file(firmware, 0x70, gen_cfg_3, leds, (2, 0)),
         );
     }
 

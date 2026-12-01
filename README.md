@@ -1005,8 +1005,18 @@ red on and `algo_hub` off (with `algo_hub` on the algorithm runs and the bit is 
 firmware ignores it (verisense-firmware's operational configuration doc, §3.4, and its sensor hub
 doc, §4.4). `OperationalConfig::ppg_fw_control_active` says whether a configuration has it on,
 and `data_block::ppg_fw_control_active` the same of the bytes alone. Then no algorithm runs, so
-there is no algorithm block; the PPG block is the counted layout as ever, at 25 Hz whatever PPG_SR
-holds, which is how a stream's blocks are timed, as a stream carries no header; the PPG needs no
+there is no algorithm block; the PPG block is the counted layout as ever, up to 24 samples above
+25 Hz; its rate is the first generation's rule, PPG_SR's rate (bits 4-2 of byte 60, 50 to 3200 Hz)
+over SMP_AVE's samples (bits 7-5 of byte 59: 1, 2, 4, 8, 16, then 32 for codes 5-7), with one
+ceiling. The firmware runs the MAX86176 on its own 32.000 kHz frame clock, and a frame of its setup
+takes 133 of those clocks, so where the divider, 32000 × SMP_AVE ÷ PPG_SR, is 133 or less it steps
+PPG_SR down a code at a time, SMP_AVE kept, until it fits: 200 Hz at most, and 1.5625 Hz at least
+(`data_block::fw_ppg_sample_rate_code` and `fw_ppg_rate_hz`; the sensor hub doc, §4.4). A
+stream's blocks, which carry no header, are timed at the rate the configuration predicts, the step
+taken; a logged payload's at its header's bytes 21 and 22 divided, as byte 21 holds the PPG_SR the
+firmware ran (the storage format doc, §4.4). So 25 Hz is PPG_SR 50 Hz with SMP_AVE 2, 50 Hz with
+SMP_AVE 1 is 50 Hz, 400 Hz with SMP_AVE 1 runs at 200 Hz, and 1000 Hz with SMP_AVE 4 runs at 800 / 4,
+200 Hz. Outside the mode nothing changes. The PPG needs no
 `algo_hub`, so `algorithm_hub_issues` finds no `ppg_without_algorithm_hub`; and bytes 61-64, 66
 and 71 (`ppg_led_default_current`, the two `ppg_led_max_current_` settings,
 `ppg_agc_target_percent`, `ppg_led_pilot_current` and `ppg_proximity_detection_mode`) set the LEDs
@@ -1033,7 +1043,8 @@ and red channels the configuration has on (GEN_CFG_1, or a payload header's byte
 3, 6 or 9 bytes each, each value signed (24 bits, its sign in bit 23: -524288 to full scale's
 524287); before it, three channels with no count, each value unsigned as the firmware wrote it. It
 runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`; the
-firmware's storage format doc, §4.4). The counted, signed layout and the 200 Hz rate are keyed to
+firmware's storage format doc, §4.4), or where the firmware runs it itself at PPG_SR over SMP_AVE
+(the firmware's own PPG, above). The counted, signed layout and the 200 Hz rate are keyed to
 firmware v2.02.000, the release that is to carry them: a build that writes them but reports an
 older version is read with the older layout. Before v2.02.000 only green is what it is named: the
 "IR" is green on photodiode 3 and the "red" IR on photodiode 2, the MAX86176's FIFO tag in its top

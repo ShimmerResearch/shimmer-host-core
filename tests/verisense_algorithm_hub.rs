@@ -10,8 +10,8 @@
 //! algorithm hub.
 
 use shimmer_logandstream::verisense::data_block::{
-    decode_stream_payload, ppg_both_pds_active, ppg_fw_control_active, DataConfig, DataState,
-    PPG,
+    decode_stream_payload, fw_ppg_rate_hz, fw_ppg_sample_rate_code, ppg_both_pds_active,
+    ppg_fw_control_active, DataConfig, DataState, PPG,
 };
 use shimmer_logandstream::verisense::operational_config::{
     ppg_needs_algorithm_hub, AlgorithmHubIssue, OperationalConfig,
@@ -357,9 +357,10 @@ fn a_board_without_the_hub_has_no_issues() {
 // --- The firmware's own PPG (PPG_FW_CONTROL) ------------------------------------------------------
 //
 // From v2.02.000 GEN_CFG_3's bit 7 has the firmware run the PPG itself, the hub only a bridge and
-// no algorithm running, where `algo_hub` is off and one of green, IR and red is on; at 25 Hz
-// whatever PPG_SR holds (verisense-firmware's operational configuration doc, §3.4, and its sensor
-// hub doc, §4.4). The Java driver has no such bit.
+// no algorithm running, where `algo_hub` is off and one of green, IR and red is on; at PPG_SR's
+// rate over SMP_AVE's samples, PPG_SR stepped down to 200 Hz at most (verisense-firmware's
+// operational configuration doc, §3.4, and its sensor hub doc, §4.4). The Java driver has no such
+// bit.
 
 /// v2.02.000: the first firmware with PPG_FW_CONTROL.
 const V2_02_000: FirmwareVersion = FirmwareVersion {
@@ -489,22 +490,166 @@ fn the_firmwares_own_ppg_is_no_ppg_without_the_hub() {
     );
 }
 
-/// A stream carries no payload header, so its PPG is timed from the configuration: 25 Hz while
-/// the firmware runs it, whatever PPG_SR holds; 200 Hz from PPG_SR's code 2 otherwise.
+/// The shared vectors V7-V15 of the firmware's own PPG's rate, the same in every host: an
+/// operational configuration's PPG_SR (byte 60, bits 4-2) and SMP_AVE (byte 59, bits 7-5) codes,
+/// the rate the firmware runs, and the PPG_SR code it runs, which a payload header's byte 21
+/// records (verisense-firmware's sensor hub doc, §4.4).
+const FW_PPG_RATE_VECTORS: [(&str, i64, i64, f64, i64); 9] = [
+    // 50 Hz over 2: the 25 Hz of before.
+    ("V7", 0, 1, 25.0, 0),
+    ("V8", 0, 0, 50.0, 0),
+    ("V9", 2, 0, 200.0, 2),
+    // 400 Hz over 1: a divider of 80 clocks, no more than a frame's 133, so 200 Hz.
+    ("V10", 3, 0, 200.0, 2),
+    // 1000 Hz over 4, 250 Hz: a divider of 128, so 800 Hz over 4.
+    ("V11", 5, 2, 200.0, 4),
+    ("V12", 5, 3, 125.0, 5),
+    ("V13", 5, 5, 31.25, 5),
+    // SMP_AVE's codes 5-7 are all 32.
+    ("V14", 0, 7, 1.5625, 0),
+    ("V15", 0, 2, 12.5, 0),
+];
+
+/// The firmware's own rate table, each PPG_SR and SMP_AVE code with the PPG_SR code it runs and
+/// its rate (verisense-firmware's Tools/tests/hub_stream, the firmware-controlled PPG's rate
+/// cases, whose rates are in whole millihertz: 1.5625 Hz there is 1562).
+const FIRMWARE_RATE_TABLE: [(i64, i64, i64, f64); 18] = [
+    (0, 0, 0, 50.0),
+    (0, 1, 0, 25.0),
+    (1, 1, 1, 50.0),
+    (1, 0, 1, 100.0),
+    (2, 0, 2, 200.0),
+    (3, 0, 2, 200.0),
+    (6, 0, 2, 200.0),
+    (7, 0, 2, 200.0),
+    (3, 1, 3, 200.0),
+    (5, 2, 4, 200.0),
+    (5, 3, 5, 125.0),
+    (5, 5, 5, 31.25),
+    (7, 4, 7, 200.0),
+    (3, 4, 3, 25.0),
+    (0, 2, 0, 12.5),
+    (0, 4, 0, 3.125),
+    (0, 5, 0, 1.5625),
+    (0, 7, 0, 1.5625),
+];
+
+/// A Pulse+ (SR68-10) on v2.02.000 with green on, GEN_CFG_3 as given, and PPG_SR and SMP_AVE set
+/// straight into their bits, as a configuration read from a device may hold them (SMP_AVE's codes
+/// 6 and 7 are reserved as a setting, but the firmware reads them).
+fn fw_ppg_config(gen_cfg_3: u8, sample_rate: i64, average: i64) -> OperationalConfig {
+    let mut bytes = blank();
+    bytes[2] |= 0x40;
+    bytes[4] = gen_cfg_3;
+    bytes[59] = (bytes[59] & 0x1F) | ((average as u8) << 5);
+    bytes[60] = (bytes[60] & !0x1C) | ((sample_rate as u8) << 2);
+    OperationalConfig::new(hw(68, 10), V2_02_000, &bytes).unwrap()
+}
+
+/// V7-V15: the firmware runs its own PPG at PPG_SR's rate over SMP_AVE's samples, PPG_SR stepped
+/// down a code at a time, SMP_AVE kept, while the frame divider (32000 × SMP_AVE ÷ PPG_SR) is no
+/// more than the 133 clocks a frame takes; and so does a stream's configuration predict it.
 #[test]
-fn a_stream_of_the_firmwares_own_ppg_is_timed_at_25_hz_whatever_ppg_sr_holds() {
+fn the_firmwares_own_ppg_runs_at_ppg_sr_over_smp_ave_200_hz_at_most() {
+    for (name, sr, ave, hz, run) in FW_PPG_RATE_VECTORS {
+        assert_eq!(
+            fw_ppg_sample_rate_code(sr, ave),
+            run,
+            "{} PPG_SR code run",
+            name
+        );
+        assert_eq!(fw_ppg_rate_hz(sr, ave), hz, "{} rate", name);
+        let c = fw_ppg_config(0x80, sr, ave);
+        assert!(c.ppg_fw_control_active(), "{}", name);
+        assert_eq!(
+            (get(&c, "ppg_sample_rate"), get(&c, "ppg_sample_average")),
+            (sr, ave)
+        );
+        let p = DataConfig::of(&c).ppg.unwrap();
+        assert_eq!((p.rate_hz, p.fw_control), (hz, true), "{} streamed", name);
+    }
+    for (sr, ave, run, hz) in FIRMWARE_RATE_TABLE {
+        assert_eq!(
+            (fw_ppg_sample_rate_code(sr, ave), fw_ppg_rate_hz(sr, ave)),
+            (run, hz),
+            "PPG_SR {} SMP_AVE {}",
+            sr,
+            ave
+        );
+    }
+    // Every pair: the code run is the fastest at or under the one asked for whose frame fits, so
+    // never faster than 200 Hz, and a code the firmware ran (a header's) runs as it is.
+    let rates = [50.0, 100.0, 200.0, 400.0, 800.0, 1000.0, 1600.0, 3200.0];
+    let averages = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0, 32.0];
+    let fits = |sr: i64, ave: i64| 32000.0 * averages[ave as usize] / rates[sr as usize] > 133.0;
+    for sr in 0..8 {
+        for ave in 0..8 {
+            let run = fw_ppg_sample_rate_code(sr, ave);
+            assert!(run <= sr && (run == 0 || fits(run, ave)), "{} {}", sr, ave);
+            assert!(
+                (run + 1..=sr).all(|code| !fits(code, ave)),
+                "{} {}",
+                sr,
+                ave
+            );
+            assert_eq!(fw_ppg_sample_rate_code(run, ave), run);
+            let hz = fw_ppg_rate_hz(sr, ave);
+            assert_eq!(hz, rates[run as usize] / averages[ave as usize]);
+            assert!((1.5625..=200.0).contains(&hz), "{} {}: {} Hz", sr, ave, hz);
+        }
+    }
+}
+
+/// Outside the mode nothing changes: with the hub's algorithm on (ALGO_HUB_EN) the bit is ignored
+/// and the hub's PPG runs at 25 Hz, or 200 Hz from PPG_SR's code 2, SMP_AVE unread; on v2.01.005,
+/// which ignores the bit, at 25 Hz whatever PPG_SR holds.
+#[test]
+fn outside_the_mode_the_hubs_ppg_rate_is_as_it_was() {
+    for (name, sr, ave, _, _) in FW_PPG_RATE_VECTORS {
+        let p = DataConfig::of(&fw_ppg_config(0xA0, sr, ave)).ppg.unwrap();
+        let hub = if sr >= 2 { 200.0 } else { 25.0 };
+        assert_eq!(
+            (p.rate_hz, p.fw_control),
+            (hub, false),
+            "{} with the hub",
+            name
+        );
+        let mut bytes = fw_ppg_config(0x80, sr, ave).bytes().to_vec();
+        bytes.resize(LENGTH_SECOND_GENERATION, 0);
+        let older = OperationalConfig::new(hw(68, 10), V2_01_005, &bytes).unwrap();
+        let p = DataConfig::of(&older).ppg.unwrap();
+        assert_eq!(
+            (p.rate_hz, p.fw_control),
+            (25.0, false),
+            "{} on v2.01.005",
+            name
+        );
+    }
+}
+
+/// A stream carries no payload header, so its PPG is timed from the configuration: while the
+/// firmware runs it, at the rate it runs (`fw_ppg_rate_hz`), each block's samples 1/rate apart, the
+/// last at the block's ticks; 200 Hz from PPG_SR's code 2 with the hub's algorithm instead.
+#[test]
+fn a_stream_of_the_firmwares_own_ppg_is_timed_at_the_rate_it_runs() {
     let mut c = pulse_plus(10, V2_02_000);
     c.set_sensor_enabled("ppg_green", true).unwrap();
     c.set("ppg_sample_rate", 2).unwrap();
     let p = DataConfig::of(&c).ppg.unwrap();
     assert_eq!((p.rate_hz, p.fw_control), (200.0, false));
     c.set("ppg_fw_control", 1).unwrap();
-    for code in 0..8 {
+    // SMP_AVE 1: 50 and 100 Hz, then 200 Hz from 200 Hz up.
+    for (code, hz) in [0, 1, 2, 3, 4, 5, 6, 7]
+        .into_iter()
+        .zip([50.0, 100.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0])
+    {
         c.set("ppg_sample_rate", code).unwrap();
         let p = DataConfig::of(&c).ppg.unwrap();
-        assert_eq!((p.rate_hz, p.fw_control), (25.0, true), "PPG_SR {}", code);
+        assert_eq!((p.rate_hz, p.fw_control), (hz, true), "PPG_SR {}", code);
     }
-    // A block of two green samples, 40 ms apart, the last at the block's ticks (1 s).
+    // 50 Hz over 2, 25 Hz: two green samples, 40 ms apart, the last at the block's ticks (1 s).
+    c.set("ppg_sample_rate", 0).unwrap();
+    c.set("ppg_sample_average", 1).unwrap();
     let mut payload = vec![PPG, 0x00, 0x80, 0x00, 2, 1, 0, 0, 0xFF, 0xFF, 0xFF];
     payload.extend_from_slice(&[0, 0]);
     let block = decode_stream_payload(&c, &payload, &mut DataState::new()).unwrap();
@@ -517,7 +662,30 @@ fn a_stream_of_the_firmwares_own_ppg_is_timed_at_25_hz_whatever_ppg_sr_holds() {
         .map(|s| s.value("PPG_Green").unwrap().calibrated)
         .collect();
     assert_eq!(green, [1.0, -1.0]);
-    // With the hub on its algorithm runs, and PPG_SR applies again.
+    // Above 25 Hz: V12's 125 Hz and V10's 200 Hz, a block of up to 24 samples, 1/rate apart.
+    for (sr, ave, hz, count) in [(5, 3, 125.0, 3usize), (3, 0, 200.0, 24)] {
+        let c = fw_ppg_config(0x80, sr, ave);
+        let mut payload = vec![PPG, 0x00, 0x80, 0x00, count as u8];
+        for i in 0..count {
+            payload.extend_from_slice(&[i as u8, 0, 0]);
+        }
+        payload.extend_from_slice(&[0, 0]);
+        let block = decode_stream_payload(&c, &payload, &mut DataState::new()).unwrap();
+        assert_eq!(block.sampling_rate, hz);
+        assert_eq!(block.samples.len(), count);
+        assert_eq!(block.samples[count - 1].time_ms, 1000.0);
+        for (i, pair) in block.samples.windows(2).enumerate() {
+            let apart = pair[1].time_ms - pair[0].time_ms;
+            assert!(
+                (apart - 1000.0 / hz).abs() < 1e-9,
+                "{} Hz: {} ms",
+                hz,
+                apart
+            );
+            assert_eq!(pair[0].value("PPG_Green").unwrap().calibrated, i as f64);
+        }
+    }
+    // With the hub on its algorithm runs, and the hub's rule applies again.
     c.set_sensor_enabled("algo_hub", true).unwrap();
     c.set("ppg_sample_rate", 2).unwrap();
     let p = DataConfig::of(&c).ppg.unwrap();
@@ -630,5 +798,7 @@ fn both_photodiodes_keep_the_rate() {
     c.set_sensor_enabled("algo_hub", false).unwrap();
     c.set("ppg_fw_control", 1).unwrap();
     let p = DataConfig::of(&c).ppg.unwrap();
-    assert_eq!((p.rate_hz, p.both_pds, p.fw_control), (25.0, true, true));
+    // The firmware's own PPG keeps its rate too: PPG_SR over SMP_AVE (DEV-1624).
+    let hz = fw_ppg_rate_hz(2, c.get("ppg_sample_average").unwrap());
+    assert_eq!((p.rate_hz, p.both_pds, p.fw_control), (hz, true, true));
 }

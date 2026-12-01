@@ -628,28 +628,46 @@ fn a_counted_hub_ppg_block_that_cannot_be_walked_skips_its_payload() {
 // --- The firmware's own PPG (PPG_FW_CONTROL) ------------------------------------------------------
 
 /// A Pulse+ payload with the channels given (header byte 17), GEN_CFG_3 (header byte 29), the LED
-/// bytes (header bytes 23-27) and PPG_SR at 200 Hz (header byte 21), holding a PPG block of two
-/// samples of green, IR and red (all three columns, with no count, before v2.02.000), or none with
-/// no channel on.
+/// bytes (header bytes 23-27) and PPG_SR at 200 Hz (header byte 21) with SMP_AVE 1 (byte 22),
+/// holding a PPG block of two samples of green, IR and red (all three columns, with no count,
+/// before v2.02.000), or none with no channel on.
 fn fw_control_payload(
     firmware: (u8, u8, u16),
     channels: u8,
     gen_cfg_3: u8,
     leds: [u8; 5],
 ) -> DataFile {
+    let samples = if firmware >= (2, 2, 0) { 2 } else { 32 };
+    fw_control_payload_at(firmware, channels, gen_cfg_3, leds, (2, 0), samples)
+}
+
+/// The same, with header byte 21's PPG_SR and byte 22's SMP_AVE codes given, and a block of
+/// `samples` samples of green, IR and red (from v2.02.000 counted, each sample's three values
+/// its index, its index + 1 and its index + 2).
+fn fw_control_payload_at(
+    firmware: (u8, u8, u16),
+    channels: u8,
+    gen_cfg_3: u8,
+    leds: [u8; 5],
+    (sample_rate, average): (u8, u8),
+    samples: u8,
+) -> DataFile {
     let mut device = Device::new(firmware, (68, 9));
     device.config[13] = channels;
-    device.config[17] = 2 << 2;
+    device.config[17] = sample_rate << 2;
+    device.config[18] = average << 5;
     device.config[19..24].copy_from_slice(&leds);
     device.config[25] = gen_cfg_3;
     let blocks = if channels == 0 {
         vec![]
     } else if firmware >= (2, 2, 0) {
-        let mut data = vec![2u8];
-        data.extend(1..=18u8);
+        let mut data = vec![samples];
+        for i in 0..samples {
+            data.extend([i, 0, 0, i + 1, 0, 0, i + 2, 0, 0]);
+        }
         vec![(PPG, 100_000, data)]
     } else {
-        vec![(PPG, 100_000, vec![1u8; 32 * 9])]
+        vec![(PPG, 100_000, vec![1u8; samples as usize * 9])]
     };
     read_data_file(&device.payload(&blocks, 100_200))
 }
@@ -704,23 +722,72 @@ fn a_payload_header_says_whether_the_firmware_ran_the_ppg_and_its_led_drive() {
     assert_eq!(file.payloads[0].ppg_fw_control, None);
 }
 
-/// The firmware's own PPG runs at 25 Hz whatever header byte 21's PPG_SR holds: these payloads hold
-/// 200 Hz there, the rate the hub's algorithm runs it at.
+/// The shared vectors V7-V15 as a payload header records them: header byte 21 holds the PPG_SR
+/// code the firmware ran (`fw_ppg_sample_rate_code`), byte 22 SMP_AVE, and the rate is the one
+/// divided by the other (verisense-firmware's storage format doc, §4.4). Each: (PPG_SR and SMP_AVE
+/// asked for, the rate, the PPG_SR code run).
+const FW_PPG_RATE_VECTORS: [(&str, u8, u8, f64, u8); 9] = [
+    ("V7", 0, 1, 25.0, 0),
+    ("V8", 0, 0, 50.0, 0),
+    ("V9", 2, 0, 200.0, 2),
+    ("V10", 3, 0, 200.0, 2),
+    ("V11", 5, 2, 200.0, 4),
+    ("V12", 5, 3, 125.0, 5),
+    ("V13", 5, 5, 31.25, 5),
+    ("V14", 0, 7, 1.5625, 0),
+    ("V15", 0, 2, 12.5, 0),
+];
+
+/// The firmware's own PPG is timed at header byte 21's PPG_SR over byte 22's SMP_AVE, byte 21
+/// being the code it ran; each block's samples 1/rate apart, the last at the block's end. With
+/// ALGO_HUB_EN, or with the bit clear, the hub's rule as before: 200 Hz from PPG_SR's code 2.
 #[test]
-fn the_firmwares_own_ppg_is_timed_at_25_hz() {
-    let rate = |gen_cfg_3: u8| {
-        let file = fw_control_payload((2, 2, 0), 0x70, gen_cfg_3, [0x50, 0x50, 0x50, 0, 0]);
+fn the_firmwares_own_ppg_is_timed_at_ppg_sr_over_smp_ave() {
+    let read = |gen_cfg_3: u8, codes: (u8, u8), samples: u8| {
+        let file = fw_control_payload_at(
+            (2, 2, 0),
+            0x70,
+            gen_cfg_3,
+            [0x50, 0x50, 0x50, 0, 0],
+            codes,
+            samples,
+        );
+        assert!(file.problems.is_empty(), "{:?}", file.problems);
         let ppg = file.payloads[0].data_config.ppg.clone().unwrap();
-        let block = &file.payloads[0].blocks[0].block;
+        let block = file.payloads[0].blocks[0].block.clone();
         assert_eq!(block.sampling_rate, ppg.rate_hz);
-        assert_eq!(block.samples.len(), 2);
+        assert_eq!(block.samples.len(), samples as usize);
         let names: Vec<&str> = block.samples[0].values.iter().map(|v| v.channel).collect();
         assert_eq!(names, ["PPG_Green", "PPG_IR", "PPG_Red"]);
-        (ppg.rate_hz, ppg.fw_control)
+        (ppg.rate_hz, ppg.fw_control, block)
     };
-    assert_eq!(rate(0x82), (25.0, true));
-    assert_eq!(rate(0x02), (200.0, false));
-    assert_eq!(rate(0xA2), (200.0, false));
+    for (name, _, ave, hz, run) in FW_PPG_RATE_VECTORS {
+        let (rate, fw_control, block) = read(0x82, (run, ave), 2);
+        assert_eq!((rate, fw_control), (hz, true), "{}", name);
+        let apart = block.samples[1].time_ms - block.samples[0].time_ms;
+        assert!((apart - 1000.0 / hz).abs() < 1e-9, "{}: {} ms", name, apart);
+        assert_eq!(block.samples[1].time_ms, block.end_time_ms, "{}", name);
+    }
+    // Above 25 Hz a block holds up to 24 samples: 24 at 200 Hz, 5 ms apart, the last at the end.
+    let (rate, _, block) = read(0x82, (2, 0), 24);
+    assert_eq!(rate, 200.0);
+    assert_eq!(block.samples[23].time_ms, block.end_time_ms);
+    for (i, pair) in block.samples.windows(2).enumerate() {
+        assert!(
+            (pair[1].time_ms - pair[0].time_ms - 5.0).abs() < 1e-9,
+            "sample {}",
+            i
+        );
+        let values: Vec<f64> = pair[0].values.iter().map(|v| v.calibrated).collect();
+        assert_eq!(values, [i as f64, i as f64 + 1.0, i as f64 + 2.0]);
+    }
+    // Outside the mode: the hub's 25 or 200 Hz, SMP_AVE unread.
+    for gen_cfg_3 in [0x02, 0xA2] {
+        assert_eq!(read(gen_cfg_3, (2, 0), 2).0, 200.0);
+        assert_eq!(read(gen_cfg_3, (0, 1), 2).0, 25.0);
+        assert_eq!(read(gen_cfg_3, (5, 3), 2).0, 200.0);
+        assert!(!read(gen_cfg_3, (5, 3), 2).1);
+    }
 }
 
 /// The LED drive changes as the firmware's AGC steps and, like the first generation's LED bytes,
@@ -729,6 +796,8 @@ fn the_firmwares_own_ppg_is_timed_at_25_hz() {
 fn the_led_drive_changing_starts_no_new_run() {
     let mut device = Device::new((2, 2, 0), (68, 10));
     device.config[13] = 0x40;
+    // PPG_SR 50 Hz over SMP_AVE 2: 25 Hz, a sample a block, the blocks 40 ms apart.
+    device.config[18] = 1 << 5;
     device.config[25] = 0x80;
     let block = |end: u64| (PPG, end, vec![1, 5, 0, 0]);
     device.config[19] = 0x50;
