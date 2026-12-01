@@ -143,6 +143,13 @@ the Java driver changes them; the host then writes them with `write_configuratio
   its CONFIGURATION_RESULT says how many configuration bytes changed; refused (NACK) while the
   device logs, and refused unsent on a Shimmer3 before LogAndStream v0.6.7, which has no dump.
   `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
+- **The configuration read again** (C ABI 34, in every binding): `read_configuration` re-reads the
+  whole configuration memory in chunks (the handshake's own read, GET_INFOMEM, then the inquiry) and
+  replaces the held configuration. From READY only, as a write is: streaming fails the protocol.
+  Nothing is written. It ends with one COMMAND_RESULT, 0x8E saying how many bytes differ from what was
+  held; refused unsent, with its COMMAND_RESULT, on a Shimmer3 before LogAndStream v0.5.4. The
+  calibration dump is read again by `read_calibration_dump` (C ABI 27).
+  `tests/session_calibration_writes.rs` holds it; the trace is `configuration_read_again`.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
@@ -862,11 +869,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 33 there are 369 traces (240 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 34 there are 373 traces (244 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 33. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 34. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -955,6 +962,16 @@ on-chip and is calibrated all the same. The Java driver drops the link instead, 
 command not answered while connecting (`NUMBER_OF_TX_RETRIES_LIMIT` 0). Checked on scripted
 devices and the recorded Shimmer3R's handshake (`tests/pressure_coefficients_unserved.rs`, the
 traces `pressure_raw_only_*`); not yet run on a unit that refuses it.
+
+**The bytes the firmware rewrites, and what a host shows beside a configuration** (the C ABI from 34;
+`bindings/HOST.md`): `config_rewritten_range_*` list the configuration bytes the firmware rewrites on
+a write (the MAC, the configuration-file flag's bit), so a read-back comparison ignores exactly those.
+`config_sensor_unavailable` says why a sensor cannot be turned on (the board does not carry it, with
+the boards that do named); `config_exg_mode*` and `config_set_exg_mode` are the ExG modes as a
+picker's choices; `config_rate_row*` give each enabled sensor's rate against the sampling rate; and
+`config_setting_gate` says why the event-channel, audio and TCXO settings are held. `read_configuration`
+reads the whole configuration again from the unit and holds it in place of the handshake's copy.
+Every binding has them.
 
 **Reconnecting after a lost link** (DEV-1484; `src/reconnect.rs`; in the C ABI from 33, and an
 optional reconnect in the TypeScript session). A device out of range or switched off ends the link; a host reconnects by the
@@ -1433,7 +1450,9 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
    tell a person about the device's calibrations, DEV-1527), C ABI 31 (the clock set before a
    dock configuration write, DEV-1642), C ABI 32 (each streamed sample's time on the device's
-   clock, DEV-1643) and C ABI 33 (reconnecting after a lost link, DEV-1484).
+   clock, DEV-1643), C ABI 33 (reconnecting after a lost link, DEV-1484) and C ABI 34 (the Capture app's calls: the
+   rewritten bytes, why a sensor is unavailable, the ExG modes, the rate rows, why a setting is held,
+   and the configuration read again).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

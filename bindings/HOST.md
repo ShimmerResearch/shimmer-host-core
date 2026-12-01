@@ -384,6 +384,30 @@ bytes the device holds, the device's identity (hardware, firmware, expansion boa
 its calibrations (each sensor and range: the calibration in force and the defaults), and a
 configuration to edit (`Configuration`).
 
+### The bytes the firmware rewrites on a write (C ABI 34)
+
+`config_rewritten_range_count` and `config_rewritten_range_start`, `_length` and `_mask` list the
+configuration bytes the firmware rewrites on a write (the Bluetooth MAC at 224, 6 bytes; the SD
+configuration-file flag at 230, bit 0), so a read-back comparison ignores exactly those. Every binding has
+them: `configRewrittenRanges`. The dock has no such calls. The calibration dump as bytes, to save as a
+`.bin` and write back, is `calibration_dump` and `write_calibration_dump` (C ABI 26, above).
+
+### What a host shows beside a configuration (C ABI 34)
+
+Four views of a `Configuration`, for a form that says why: `config_sensor_unavailable` (why a sensor cannot
+be turned on: the board does not carry it, with the boards that do and this one named; the hardware has no
+such part; the release has no command that writes it; a sensor that conflicts with one on is *not* held,
+turning it on turns the other off); `config_exg_mode_count`, `_label`, `_sensor`, `config_exg_mode` and
+`config_set_exg_mode` (the ExG modes a board has as a picker's choices, and the mode the chips are in,
+-1 for none; setting one sets the Java driver's registers for its sensor and turns the others off, so two
+are never on together, held to `tests/data/java_config_sensors.txt`); `config_rate_row_count` and
+`config_rate_row` (each enabled gyroscope, wide-range accelerometer and magnetometer: its rate in hertz and
+whether it takes a sample at least as often as the stream's; `config_problem` says the same where a slower
+one is a fault); and `config_setting_gate` (why `button_mode`, `log_triggers` and `ttl_input`, or
+`audio_mode` and `sound_level`, are held until the device has said it has them, why audio is out on a
+Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every binding has them:
+`sensorUnavailable`, `exgModes`, `exgMode`, `setExgMode`, `rateRows`, `settingGate`.
+
 ### Reconnecting after a lost link (C ABI 33)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
@@ -405,6 +429,9 @@ the application's factory (`bindings/typescript/README.md`). A session that offe
   stops the stream on a lost link and leaves an SD log running, so the session reads the status
   and starts the stream, and starts the log too only if the status says it ended.
 - **Samples the device sent while the link was down are lost;** only an SD log has them.
+- **A recording to a file closed with the link,** whole. An app that was recording goes on in a new
+  file once the stream is back; one that cannot ask for a file without a click (a browser's picker)
+  holds it and saves it at the end.
 
 ## Where each binding stands
 

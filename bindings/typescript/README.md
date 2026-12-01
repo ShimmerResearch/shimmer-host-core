@@ -620,3 +620,9 @@ the data-rate test. `?mock=1` adds the recorded sensor. See its README.
 ```
 npm run example:capture       # then open http://localhost:8129/
 ```
+
+C ABI 34: on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / `setExgMode(i)`, `rateRows` and `settingGate(key)`.
+
+C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the copy the handshake took (`configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). On `ShimmerSession` it is `readConfiguration()`, resolving with that result. It writes nothing. The calibration dump is read again by `readCalibrationDump()` (C ABI 27).
+
+C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.

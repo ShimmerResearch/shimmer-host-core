@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 33 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 34 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -23,7 +23,8 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 `autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
 `EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`), and C ABI 30's
 (`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`), and C ABI 32's
-(`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`). It also
+(`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`), and C ABI 34's (the
+configuration views, `readConfiguration`). It also
 has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
 sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -178,10 +179,10 @@ VERIFY. A write after the link has dropped or closed throws `StateError`.
 `tool/ffigen.dart` (ffigen, with Xcode's libclang on macOS). Run it again whenever the header
 changes; CI fails if the file differs from what it generates. The build hook names its library
 after that file, so the functions find the core without naming it. C ABI 25's recorded sensor
-functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
+and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 33 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 34 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -315,7 +316,6 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   received, and `statusPushed`, whether the firmware pushed it unasked or it answered a GET_STATUS
   the core sent. Each is null until read. Written on Windows, `native.dart` by hand as
   `tool/ffigen.dart` would write it, and not yet compiled or run.
-
 There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
 of its own.
 
@@ -324,6 +324,12 @@ of its own.
 `test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
 case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
 the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `test/abi_20_and_21_test.dart`,
-`test/abi_22_test.dart` and `test/abi_23_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
+`test/abi_22_test.dart`, `test/abi_23_test.dart`, `test/abi_26_test.dart` and `test/abi_34_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
 runs `ShimmerSession` against the recorded sensor, and `test/recorded_sensor_test.dart` its test hooks
 and the state it keeps across links. CI runs them on Windows, macOS and Linux.
+
+C ABI 34 was written into `native.dart` by hand on Windows, as `tool/ffigen.dart` would write it, and has not been compiled or run
+(no Dart SDK here): on `Configuration`,
+`sensorUnavailable`, `exgModes`/`exgMode`/`setExgMode`, `rateRows` and `settingGate`.
+
+C ABI 34 (`readConfiguration`, `configRewrittenRanges`, `sensorUnavailable`, `exgModes`, `rateRows`, `settingGate`) is in the same state: written by hand, not compiled.

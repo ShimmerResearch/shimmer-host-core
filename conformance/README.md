@@ -19,7 +19,9 @@ calls that show configuration byte 232's button mode as two settings: each call 
 a Verisense session trace, of a Verisense on one
 link: every call into it and into its connection's retries, and everything each produced; a
 Verisense DFU trace, of a Verisense's firmware update: every call into an attempt, a buttonless
-entry or the attempts, and the steps each produced. The Verisense vectors (`verisense/`, below) do
+entry or the attempts, and the steps each produced; a reconnect trace, of one reconnect after a
+lost link (ABI 33): every call into it, the steps each produced, its deadline, tries and outcome,
+and the plans for what to send once back. The Verisense vectors (`verisense/`, below) do
 the same for a Verisense's own protocol: each request built, notifications joined, each payload
 read, each operational configuration edited, each streamed data payload decoded, each logged file
 read and each calibration blob read, and a host's utilities (its names, PINs and file names),
@@ -107,6 +109,9 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `verisense_session_calibration_*`, `verisense_session_ppg_led_test*`, `verisense_session_debug_commands`, `verisense_session_operations_link_lost` | The Verisense session's operations (`tests/verisense_session_operations.rs`, C ABI 23; in the library and in `library-traces/` before it), as Verisense session traces (below) with their calls (`readcalibration`, `writecalibration` and its blob, `ppgledtest` and 1 or 0, `debugcommand` and the command's request bytes) and events (`calibration` with its block count, or `none`, and its bytes; `ppgledtestfailed` with its reason and whether the board has a MAX86xxx, 1, 0 or `unknown`; `debugreply`, the command and its reply's bytes; `payloadcrcerrors`, the count and the bank indexes; `operation` with its name, whether complete, and its message): the calibration read whole, in 244-byte notifications, refused and unanswered; written in chunks and read back, a chunk refused, and a blob not sent; the PPG LED test started and stopped, refused with its MAX86xxx not answering, unanswered, refused on a board without one and on a unit never provisioned; the link lost mid-read, mid-write and mid-test; and each debug command the device ACKs, the payload CRC check with two failing banks, the test lookup table, a flash erase and the LEDs refused, one unanswered, and the system reset with the link closed after it |
 | `verisense_session_factory_test_report*` | The Verisense factory test report run by the session (`tests/verisense_factory_test_run.rs`, C ABI 23), against a sensor scripted after the firmware (SR68-9, internal 0x0102), with the call `factorytestreport` and the events `factorytestreporttext`, `factorytestreport` and `operation`: a report of the chips, its ACK and banner in one read and the rest in 40-byte reads, its degree sign the byte 0xB0, a message after its last line discarded; a suite the firmware has none of, not sent; a report refused (NACK). `_given_up`: a report given up after a quiet period of 5 s counted from its last bytes, the device told to stop and its closing lines swallowed until its `TEST END` line, a message after it discarded; a start never ACKed, stopped all the same; and a quiet period of 10 ms taken as a second. `_link_lost`: control bytes left out of the text, then the link lost with the report under way, which ends it with what came and no stop |
 | `button_mode_parts` | The button mode in two parts (`tests/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
+| `config_rewritten_by_the_firmware` | The configuration bytes the firmware rewrites (C ABI 34; `tests/config_write.rs`): `rewrittenbytes` (a query: `start+length/mask` runs, mask in hex, or `none`); a write whose MAC and configuration-file flag the firmware puts back is not reported as stored otherwise |
+| `configuration_read_again` | The configuration read again from the unit (`readconfig`, C ABI 34; `tests/session_calibration_writes.rs`): the configuration's chunks and the inquiry, one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held, and the held configuration replaced |
+| `config_host_views_gsr`, `config_host_views_exg` | The configuration views a host shows (C ABI 34; `tests/config_host_views.rs`), after the recorded Shimmer3R handshake (the second with its expansion board's reply changed to SR47-8-1). Four queries, each answered by one line after the call, doubles as their IEEE bits (16 hex digits) and `none` for NaN or no text, on a fresh configuration of the connected device with the call's `edits` made (`-` for none, or comma-separated `name=value` applied in order: `sensor:<key>=0\|1`, `exgmode=<index or -1>`, `eventchannel=0\|1`, `audio=0\|1`, `sampling=<hertz>`, or a setting's key and number): `sensorunavailable` (the key, the reason), `exgmodes` (the mode the chips are in, the labels joined by `\|`, the bytes after the edits), `raterows` (each row `sensor:hz bits:covers`, then the problems joined by `\|`) and `settinggate` (the key, the reason). |
 | `expansion_board_written`, `expansion_board_not_read_back`, `expansion_board_no_board_refused` | The SR number (`tests/expansion_board.rs`, C ABI 24), after the recorded Shimmer3R handshake, against an identity page scripted after the firmware: SR47-8-1 written as the whole 16-byte page (SET_DAUGHTER_CARD_ID, `[0x64][16][0][page]`) and read back (GET_DAUGHTER_CARD_ID), a COMMAND_RESULT (0x64), complete; the same write acknowledged but not made, as the firmware acknowledges one outside the page, the read-back SR232-8-1 and the result not complete; and an ID of 0 refused, not sent |
 | `calibration_dump_written`, `calibration_dump_erased` | The calibration dump as the protocol holds it, and its write (`tests/session_calibration_writes.rs`, C ABI 26), after the recorded Shimmer3R handshake against a device scripted after the firmware: `calibdump` before the handshake (none) and after it (the dump the recorded unit sent, its length's two bytes first); the device's dump with the gyro's calibration at ±250 dps set, written whole (`writecalibdump`, four SET_CALIB_DUMP chunks) and read back, the device holding one byte other than written, which the result counts and `calibdump` then shows; and UPD_CALIB_DUMP's read-back of a dump whose length reads 0xFFFF, as an erased calibration memory's does: its first page alone read, the result complete, and `calibdump` none |
 | `inquiry_and_status_bytes` | The inquiry reply and the status as the protocol last read them (`tests/inquiry_and_status_bytes.rs`, C ABI 26): `inquiry` and `statusbytes` before the handshake (none of either); after the recorded Shimmer3R handshake, its inquiry's payload and channel IDs, and its status read (not pushed); then a status pushed while READY (pushed), one read on request (not), one pushed while streaming (pushed) and one read while streaming (not), each asked after it |
@@ -140,7 +145,9 @@ replayed by every binding above at C ABI 26. The traces C ABI 27 added (`clock_s
 `auto_clock_off` and `factory_test_report_text`), and the `factorytestreporttext` lines it added to
 the `factory_test_*` traces, are replayed by every binding above at C ABI 27. The traces C ABI 28
 added (`handshake_crc_two_bytes` and `handshake_crc_off`) are replayed by every binding above at C
-ABI 28. The Swift and Dart
+ABI 28. The traces C ABI 34 added (`config_host_views_exg`, `config_host_views_gsr`,
+`config_rewritten_by_the_firmware` and `configuration_read_again`) are replayed by every binding above
+at C ABI 34. The Swift and Dart
 replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
@@ -151,7 +158,8 @@ its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's
 factory report trace, a report for each call; for a file records trace, a handle for each call;
 for a button mode trace, no handle (its calls are pure); for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
-(each made afresh at its call) and a run of attempts.
+(each made afresh at its call) and a run of attempts; for a reconnect trace, one reconnect (made at
+the `new` line), and no handle for a plan.
 
 ## Format, version 1
 
@@ -191,6 +199,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
 | `crcmode` | `shimmer_logandstream_set_crc_mode` (ABI 21) | the mode, decimal |
 | `updatecalibdump` | `shimmer_logandstream_update_calibration_dump` (ABI 21) | |
+| `readconfig` | `shimmer_logandstream_read_configuration` (ABI 34) | |
 | `inquire` | `shimmer_logandstream_inquire` (ABI 27) | |
 | `readcalibdump` | `shimmer_logandstream_read_calibration_dump` (ABI 27) | |
 | `writecalibdump` | `shimmer_logandstream_write_calibration_dump` (ABI 26) | the dump, hex |

@@ -340,3 +340,9 @@ the host utilities' through `VerisenseUtilities`;
 `RecordedSensorTests.swift` the recorded sensor's hooks, the state it keeps across links and its
 update channel. CI runs them on
 macOS, and compiles the package for iOS and its tests for the iOS Simulator, linked against the core.
+
+C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`). Written on Windows, not compiled.
+
+C ABI 34: on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`setExgMode(_:)`, `rateRows` and `settingGate(_:)`. Written on Windows, not compiled.
+
+C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the held copy and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Written on Windows, not compiled.

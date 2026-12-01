@@ -389,3 +389,8 @@ So the Shimmer3R handles 2M well, and the limit on this phone is the phone's. Ma
 interval, so halving it only doubles 11 KiB/s to 22, and on 1M it is slower at 7.5 ms than at 15.
 Hinting a connection event as long as the interval (the hidden call's last two arguments) changed
 nothing. High priority on 1M, the test's default, is this phone's fastest.
+
+And C ABI 34's, shared with the Java binding: `getConfigRewrittenRanges` on `LogAndStreamProtocol` and `LogAndStreamSession`. The AAR was not built here.
+And C ABI 34's, shared with the Java binding: on `Configuration`, `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
+
+And C ABI 34's, shared with the Java binding: `readConfiguration` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.
