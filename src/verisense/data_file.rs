@@ -253,11 +253,10 @@ pub struct PpgLedDrive {
 }
 
 /// The LED drive in a header's bytes 23-27 (`PPG_LED_DRIVE`, an index into `config`, which starts at
-/// the header's byte 4): the green,
-/// IR and red LEDs' MEASm_DRVA_PA codes (23, 24, 25), 0 (26), and their MEASm_LED_RGE ranges, two
-/// bits each (27: green 1-0, IR 3-2, red 5-4). Each LED's current is its code × 0.125 mA ×
-/// (range + 1), the range 32, 64, 96 or 128 mA full scale, so 0 to 127.5 mA (verisense-firmware's
-/// storage format doc, header bytes 21-27; its sensor hub doc, §4.4).
+/// the header's byte 4): the green, IR and red LEDs' MEASm_DRVA_PA codes (23, 24, 25), 0 (26), and
+/// their MEASm_LED_RGE ranges, two bits each (27: green 1-0, IR 3-2, red 5-4). Each LED's current
+/// is its code × 0.125 mA × (range + 1), the range 32, 64, 96 or 128 mA full scale, so 0 to 127.5 mA
+/// (verisense-firmware's storage format doc, header bytes 21-27; its sensor hub doc, §4.4).
 fn ppg_led_drive(config: &[u8]) -> PpgLedDrive {
     let ranges = config[PPG_LED_DRIVE + 4];
     let ma = |led: usize| {
