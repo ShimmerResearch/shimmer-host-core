@@ -671,7 +671,8 @@ pub struct TimelineState {
 #[derive(Debug, Default)]
 struct Timeline {
     anchor: Option<TimelineAnchor>,
-    /// The status's "RTC set" bit, as last read; None until then.
+    /// The status's "RTC set" bit, as last read, or true once the device acknowledges a clock set
+    /// (SET_RWC); None until either.
     rtc_set: Option<bool>,
     /// The stream's: its state once its first sample is placed, the offset from its counter's
     /// ticks to the clock's, the wraps added back, and the previous sample's ticks and arrival.

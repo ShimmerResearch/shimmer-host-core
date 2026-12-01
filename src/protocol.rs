@@ -4191,6 +4191,11 @@ impl LogAndStreamProtocol {
         let done = self.in_flight.take().expect("a command in flight");
         self.deadline = None;
         self.late_reply = done.sent_again.then(|| done.clone());
+        if done.data[0] == SET_RWC_COMMAND {
+            // The clock is set now, whatever the last status said: a clock read after this
+            // anchors a stream (C ABI 32), with no status read needed to say so.
+            self.model.set_timeline_rtc_set(true);
+        }
         if done.data[0] == START_STREAMING_COMMAND || done.data[0] == START_SDBT_COMMAND {
             if done.data[0] == START_SDBT_COMMAND {
                 // As the Java driver's processAckFromSetCommand: the ACK taken for logging too.
