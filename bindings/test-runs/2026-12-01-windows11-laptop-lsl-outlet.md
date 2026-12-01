@@ -16,8 +16,10 @@
   - Shimmer3R-5307, IMU (SR31-11-1), LogAndStream v1.01.029, IF820 v1.4.16.16, over BLE, docked on
     the bench's USB hub
 
-  Each streamed as it was configured: D1E8 at 128 Hz (GSR and battery), the Shimmer3Rs at 51.2 Hz
-  (accel, gyro, mag, battery; 5307 also an internal ADC channel). No configuration was written.
+  In the streaming runs each streamed as it was configured: D1E8 at 128 Hz (GSR and battery), the
+  Shimmer3Rs at 51.2 Hz (accel, gyro, mag, battery; 5307 also an internal ADC channel). The shake
+  test wrote each unit's configuration and wrote it back, and turned D1E8's button start on, which
+  stays (below).
 
 ## What changed
 
@@ -107,12 +109,63 @@ The metadata the stand-in read for each stream: name `Shimmer_XXXX`, type `Senso
 `source_id`, the nominal rate, and each channel's label, unit and type (D1E8: `GSR_Range`,
 `GSR_Skin_Resistance` [kOhms], `GSR_Skin_Conductance` [uS], `Batt_Percentage` [%]).
 
+## The shake test: taps on the three units strapped together
+
+The same three units, undocked and strapped together, tapped on the desk: a shared event, so each
+stream's stamps can be held against the others' at each tap. Each unit streamed at 512 Hz with its
+low-noise accel on (D1E8's turned on for the run) through the outlet, with device stamps, into the
+same LSL stand-in. Each sample was also logged raw, with its time on the device's clock and when it
+arrived, so the same taps could be judged on stamps on arrival too. The script read each unit's
+configuration first and wrote it back at the end ("written and read back", all three).
+
+**Before the run:**
+- **D1E8 was set for undock start** (Start Logging On Button Press off, single touch off, button
+  mode "as before": log-and-stream-common `docs/SHIMMER3_CONFIGURATION_INFOMEM.md` §5), so it would
+  have started an SD log as it left the Base6, unlike the two Shimmer3Rs. It was spotted at the
+  bench. Button start was turned on in D1E8 and read back, as the Shimmer3Rs have it, and **left
+  on**. Their other differences were left alone: 5307's low-battery autostop is on, 10E0's
+  stored device name reads `Shimmer_3D0A`, and 5307's trial fields read blank (0xFF).
+- **A first attempt stopped before streaming:** 5307's configuration write over BLE, the units
+  undocked and bundled, got no ACK to `SET_INFOMEM@0` within 2000 ms. A read back showed 5307
+  unchanged. The rerun retried a write up to three times; each took the first time.
+
+**The taps:** five around 156 to 163 s into the stream and six around 307 to 317 s (the first set,
+at 40 s, was missed). The Shimmer3Rs saw all 11, and D1E8 9 (its analog accel peaks lower). One
+smaller bump at 79 s reached only the Shimmer3Rs and is left out below.
+
+**A tap's time on a unit** is when the unit first leaves rest: its accel vector first moves 1.5 m/s²
+from its mean over 0.4 to 0.1 s before the tap, interpolated between the samples either side. A
+Shimmer3R's accel falls from about 9.8 to about 0 m/s² in one sample at that edge. Each tap's later
+bounces clip at ±2 g and differ from unit to unit. A first analysis timed the taps by where the
+magnitude crossed half its peak, which caught different bounces on different units and scattered
+by 30 ms; that was the analysis, not the stamps.
+
+Each pair's lag (the second unit's tap time less the first's), across the taps both saw:
+
+| Pair | Taps | Device stamps (ms): mean, SD, range | Stamps on arrival (ms): mean, SD, range |
+|---|---|---|---|
+| 5307 (BLE) less 10E0 (Classic) | 11 | -7.86, 1.29, 4.6 | -54.7, 11.9, 38.8 |
+| D1E8 (Classic, RN42) less 10E0 | 9 | -3.16, 1.37, 4.5 | -20.3, 23.3, 57.5 |
+| D1E8 less 5307 | 9 | 4.96, 0.78, 2.3 | 34.6, 13.3, 41.4 |
+
+- **Tap to tap, the device stamps agreed to within 0.8 to 1.4 ms (SD),** where stamps on arrival
+  scattered by 12 to 23 ms on the same taps. At 512 Hz a sample is 1.95 ms, so part of what is
+  left is the edge falling between samples.
+- **Each pair keeps a constant offset:** 5307 on BLE puts a tap 7.9 ms before 10E0 on Classic, the
+  same model of unit. Device stamps carry each link's shortest delivery delay (bindings/python
+  README, the timestamps), so a link with a shorter floor stamps earlier; D1E8's offsets also hold
+  its analog accel's slower edge. The stamps keep that offset constant but cannot take it out: a
+  consumer aligning devices to better than it has to measure it and subtract it.
+- **The device stamps replayed offline through `SampleClock`** came out as LSL carried them, to
+  within 0.05 ms at every sample after the first 2 s: the outlet reads the clock a moment after
+  the raw log does. The tap lags matched to 0.01 ms.
+
 ## Not run here, and why
 
 | What | Why |
 |---|---|
 | LabRecorder, and XDF files | Not installed here; a second process with liblsl's own inlets stood in for it |
-| Against a reference clock | No shared event between the units and the PC, so the stamps were checked for regularity (against a straight line), not against the true time of each sample. Two units moved together (as DEV-31's tests did), or a sync pulse, is the check owed |
+| Against a reference clock | The shake test held the units against each other, not against true time: a constant offset shared by all of them would not show. A sync pulse into a unit and the PC, or a device with a known latency, is the check for that |
 | A lost link | Not run. The command ends a stream whose link is lost; restarting it, LabRecorder should pick the stream up again by its `source_id` |
 | A Shimmer3 over BLE (RN4678), more than three units at once | Not run |
 | macOS, Linux | No run. pylsl's own library loading on Linux was not checked, so CI does not install pylsl yet and the inlet test would skip there |

@@ -742,6 +742,12 @@ arrival were up to 55 and 77 ms off. Over the RN42, whose deliveries vary by up 
 first 20 s came out about 3 ms late, as the clock went on finding faster deliveries; `--warmup 20`
 holds them until it has.
 
+Tapping the three units strapped together, a shared event, the device stamps put each tap within
+0.8 to 1.4 ms (SD) of where the other units' stamps put it, where stamps on arrival scattered by 12
+to 23 ms. What they keep is each link's shortest delay, a constant per stream: a Shimmer3R on BLE
+put the taps 7.9 ms before one on Bluetooth Classic. Aligning devices to better than that means
+measuring that offset and taking it out.
+
 `Outlet` and `SampleClock` serve a host of its own: give `Outlet.on_sample` to a `Session`, and
 `attach` it once the session is open.
 
