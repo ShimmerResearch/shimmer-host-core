@@ -33,7 +33,7 @@ read returned, independently of the library.
 
 ## How
 
-bench-tools `shimmer/hostcore-estimate-anchor.py` (ShimmerResearch/bench-tools#71). Each stream:
+bench-tools `shimmer/hostcore-estimate-anchor.py` (ShimmerResearch/bench-tools#72). Each stream:
 
 - **Opens** a Python `Session` on a pyserial link to the unit's SPP port. The handshake turns the
   1-byte link CRC on, the default.
