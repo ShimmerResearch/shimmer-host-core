@@ -160,7 +160,7 @@ export class DockSession {
    * (`DockProtocol.setRealTimeClock`). Resolves once the device acknowledges it. Rejects, sending
    * nothing, for an `atMs` that is not a whole number from 0. */
   async setRealTimeClock(atMs?: number): Promise<void> {
-    if (atMs !== undefined && (!Number.isInteger(atMs) || atMs < 0)) {
+    if (atMs !== undefined && (!Number.isSafeInteger(atMs) || atMs < 0)) {
       throw new RangeError(`the clock is set to a whole number of milliseconds from 0, not ${atMs}`);
     }
     await this.complete(
