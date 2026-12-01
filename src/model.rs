@@ -3122,6 +3122,18 @@ mod timeline_tests {
     }
 
     #[test]
+    fn a_clock_said_never_set_after_a_stream_is_placed_does_not_move_it() {
+        // The status is the device's from then on: the next stream, not this one.
+        let high = (5.0e13 / M24).floor() * M24;
+        let mut t = anchored((high + 1000.0) as u64, 0.0, 10.0);
+        let first = t.stamp(2000.0, 2000.0, 100.0, M24, true);
+        t.rtc_set = Some(false);
+        let next = t.stamp(2640.0, 2640.0, 120.0, M24, true);
+        assert!((next - first - 640.0 / PER_MS).abs() < 1e-3, "{} {}", first, next);
+        assert_eq!(t.state.unwrap().source, TimelineSource::Exact);
+    }
+
+    #[test]
     fn without_a_read_or_with_a_clock_never_set_the_host_s_clock_places_it() {
         let mut t = Timeline::default();
         assert_eq!(t.stamp(5000.0, 5000.0, 1_790_960_000_000.0, M24, true), 1_790_960_000_000.0);

@@ -352,3 +352,69 @@ fn a_clock_the_status_said_was_never_set_counts_once_the_library_sets_it() {
     let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
     assert_eq!(state.source, TimelineSource::Exact, "{:?}", state);
 }
+
+/// Reads the status at `t`, answered 20 ms later: the RTC-set bit (status byte 0 bit 2) as
+/// `clock_set`, the rest clear.
+fn status_says_clock_set(p: &mut Traced, clock_set: bool, t: u64) {
+    let out = p.read_status(t);
+    assert_eq!(out.writes, vec![vec![0x72]]);
+    let mut reply = vec![0xFF, 0x8A, 0x71];
+    let mut status = vec![0u8; p.model().status_byte_count()];
+    status[0] = if clock_set { 0x04 } else { 0 };
+    reply.extend(status);
+    let reply = framed(p, reply);
+    let events = p.receive(&reply, t + 20).events;
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Status(s) if s.rtc_set == clock_set)),
+        "{:?}",
+        events
+    );
+}
+
+#[test]
+fn a_shimmer3_whose_status_says_its_clock_was_never_set_streams_on_the_host_s_clock_unheld() {
+    // A unit straight after a reset: its clock reads the time since the reset, about 19 minutes
+    // after 1970 on the bench's RN42 units on 1 Dec 2026. A clock read anchors nothing; the
+    // stream is placed as with no read, by the first packet's arrival, and nothing is held.
+    let mut p = Traced::untraced();
+    p.set_sensor_clock_time(true, START_MS - 10);
+    let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
+    status_says_clock_set(&mut p, false, t + 10);
+    read_clock(&mut p, (1_166_269.0 * PER_MS) as u64, t + 100);
+    let samples = stream(&mut p, SHIMMER3_SESSION, t + 1000, None);
+    assert!(!p.model().timeline_settling());
+    let values = real_time_and_timestamp(&p, &samples);
+    // The first packet's arrival, as System_Timestamp_Plot: not 1970.
+    assert_eq!(values[0].0, samples[0].0 as f64);
+    spaced_by_the_counter(&values);
+    let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
+    assert_eq!(state.source, TimelineSource::Host, "{:?}", state);
+    assert!(state.uncertainty_ms.is_nan());
+}
+
+#[test]
+fn a_shimmer3r_whose_status_says_its_clock_was_never_set_streams_on_the_host_s_clock() {
+    // The exact anchor too: the congruence is exact to a clock that does not tell the time.
+    let mut p = Traced::untraced();
+    p.set_sensor_clock_time(true, START_MS - 10);
+    let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    status_says_clock_set(&mut p, false, t + 10);
+    let raw0 = f64::from(java_timestamps(SHIMMER3R_REFERENCE)[0]);
+    read_clock(&mut p, (raw0 - 1000.0 * PER_MS + M24) as u64, t + 100);
+    let samples = stream(&mut p, SHIMMER3R_SESSION, t + 1000, None);
+    let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
+    assert_eq!(state.source, TimelineSource::Host, "{:?}", state);
+}
+
+#[test]
+fn a_status_that_says_the_clock_is_set_lets_the_read_place_the_stream() {
+    // The other side of the rule, said by a status read rather than left unknown.
+    let mut p = Traced::untraced();
+    p.set_sensor_clock_time(true, START_MS - 10);
+    let t = handshake(&mut p, SHIMMER3_SESSION, START_MS);
+    status_says_clock_set(&mut p, true, t + 10);
+    read_clock(&mut p, 58_700_000_000_000, t + 100);
+    let samples = stream(&mut p, SHIMMER3_SESSION, t + 1000, None);
+    let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
+    assert_eq!(state.source, TimelineSource::Estimated, "{:?}", state);
+}
