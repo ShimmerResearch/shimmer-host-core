@@ -471,7 +471,10 @@ pub fn logged_block(b: &LoggedBlock) -> Record {
 }
 
 /// A file's payload (`Payload`): its place in the file, its header (index, length, payload design,
-/// firmware, board, reset reason and counter, first index after the reset), its footer
+/// firmware, board, reset reason and counter, first index after the reset; on a Pulse+ from
+/// revision 9 from firmware v2.02.000, ppg_fw_control, 1 where the firmware ran the PPG itself, and
+/// then its LEDs' drive, ppg_led_green_ma, ppg_led_ir_ma and ppg_led_red_ma; and ppg_both_pds, 1
+/// where its PPG blocks hold both photodiodes of each colour), its footer
 /// (temperature, battery), its times on the real-world clock, and on the microcontroller's with the
 /// real-world clock's offset and whether the clock was set, from payload design v10; then why the
 /// parser starts afresh at it (CONFIGURATION_CHANGED, RESET, MIDDAY_OR_MIDNIGHT), where it does.
@@ -489,6 +492,17 @@ pub fn logged_payload(p: &Payload) -> Record {
     f.number("reset_reason", p.reset_reason as f64);
     f.number("reset_counter", p.reset_counter as f64);
     f.number("first_index_after_reset", p.first_index_after_reset as f64);
+    if let Some(on) = p.ppg_fw_control {
+        f.flag("ppg_fw_control", on);
+    }
+    if let Some(d) = &p.ppg_led_drive {
+        f.number("ppg_led_green_ma", d.green_ma);
+        f.number("ppg_led_ir_ma", d.ir_ma);
+        f.number("ppg_led_red_ma", d.red_ma);
+    }
+    if let Some(on) = p.ppg_both_pds {
+        f.flag("ppg_both_pds", on);
+    }
     f.number("temperature_raw", p.temperature_raw as f64);
     f.number("temperature_c", p.temperature_c);
     f.number("battery_mv", p.battery_mv as f64);

@@ -22,7 +22,10 @@ public final class VerisenseDataFile {
 
 	/**
 	 * A payload of the file: its {@link #fields} ("offset" in the file, its header's "index", "length",
-	 * "design", firmware and board, "reset_reason", "reset_counter", "first_index_after_reset"; its
+	 * "design", firmware and board, "reset_reason", "reset_counter", "first_index_after_reset"; on a
+	 * Pulse+ from revision 9 from firmware v2.02.000 "ppg_fw_control", 1 where the firmware ran the
+	 * PPG itself, and then "ppg_led_green_ma", "ppg_led_ir_ma" and "ppg_led_red_ma"; and
+	 * "ppg_both_pds", 1 where its PPG blocks hold both photodiodes of each colour; its
 	 * footer's "temperature_raw", "temperature_c" and "battery_mv"; "start_time_ms" and "end_time_ms"
 	 * on the real-world clock; from payload design v10 "uc_start_time_ms", "uc_end_time_ms",
 	 * "rwc_offset_ms" and "clock_set"; and "restart", CONFIGURATION_CHANGED, RESET or
