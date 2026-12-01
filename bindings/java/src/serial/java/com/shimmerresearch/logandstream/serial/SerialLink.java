@@ -62,8 +62,10 @@ public final class SerialLink {
 
     /**
      * Opens a USB serial port that speaks the dock protocol (a Shimmer3R's USB-C port, a Shimmer3's
-     * dock), as bindings/HOST.md's USB link opens it: 115200 baud, 8N1, no flow control, as Consensys
-     * opens a dock's port; RTS and DTR asserted, as Consensys opens a Shimmer3R's USB-C port.
+     * dock, a base's ports), as bindings/HOST.md's USB link opens it: 115200 baud, 8N1, no flow
+     * control, as Consensys opens a dock's port; RTS asserted; DTR as Consensys sets it, from the
+     * port's USB vendor: deasserted on an FTDI port (a Shimmer3's dock, a base's), asserted otherwise
+     * (a Shimmer3R's USB-C port).
      */
     public static SerialLink openUsb(String name) throws IOException {
         return open(name, true);
@@ -76,14 +78,33 @@ public final class SerialLink {
         port.setFlowControl(SerialPort.FLOW_CONTROL_DISABLED);
         port.setComPortTimeouts(SerialPort.TIMEOUT_NONBLOCKING | SerialPort.TIMEOUT_WRITE_BLOCKING, 0,
                 WRITE_TIMEOUT_MS);
+        if (usb) {
+            // Set before opening: jSerialComm applies them as the port opens, so DTR is never raised,
+            // even for a moment, on a port where Consensys leaves it down.
+            port.setRTS();
+            if (dockDataTerminalReady(port.getVendorID())) {
+                port.setDTR();
+            } else {
+                port.clearDTR();
+            }
+        }
         if (!port.openPort()) {
             throw new IOException("could not open " + name + " (error " + port.getLastErrorCode() + ")");
         }
-        if (usb) {
-            port.setRTS();
-            port.setDTR();
-        }
         return new SerialLink(name, port);
+    }
+
+    /** FTDI's USB vendor ID: a Shimmer3's dock (an FT2232, 0403:6010) and a base (an FT4232H, 0403:6011). */
+    static final int FTDI_USB_VENDOR_ID = 0x0403;
+
+    /**
+     * Whether Consensys asserts DTR on a port that speaks the dock protocol, from its USB vendor (-1 if
+     * the port gives none): not on an FTDI port, a Shimmer3's dock or a base's (SerialPortCommJssc's
+     * default, and SmartDockUart's setParams); yes otherwise, a Shimmer3R's USB-C port
+     * (BasicDock.initialiseDock, setDtrOnConnect for a Shimmer3R).
+     */
+    static boolean dockDataTerminalReady(int usbVendorId) {
+        return usbVendorId != FTDI_USB_VENDOR_ID;
     }
 
     public void write(byte[] bytes) throws IOException {

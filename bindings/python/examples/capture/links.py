@@ -231,8 +231,8 @@ class SerialLink:
 class UsbSerialLink(SerialLink):
     """A USB serial port that speaks the dock protocol, opened as bindings/HOST.md's USB link says:
     115200 baud, 8 data bits, no parity, 1 stop bit, no flow control, as Consensys opens a dock's port
-    (BasicDock.initialiseDock, through SerialPortCommJssc); RTS and DTR asserted, as Consensys opens a
-    Shimmer3R's USB-C port. A USB port opens at once or fails at once."""
+    (BasicDock.initialiseDock, through SerialPortCommJssc); RTS asserted; DTR as Consensys sets it,
+    from the port's USB vendor (dock_data_terminal_ready). A USB port opens at once or fails at once."""
 
     transport = USB
 
@@ -243,12 +243,37 @@ class UsbSerialLink(SerialLink):
     def _open(self):
         import serial
 
-        port = serial.Serial(self._target.address, 115200, bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
+        port = serial.Serial(None, 115200, bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
                              stopbits=serial.STOPBITS_ONE, timeout=0.05, write_timeout=2, xonxoff=False,
                              rtscts=False, dsrdtr=False)
+        port.port = self._target.address
+        # Set before opening, so the line is never raised on a port where Consensys leaves it down.
         port.rts = True
-        port.dtr = True
+        port.dtr = dock_data_terminal_ready(usb_vendor_id(self._target.address))
+        port.open()
         return port
+
+
+# FTDI's USB vendor ID: a Shimmer3's dock (an FT2232, 0403:6010) and a base (an FT4232H, 0403:6011).
+FTDI_USB_VENDOR_ID = 0x0403
+
+
+def dock_data_terminal_ready(usb_vendor_id: int | None) -> bool:
+    """Whether Consensys asserts DTR on a port that speaks the dock protocol, from its USB vendor: not
+    on an FTDI port, a Shimmer3's dock or a base's (SerialPortCommJssc's default, and SmartDockUart's
+    setParams); yes otherwise, a Shimmer3R's USB-C port (BasicDock.initialiseDock, setDtrOnConnect for
+    a Shimmer3R). A port with no USB vendor is taken for a Shimmer3R's."""
+    return usb_vendor_id != FTDI_USB_VENDOR_ID
+
+
+def usb_vendor_id(device: str) -> int | None:
+    """The USB vendor ID of the serial port named `device`, or None if it gives none."""
+    from serial.tools import list_ports
+
+    for p in list_ports.comports():
+        if p.device == device:
+            return p.vid
+    return None
 
 
 # --- The recorded sensor -----------------------------------------------------------------------

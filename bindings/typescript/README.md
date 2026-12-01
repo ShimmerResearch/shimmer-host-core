@@ -552,9 +552,10 @@ result. What the dock answers that Bluetooth does too, it answers through the sa
 version, `writeConfiguration` and `readConfigurationMemory`, `readExpansionBoardMemory`,
 `writeExpansionBoardMemory` and `writeExpansionBoard`, the names and the factory test. An
 application can drive either session through those without asking which link it has. `UsbSerialLink`
-(`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
-no flow control, RTS and DTR asserted). `TraceSensor` given the dock traces answers as a sensor on
-USB (`test/dock.test.ts`).
+(`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1, no flow control, RTS
+asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted on an FTDI port, a
+Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor` given the dock
+traces answers as a sensor on USB (`test/dock.test.ts`).
 
 **A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
 Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version

@@ -24,7 +24,8 @@ from device import (NOT_OVER_USB, DeviceSession, DockDeviceSession, csv_cell, cs
 from events import (CSV_NAMES, EVENT_FILE, FINGERPRINT_FILE, MARKERS_KEPT, PLOT_MARKERS_KEPT, WAV,  # noqa: E402
                     EventMarkers, Marker, PlotMarker, PlotMarkers, asked, audio_flags, drawn, file_kind, labelled,
                     markers_csv_name, markers_csv_row, open_bytes, open_path, placed_at, save_markers_csv, view_lines)
-from links import RECORDED, RECORDED_TARGET, RECORDED_TRACES, RECORDED_USB_TARGET  # noqa: E402
+from links import (FTDI_USB_VENDOR_ID, RECORDED, RECORDED_TARGET, RECORDED_TRACES,  # noqa: E402
+                   RECORDED_USB_TARGET, dock_data_terminal_ready)
 from panels import plot_panel  # noqa: E402
 from sdcard import SdCard, SdFile, SdRun, child, companion_file, plan, resume_offset, unverified  # noqa: E402
 
@@ -740,3 +741,12 @@ def test_a_card_path_that_would_leave_the_chosen_folder_creates_nothing(tmp_path
         assert problem is not None and "outside" in problem, (hostile, problem)
         assert not (tmp_path / "escaped").exists() and not (tmp_path / "rooted").exists(), hostile
     assert sorted(p.name for p in tmp_path.iterdir()) == ["chosen"]
+
+
+def test_usb_link_sets_dtr_as_consensys_does() -> None:
+    # bindings/HOST.md, the USB link: DTR deasserted on an FTDI port (a Shimmer3's dock, 0403:6010, or a
+    # base's ports, 0403:6011), asserted otherwise (a Shimmer3R's USB-C port, 0483:5710, or no vendor).
+    assert FTDI_USB_VENDOR_ID == 0x0403
+    assert dock_data_terminal_ready(0x0403) is False
+    assert dock_data_terminal_ready(0x0483) is True
+    assert dock_data_terminal_ready(None) is True

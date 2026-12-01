@@ -233,9 +233,24 @@ export const DOCK_SERIAL_OPTIONS = {
 } as const;
 
 export interface UsbSerialOpenOptions extends SerialOpenOptions {
-  /** DTR asserted once the port is open: yes for a Shimmer3R's USB-C port, as Consensys opens it;
-   * Consensys leaves it deasserted for a Shimmer3's dock. RTS is asserted either way. */
+  /** DTR asserted once the port is open. By default it follows the port's USB vendor, as Consensys
+   * opens each port (`dockDataTerminalReady`): deasserted for an FTDI port (a Shimmer3's dock, or a
+   * base's ports), asserted otherwise (a Shimmer3R's USB-C port). RTS is asserted either way. */
   dataTerminalReady?: boolean;
+}
+
+/** FTDI's USB vendor ID: a Shimmer3's dock (an FT2232, 0403:6010) and a base (an FT4232H, 0403:6011). */
+export const FTDI_USB_VENDOR_ID = 0x0403;
+
+/**
+ * Whether Consensys asserts DTR on a port that speaks the dock protocol, from the port's USB vendor:
+ * not on an FTDI port, a Shimmer3's dock or a base's command port or Shimmer UART (SerialPortCommJssc's
+ * default, and SmartDockUart's setParams); yes on any other, a Shimmer3R's USB-C port
+ * (BasicDock.initialiseDock, setDtrOnConnect for a Shimmer3R). A port that gives no USB vendor is
+ * taken for a Shimmer3R's.
+ */
+export function dockDataTerminalReady(port: SerialPortLike): boolean {
+  return port.getInfo?.().usbVendorId !== FTDI_USB_VENDOR_ID;
 }
 
 /**
@@ -271,7 +286,7 @@ export class UsbSerialLink extends SerialLink {
 
   constructor(port: SerialPortLike, options: UsbSerialOpenOptions = {}) {
     super(port, { name: options.name ?? "USB", timeoutMs: options.timeoutMs ?? 5000 });
-    this.dataTerminalReady = options.dataTerminalReady ?? true;
+    this.dataTerminalReady = options.dataTerminalReady ?? dockDataTerminalReady(port);
   }
 
   protected override openOptions(): SerialOpenSettings {
@@ -297,8 +312,8 @@ export const BASE_SERIAL_REQUEST_OPTIONS = {
 
 /**
  * Opens the browser's chooser for one of a base's ports: its command port, or the Shimmer's UART.
- * Open either as a `UsbSerialLink` with `dataTerminalReady: false`: Consensys opens both with DTR
- * deasserted (SmartDockUart's setParams, and SerialPortCommJssc's default for the Shimmer's UART).
+ * Open either as a `UsbSerialLink`, which leaves DTR deasserted on a base's FTDI ports, as Consensys
+ * opens both (SmartDockUart's setParams, and SerialPortCommJssc's default for the Shimmer's UART).
  * Call it from a click.
  */
 export function requestBasePort(

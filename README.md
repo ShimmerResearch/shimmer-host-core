@@ -750,8 +750,8 @@ configuration bytes that change what no command carries refused unsent). Through
 `shimmer_logandstream_configure`, and `config_new_from_older_device` for the settings to edit.
 
 Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`); not yet run on
-such a device. BtStream and SDLog, separate firmwares, are refused, and are to come;
-the dock keeps v1.01.003 as its floor.
+such a device. BtStream and SDLog, separate firmwares, are refused, and are not planned: this library
+is for LogAndStream. The dock keeps v1.01.003 as its floor.
 
 **SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
 imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,

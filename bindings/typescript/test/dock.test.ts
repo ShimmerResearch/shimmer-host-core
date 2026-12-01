@@ -10,7 +10,14 @@ import { test } from "node:test";
 
 import { DockOutcome, DockSession, FactoryTestVerdict, NameField, State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
-import { DOCK_SERIAL_OPTIONS, UsbSerialLink, type SerialOpenSettings, type SerialPortLike } from "../src/web.ts";
+import {
+  DOCK_SERIAL_OPTIONS,
+  FTDI_USB_VENDOR_ID,
+  UsbSerialLink,
+  dockDataTerminalReady,
+  type SerialOpenSettings,
+  type SerialPortLike,
+} from "../src/web.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -19,8 +26,9 @@ const wasm =
 const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 
-/** A serial port in front of `device`, keeping how it was opened and its control lines. */
-function fakePort(device: TraceSensor) {
+/** A serial port in front of `device`, keeping how it was opened and its control lines; with
+ * `usbVendorId`, it gives that as Web Serial's getInfo() does for a USB port. */
+function fakePort(device: TraceSensor, usbVendorId?: number) {
   let push!: ReadableStreamDefaultController<Uint8Array>;
   const readable = new ReadableStream<Uint8Array>({ start: (c) => void (push = c) });
   const writable = new WritableStream<Uint8Array>({ write: (chunk) => device.write(chunk.slice()) });
@@ -43,6 +51,7 @@ function fakePort(device: TraceSensor) {
     async setSignals(signals) {
       seen.signals = signals;
     },
+    ...(usbVendorId === undefined ? {} : { getInfo: () => ({ usbVendorId, usbProductId: 0 }) }),
   };
   void device.open((bytes) => push.enqueue(bytes), () => {});
   return { port, seen, end: () => push.close() };
@@ -69,6 +78,26 @@ test("the USB link opens the port at 115200 8N1 with no flow control, DTR and RT
   await link.open(() => {}, () => {});
   assert.deepEqual(dock.seen.signals, { dataTerminalReady: false, requestToSend: true });
   await link.close();
+});
+
+test("by default DTR follows the port's USB vendor, as Consensys opens each port", async () => {
+  const signals = async (usbVendorId: number | undefined, options?: { dataTerminalReady?: boolean }) => {
+    const fake = fakePort(await recordedUsb(), usbVendorId);
+    const link = new UsbSerialLink(fake.port, options);
+    await link.open(() => {}, () => {});
+    await link.close();
+    return fake.seen.signals;
+  };
+  // A Shimmer3's dock (an FT2232, 0403:6010) and a base's ports (an FT4232H, 0403:6011): DTR off.
+  assert.equal(dockDataTerminalReady(fakePort(await recordedUsb(), FTDI_USB_VENDOR_ID).port), false);
+  assert.deepEqual(await signals(0x0403), { dataTerminalReady: false, requestToSend: true });
+  // A Shimmer3R's USB-C port (0483:5710): DTR on.
+  assert.deepEqual(await signals(0x0483), { dataTerminalReady: true, requestToSend: true });
+  // A port that gives no USB vendor is taken for a Shimmer3R's.
+  assert.deepEqual(await signals(undefined), { dataTerminalReady: true, requestToSend: true });
+  // The option still wins either way.
+  assert.deepEqual(await signals(0x0403, { dataTerminalReady: true }), { dataTerminalReady: true, requestToSend: true });
+  assert.deepEqual(await signals(0x0483, { dataTerminalReady: false }), { dataTerminalReady: false, requestToSend: true });
 });
 
 test("every command a Capture app makes over USB, against the recorded sensor", async () => {
