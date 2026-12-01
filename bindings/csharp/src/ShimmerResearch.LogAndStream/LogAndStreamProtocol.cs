@@ -750,6 +750,24 @@ namespace ShimmerResearch.LogAndStream
             }
         }
 
+        /// <summary>
+        /// What to tell a person about the device's calibrations (C ABI 30), found afresh each time
+        /// from what the handshake read; empty before it, and when there is nothing to tell. Today one
+        /// warning: <see cref="CalibrationWarning.StaleLowNoiseAccelDefault"/>, a Shimmer3 holding the
+        /// pre-2025 low-noise accel default. The calibration stays in force (<see cref="Calibrations"/>),
+        /// so decoded values are unchanged: show the warning once a connection.
+        /// </summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings
+        {
+            get
+            {
+                var p = Handle;
+                return CalibrationWarning.Read(Native.shimmer_logandstream_calibration_warning_count(p),
+                    i => Native.shimmer_logandstream_calibration_warning_key(p, i),
+                    i => Native.shimmer_logandstream_calibration_warning(p, i));
+            }
+        }
+
         /// <summary>The device's hardware, firmware and expansion board; null before the handshake has read them.</summary>
         public DeviceIdentity? DeviceIdentity
         {

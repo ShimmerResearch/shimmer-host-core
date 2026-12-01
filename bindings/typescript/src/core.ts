@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 29;
+export const ABI_VERSION = 30;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -212,6 +212,11 @@ export interface Core {
   calibrationRangeLabel(p: Handle, i: number): string | null;
   /** Its 33 values; empty out of range. */
   calibrationValues(p: Handle, i: number): Float64Array;
+  /** ABI 30: what to tell a person about the device's calibrations, found afresh (0 before the
+   * handshake); the other calibration warning calls read that list. Null out of range. */
+  calibrationWarningCount(p: Handle): number;
+  calibrationWarningKey(p: Handle, i: number): string | null;
+  calibrationWarning(p: Handle, i: number): string | null;
   /** The current SD_RESULT's entries. */
   sdEntryCount(p: Handle): number;
   sdEntryName(p: Handle, i: number): string | null;
@@ -419,6 +424,11 @@ export interface Core {
   /** ABI 22: the header's bytes 225 and 226, raw; -1 until the header is read. */
   sdDataFileButtonLogMode(f: Handle): number;
   sdDataFileAudioMode(f: Handle): number;
+  /** ABI 30: the header's calibration warnings, as `calibrationWarningCount` and the rest; 0 until
+   * the header is read. */
+  sdDataFileCalibrationWarningCount(f: Handle): number;
+  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null;
+  sdDataFileCalibrationWarning(f: Handle, i: number): string | null;
 
   /** The Bluetooth module's update (ABI 16): 0 for a null image, which a Uint8Array never is. */
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle;

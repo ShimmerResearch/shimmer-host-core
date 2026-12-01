@@ -9,7 +9,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
-use shimmer_logandstream::calibration::{CalibrationView, Matrix};
+use shimmer_logandstream::calibration::{CalibrationView, CalibrationWarning, Matrix};
 use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
 use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
@@ -938,6 +938,18 @@ impl Traced {
         views
     }
 
+    /// What to tell a person about the device's calibrations (C ABI 30), asked as a host asks it;
+    /// the trace keeps the answer, a line per warning (none before the handshake), before the
+    /// deadline.
+    pub fn calibration_warnings(&mut self, t: u64) -> Vec<CalibrationWarning> {
+        let warnings = self.p.model().calibration_warnings();
+        self.lines.push(Self::call_line("calibrationwarnings", time(t)));
+        self.lines.extend(warnings.iter().map(|w| calibration_warning_line(*w)));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        warnings
+    }
+
     pub fn read_battery(&mut self, t: u64) -> Output {
         let out = self.p.read_battery(time(t));
         self.record(Self::call_line("readbattery", time(t)), out)
@@ -1052,6 +1064,20 @@ impl TracedSdDataFile {
         self.lines.extend(sd_output_lines(&events, &self.file));
         events
     }
+
+    /// What to tell a person about the file header's calibrations (C ABI 30): a line per warning,
+    /// none before the header is read.
+    pub fn calibration_warnings(&mut self) -> Vec<CalibrationWarning> {
+        let warnings = self.file.model().calibration_warnings();
+        self.lines.push("call\tcalibrationwarnings".to_string());
+        self.lines.extend(warnings.iter().map(|w| calibration_warning_line(*w)));
+        warnings
+    }
+}
+
+/// A calibration warning as a trace writes it: `calibrationwarning  <key>  <message>`.
+pub fn calibration_warning_line(w: CalibrationWarning) -> String {
+    format!("calibrationwarning\t{}\t{}", w.key(), w.message())
 }
 
 impl Deref for TracedSdDataFile {

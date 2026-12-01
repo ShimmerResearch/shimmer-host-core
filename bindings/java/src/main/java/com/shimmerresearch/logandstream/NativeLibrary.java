@@ -265,6 +265,14 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_calibration_values(Pointer protocol, int i, IntByReference count);
 
+	// What to tell a person about the device's calibrations (ABI 30)
+
+	int shimmer_logandstream_calibration_warning_count(Pointer protocol);
+
+	Pointer shimmer_logandstream_calibration_warning_key(Pointer protocol, int i);
+
+	Pointer shimmer_logandstream_calibration_warning(Pointer protocol, int i);
+
 	// Editing a configuration (ABI 7)
 
 	Pointer shimmer_logandstream_config_new_from_device(Pointer protocol);
@@ -960,6 +968,14 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_sd_data_file_audio_mode(Pointer file);
 
+	// What to tell a person about an SD data file header's calibrations (ABI 30)
+
+	int shimmer_logandstream_sd_data_file_calibration_warning_count(Pointer file);
+
+	Pointer shimmer_logandstream_sd_data_file_calibration_warning_key(Pointer file, int i);
+
+	Pointer shimmer_logandstream_sd_data_file_calibration_warning(Pointer file, int i);
+
 	int shimmer_logandstream_sd_session_button_log_mode(Pointer session);
 
 	int shimmer_logandstream_sd_session_audio_mode(Pointer session);
@@ -1095,7 +1111,8 @@ interface NativeLibrary extends Library {
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
 	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
 	// The Verisense Pulse+ algorithm hub's rules (ABI 29).
-	int ABI_VERSION = 29;
+	// What to tell a person about the device's calibrations, for a connection and an SD data file (ABI 30).
+	int ABI_VERSION = 30;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

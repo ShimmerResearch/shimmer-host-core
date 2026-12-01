@@ -1,7 +1,7 @@
 /** SD data files, read by the shimmer-logandstream library through its C ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";
-import { EventType, Format, nameOf, type Channel, type Event } from "./types.ts";
+import { EventType, Format, nameOf, type CalibrationWarning, type Channel, type Event } from "./types.ts";
 
 /**
  * An SD data file this library does not read: one from unsupported hardware or firmware, one
@@ -87,6 +87,23 @@ export class SdDataFile {
   get audioMode(): number | null {
     const mode = this.core.sdDataFileAudioMode(this.handle());
     return mode < 0 ? null : mode;
+  }
+
+  /** What to tell a person about the calibrations in the file's header (C ABI 30), as
+   * `LogAndStreamProtocol.calibrationWarnings` tells of a connected device's: a Shimmer3 file whose
+   * low-noise accel calibration is the pre-2025 default record ("stale_ln_accel_default"). The
+   * record stays in force, so the samples are unchanged. Empty until the header is read; found
+   * afresh each time. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    const f = this.handle();
+    const out: CalibrationWarning[] = [];
+    for (let i = 0, n = this.core.sdDataFileCalibrationWarningCount(f); i < n; i++) {
+      out.push({
+        key: this.core.sdDataFileCalibrationWarningKey(f, i) ?? "",
+        message: this.core.sdDataFileCalibrationWarning(f, i) ?? "",
+      });
+    }
+    return out;
   }
 
   /** The columns of every sample, in the order of a SAMPLE's `values`: known from the INITIALISED

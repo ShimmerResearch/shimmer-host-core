@@ -803,6 +803,22 @@ final class Calibration {
   final double calibratedAtMs;
 }
 
+/// What to tell a person about the device's calibrations (C ABI 30;
+/// `LogAndStreamProtocol.calibrationWarnings`, `SdDataFile.calibrationWarnings`). Today there is one,
+/// `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel calibration is the pre-2025 default
+/// record (offset 2253 and sensitivity 92 on every axis, with the Kionix alignment), which reads about
+/// 17 % high, as the Java driver warns of it. The record stays in force, so decoded values are
+/// unchanged: show the warning once a connection, and have the user recalibrate.
+final class CalibrationWarning {
+  const CalibrationWarning({required this.key, required this.message});
+
+  /// Stable, for a host to tell the warnings apart: `stale_ln_accel_default`.
+  final String key;
+
+  /// What to tell a person.
+  final String message;
+}
+
 final class Event {
   Event(this.type, {this.state, this.message, this.values = const [], this.packet, this.sdEntries = const []});
 

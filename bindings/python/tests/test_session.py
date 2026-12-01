@@ -13,6 +13,7 @@ from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 from shimmer_logandstream import (
     AudioSupport,
     Battery,
+    CalibrationWarning,
     CommandResult,
     ConfigurationResult,
     DeviceStatus,
@@ -109,6 +110,18 @@ def test_the_bluetooth_module_version_and_the_mac_address_are_the_devices() -> N
         version = s.read_bluetooth_module_version()
         assert version == "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1"
         assert s.state is State.READY
+
+
+def test_the_calibration_warnings_are_the_devices() -> None:
+    # C ABI 30: a Shimmer3 holding the pre-2025 low-noise accel default is warned of; one whose
+    # calibration is its own is not.
+    with Session(TraceLink("calibration_warning_stale_ln_accel_default", pace=FAST)) as s:
+        warnings = s.calibration_warnings
+        assert [w.key for w in warnings] == ["stale_ln_accel_default"]
+        assert isinstance(warnings[0], CalibrationWarning)
+        assert "2253" in warnings[0].message
+    with Session(TraceLink("calibration_warning_none", pace=FAST)) as s:
+        assert s.calibration_warnings == []
 
 
 def test_the_red_led_is_toggled_and_the_status_says_it_is_on() -> None:

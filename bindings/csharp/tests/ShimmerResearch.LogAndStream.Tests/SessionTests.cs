@@ -150,6 +150,27 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public async Task AShimmer3HoldingThePre2025LowNoiseAccelDefaultIsWarnedOfAndOneWithoutItIsNot()
+        {
+            using (var link = Sensor("calibration_warning_stale_ln_accel_default"))
+            {
+                await using var s = new ShimmerSession(link);
+                Assert.Empty(s.CalibrationWarnings);
+                await Within(s.OpenAsync());
+                var warning = Assert.Single(s.CalibrationWarnings);
+                Assert.Equal(CalibrationWarning.StaleLowNoiseAccelDefault, warning.Key);
+                // Only a warning: the calibration stays in force.
+                Assert.Contains(s.Calibrations, c => c.Sensor == "accel_ln" && c.Own && c.InForce.Offset.All(o => o == 2253));
+            }
+            using (var link = Sensor("calibration_warning_none"))
+            {
+                await using var s = new ShimmerSession(link);
+                await Within(s.OpenAsync());
+                Assert.Empty(s.CalibrationWarnings);
+            }
+        }
+
+        [Fact]
         public async Task ReadsTheSdCardsFreeSpaceListsADirectoryWholeAndDownloadsAFileInOrder()
         {
             using var link = Sensor("sd_free_space", "sd_list_directory_paged", "sd_download_two_windows");

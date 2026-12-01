@@ -63,6 +63,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
+	private volatile List<CalibrationWarning> mCalibrationWarnings = Collections.emptyList();
 	private volatile Boolean mEventChannel = null;
 	private volatile Boolean mAudio = null;
 	private volatile boolean mClosed = false;
@@ -427,6 +428,14 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mCalibrations;
 	}
 
+	/**
+	 * See {@link LogAndStreamProtocol#getCalibrationWarnings()} (C ABI 30): as of the handshake or
+	 * the last write, kept with {@link #getCalibrations()}.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		return mCalibrationWarnings;
+	}
+
 	/** See {@link LogAndStreamProtocol#getEventChannel()}: null until the device has been asked. */
 	public Boolean getEventChannel() {
 		return mEventChannel;
@@ -468,6 +477,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 			// Listed again when the handshake or a write has read them, not with every packet.
 			if (e.type == Event.Type.INITIALISED || e.type == Event.Type.CONFIGURATION_RESULT) {
 				mCalibrations = Collections.unmodifiableList(mProtocol.getCalibrations());
+				mCalibrationWarnings = mProtocol.getCalibrationWarnings();
 				break;
 			}
 		}

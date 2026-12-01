@@ -165,6 +165,14 @@ C ABI 28's: `setHandshakeCrcMode(_:)`, the checksum mode the handshake turns on,
 mode outside 0 to 2 throws `LogAndStreamError.invalidArgument`, as a refused setting throws
 elsewhere in this binding. Written on Windows, not yet compiled.
 
+C ABI 30's: what to tell a person about a device's calibrations, `calibrationWarnings` on
+`LogAndStreamProtocol` (empty before the handshake) and on `SdDataFile` (empty until the header is
+read), each a `CalibrationWarning` with a stable `key` and a `message` for the user. Today there is
+one, `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel calibration is the pre-2025
+default record (offset 2253, sensitivity 92, the Kionix alignment), which reads about 17 % high, as
+the Java driver warns of it. The record stays in force, so decoded values are unchanged: show the
+warning once a connection. `SdSession` does not have it yet. Written on Windows, not yet compiled.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as

@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 27).
+ * (ABI version 30).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -542,6 +542,17 @@
  * force, where it was read (SHIMMER_CALIBRATION_FROM_*) and when it was calibrated. Each of the
  * three parts falls back to its default on its own, as in the Java; "own" means all three are the
  * device's.
+ *
+ * What to tell a person about those calibrations (ABI 30). calibration_warning_count finds, from what
+ * the handshake read, each calibration the device holds that a host should warn about, and
+ * calibration_warning_key and calibration_warning read each: its key, stable for a host to tell them
+ * apart, and what to tell a person. Today there is one: "stale_ln_accel_default", a Shimmer3 whose
+ * own low-noise accel calibration is the pre-2025 default record (offset 2253 and sensitivity 92 on
+ * every axis, with the Kionix alignment), which LogAndStream wrote before DEV-4 (February 2025;
+ * ShimCalib_setDefaultKionixCalib) and which reads about 17 % high, as the Java driver warns of it
+ * (SensorKionixAccel). The record stays in force, so decoded values are unchanged: a host shows the
+ * warning once a connection, and the user recalibrates. An SD data file's header is checked the same
+ * way (sd_data_file_calibration_warning_count, _key and the message).
  *
  * The SD card over Bluetooth (ABI 14): a Shimmer3R's card listed, read and deleted without docking
  * it, as log-and-stream-common's docs/SHIMMER3R_SD_FILE_TRANSFER.md specifies. Only a Shimmer3R on
@@ -1256,7 +1267,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 29
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 30
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1616,6 +1627,12 @@ const char *shimmer_logandstream_calibration_range_label(ShimmerLogAndStream *pr
    undated). NULL if out of range. Valid until the next call to this function. */
 const double *shimmer_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                       uint32_t *count);
+/* ABI 30: what to tell a person about the device's calibrations (above): how many warnings, found
+   afresh (0 before the handshake), then each one's key and its message; NULL if out of range. The
+   strings last as long as the library. */
+uint32_t shimmer_logandstream_calibration_warning_count(ShimmerLogAndStream *protocol);
+const char *shimmer_logandstream_calibration_warning_key(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_logandstream_calibration_warning(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 14. The current SD_RESULT's entries (0 for another event): each one's name (a listing's) or
    path (a file's details'), and its 4 values (see above); NULL if out of range. Valid while the
    event is current. */
@@ -2561,6 +2578,12 @@ int32_t shimmer_logandstream_sd_data_file_button_log_mode(ShimmerSdDataFile *fil
 /* ABI 22: a Shimmer3R SD header's byte 226, configuration byte 233 likewise; -1 until the header
    is read, and for a Shimmer3 */
 int32_t shimmer_logandstream_sd_data_file_audio_mode(ShimmerSdDataFile *file);
+/* ABI 30: what to tell a person about the file header's calibrations, as calibration_warning_count
+   and the rest for a connection; 0 until the header is read */
+uint32_t shimmer_logandstream_sd_data_file_calibration_warning_count(ShimmerSdDataFile *file);
+const char *shimmer_logandstream_sd_data_file_calibration_warning_key(ShimmerSdDataFile *file,
+                                                                      uint32_t i);
+const char *shimmer_logandstream_sd_data_file_calibration_warning(ShimmerSdDataFile *file, uint32_t i);
 /* ABI 22: the same of the session's last file whose header was accepted */
 int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session);
 int32_t shimmer_logandstream_sd_session_audio_mode(ShimmerSdSession *session);

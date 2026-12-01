@@ -32,6 +32,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
         "calibrations", "eventchannel", "audio", "firmwarerules", "calibdump", "inquiry", "statusbytes",
+        "calibrationwarnings",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -48,7 +49,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 29)
+        #expect(libraryAbiVersion() == 30)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {

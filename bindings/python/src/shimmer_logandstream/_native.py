@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 29
+ABI_VERSION = 30
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -343,6 +343,10 @@ _SIGNATURES = {
     "shimmer_logandstream_calibration_sensor_key": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_calibration_range_label": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_calibration_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
+    # What to tell a person about the device's calibrations (ABI 30)
+    "shimmer_logandstream_calibration_warning_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_calibration_warning_key": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_warning": (c_char_p, [_PROTOCOL, c_uint32]),
     # Editing a configuration (ABI 7)
     "shimmer_logandstream_config_new_from_device": (_CONFIG, [_PROTOCOL]),
     "shimmer_logandstream_config_new": (_CONFIG, [*[c_uint32] * 7, c_char_p, c_uint32]),
@@ -483,6 +487,9 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_button_log_mode": (c_int32, [_FILE]),  # ABI 22
     "shimmer_logandstream_sd_data_file_audio_mode": (c_int32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_calibration_warning_count": (c_uint32, [_FILE]),  # ABI 30
+    "shimmer_logandstream_sd_data_file_calibration_warning_key": (c_char_p, [_FILE, c_uint32]),
+    "shimmer_logandstream_sd_data_file_calibration_warning": (c_char_p, [_FILE, c_uint32]),
     # SD sessions (ABI 19)
     "shimmer_logandstream_sd_session_new": (_SESSION, []),
     "shimmer_logandstream_sd_session_free": (None, [_SESSION]),

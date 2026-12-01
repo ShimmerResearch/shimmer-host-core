@@ -85,6 +85,21 @@ external ffi.Pointer<ffi.Double> shimmer_logandstream_calibration_values(
   ffi.Pointer<ffi.Uint32> count,
 );
 
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_calibration_warning(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_calibration_warning_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_calibration_warning_key(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Int32)>()
 external int shimmer_logandstream_can_record_presses_with(int logging);
 
@@ -1075,6 +1090,21 @@ external int shimmer_logandstream_sd_data_file_audio_mode(ffi.Pointer<ShimmerSdD
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
 external int shimmer_logandstream_sd_data_file_button_log_mode(ffi.Pointer<ShimmerSdDataFile> file);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_data_file_calibration_warning(
+  ffi.Pointer<ShimmerSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
+external int shimmer_logandstream_sd_data_file_calibration_warning_count(ffi.Pointer<ShimmerSdDataFile> file);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_sd_data_file_calibration_warning_key(
+  ffi.Pointer<ShimmerSdDataFile> file,
+  int i,
+);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
 external int shimmer_logandstream_sd_data_file_channel_count(ffi.Pointer<ShimmerSdDataFile> file);
@@ -2680,7 +2710,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 29;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 30;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

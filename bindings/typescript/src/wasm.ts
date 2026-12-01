@@ -126,6 +126,9 @@ export interface Exports {
   shimmer_logandstream_calibration_sensor_key(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_range_label(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_calibration_warning_count(p: Handle): number;
+  shimmer_logandstream_calibration_warning_key(p: Handle, i: number): Ptr;
+  shimmer_logandstream_calibration_warning(p: Handle, i: number): Ptr;
   shimmer_logandstream_sd_free_space(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_sd_list_directory(p: Handle, path: Ptr, start: number, mono: Time, wall: Time): number;
   shimmer_logandstream_sd_file_info(p: Handle, path: Ptr, mono: Time, wall: Time): number;
@@ -318,6 +321,9 @@ export interface Exports {
   shimmer_logandstream_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
   shimmer_logandstream_sd_data_file_button_log_mode(f: Handle): number;
   shimmer_logandstream_sd_data_file_audio_mode(f: Handle): number;
+  shimmer_logandstream_sd_data_file_calibration_warning_count(f: Handle): number;
+  shimmer_logandstream_sd_data_file_calibration_warning_key(f: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_data_file_calibration_warning(f: Handle, i: number): Ptr;
 
   shimmer_logandstream_if820_update_new(image: Ptr, len: number, firstChunk: number): Handle;
   shimmer_logandstream_if820_update_free(u: Handle): void;
@@ -1100,6 +1106,18 @@ export class WasmCore implements Core {
     return this.doublesOut(this.x.shimmer_logandstream_calibration_values(p, i, this.scratch));
   }
 
+  calibrationWarningCount(p: Handle): number {
+    return this.x.shimmer_logandstream_calibration_warning_count(p);
+  }
+
+  calibrationWarningKey(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_warning_key(p, i));
+  }
+
+  calibrationWarning(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_warning(p, i));
+  }
+
   sdEntryCount(p: Handle): number {
     return this.x.shimmer_logandstream_sd_entry_count(p);
   }
@@ -1792,6 +1810,18 @@ export class WasmCore implements Core {
 
   sdDataFileAudioMode(f: Handle): number {
     return this.x.shimmer_logandstream_sd_data_file_audio_mode(f);
+  }
+
+  sdDataFileCalibrationWarningCount(f: Handle): number {
+    return this.x.shimmer_logandstream_sd_data_file_calibration_warning_count(f);
+  }
+
+  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_data_file_calibration_warning_key(f, i));
+  }
+
+  sdDataFileCalibrationWarning(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_data_file_calibration_warning(f, i));
   }
 
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle {

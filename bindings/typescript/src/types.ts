@@ -471,6 +471,16 @@ export interface Calibration {
   readonly calibratedAtMs: number;
 }
 
+/** Something to tell a person about the device's calibrations (C ABI 30):
+ * `LogAndStreamProtocol.calibrationWarnings`, `SdDataFile.calibrationWarnings`. */
+export interface CalibrationWarning {
+  /** Stable, for a host to tell them apart: "stale_ln_accel_default", a Shimmer3 whose own low-noise
+   * accel calibration is the pre-2025 default record. */
+  readonly key: string;
+  /** What to tell the person. */
+  readonly message: string;
+}
+
 /** A calibration's 15 values, write_calibration's order, as `CalibrationValues`. */
 export function calibrationValuesFrom(v: ArrayLike<number>, at = 0): CalibrationValues {
   const a = (from: number, n: number) => Array.from({ length: n }, (_, k) => v[at + from + k]!);

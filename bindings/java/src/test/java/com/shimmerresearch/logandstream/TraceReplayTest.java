@@ -301,6 +301,7 @@ public class TraceReplayTest {
 				case "calibdump":
 				case "inquiry":
 				case "statusbytes":
+				case "calibrationwarnings":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -414,6 +415,10 @@ public class TraceReplayTest {
 						got.add("calibration\t" + c.sensorId + "\t" + c.range + "\t" + c.sensor + "\t" + c.rangeLabel + "\t"
 								+ bits(values));
 					}
+				}
+				if (call[1].equals("calibrationwarnings")) {
+					// A line per warning, none when there is nothing to say.
+					got.addAll(warningLines(p.getCalibrationWarnings()));
 				}
 				got.addAll(traceLines(out, p));
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
@@ -737,6 +742,18 @@ public class TraceReplayTest {
 			while (i < lines.size()) {
 				String[] call = lines.get(i).split("\t", -1);
 				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				List<String> got = new ArrayList<String>();
+				if (call[1].equals("calibrationwarnings")) {
+					// A query: its answer is the warnings alone, with no events and no records line.
+					got.addAll(warningLines(f.getCalibrationWarnings()));
+					assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+					i = end;
+					continue;
+				}
 				List<Event> events;
 				String error = null;
 				try {
@@ -754,11 +771,6 @@ public class TraceReplayTest {
 					events = e.getEventsBefore();
 					error = e.getMessage();
 				}
-				int end = i + 1;
-				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
-					end++;
-				}
-				List<String> got = new ArrayList<String>();
 				eventLines(events, f.getChannels(), got);
 				if (error != null) {
 					got.add("event\terror\t" + error);
@@ -768,6 +780,15 @@ public class TraceReplayTest {
 				i = end;
 			}
 		}
+	}
+
+	/** Calibration warnings (C ABI 30) as trace lines: {@code calibrationwarning <key> <message>}. */
+	static List<String> warningLines(List<CalibrationWarning> warnings) {
+		List<String> lines = new ArrayList<String>();
+		for (CalibrationWarning w : warnings) {
+			lines.add("calibrationwarning\t" + w.key + "\t" + w.message);
+		}
+		return lines;
 	}
 
 	/**

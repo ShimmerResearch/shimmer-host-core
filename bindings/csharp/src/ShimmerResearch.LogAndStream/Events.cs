@@ -393,6 +393,38 @@ namespace ShimmerResearch.LogAndStream
             InForce.Values.Concat(Defaults.Values).Concat(new[] { Own ? 1.0 : 0.0, (double)(int)Source, CalibratedAtMs }).ToArray();
     }
 
+    /// <summary>
+    /// Something to tell a person about the device's calibrations (C ABI 30):
+    /// <see cref="LogAndStreamProtocol.CalibrationWarnings"/>, <see cref="ShimmerSession.CalibrationWarnings"/>
+    /// and <see cref="SdDataFile.CalibrationWarnings"/>. The calibration it is about stays in force, so
+    /// decoded values are unchanged: a host shows it, once a connection, and the user recalibrates.
+    /// </summary>
+    /// <param name="Key">Stable, for a host to tell warnings apart: <see cref="StaleLowNoiseAccelDefault"/>.</param>
+    /// <param name="Message">What to tell a person, in words.</param>
+    public sealed record CalibrationWarning(string Key, string Message)
+    {
+        /// <summary>
+        /// A Shimmer3 whose own low-noise accel calibration is the pre-2025 default record (offset
+        /// 2253 and sensitivity 92 on every axis, with the Kionix alignment), which LogAndStream wrote
+        /// before February 2025 and which reads about 17 % high, as the Java driver warns of it
+        /// (SensorKionixAccel).
+        /// </summary>
+        public const string StaleLowNoiseAccelDefault = "stale_ln_accel_default";
+
+        /// <summary>The warnings a count and two readers give: each one's key and message, in order.</summary>
+        internal static IReadOnlyList<CalibrationWarning> Read(uint count, Func<uint, IntPtr> key, Func<uint, IntPtr> message)
+        {
+            if (count == 0) return Array.Empty<CalibrationWarning>();
+            var warnings = new CalibrationWarning[count];
+            for (uint i = 0; i < count; i++)
+                warnings[i] = new CalibrationWarning(Utf8.Read(key(i)) ?? "", Utf8.Read(message(i)) ?? "");
+            return warnings;
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => Message;
+    }
+
     /// <summary>What the handshake read of the device: its hardware, firmware and expansion board.</summary>
     /// <param name="HardwareVersion">The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R.</param>
     /// <param name="FirmwareIdentifier">The Java driver's FW_ID: 3 LogAndStream.</param>

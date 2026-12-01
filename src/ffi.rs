@@ -66,7 +66,7 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use crate::audio::{self, AudioFingerprintFile, AudioWavHeader};
-use crate::calibration::CalibrationView;
+use crate::calibration::{CalibrationView, CalibrationWarning};
 use crate::configure::Configuration;
 use crate::dock::{DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest};
 use crate::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile, BUTTON_LOGGING_OPTIONS};
@@ -171,7 +171,11 @@ pub use recorded::*;
 /// mode the handshake turns on, chosen by the host (set_handshake_crc_mode, handshake_crc_mode).
 /// 29: the Verisense Pulse+ algorithm hub's rules (verisense_config_ppg_needs_algorithm_hub,
 /// verisense_config_issue_count, verisense_config_issue_key, verisense_config_issue).
-pub const ABI_VERSION: u32 = 29;
+/// 30: what to tell a person about the device's calibrations, a Shimmer3 holding the pre-2025
+/// low-noise accel default among them, for a connection and for an SD data file
+/// (calibration_warning_count, calibration_warning_key, calibration_warning, and their
+/// sd_data_file_ forms).
+pub const ABI_VERSION: u32 = 30;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -540,6 +544,8 @@ pub struct ShimmerLogAndStream {
     /// The calibrations as calibration_count last listed them, and the text and values last asked
     /// of one.
     calibrations: Vec<CalibrationView>,
+    /// The calibration warnings as calibration_warning_count last found them (ABI 30).
+    calibration_warnings: Vec<CalibrationWarning>,
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
@@ -569,6 +575,8 @@ pub struct ShimmerSdDataFile {
     file: SdDataFile,
     events: Events,
     poisoned: bool,
+    /// The calibration warnings as sd_data_file_calibration_warning_count last found them (ABI 30).
+    calibration_warnings: Vec<CalibrationWarning>,
 }
 
 /// What `with` needs of a handle.
@@ -780,6 +788,7 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_configuration: Vec::new(),
         current_mac_address: CString::default(),
         calibrations: Vec::new(),
+        calibration_warnings: Vec::new(),
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
@@ -2276,6 +2285,52 @@ pub extern "C" fn shimmer_logandstream_channel_format(p: *mut ShimmerLogAndStrea
     with(p, -1, |p| format_code(p.protocol.channels(), i))
 }
 
+// --- What to tell a person about the device's calibrations (ABI 30) ----------------------------
+
+/// How many warnings the device's calibrations call for (`DeviceModel::calibration_warnings`): a
+/// Shimmer3 whose own low-noise accel calibration is the pre-2025 default (offset 2253, sensitivity
+/// 92, the Kionix alignment), which reads about 17 % high. The record stays in force, so decoded
+/// values are unchanged; a host shows the warning, once a connection. Found afresh by this call
+/// from what the handshake read, so 0 before it; the other calibration_warning_ functions read
+/// that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning_count(
+    p: *mut ShimmerLogAndStream,
+) -> u32 {
+    with(p, 0, |p| {
+        p.calibration_warnings = p.protocol.model().calibration_warnings();
+        p.calibration_warnings.len() as u32
+    })
+}
+
+/// Warning `i`'s key, as calibration_warning_count last found them, stable for a host to tell them
+/// apart ("stale_ln_accel_default"); null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning_key(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::key))
+}
+
+/// Warning `i`'s message, what to tell a person; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::message))
+}
+
+/// A warning's key or message, as a string that lasts as long as the library; null if out of range.
+fn warning_text(
+    warnings: &[CalibrationWarning],
+    i: u32,
+    part: fn(CalibrationWarning) -> &'static str,
+) -> *const c_char {
+    warnings.get(i as usize).map_or(ptr::null(), |w| leaked_c_str(part(*w)))
+}
+
 // --- Output -----------------------------------------------------------------------------------
 
 /// The next write to send to the device, as one write, or null if there is none; its length in
@@ -2839,6 +2894,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_new() -> *mut ShimmerSdDataF
         file: SdDataFile::new(),
         events: Events::default(),
         poisoned: false,
+        calibration_warnings: Vec::new(),
     }))
 }
 
@@ -8828,6 +8884,37 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_audio_mode(f: *mut ShimmerSd
     with(f, -1, |f| {
         f.file.model().sd_audio_mode().map_or(-1, i32::from)
     })
+}
+
+/// `calibration_warning_count`, of an SD data file: the warnings its header's calibrations call for
+/// (ABI 30). 0 until the header is read. Found afresh; the other sd_data_file_calibration_warning_
+/// functions read that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_count(
+    f: *mut ShimmerSdDataFile,
+) -> u32 {
+    with(f, 0, |f| {
+        f.calibration_warnings = f.file.model().calibration_warnings();
+        f.calibration_warnings.len() as u32
+    })
+}
+
+/// `calibration_warning_key`, of an SD data file; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_key(
+    f: *mut ShimmerSdDataFile,
+    i: u32,
+) -> *const c_char {
+    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::key))
+}
+
+/// `calibration_warning`, of an SD data file: warning `i`'s message; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning(
+    f: *mut ShimmerSdDataFile,
+    i: u32,
+) -> *const c_char {
+    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::message))
 }
 
 /// `sd_data_file_button_log_mode`, of the session's last file whose header was accepted; -1

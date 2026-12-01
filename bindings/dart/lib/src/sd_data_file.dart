@@ -103,6 +103,20 @@ final class SdDataFile implements Finalizable {
   /// Null until the header is read, and for a Shimmer3.
   int? get audioMode => byteOf(shimmer_logandstream_sd_data_file_audio_mode(_handle));
 
+  /// What to tell a person about the header's calibrations (C ABI 30), as
+  /// `LogAndStreamProtocol.calibrationWarnings` for a connection; empty until the header is read.
+  /// Found afresh each time. See [CalibrationWarning].
+  List<CalibrationWarning> get calibrationWarnings {
+    final f = _handle;
+    return List.generate(
+      shimmer_logandstream_sd_data_file_calibration_warning_count(f),
+      (i) => CalibrationWarning(
+        key: string(shimmer_logandstream_sd_data_file_calibration_warning_key(f, i)) ?? '',
+        message: string(shimmer_logandstream_sd_data_file_calibration_warning(f, i)) ?? '',
+      ),
+    );
+  }
+
   /// Where a channel is in [Event.values]; null if there is none.
   int? channelIndex(String name, {Format format = Format.calibrated}) => channelIndexIn(_channels, name, format);
 

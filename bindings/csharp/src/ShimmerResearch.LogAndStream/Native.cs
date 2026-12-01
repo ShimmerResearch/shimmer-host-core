@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 29;
+        public const uint Version = 30;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -496,6 +496,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_sensor_key(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_range_label(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_calibration_values(ProtocolHandle p, uint i, out uint count);
+        // What to tell a person about the device's calibrations (ABI 30): the count found afresh, then
+        // each warning's key and message, null out of range; the strings last as long as the library
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_calibration_warning_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning_key(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_entry_count(ProtocolHandle p);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_entry_name(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_entry_values(ProtocolHandle p, uint i, out uint count);
@@ -878,6 +883,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_audio_mode(SdDataFileHandle f);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_button_log_mode(SdSessionHandle s);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_audio_mode(SdSessionHandle s);
+        // What to tell a person about an SD data file header's calibrations (ABI 30), as for a
+        // connection; the count 0 until the header is read
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_data_file_calibration_warning_count(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_calibration_warning_key(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_calibration_warning(SdDataFileHandle f, uint i);
 
         // A Verisense session's operations (ABI 23)
         [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_read_calibration(VerisenseSessionHandle s, ulong monotonicMs);

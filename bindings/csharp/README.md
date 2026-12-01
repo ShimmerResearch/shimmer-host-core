@@ -5,7 +5,7 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 24), by
+(`include/shimmer_logandstream.h`, ABI 30), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -20,7 +20,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 
 | Class | The C ABI's |
 |---|---|
-| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
+| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations and what to warn of them, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
 | `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks, the button mode in its two parts; a refusal is a `ShimmerRefusedException` with the core's reason |
@@ -39,7 +39,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 29 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 30 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -125,6 +125,15 @@ completing with the bytes read, or failing with the result's message), and
 C ABI 28 adds `HandshakeCrcMode`, on the protocol and the session: the checksum mode the handshake
 turns on, 0 none, 1 (the default) or 2 bytes, set before connecting, for a host that wants its own
 mode without a second `SetCrcMode` once READY. Anything else throws `ArgumentOutOfRangeException`.
+
+C ABI 30 adds `CalibrationWarnings`, what to tell a person about the device's calibrations, on
+`LogAndStreamProtocol` and `ShimmerSession` (found afresh from what the handshake read; empty before
+it) and on `SdDataFile` (from the header; empty until it is read). Each is a `CalibrationWarning`:
+a `Key`, stable for a host to tell them apart, and the `Message`. Today there is one,
+`CalibrationWarning.StaleLowNoiseAccelDefault` (`"stale_ln_accel_default"`): a Shimmer3 whose own
+low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92, the Kionix
+alignment), which reads about 17 % high, as the Java driver warns of it. The record stays in force,
+so decoded values are unchanged: show the warning once a connection, and the user recalibrates.
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the
@@ -279,7 +288,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 28.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 30.
 
 ## Build and test
 

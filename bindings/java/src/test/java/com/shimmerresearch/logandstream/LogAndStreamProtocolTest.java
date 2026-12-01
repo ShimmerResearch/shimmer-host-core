@@ -333,7 +333,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(29, NativeLibrary.ABI_VERSION);
+		assertEquals(30, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
@@ -343,6 +343,38 @@ public class LogAndStreamProtocolTest {
 			Event.Type.valueOf(names[i]);
 		}
 		assertTrue(header.contains("#define SHIMMER_SD_COMPANION_NO_EXTENSION (" + SdCompanionKind.NO_EXTENSION + ")"));
+	}
+
+	/**
+	 * No calibration warnings (C ABI 30) before the handshake, for a connection or an SD data file
+	 * before its header; and past the last one, the C ABI's key and message are null, which the
+	 * binding's lists never reach.
+	 */
+	@Test
+	public void noCalibrationWarningsBeforeTheHandshakeAndNoneOutOfRange() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertTrue(p.getCalibrationWarnings().isEmpty());
+		}
+		try (SdDataFile f = new SdDataFile()) {
+			assertTrue(f.getCalibrationWarnings().isEmpty());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		com.sun.jna.Pointer p = lib.shimmer_logandstream_new();
+		try {
+			assertEquals(0, lib.shimmer_logandstream_calibration_warning_count(p));
+			assertNull(lib.shimmer_logandstream_calibration_warning_key(p, 0));
+			assertNull(lib.shimmer_logandstream_calibration_warning(p, 0));
+		} finally {
+			lib.shimmer_logandstream_free(p);
+		}
+		com.sun.jna.Pointer f = lib.shimmer_logandstream_sd_data_file_new();
+		try {
+			assertEquals(0, lib.shimmer_logandstream_sd_data_file_calibration_warning_count(f));
+			assertNull(lib.shimmer_logandstream_sd_data_file_calibration_warning_key(f, 0));
+			assertNull(lib.shimmer_logandstream_sd_data_file_calibration_warning(f, 0));
+		} finally {
+			lib.shimmer_logandstream_sd_data_file_free(f);
+		}
 	}
 
 	/** The dock's requests are the header's codes, the three of C ABI 21 among them. */

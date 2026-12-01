@@ -777,6 +777,18 @@ public final class LogAndStreamProtocol {
         }
     }
 
+    /// What to tell a person about the device's calibrations (C ABI 30): each calibration the
+    /// handshake read that a host should warn about, as the Java driver warns of it; empty before
+    /// the handshake. Found afresh each time. The calibrations stay in force, so decoded values are
+    /// unchanged: show each once a connection. See `CalibrationWarning`.
+    public var calibrationWarnings: [CalibrationWarning] {
+        (0..<shimmer_logandstream_calibration_warning_count(p)).map { i in
+            CalibrationWarning(
+                key: string(shimmer_logandstream_calibration_warning_key(p, i)) ?? "",
+                message: string(shimmer_logandstream_calibration_warning(p, i)) ?? "")
+        }
+    }
+
     /// The device's hardware, firmware and expansion board; nil before the handshake has read them.
     public var deviceIdentity: DeviceIdentity? {
         let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL))
