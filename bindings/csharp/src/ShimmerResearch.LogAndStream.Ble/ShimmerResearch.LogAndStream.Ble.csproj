@@ -17,6 +17,7 @@
     <PackageId>ShimmerResearch.LogAndStream.Ble</PackageId>
     <Version>0.1.0</Version>
     <Authors>Shimmer Research</Authors>
+    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
     <Description>A Shimmer3 or Shimmer3R over BLE for ShimmerResearch.LogAndStream's session, with the Shimmer3R's Bluetooth module update channel; Windows' Bluetooth stack included.</Description>
   </PropertyGroup>
 
