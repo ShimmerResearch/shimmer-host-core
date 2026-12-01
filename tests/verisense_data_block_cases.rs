@@ -9,9 +9,10 @@ mod common;
 
 use common::same;
 use shimmer_logandstream::verisense::data_block::{
-    decode_data_block, decode_stream_payload, is_continuous, light_rate_hz, Adc, DataBlock,
-    DataConfig, DataState, Light, Lis2dw12, Lsm6ds3, Lsm6dsv, Ppg, SkinTemperature, ACCEL_1, ADC,
-    ALGO_HUB, BIOZ, FLICKER, GYRO_ACCEL2, LIGHT, LSM6DSV, PPG, SKIN_TEMP,
+    decode_data_block, decode_stream_payload, hub_ppg_columns_warning, is_continuous,
+    light_rate_hz, Adc, DataBlock, DataConfig, DataState, Light, Lis2dw12, Lsm6ds3, Lsm6dsv, Ppg,
+    SkinTemperature, ACCEL_1, ADC, ALGO_HUB, BIOZ, FLICKER, GYRO_ACCEL2, HUB_PPG_COLUMNS_WARNING,
+    LIGHT, LSM6DSV, PPG, SKIN_TEMP,
 };
 use shimmer_logandstream::verisense::operational_config::OperationalConfig;
 use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
@@ -878,9 +879,10 @@ fn the_ppg_rate_is_its_sample_rate_over_its_averaging() {
     assert_eq!(rate(7, 1), 100.0 / 32.0);
 }
 
-/// On a second-generation Pulse+, the PPG block is the MAX86176's through the algorithm hub:
-/// green, IR and red, 24 bits each least significant first, nine bytes a sample with no count
-/// first; on a first-generation board, the MAX86916's channels by name.
+/// On a second-generation Pulse+, the PPG block is the MAX86176's through the algorithm hub: before
+/// firmware v2.02.000, green, IR and red whichever are on, 24 bits each least significant first,
+/// nine bytes a sample with no count first; on a first-generation board, the MAX86916's channels by
+/// name.
 #[test]
 fn the_second_generation_ppg_is_the_hubs_three_channels() {
     let mut config = DataConfig::new(board(68, 9), firmware(2, 1, 3));
@@ -906,6 +908,295 @@ fn the_second_generation_ppg_is_the_hubs_three_channels() {
     let first = decode(&ppg_config(true, false, true, false, 100.0), PPG, &[0; 6]).unwrap();
     let names: Vec<&str> = first.samples[0].values.iter().map(|v| v.channel).collect();
     assert_eq!(names, ["PPG_Red", "PPG_Green"]);
+}
+
+/// A second-generation Pulse+'s configuration on `version`, with the PPG's enables (GEN_CFG_1,
+/// byte 2: green 0x40, red 0x20, IR 0x10, blue 0x04), PPG_SR (byte 60, bits 4-2) and SMP_AVE
+/// (byte 59, bits 7-5).
+fn hub_config(version: FirmwareVersion, enables: u8, sample_rate: u8, average: u8) -> DataConfig {
+    op_config(
+        board(68, 9),
+        version,
+        &[(2, enables), (59, average << 5), (60, sample_rate << 2)],
+    )
+}
+
+fn channels(b: &DataBlock) -> Vec<&'static str> {
+    b.samples[0].values.iter().map(|v| v.channel).collect()
+}
+
+fn raw(b: &DataBlock, sample: usize, channel: &str) -> f64 {
+    b.samples[sample].value(channel).unwrap().raw.unwrap()
+}
+
+/// From firmware v2.02.000 the hub's PPG block is its sample count, then that many samples of the
+/// green, IR and red channels that are on, in that order, 24 bits each least significant first,
+/// signed (the firmware's storage format doc, §4.4, and how the firmware drains the hub into a
+/// block). Before it, samples of three
+/// channels with no count, whichever are on: the same bytes read by the firmware that wrote them.
+#[test]
+fn the_hub_ppg_block_from_v2_02_000_counts_its_samples_of_the_channels_on() {
+    let v2_2 = firmware(2, 2, 0);
+    // Green and red, two samples: 13 bytes.
+    let data = [
+        2, 0x01, 0x02, 0x03, 0xFF, 0xFF, 0x07, 0x00, 0x00, 0xF8, 0x14, 0x15, 0x06,
+    ];
+    let b = decode(&hub_config(v2_2, 0x40 | 0x20, 0, 0), PPG, &data).unwrap();
+    assert_eq!(b.samples.len(), 2);
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_Red"]);
+    assert_eq!(raw(&b, 0, "PPG_Green"), 0x030201 as f64);
+    assert_eq!(raw(&b, 0, "PPG_Red"), 524287.0);
+    assert_eq!(raw(&b, 1, "PPG_Green"), -524288.0);
+    assert_eq!(calibrated(&b, 1, "PPG_Red"), 0x061514 as f64);
+    assert_eq!(b.samples[1].value("PPG_Red").unwrap().units, "no_units");
+    // IR alone, three samples: 10 bytes.
+    let data = [3, 1, 0, 0, 2, 0, 0, 3, 0, 0];
+    let b = decode(&hub_config(v2_2, 0x10, 0, 0), PPG, &data).unwrap();
+    assert_eq!(channels(&b), ["PPG_IR"]);
+    let ir: Vec<f64> = (0..3).map(|k| raw(&b, k, "PPG_IR")).collect();
+    assert_eq!(ir, [1.0, 2.0, 3.0]);
+    // All three, one sample: 10 bytes, which firmware before v2.02.000 never writes (its samples
+    // are 9 bytes, with no count).
+    let data = [1, 1, 0, 0, 2, 0, 0, 3, 0, 0];
+    let b = decode(&hub_config(v2_2, 0x70, 0, 0), PPG, &data).unwrap();
+    assert_eq!(b.samples.len(), 1);
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
+    assert_eq!(
+        (
+            raw(&b, 0, "PPG_Green"),
+            raw(&b, 0, "PPG_IR"),
+            raw(&b, 0, "PPG_Red")
+        ),
+        (1.0, 2.0, 3.0)
+    );
+    let v2_1 = firmware(2, 1, 5);
+    assert!(decode(&hub_config(v2_1, 0x70, 0, 0), PPG, &data)
+        .unwrap_err()
+        .contains("samples of 9 bytes"));
+    // Firmware v2.01.005, two samples of all three with no count: 18 bytes, and the same with only
+    // green on, which before v2.02.000 records all three.
+    let data = [1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 6, 0, 0];
+    for enables in [0x70, 0x40] {
+        let b = decode(&hub_config(v2_1, enables, 0, 0), PPG, &data).unwrap();
+        assert_eq!(b.samples.len(), 2);
+        assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
+        assert_eq!(raw(&b, 1, "PPG_Red"), 6.0);
+    }
+}
+
+/// From firmware v2.02.000 each hub PPG value is a signed 24-bit integer, least significant first:
+/// the MAX86176's 20-bit two's-complement reading, its FIFO tag stripped and its sign extended from
+/// bit 23, -524288 to 524287, an exposure overflow reading full scale, 0x07FFFF. Before
+/// it, the FIFO word as it is, unsigned and unmasked, its overflow 0xB7FFFF, and the values as the
+/// firmware wrote them.
+#[test]
+fn hub_ppg_values_from_v2_02_000_are_signed() {
+    let values = [
+        ([0xFF, 0xFF, 0xFF], -1.0, 0xFFFFFF),
+        ([0xFF, 0xFF, 0x07], 524287.0, 0x07FFFF),
+        ([0x00, 0x00, 0xF8], -524288.0, 0xF80000),
+        // Bit 23 is the sign: a word the firmware never writes, bit 19 alone, is positive.
+        ([0x00, 0x00, 0x08], 524288.0, 0x080000),
+        ([0xFF, 0xFF, 0xB7], -4718593.0, 0xB7FFFF),
+        ([0x34, 0x12, 0x00], 4660.0, 0x001234),
+    ];
+    for (bytes, signed, unsigned) in values {
+        let mut data = vec![1u8];
+        data.extend(bytes);
+        let b = decode(&hub_config(firmware(2, 2, 0), 0x10, 0, 0), PPG, &data).unwrap();
+        let v = b.samples[0].value("PPG_IR").unwrap();
+        assert_eq!(
+            (v.raw, v.calibrated),
+            (Some(signed), signed),
+            "{:02x?}",
+            bytes
+        );
+        let mut data = bytes.to_vec();
+        data.extend([0u8; 6]);
+        let b = decode(&hub_config(firmware(2, 1, 5), 0x70, 0, 0), PPG, &data).unwrap();
+        let v = b.samples[0].value("PPG_Green").unwrap();
+        let unsigned = unsigned as f64;
+        assert_eq!(
+            (v.raw, v.calibrated),
+            (Some(unsigned), unsigned),
+            "{:02x?}",
+            bytes
+        );
+    }
+}
+
+/// On a Pulse+ before firmware v2.02.000 the hub PPG's "IR" is green on photodiode 3 and its "red"
+/// IR on photodiode 2, its FIFO tag in bits 23-20, and red was not recorded: a host warns of it
+/// (`hub_ppg_columns_warning`). Not from v2.02.000, nor for a first-generation PPG, nor
+/// with the PPG off.
+#[test]
+fn a_pulse_plus_hub_ppg_before_v2_02_000_is_warned_of() {
+    for version in [firmware(2, 0, 4), firmware(2, 1, 3), firmware(2, 1, 99)] {
+        for board in [board(68, 9), board(68, 10)] {
+            let config = op_config(board, version, &[(2, 0x70)]);
+            assert_eq!(
+                hub_ppg_columns_warning(&config),
+                Some(HUB_PPG_COLUMNS_WARNING)
+            );
+        }
+    }
+    assert_eq!(
+        hub_ppg_columns_warning(&hub_config(firmware(2, 2, 0), 0x70, 0, 0)),
+        None
+    );
+    assert_eq!(
+        hub_ppg_columns_warning(&op_config(board(68, 9), firmware(2, 1, 3), &[])),
+        None
+    );
+    assert_eq!(
+        hub_ppg_columns_warning(&ppg_config(true, true, true, true, 100.0)),
+        None
+    );
+    for words in ["photodiode 3", "photodiode 2", "Red was not recorded"] {
+        assert!(HUB_PPG_COLUMNS_WARNING.contains(words));
+    }
+}
+
+/// From firmware v2.02.000 each set of the green, IR and red enables is the block's channels, in
+/// that order, 3 bytes each; blue is ignored (the Pulse+ has no blue LED), and a configuration with
+/// none of the three has no hub PPG, as the firmware picks the hub PPG's channels.
+#[test]
+fn each_set_of_hub_ppg_enables_is_the_blocks_channels() {
+    let v2_2 = firmware(2, 2, 0);
+    for enables in 1..8u8 {
+        let (green, ir, red) = (enables & 1 != 0, enables & 2 != 0, enables & 4 != 0);
+        let bits = (green as u8) << 6 | (ir as u8) << 4 | (red as u8) << 5;
+        let expected: Vec<&str> = [(green, "PPG_Green"), (ir, "PPG_IR"), (red, "PPG_Red")]
+            .iter()
+            .filter(|c| c.0)
+            .map(|c| c.1)
+            .collect();
+        for blue in [0, 0x04] {
+            let config = hub_config(v2_2, bits | blue, 0, 0);
+            let n = expected.len();
+            let mut data = vec![2u8];
+            data.extend((0..2 * n).flat_map(|i| [i as u8, 0, 0x10]));
+            let b = decode(&config, PPG, &data).unwrap();
+            assert_eq!(b.samples.len(), 2, "{:#04x}", bits);
+            assert_eq!(channels(&b), expected, "{:#04x}", bits);
+            for (i, channel) in expected.iter().enumerate() {
+                assert_eq!(raw(&b, 1, channel), (0x100000 + n + i) as f64);
+            }
+        }
+    }
+    // Blue alone: no hub PPG, and a block of it refused.
+    let blue = hub_config(v2_2, 0x04, 0, 0);
+    assert_eq!(blue.sampling_rate(PPG), None);
+    assert!(decode(&blue, PPG, &[0]).unwrap_err().contains("off"));
+    // A configuration made by hand with blue and green on holds green alone.
+    let mut config = DataConfig::new(board(68, 9), v2_2);
+    config.ppg = Some(Ppg {
+        red: false,
+        ir: false,
+        green: true,
+        blue: true,
+        adc_range: 0,
+        rate_hz: 25.0,
+        hub: true,
+    });
+    let b = decode(&config, PPG, &[1, 7, 0, 0]).unwrap();
+    assert_eq!(channels(&b), ["PPG_Green"]);
+}
+
+/// A counted hub PPG block whose bytes are not its count's is refused, as is one with no count, or
+/// on a configuration with none of green, IR and red on; a count of none is a block of no samples.
+#[test]
+fn a_hub_ppg_block_that_is_not_its_count_is_refused() {
+    let config = hub_config(firmware(2, 2, 0), 0x40 | 0x20, 0, 0);
+    let refused: [&[u8]; 3] = [&[2, 1, 2, 3, 4, 5, 6], &[1, 1, 2, 3, 4, 5, 6, 7], &[]];
+    for data in refused {
+        assert!(decode(&config, PPG, data).is_err(), "{:?}", data);
+    }
+    assert!(decode(&config, PPG, &[2, 1, 2, 3, 4, 5, 6])
+        .unwrap_err()
+        .contains("2 samples of 6 bytes is 13 bytes"));
+    assert!(decode(&config, PPG, &[])
+        .unwrap_err()
+        .contains("sample count"));
+    assert_eq!(decode(&config, PPG, &[0]).unwrap().samples.len(), 0);
+    let mut blue = DataConfig::new(board(68, 9), firmware(2, 2, 0));
+    blue.ppg = Some(Ppg {
+        red: false,
+        ir: false,
+        green: false,
+        blue: true,
+        adc_range: 0,
+        rate_hz: 25.0,
+        hub: true,
+    });
+    assert!(decode(&blue, PPG, &[0])
+        .unwrap_err()
+        .contains("none of green, IR and red"));
+}
+
+/// The hub's PPG runs at 25 Hz, or from firmware v2.02.000 at 200 Hz where PPG_SR is 2 (200 Hz) or
+/// above; firmware before it ignores PPG_SR there, and the MAX86176 averages nothing, so SMP_AVE
+/// plays no part (the doc, §4.4, and the rate the firmware sets the hub's PPG to). Not the
+/// MAX86916's rate over its averaging. Its gap window is ±10% of it.
+#[test]
+fn the_hub_ppg_runs_at_25_hz_or_from_v2_02_000_at_200_hz() {
+    for version in [firmware(2, 0, 4), firmware(2, 1, 3), firmware(2, 1, 99)] {
+        for code in 0..8 {
+            for average in [0, 3, 7] {
+                let config = hub_config(version, 0x70, code, average);
+                assert_eq!(
+                    config.sampling_rate(PPG),
+                    Some(25.0),
+                    "{} {}",
+                    version,
+                    code
+                );
+            }
+        }
+    }
+    for version in [firmware(2, 2, 0), firmware(2, 3, 1), firmware(3, 0, 0)] {
+        for code in 0..8 {
+            for average in [0, 3, 7] {
+                let config = hub_config(version, 0x10, code, average);
+                let rate = if code >= 2 { 200.0 } else { 25.0 };
+                assert_eq!(
+                    config.sampling_rate(PPG),
+                    Some(rate),
+                    "{} {}",
+                    version,
+                    code
+                );
+                assert_eq!(config.gap_window(PPG), Some((rate * 0.9, rate * 1.1)));
+            }
+        }
+    }
+    // A 200 Hz block of 24 samples, 5 ms apart, the last at the block's end.
+    let config = hub_config(firmware(2, 2, 0), 0x10, 2, 0);
+    let mut data = vec![24u8];
+    data.extend([0u8; 72]);
+    let b = decode(&config, PPG, &data).unwrap();
+    assert_eq!((b.samples.len(), b.sampling_rate), (24, 200.0));
+    for (k, s) in b.samples.iter().enumerate() {
+        assert!(close(s.time_ms, 1000.0 - 5.0 * (23 - k) as f64, 1e-9));
+    }
+}
+
+/// A streamed hub PPG block is the block and its CRC, with no LED currents, as the firmware streams
+/// a block: from firmware v2.02.000, counted.
+#[test]
+fn a_streamed_hub_ppg_block_has_no_led_currents() {
+    let mut op = vec![0u8; 92];
+    op[0] = 0x5A;
+    op[1] = 0x18;
+    op[2] = 0x40 | 0x20;
+    op[9] = 9;
+    let config = OperationalConfig::new(board(68, 9), firmware(2, 2, 0), &op).unwrap();
+    let payload = stream_payload(PPG, 32768, &[1, 1, 0, 0, 2, 0, 0]);
+    let b = decode_stream_payload(&config, &payload, &mut DataState::new()).unwrap();
+    assert_eq!(b.samples.len(), 1);
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_Red"]);
+    assert_eq!(raw(&b, 0, "PPG_Red"), 2.0);
+    assert_eq!(b.end_time_ms, 1000.0);
 }
 
 // --- The slow sensors ------------------------------------------------------------------------------

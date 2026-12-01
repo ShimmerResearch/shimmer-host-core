@@ -80,7 +80,10 @@ request is written), and reads every payload the same way, as named fields (`par
 `VerisensePayload`, its `fields` and `entries` records of numbers and text).
 `VerisenseOperationalConfig` edits its operational configuration, on the board and firmware the
 production configuration gives (`VerisenseBoard`); a request, payload or change refused throws
-`LogAndStreamError.refused` with the core's reason.
+`LogAndStreamError.refused` with the core's reason. On a Pulse+ from revision 9 (C ABI 29),
+`ppgNeedsAlgorithmHub` says whether the PPG needs the algorithm hub (`algo_hub`) on, and
+`algorithmHubIssues()` lists what in the configuration leaves the hub sending nothing, or the PPG
+empty or saturated, each a `(key, message)` for the user.
 
 Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
 calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
@@ -149,6 +152,28 @@ named fields, its `header` first (a file that does not read throws `LogAndStream
 why). `SdDataFile` and `SdSession` have `buttonLogMode` and `audioMode`, configuration bytes 232 and
 233 as the firmware acted on them for the file (nil until the header is read, and `audioMode` for a
 Shimmer3).
+
+C ABI 27's: `setRealTimeClockAt(_:)`, the device's clock set to a time in milliseconds since the
+Unix epoch; `autoClock`, false to keep the library from setting the clock on its own at the
+handshake and before a logging start; `inquire()` and `readCalibrationDump()`, the inquiry and the
+calibration dump read again, each ending with one COMMAND_RESULT (0x01, 0x9A); and
+`.factoryTestReportText`, the factory test's report as it comes. Written on Windows, not yet
+compiled.
+
+C ABI 28's: `setHandshakeCrcMode(_:)`, the checksum mode the handshake turns on, 0 none (SET_CRC
+0 sent), 1 (the default) or 2 bytes, set before `connect`, and `handshakeCrcMode`, the setting; a
+mode outside 0 to 2 throws `LogAndStreamError.invalidArgument`, as a refused setting throws
+elsewhere in this binding. Written on Windows, not yet compiled.
+
+C ABI 26's bytes the protocol last read, for a host with its own device model:
+`LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
+read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
+they say), and `writeCalibrationDump(_:)`, which writes one in that form (chunks of 128 from address
+0, then read back, ending as `writeCalibration` ends); `inquiryResponse`, the last inquiry reply's
+payload after its opcode, and `inquiryChannelIds`, its channel IDs in packet order; `statusBytes`,
+the last status's bytes as received, and `statusPushed`, whether the firmware pushed it unasked or
+it answered a GET_STATUS the core sent, told by when it came. Each is nil until read. Written on
+Windows and not compiled.
 
 C ABI 24's SR number, the board's identity, programmed as Consensys's factory build does:
 `LogAndStreamProtocol.writeExpansionBoard(boardId:revision:specialRevision:)` over Bluetooth (one

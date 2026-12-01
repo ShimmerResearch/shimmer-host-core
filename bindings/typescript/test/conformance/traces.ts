@@ -127,6 +127,9 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       case EventType.FACTORY_TEST_RESULT:
         lines.push(`event\tfactorytest\t${allBits(e.values)}\t${hex(new TextEncoder().encode(e.message))}`);
         break;
+      case EventType.FACTORY_TEST_REPORT_TEXT:
+        lines.push(`event\tfactorytestreporttext\t${hex(new TextEncoder().encode(e.message))}`);
+        break;
       case EventType.COMMAND_RESULT:
         lines.push(`event\tcommandresult\t${allBits(e.values)}\t${e.message}`);
         break;
@@ -270,6 +273,17 @@ const CALLS: Record<string, Call> = {
   },
   readclock: (p, m, w) => p.readRealTimeClock(m, w),
   setclock: (p, m, w) => p.setRealTimeClock(m, w),
+  setclockat: (p, m, w, at) => p.setRealTimeClockAt(Number(at), m, w),
+  autoclock: (p, _m, _w, on) => {
+    p.setAutoClock(on === "1");
+    return { writes: [], events: [] };
+  },
+  handshakecrc: (p, _m, _w, mode) => {
+    p.setHandshakeCrcMode(Number(mode));
+    return { writes: [], events: [] };
+  },
+  inquire: (p, m, w) => p.inquire(m, w),
+  readcalibdump: (p, m, w) => p.readCalibrationDump(m, w),
   startlogging: (p, m, w) => p.startLogging(m, w),
   stoplogging: (p, m, w) => p.stopLogging(m, w),
   startstreamingandlogging: (p, m, w) => p.startStreamingAndLogging(m, w),
@@ -281,7 +295,6 @@ const CALLS: Record<string, Call> = {
   crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
   updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
   readconfig: (p, m, w) => p.readConfiguration(m, w),
-  readcalibdump: (p, m, w) => p.readCalibrationDump(m, w),
   readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
   writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
@@ -307,7 +320,6 @@ const CALLS: Record<string, Call> = {
   rebootondisconnect: (p, m, w, arm) => p.setRebootOnDisconnect(arm === "1", m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
-  calibrationdump: () => ({ writes: [], events: [] }),
   rewrittenbytes: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
@@ -320,6 +332,9 @@ const CALLS: Record<string, Call> = {
   eventchannel: () => ({ writes: [], events: [] }),
   audio: () => ({ writes: [], events: [] }),
   firmwarerules: () => ({ writes: [], events: [] }),
+  calibdump: () => ({ writes: [], events: [] }),
+  inquiry: () => ({ writes: [], events: [] }),
+  statusbytes: () => ({ writes: [], events: [] }),
   timeline: () => ({ writes: [], events: [] }),
   sensorunavailable: () => ({ writes: [], events: [] }),
   exgmodes: () => ({ writes: [], events: [] }),
@@ -401,10 +416,6 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
-    if (op === "calibrationdump") {
-      const dump = p.calibrationDump;
-      got.push(`calibrationdump	${dump.length === 0 ? "none" : hex(dump)}`);
-    }
     if (op === "rewrittenbytes") {
       const ranges = p.configRewrittenRanges.map((r) => `${r.start}+${r.length}/${r.mask.toString(16).padStart(2, "0")}`);
       got.push(`rewrittenbytes	${ranges.length === 0 ? "none" : ranges.join(" ")}`);
@@ -420,6 +431,19 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
       const c = p.editOlderConfiguration();
       got.push(c === null ? "olderconfig\tnone" : `olderconfig\t${hex(c.bytes)}`);
       c?.close();
+    }
+    if (op === "calibdump") {
+      const dump = p.calibrationDump;
+      got.push(dump === null ? "calibdump\tnone" : `calibdump\t${hex(dump)}`);
+    }
+    if (op === "inquiry") {
+      const reply = p.inquiryResponse;
+      const ids = p.inquiryChannelIds;
+      got.push(reply === null || ids === null ? "inquiry\tnone" : `inquiry\t${hex(reply)}\t${hex(Uint8Array.from(ids))}`);
+    }
+    if (op === "statusbytes") {
+      const status = p.statusBytes;
+      got.push(status === null ? "statusbytes\tnone" : `statusbytes\t${hex(status)}\t${p.statusPushed ? 1 : 0}`);
     }
     if (op === "eventchannel") got.push(`eventchannel\t${flag(p.eventChannel)}`);
     if (op === "audio") got.push(`audio\t${flag(p.audio)}`);

@@ -283,6 +283,8 @@ def test_the_last_small_commands_before_the_handshake() -> None:
         ("set_crc_mode", lambda p: p.set_crc_mode(0, MONO + 10, WALL + 10)),
         ("update_calibration_dump", lambda p: p.update_calibration_dump(MONO + 10, WALL + 10)),
         ("read_configuration", lambda p: p.read_configuration(MONO + 10, WALL + 10)),
+        ("set_real_time_clock_at", lambda p: p.set_real_time_clock_at(1767225600000, MONO + 10, WALL + 10)),
+        ("inquire", lambda p: p.inquire(MONO + 10, WALL + 10)),
         ("read_calibration_dump", lambda p: p.read_calibration_dump(MONO + 10, WALL + 10)),
         ("read_configuration_memory", lambda p: p.read_configuration_memory(0, 4, MONO + 10, WALL + 10)),
         ("write_configuration_memory", lambda p: p.write_configuration_memory(0, b"\x01", MONO + 10, WALL + 10)),
@@ -302,6 +304,22 @@ def test_the_last_small_commands_before_the_handshake() -> None:
     with LogAndStreamProtocol() as p:
         with pytest.raises(ValueError):
             p.set_crc_mode(256, MONO, WALL)
+
+
+def test_the_bytes_read_and_the_dump_write_before_the_handshake() -> None:
+    """Before the handshake (C ABI 26): no calibration dump, inquiry or status is held, nor whether
+    a status was pushed; the calibration dump's write fails the protocol, as any call from the
+    wrong state does."""
+    with LogAndStreamProtocol() as p:
+        assert p.calibration_dump is None
+        assert (p.inquiry_response, p.inquiry_channel_ids) == (None, None)
+        assert (p.status_bytes, p.status_pushed) == (None, None)
+        p.connect(MONO, WALL)
+        out = p.write_calibration_dump(b"\x02\x00\x01\x02", MONO + 10, WALL + 10)
+        assert not out.writes
+        assert out.events[0].message == "write_calibration_dump() called in state Connecting"
+        assert p.state is State.FAILED
+        assert p.calibration_dump is None
 
 
 def test_the_sr_boards_are_listed_for_each_hardware() -> None:

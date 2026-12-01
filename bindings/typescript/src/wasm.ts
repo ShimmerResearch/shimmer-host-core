@@ -57,6 +57,11 @@ export interface Exports {
 
   shimmer_logandstream_write_configuration(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_configuration(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_calibration_dump(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_inquiry_response(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_inquiry_channel_ids(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_status_bytes(p: Handle, len: Ptr): Ptr;
+  shimmer_logandstream_status_pushed(p: Handle): number;
   shimmer_logandstream_device(p: Handle, item: number): number;
 
   shimmer_logandstream_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
@@ -78,6 +83,9 @@ export interface Exports {
   ): number;
   shimmer_logandstream_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_real_time_clock_at(p: Handle, atMs: bigint, mono: Time, wall: Time): number;
+  shimmer_logandstream_set_auto_clock(p: Handle, on: number): number;
+  shimmer_logandstream_auto_clock(p: Handle): number;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
@@ -89,9 +97,13 @@ export interface Exports {
   shimmer_logandstream_set_crc_mode(p: Handle, mode: number, mono: Time, wall: Time): number;
   shimmer_logandstream_crc_mode(p: Handle): number;
   shimmer_logandstream_crc_failures(p: Handle): bigint;
+  shimmer_logandstream_set_handshake_crc_mode(p: Handle, mode: number): number;
+  shimmer_logandstream_handshake_crc_mode(p: Handle): number;
   shimmer_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_read_configuration(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_inquire(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
   shimmer_logandstream_write_expansion_board(
     p: Handle,
     boardId: number,
@@ -257,6 +269,10 @@ export interface Exports {
   shimmer_logandstream_verisense_config_note_count(c: Handle): number;
   shimmer_logandstream_verisense_config_note(c: Handle, i: number): Ptr;
   shimmer_logandstream_verisense_config_refusal(c: Handle): Ptr;
+  shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(c: Handle): number;
+  shimmer_logandstream_verisense_config_issue_count(c: Handle): number;
+  shimmer_logandstream_verisense_config_issue_key(c: Handle, i: number): Ptr;
+  shimmer_logandstream_verisense_config_issue(c: Handle, i: number): Ptr;
 
   shimmer_logandstream_verisense_stream_new(config: Handle): Handle;
   shimmer_logandstream_verisense_stream_free(s: Handle): void;
@@ -786,12 +802,6 @@ export class WasmCore implements Core {
     );
   }
 
-  writeCalibrationDump(p: Handle, dump: Uint8Array, monotonicMs: number, wallMs: number): number {
-    return this.withBytes(dump, (ptr, len) =>
-      this.x.shimmer_logandstream_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
-    );
-  }
-
   writeCalibration(
     p: Handle,
     sensorId: number,
@@ -824,6 +834,18 @@ export class WasmCore implements Core {
 
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_set_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(atMs), BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  setAutoClock(p: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_set_auto_clock(p, on ? 1 : 0);
+  }
+
+  autoClock(p: Handle): number {
+    return this.x.shimmer_logandstream_auto_clock(p);
   }
 
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number {
@@ -866,6 +888,14 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_crc_mode(p);
   }
 
+  setHandshakeCrcMode(p: Handle, mode: number): number {
+    return this.x.shimmer_logandstream_set_handshake_crc_mode(p, mode);
+  }
+
+  handshakeCrcMode(p: Handle): number {
+    return this.x.shimmer_logandstream_handshake_crc_mode(p);
+  }
+
   writeExpansionBoard(
     p: Handle,
     boardId: number,
@@ -896,8 +926,18 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_read_configuration(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
+  inquire(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_logandstream_inquire(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
   readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_logandstream_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
   }
 
   readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
@@ -1060,6 +1100,22 @@ export class WasmCore implements Core {
 
   calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_logandstream_calibration_dump(p, this.scratch));
+  }
+
+  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_inquiry_response(p, this.scratch));
+  }
+
+  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_inquiry_channel_ids(p, this.scratch));
+  }
+
+  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_logandstream_status_bytes(p, this.scratch));
+  }
+
+  statusPushed(p: Handle): number {
+    return this.x.shimmer_logandstream_status_pushed(p);
   }
 
   configRewrittenRangeCount(p: Handle): number {
@@ -1630,6 +1686,22 @@ export class WasmCore implements Core {
 
   verisenseConfigRefusal(c: Handle): string | null {
     return this.text(this.x.shimmer_logandstream_verisense_config_refusal(c));
+  }
+
+  verisenseConfigPpgNeedsAlgorithmHub(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(c);
+  }
+
+  verisenseConfigIssueCount(c: Handle): number {
+    return this.x.shimmer_logandstream_verisense_config_issue_count(c);
+  }
+
+  verisenseConfigIssueKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_issue_key(c, i));
+  }
+
+  verisenseConfigIssue(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_verisense_config_issue(c, i));
   }
 
   // --- A Verisense's data: its stream, its files, their blocks ------------------------------------

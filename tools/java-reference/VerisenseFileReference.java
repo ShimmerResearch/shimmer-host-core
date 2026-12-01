@@ -134,6 +134,8 @@ public class VerisenseFileReference {
 		splits();
 		damage();
 		clock();
+		// Last, so that the files before it keep their pseudo-random data.
+		hubPpg();
 	}
 
 	// --- The cases ---------------------------------------------------------------------------------
@@ -296,13 +298,15 @@ public class VerisenseFileReference {
 			d.run(ev, 3);
 			d.write();
 		}
-		// The second-generation Pulse+'s PPG through its algorithm hub: 32 samples of green, IR and red.
+		// The second-generation Pulse+'s PPG through its algorithm hub, before firmware v2.02.000: 32
+		// samples of green, IR and red with no count, at 25 Hz whatever PPG_SR holds (here 200 Hz). The
+		// counted layout of v2.02.000 is in hubPpg().
 		{
-			Dev d = new Dev("gen2_ppg_hub_sr68_9", 68, 9, 2, 2, 0);
+			Dev d = new Dev("gen2_ppg_hub_sr68_9", 68, 9, 2, 1, 3);
 			d.cfg[13] = (byte) (0x40 | 0x20 | 0x10);
-			d.cfg[17] = (byte) ((2 << 5) | (0 << 2));
+			d.cfg[17] = (byte) ((2 << 5) | (2 << 2));
 			d.cfg[18] = 0;
-			d.run(schedule(4, 50.0, 32, 700_000, 3, () -> random(288)), 3);
+			d.run(schedule(4, 25.0, 32, 700_000, 3, () -> random(288)), 3);
 			d.write();
 		}
 		// The second-generation Pulse+'s GSR in auto-range and battery beside the LSM6DSV's accel at
@@ -630,6 +634,83 @@ public class VerisenseFileReference {
 			d.run(schedule(6, 60.0, 30, 2_675_342_405L, 4, () -> fifo(30, 30, 0)), 2);
 			d.write();
 		}
+	}
+
+	/**
+	 * The second-generation Pulse+'s PPG through its algorithm hub from firmware v2.02.000 (the
+	 * firmware's storage format doc, §4.4, and how the firmware drains the hub into a block): a
+	 * sample count, then that many samples of the channels header
+	 * byte 17 has on, green, IR and red in that order (blue ignored), green on photodiode 1 and IR and
+	 * red on photodiode 2, each a signed 24-bit value least significant first (the MAX86176's 20-bit
+	 * reading, its FIFO tag
+	 * stripped and its sign extended). Each file's first sample holds the extremes: full scale,
+	 * 0x07FFFF, which an exposure overflow reads; the least, 0xF80000; and -1. Each block holds what
+	 * one drain of the hub read, so the counts vary. 25 Hz, or 200 Hz where PPG_SR (header byte 21,
+	 * bits 4-2) is 2 or above, a block of at most 24 samples.
+	 */
+	static void hubPpg() throws Exception {
+		// Green and red at 25 Hz: 6 bytes a sample.
+		{
+			Dev d = new Dev("gen2_ppg_hub_counted_sr68_9", 68, 9, 2, 2, 0);
+			d.cfg[13] = (byte) (0x40 | 0x20);
+			d.cfg[17] = (byte) ((2 << 5) | (0 << 2));
+			List<Ev> ev = hubPpgBlocks(25.0, 2, 700_000, 6, 7, 6, 32);
+			first(ev, FULL_SCALE, LEAST, MINUS_ONE);
+			d.run(ev, 2);
+			d.write();
+		}
+		// IR alone at 200 Hz on an SR68-10, beside the battery: 3 bytes a sample, and the next block
+		// found by the count.
+		{
+			Dev d = new Dev("gen2_ppg_hub_ir_200hz_sr68_10", 68, 10, 2, 2, 0);
+			d.cfg[13] = (byte) (0x10 | 0x02);
+			d.cfg[17] = (byte) ((2 << 5) | (2 << 2));
+			d.cfg[24] = 28; // 16 Hz
+			List<Ev> ev = new ArrayList<Ev>();
+			ev.addAll(hubPpgBlocks(200.0, 1, 900_000, 24, 24, 24, 9));
+			first(ev, FULL_SCALE, LEAST);
+			ev.addAll(schedule(1, 16.0, 96, 905_000, 1, () -> adcWords(96, true, -1, false)));
+			d.run(ev, 3);
+			d.write();
+		}
+		// All three with blue's bit as well, which the hub ignores, and PPG_SR at 100 Hz, which is 25
+		// Hz here: 9 bytes a sample.
+		{
+			Dev d = new Dev("gen2_ppg_hub_all_sr68_9", 68, 9, 2, 2, 0);
+			d.cfg[13] = (byte) (0x40 | 0x20 | 0x10 | 0x04);
+			d.cfg[17] = (byte) ((2 << 5) | (1 << 2));
+			List<Ev> ev = hubPpgBlocks(25.0, 3, 1_100_000, 5, 6);
+			first(ev, MINUS_ONE, FULL_SCALE, LEAST);
+			d.run(ev, 2);
+			d.write();
+		}
+	}
+
+	static final byte[] FULL_SCALE = { (byte) 0xFF, (byte) 0xFF, 0x07 };
+	static final byte[] LEAST = { 0x00, 0x00, (byte) 0xF8 };
+	static final byte[] MINUS_ONE = { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF };
+
+	/** The first hub PPG block's first values, after its count, set to `values`. */
+	static void first(List<Ev> ev, byte[]... values) {
+		for (int i = 0; i < values.length; i++) {
+			System.arraycopy(values[i], 0, ev.get(0).data, 1 + 3 * i, 3);
+		}
+	}
+
+	/** Hub PPG blocks of `counts` samples of `channels` channels at `hz`, back to back, the first
+	 * ending at `first`. */
+	static List<Ev> hubPpgBlocks(double hz, int channels, long first, int... counts) {
+		List<Ev> ev = new ArrayList<Ev>();
+		long t = first;
+		for (int k = 0; k < counts.length; k++) {
+			if (k > 0) {
+				t += Math.round(counts[k] / hz * 32768);
+			}
+			byte[] b = random(1 + 3 * channels * counts[k]);
+			b[0] = (byte) counts[k];
+			ev.add(new Ev(4, t, b));
+		}
+		return ev;
 	}
 
 	// --- The simulated device ----------------------------------------------------------------------

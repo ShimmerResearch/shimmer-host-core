@@ -139,6 +139,8 @@ def event_lines(events, channels) -> list[str]:
         elif e.type is EventType.FACTORY_TEST_RESULT:
             report = e.message.encode("utf-8").hex()
             lines.append(f"event\tfactorytest\t{' '.join(bits(v) for v in e.values)}\t{report}")
+        elif e.type is EventType.FACTORY_TEST_REPORT_TEXT:
+            lines.append(f"event\tfactorytestreporttext\t{e.message.encode('utf-8').hex()}")
         elif e.type is EventType.COMMAND_RESULT:
             lines.append(f"event\tcommandresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         elif e.type is EventType.SD_RESULT:
@@ -177,6 +179,11 @@ CALLS = {
     "writecalibdump": lambda p, m, w, arg: p.write_calibration_dump(bytes.fromhex(arg), m, w),
     "readclock": lambda p, m, w, arg: p.read_real_time_clock(m, w),
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
+    "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
+    "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
+    "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
+    "inquire": lambda p, m, w, arg: p.inquire(m, w),
+    "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
     "startlogging": lambda p, m, w, arg: p.start_logging(m, w),
     "stoplogging": lambda p, m, w, arg: p.stop_logging(m, w),
     "factorytest": lambda p, m, w, arg: p.start_factory_test(int(arg), m, w),
@@ -186,7 +193,7 @@ CALLS = {
     "crcmode": lambda p, m, w, mode: p.set_crc_mode(int(mode), m, w),
     "updatecalibdump": lambda p, m, w, arg: p.update_calibration_dump(m, w),
     "readconfig": lambda p, m, w, arg: p.read_configuration(m, w),
-    "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
+    "writecalibdump": lambda p, m, w, data: p.write_calibration_dump(bytes.fromhex(data), m, w),
     "readinfomem": lambda p, m, w, offset, length: p.read_configuration_memory(int(offset), int(length), m, w),
     "writeinfomem": lambda p, m, w, offset, data: p.write_configuration_memory(int(offset), bytes.fromhex(data), m, w),
     "readcardmem": lambda p, m, w, offset, length: p.read_expansion_board_memory(int(offset), int(length), m, w),
@@ -215,7 +222,6 @@ CALLS = {
     # A query: its answer comes first, then the deadline.
     "macaddress": lambda p, m, w, arg: Output([], []),
     "calibrations": lambda p, m, w, arg: Output([], []),
-    "calibrationdump": lambda p, m, w, arg: Output([], []),
     "rewrittenbytes": lambda p, m, w, arg: Output([], []),
     "sdbackuppath": lambda p, m, w, stamp, card: Output([], []),
     "names": lambda p, m, w, arg: Output([], []),
@@ -227,6 +233,9 @@ CALLS = {
     "eventchannel": lambda p, m, w, arg: Output([], []),
     "audio": lambda p, m, w, arg: Output([], []),
     "firmwarerules": lambda p, m, w, data: Output([], []),
+    "calibdump": lambda p, m, w, arg: Output([], []),
+    "inquiry": lambda p, m, w, arg: Output([], []),
+    "statusbytes": lambda p, m, w, arg: Output([], []),
     "timeline": lambda p, m, w, arg: Output([], []),
     "sensorunavailable": lambda p, m, w, edits, key: Output([], []),
     "exgmodes": lambda p, m, w, edits: Output([], []),
@@ -359,8 +368,6 @@ def test_replays_identically(trace: Path) -> None:
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
-            if fields[1] == "calibrationdump":
-                got.append(f"calibrationdump	{p.calibration_dump.hex() or 'none'}")
             if fields[1] == "rewrittenbytes":
                 ranges = " ".join(f"{r.start}+{r.length}/{r.mask:02x}" for r in p.config_rewritten_ranges)
                 got.append(f"rewrittenbytes	{ranges or 'none'}")
@@ -382,6 +389,17 @@ def test_replays_identically(trace: Path) -> None:
             if fields[1] == "memoryread":
                 r = p.memory_read
                 got.append("memoryread\tnone" if r is None else f"memoryread\t{r.command}\t{r.offset}\t{r.data.hex()}")
+            if fields[1] == "calibdump":
+                dump = p.calibration_dump
+                got.append("calibdump\tnone" if dump is None else f"calibdump\t{dump.hex()}")
+            if fields[1] == "inquiry":
+                reply, ids = p.inquiry_response, p.inquiry_channel_ids
+                got.append("inquiry\tnone" if reply is None or ids is None else f"inquiry\t{reply.hex()}\t{ids.hex()}")
+            if fields[1] == "statusbytes":
+                status, pushed = p.status_bytes, p.status_pushed
+                got.append(
+                    "statusbytes\tnone" if status is None or pushed is None else f"statusbytes\t{status.hex()}\t{int(pushed)}"
+                )
             if fields[1] == "olderconfig":
                 c = p.edit_older_configuration()
                 got.append("olderconfig\tnone" if c is None else f"olderconfig\t{c.bytes.hex()}")

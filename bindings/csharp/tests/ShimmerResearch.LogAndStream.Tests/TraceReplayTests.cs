@@ -155,6 +155,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                     case EventType.FactoryTestResult:
                         lines.Add($"event\tfactorytest\t{Bits(e.Values!)}\t{Hex(Encoding.UTF8.GetBytes(e.FactoryTest!.Report))}");
                         break;
+                    case EventType.FactoryTestReportText:
+                        lines.Add($"event\tfactorytestreporttext\t{Hex(Encoding.UTF8.GetBytes(e.Message!))}");
+                        break;
                     case EventType.CommandResult:
                         lines.Add($"event\tcommandresult\t{Bits(e.Values!)}\t{e.Message}");
                         break;
@@ -265,6 +268,11 @@ namespace ShimmerResearch.LogAndStream.Tests
                 }
                 case "readclock": return p.ReadRealTimeClock(m, w);
                 case "setclock": return p.SetRealTimeClock(m, w);
+                case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
+                case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "handshakecrc": p.HandshakeCrcMode = int.Parse(Arg(0)); return null!;
+                case "inquire": return p.Inquire(m, w);
+                case "readcalibdump": return p.ReadCalibrationDump(m, w);
                 case "readbattery": return p.ReadBattery(m, w);
                 case "readstatus": return p.ReadStatus(m, w);
                 case "startlogging": return p.StartLogging(m, w);
@@ -278,7 +286,6 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
                 case "readconfig": return p.ReadConfiguration(m, w);
-                case "readcalibdump": return p.ReadCalibrationDump(m, w);
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
@@ -303,7 +310,6 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "linklost": return p.LinkLost(Arg(0), m, w);
                 // Queries: their answers are written before the deadline, below.
                 case "macaddress":
-                case "calibrationdump":
                 case "rewrittenbytes":
                 case "timeline":
                 case "sensorunavailable":
@@ -321,6 +327,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "eventchannel":
                 case "audio":
                 case "firmwarerules":
+                case "calibdump":
+                case "inquiry":
+                case "statusbytes":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
             }
@@ -365,12 +374,6 @@ namespace ShimmerResearch.LogAndStream.Tests
             var got = new List<string>();
             switch (op)
             {
-                case "calibrationdump":
-                {
-                    var dump = p.CalibrationDump;
-                    got.Add($"calibrationdump	{(dump.Length == 0 ? "none" : Hex(dump))}");
-                    break;
-                }
                 case "rewrittenbytes":
                 {
                     var ranges = string.Join(" ", p.ConfigRewrittenRanges.Select(r => $"{r.Start}+{r.Length}/{r.Mask:x2}"));
@@ -418,6 +421,26 @@ namespace ShimmerResearch.LogAndStream.Tests
                 {
                     var r = p.MemoryRead;
                     got.Add(r == null ? "memoryread\tnone" : $"memoryread\t{r.Command}\t{r.Offset}\t{Hex(r.Bytes)}");
+                    break;
+                }
+                case "calibdump":
+                {
+                    var dump = p.CalibrationDump;
+                    got.Add(dump == null ? "calibdump\tnone" : $"calibdump\t{Hex(dump)}");
+                    break;
+                }
+                case "inquiry":
+                {
+                    var reply = p.InquiryResponse;
+                    var ids = p.InquiryChannelIds;
+                    got.Add(reply == null || ids == null ? "inquiry\tnone" : $"inquiry\t{Hex(reply)}\t{Hex(ids)}");
+                    break;
+                }
+                case "statusbytes":
+                {
+                    var status = p.StatusBytes;
+                    var pushed = p.StatusPushed;
+                    got.Add(status == null || pushed == null ? "statusbytes\tnone" : $"statusbytes\t{Hex(status)}\t{(pushed.Value ? 1 : 0)}");
                     break;
                 }
                 case "olderconfig":

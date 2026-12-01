@@ -405,6 +405,23 @@ final class VerisenseOperationalConfig implements Finalizable {
     return _notes();
   }
 
+  /// Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
+  /// on): a Pulse+ from revision 9 on every firmware released so far, where the board offers the hub
+  /// (`algo_hub`, from firmware v1.04.023) (C ABI 29).
+  bool get ppgNeedsAlgorithmHub => shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(_handle) == 1;
+
+  /// What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
+  /// saturated: each issue's key (`ppg_without_algorithm_hub`, `algorithm_report_mode_off`,
+  /// `algorithm_afe_off`) and what it means. Nothing is changed: show them, and let the user decide
+  /// (C ABI 29).
+  List<({String key, String message})> algorithmHubIssues() => List.generate(
+    shimmer_logandstream_verisense_config_issue_count(_handle),
+    (i) => (
+      key: string(shimmer_logandstream_verisense_config_issue_key(_handle, i)) ?? '',
+      message: string(shimmer_logandstream_verisense_config_issue(_handle, i)) ?? '',
+    ),
+  );
+
   List<String> _notes() => List.generate(
     shimmer_logandstream_verisense_config_note_count(_handle),
     (i) => string(shimmer_logandstream_verisense_config_note(_handle, i)) ?? '',

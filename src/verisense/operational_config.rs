@@ -154,6 +154,86 @@ pub fn enforce_bluetooth_off_guard(
     })
 }
 
+// --- The algorithm hub and the PPG -------------------------------------------------------------
+
+/// The first firmware on which a Pulse+ with the MAX32674C algorithm hub (SR68-9 and later) streams
+/// its PPG without the hub's algorithm running. None while no release carries the fix: until then
+/// every firmware needs it.
+///
+/// On those boards the MAX86176 is wired to the hub, and up to v2.01.005 the hub measures nothing
+/// unless its algorithm runs, as the firmware starts the hub's stream: a PPG channel on alone, or
+/// with the algorithm in report mode 0, streams no samples at all. The fix runs the algorithm for
+/// every PPG start, never hands the hub report mode 0, and turns the AFE's automatic exposure
+/// control on whenever the PPG runs; so on it the PPG needs no `algo_hub`, and report mode 0, or the
+/// control off with the PPG on, no longer leave the hub silent or saturated.
+pub const HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE: Option<FirmwareVersion> = None;
+
+/// Whether this board's PPG streams only while the algorithm hub runs (`algo_hub` on, with a report
+/// mode and the AFE's automatic exposure control): on a Pulse+ from revision 9, whose firmware is
+/// older than `fixed_from` or of no known version, and always while `fixed_from` is None (see
+/// `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`). False on every other board.
+///
+/// This is the rule alone, by board and firmware fix: it does not ask whether the firmware offers
+/// the hub at all. `OperationalConfig::ppg_needs_algorithm_hub` holds it only where the board
+/// offers the hub (`algo_hub`, from firmware v1.04.023), and is what a host with a configuration
+/// asks.
+pub fn ppg_needs_algorithm_hub(
+    hardware: HardwareVersion,
+    firmware: Option<FirmwareVersion>,
+    fixed_from: Option<FirmwareVersion>,
+) -> bool {
+    if hardware.major != VERISENSE_PULSE_PLUS || hardware.minor < 9 {
+        return false;
+    }
+    match (fixed_from, firmware.filter(|&f| known(f))) {
+        (Some(fixed), Some(firmware)) => firmware < fixed,
+        _ => true,
+    }
+}
+
+/// What in an operational configuration leaves the algorithm hub sending nothing, or the PPG empty
+/// or saturated (`OperationalConfig::algorithm_hub_issues`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlgorithmHubIssue {
+    /// A PPG channel on, `algo_hub` off, on a board and firmware whose PPG needs it
+    /// (`ppg_needs_algorithm_hub`): the PPG will be empty.
+    PpgWithoutAlgorithmHub,
+    /// `algo_hub` on with `algo_report_mode` 0: the hub runs no algorithm and sends no samples.
+    ReportModeOff,
+    /// `algo_hub` on with `algo_afe_enabled` 0: the AFE saturates, and the PPG reads full scale.
+    AutomaticExposureOff,
+}
+
+impl AlgorithmHubIssue {
+    /// The issue's key.
+    pub fn key(self) -> &'static str {
+        match self {
+            AlgorithmHubIssue::PpgWithoutAlgorithmHub => "ppg_without_algorithm_hub",
+            AlgorithmHubIssue::ReportModeOff => "algorithm_report_mode_off",
+            AlgorithmHubIssue::AutomaticExposureOff => "algorithm_afe_off",
+        }
+    }
+
+    /// What it means, and what to set, in plain words.
+    pub fn message(self) -> &'static str {
+        match self {
+            AlgorithmHubIssue::PpgWithoutAlgorithmHub => {
+                "the PPG will be empty: on this firmware the algorithm hub measures the PPG only \
+                 while its algorithm runs; turn algo_hub on as well"
+            }
+            AlgorithmHubIssue::ReportModeOff => {
+                "the algorithm hub will send nothing: with algo_report_mode 0 it runs no \
+                 algorithm, so there is no heart rate and no PPG; set algo_report_mode to 1 (Basic)"
+            }
+            AlgorithmHubIssue::AutomaticExposureOff => {
+                "any PPG channel on will read full scale: with algo_afe_enabled 0 the algorithm \
+                 hub's automatic exposure control is off and its front end saturates; set \
+                 algo_afe_enabled to 1"
+            }
+        }
+    }
+}
+
 /// The parts whose settings the configuration holds, each a firmware driver.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -239,7 +319,7 @@ type RateDefault = (
 
 /// The rates the sensors get when turned on: a host's choice, as the firmware takes the bytes as
 /// they are.
-const RATE_DEFAULTS: [RateDefault; 7] = [
+const RATE_DEFAULTS: [RateDefault; 9] = [
     // 50 Hz.
     (&["accel1"], "accel1_rate", "accel1_rate", 4, 0),
     // 52 Hz on the LSM6DS3, 15 Hz on the LSM6DSV.
@@ -269,7 +349,12 @@ const RATE_DEFAULTS: [RateDefault; 7] = [
         5,
         0,
     ),
-    // WHRM; off is raw.
+    // The algorithm hub sends nothing useful without a report mode, as with 0 it runs no algorithm
+    // and sends no samples, nor without the AFE's automatic exposure control, without which the PPG
+    // reads 0xB7FFFF throughout (both found on an SR68-10 with v2.01.005). That bench run found
+    // useful samples only with WHRM, a report mode other than 0 and the control on, so turning the
+    // hub on gives WHRM; Raw mode's output has not been checked further.
+    // Off: raw, report mode 0 and the control off.
     (
         &["algo_hub"],
         "algo_operating_mode",
@@ -277,6 +362,10 @@ const RATE_DEFAULTS: [RateDefault; 7] = [
         1,
         0,
     ),
+    // Basic.
+    (&["algo_hub"], "algo_report_mode", "algo_report_mode", 1, 0),
+    // On.
+    (&["algo_hub"], "algo_afe_enabled", "algo_afe_enabled", 1, 0),
 ];
 
 /// What a board and firmware carry, as the firmware decides it (shimmer_boards.c).
@@ -548,6 +637,61 @@ impl OperationalConfig {
         }
         notes.extend(self.comms());
         Ok(notes)
+    }
+
+    // --- The algorithm hub ------------------------------------------------------------------------
+
+    /// Whether this board and firmware stream the PPG only while the algorithm hub runs
+    /// (`ppg_needs_algorithm_hub`, with `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`), where the board
+    /// offers the hub (`algo_hub`, from firmware v1.04.023). False where it does not, such as on a
+    /// blank configuration's 0.0.0: `algo_hub` cannot be turned on there, and
+    /// `algorithm_hub_issues` finds none.
+    pub fn ppg_needs_algorithm_hub(&self) -> bool {
+        self.board().has(Part::AlgoHub)
+            && ppg_needs_algorithm_hub(
+                self.hardware,
+                Some(self.firmware),
+                HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE,
+            )
+    }
+
+    /// What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
+    /// saturated, in this order: a PPG channel on without `algo_hub` where the PPG needs it;
+    /// `algo_hub` on with `algo_report_mode` 0; and `algo_hub` on with `algo_afe_enabled` 0. None on a
+    /// board without the hub. Nothing is changed: a host shows them, and the user decides.
+    ///
+    /// On firmware from `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`, which hands the hub no report mode
+    /// 0 and turns the control on with the PPG, report mode 0 is no issue, nor the control off while
+    /// a PPG channel is on.
+    pub fn algorithm_hub_issues(&self) -> Vec<AlgorithmHubIssue> {
+        self.algorithm_hub_issues_from(HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE)
+    }
+
+    /// `algorithm_hub_issues`, with `fixed_from` in place of
+    /// `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`.
+    pub fn algorithm_hub_issues_from(
+        &self,
+        fixed_from: Option<FirmwareVersion>,
+    ) -> Vec<AlgorithmHubIssue> {
+        let mut issues = Vec::new();
+        if !self.board().has(Part::AlgoHub) {
+            return issues;
+        }
+        let hub = self.sensor_enabled("algo_hub") == Some(true);
+        let ppg = ["ppg_green", "ppg_red", "ppg_ir", "ppg_blue"]
+            .iter()
+            .any(|&k| self.sensor_enabled(k) == Some(true));
+        let fixed = fixed_from.is_some_and(|f| known(self.firmware) && self.firmware >= f);
+        if ppg && !hub && ppg_needs_algorithm_hub(self.hardware, Some(self.firmware), fixed_from) {
+            issues.push(AlgorithmHubIssue::PpgWithoutAlgorithmHub);
+        }
+        if hub && !fixed && self.get("algo_report_mode") == Some(0) {
+            issues.push(AlgorithmHubIssue::ReportModeOff);
+        }
+        if hub && !(fixed && ppg) && self.get("algo_afe_enabled") == Some(0) {
+            issues.push(AlgorithmHubIssue::AutomaticExposureOff);
+        }
+        issues
     }
 
     // --- Settings --------------------------------------------------------------------------------

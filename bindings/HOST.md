@@ -324,14 +324,15 @@ READY within 30 s.
 | Command | Completes | With |
 |---|---|---|
 | Start streaming, stop streaming | STREAMING; READY | |
-| Set the sampling rate, write a configuration, write the ExG registers, write a calibration | The write's result | Complete, the sampling rate afterwards, the message |
+| Set the sampling rate, write a configuration, write the ExG registers, write a calibration, write a calibration dump (C ABI 26) | The write's result | Complete, the sampling rate afterwards, the message. A write refused unsent (a dump the firmware would not take whole, or a release without the dump) completes at once, not complete. Afterwards the calibration dump, the inquiry reply and the status bytes the protocol read are its queries (C ABI 26) |
 | Start logging, stop logging | The device's answer | Complete, the message. While streaming too: the protocol sends the command at once and takes its ACK from between two packets, and the stream goes on |
-| Start streaming and logging, stop streaming and logging | STREAMING; READY, or from READY the device's answer | Stopped from READY, as stop logging: complete, the message. In each binding's protocol (C ABI 19); not yet a command of any session |
+| Start streaming and logging, stop streaming and logging | STREAMING; READY, or from READY the device's answer | Stopped from READY, as stop logging: complete, the message. In each binding's protocol (C ABI 19), and a command of the TypeScript session (C ABI 26): a start or stop the library refuses unsent fails at once, with its words |
 | Data-rate test | Its result | The figures (bytes, KiB/s, packets, missing, dropped, complete) and the message |
-| Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report. The device's status is read first (C ABI 19): a device that is sensing is not sent the test, which ends refused. The report is read test by test with `FactoryTestReport` |
+| Factory test, with its suite | Its result | Complete, the outcome, the suite, the verdict, the failure mask, and the report. The device's status is read first (C ABI 19): a device that is sensing is not sent the test, which ends refused. The report is read test by test with `FactoryTestReport`. From C ABI 27 the report's parts are handed over as they come (TypeScript, Python, C#, Dart), and in TypeScript a signal stops the wait at once, the session staying FACTORY_TESTING until the device's report ends, which `whenFactoryTestIdle` awaits |
 | Read the Bluetooth module's version; toggle the red LED; update the SD log configuration | The device's answer | The version text; complete and the message |
 | Read the battery; read the status | The reply | Battery; device status |
-| Read the clock; set the clock | The reply; the write | The device's time in ms since the epoch; nothing |
+| Read the clock; set the clock, to now or (C ABI 27) to a given time | The reply; the write | The device's time in ms since the epoch; nothing |
+| Ask for the inquiry again; read the calibration dump again (C ABI 27) | Its result, once READY again | The inquiry reply; the dump. Fails with the result's message if it is not complete (a dump erased, or none on the firmware) |
 | The SD card: free space, list a folder (from an entry), a file's details, delete | Its result | The SD result: complete, the command, the status, the figures, the entries, the message |
 | The SD card: every entry of a folder | The last listing | The entries; fails with a listing's message if one is not complete |
 | The SD card: download a file, from an offset | Its result, once READY again | The SD result; and each verified run of bytes, with its offset, handed over as it comes |

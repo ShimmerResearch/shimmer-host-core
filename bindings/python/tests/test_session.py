@@ -299,3 +299,69 @@ def test_a_callback_cannot_call_the_session() -> None:
         session.append(s)
         s.stream(0.3)
     assert errors == ["a Session's calls cannot be made from its own callbacks"]
+
+
+# --- C ABI 27 ------------------------------------------------------------------------------------
+
+
+def test_the_factory_test_reports_its_text_as_it_comes() -> None:
+    parts: list = []
+    with Session(TraceLink("factory_test_chips_pass", pace=FAST)) as s:
+        result = s.factory_test(2, on_text=parts.append)
+        assert len(parts) > 1
+        assert parts[0].startswith(result.report.splitlines()[0])
+        assert "".join(parts) == result.report
+        assert s.state is State.READY
+
+
+def test_the_clock_is_set_to_a_given_time_and_a_time_before_the_epoch_is_refused() -> None:
+    link = TraceLink("clock_set_to_a_given_time", "clock_read_and_set", pace=FAST)
+    with Session(link) as s:
+        at = 1767225600123
+        s.set_real_time_clock(at)
+        ticks = int(at * 32.768)
+        assert link.writes[-1] == bytes([0x8F]) + ticks.to_bytes(8, "little")
+        # Read back from 1 ms early: each way truncates, as the Java driver converts the two.
+        assert 0 <= s.read_real_time_clock() - (at - 1) < 5000
+        sent = len(link.writes)
+        with pytest.raises(ValueError):
+            s.set_real_time_clock(-1)
+        assert len(link.writes) == sent
+        assert s.state is State.READY
+
+
+def test_with_auto_clock_off_the_handshake_and_a_log_start_send_no_clock() -> None:
+    link = TraceLink("auto_clock_off", "logging_started", pace=FAST)
+    with Session(link, auto_clock=False) as s:
+        assert all(w[0] != 0x8F for w in link.writes)
+        assert s.start_logging().complete
+        assert link.writes[-1] == bytes([0x92])
+        assert all(w[0] != 0x8F for w in link.writes)
+
+
+def test_the_handshake_turns_on_the_checksum_mode_chosen() -> None:
+    for mode, name in ((2, "handshake_crc_two_bytes"), (0, "handshake_crc_off")):
+        link = TraceLink(name, pace=FAST)
+        with Session(link, handshake_crc_mode=mode):
+            sent = [bytes(w) for w in link.writes if w[0] == 0x8B]
+            assert sent == [bytes([0x8B, mode])], mode
+
+
+def test_a_handshake_checksum_mode_above_2_is_refused() -> None:
+    with pytest.raises(ValueError):
+        Session(TraceLink("handshake_crc_off", pace=FAST), handshake_crc_mode=3)
+
+
+def test_the_inquiry_and_the_calibration_dump_are_read_again() -> None:
+    link = TraceLink("inquiry_asked_again", "calibration_dump_read_again", pace=FAST)
+    with Session(link) as s:
+        sent = len(link.writes)
+        reply = s.inquire()
+        assert reply[:2] == bytes.fromhex("8002")
+        assert [w[0] for w in link.writes[sent:]] == [0x01]
+        sent = len(link.writes)
+        dump = s.read_calibration_dump()
+        assert len(dump) == int.from_bytes(dump[:2], "little") + 2
+        pages = link.writes[sent:]
+        assert pages and all(w[0] == 0x9A for w in pages)
+        assert s.state is State.READY

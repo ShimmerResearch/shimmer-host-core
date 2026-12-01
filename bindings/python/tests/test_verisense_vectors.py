@@ -216,6 +216,11 @@ class Replay:
                 return [f"refused\t{e}"]
         if op == "sensor":
             return changed(c, lambda: c.set_sensor_enabled(call[2], call[3] == "1"))
+        if op == "ppgneedshub":
+            return [f"ppgneedshub	{int(c.ppg_needs_algorithm_hub)}"]
+        if op == "hubissues":
+            issues = c.algorithm_hub_issues()
+            return [f"issues	{len(issues)}", *(f"issue	{key}	{message}" for key, message in issues)]
         raise AssertionError(f"unknown call {op}")
 
 

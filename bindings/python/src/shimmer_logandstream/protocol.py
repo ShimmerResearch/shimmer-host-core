@@ -72,6 +72,10 @@ class EventType(enum.Enum):
     """How ``LogAndStreamProtocol.start_factory_test`` ended, and the device's report; each test
     ends with exactly one. See ``factory_test``; ``values``: its five, as the C ABI gives them;
     ``message``: the report."""
+    FACTORY_TEST_REPORT_TEXT = _native.EVENT_FACTORY_TEST_REPORT_TEXT
+    """The factory test's report as it comes (C ABI 27): ``message`` is the next part the protocol
+    collected (the TEST START line whole, then the text as it arrives, without bytes that are not
+    text). Joined in order, the parts are the FACTORY_TEST_RESULT's report, which follows them."""
     COMMAND_RESULT = _native.EVENT_COMMAND_RESULT
     """How ``LogAndStreamProtocol.read_bluetooth_module_version``, ``toggle_led`` or
     ``update_sd_log_config`` ended; each ends with exactly one. ``values``: complete (1 if the device
@@ -1045,20 +1049,6 @@ class LogAndStreamProtocol:
             wall_ms,
         )
 
-    def write_calibration_dump(
-        self, dump: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
-    ) -> Output:
-        """Writes a whole calibration dump, from READY: the bytes ``calibration_dump`` gives (or
-        your own), in chunks of 128 from address 0, then read back and reported as
-        ``set_sampling_rate``. An empty dump writes nothing; one over 4097 bytes fails the
-        protocol, as a call in the wrong state does."""
-        dump = bytes(dump)
-        return self._call(
-            lambda p, m, w: self._lib.shimmer_logandstream_write_calibration_dump(p, dump, len(dump), m, w),
-            monotonic_ms,
-            wall_ms,
-        )
-
     def write_calibration(
         self,
         sensor_id: int,
@@ -1099,6 +1089,36 @@ class LogAndStreamProtocol:
         """Sets the device's clock to the wall clock, from READY, as the handshake does for a device
         not logging (the Java driver's writeRealTimeClock)."""
         return self._call(self._lib.shimmer_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
+
+    def set_real_time_clock_at(
+        self, at_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Sets the device's clock to ``at_ms``, milliseconds since the Unix epoch, from READY (C ABI
+        27), as the Java driver's writeRealWorldClock(long) writes a time it is given: SET_RWC with
+        that time in the device's ticks. It goes as ``set_real_time_clock`` goes: no event;
+        unanswered, the protocol fails. Raises ``ValueError`` for a time before the epoch, and sends
+        nothing."""
+        if isinstance(at_ms, bool) or not isinstance(at_ms, int) or not 0 <= at_ms < 1 << 64:
+            raise ValueError(f"set_real_time_clock_at({at_ms!r}): a time is whole milliseconds since the Unix epoch, from 0")
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_set_real_time_clock_at(p, at_ms, m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    @property
+    def auto_clock(self) -> bool:
+        """Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver
+        does: at the handshake (unless the device is logging) and before a logging start from READY.
+        True unless turned off."""
+        return self._lib.shimmer_logandstream_auto_clock(self._protocol()) == 1
+
+    def set_auto_clock(self, on: bool) -> None:
+        """Turns the protocol's own clock setting off (False) or back on (C ABI 27). Off, the
+        device's clock is set only by ``set_real_time_clock`` and ``set_real_time_clock_at``. It sends
+        nothing, can change at any time, and takes effect at the next handshake or logging start:
+        before ``connect``, for the handshake to leave the clock alone."""
+        self._check(self._lib.shimmer_logandstream_set_auto_clock(self._protocol(), 1 if on else 0))
 
     def start_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1214,6 +1234,32 @@ class LogAndStreamProtocol:
         return self._lib.shimmer_logandstream_crc_mode(self._protocol())
 
     @property
+    def handshake_crc_mode(self) -> int:
+        """The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise."""
+        return self._lib.shimmer_logandstream_handshake_crc_mode(self._protocol())
+
+    def set_handshake_crc_mode(self, mode: int) -> None:
+        """Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the
+        link in its own mode from the start, without a second SET_CRC (``set_crc_mode``) after the
+        handshake: 1 byte by default, as the Java driver; 2; or 0 for none, for which the handshake
+        sends SET_CRC 0, as a device whose last link dropped unseen keeps that link's mode.
+
+        With none, nothing from the device is checked: a damaged data packet is decoded as a good
+        sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD download's
+        too), and a STOP's ACK cannot be told from the stream.
+
+        The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
+        checksums, and 1 byte where it refuses 2; ``crc_mode`` gives the mode in force. Set it
+        before ``connect``: a protocol serves one link, and the setting is read when the firmware
+        version arrives in the handshake. It sends nothing. Anything but 0, 1 or 2 raises
+        ValueError, the setting left as it was."""
+        if mode not in (0, 1, 2):
+            raise ValueError(f"the handshake's checksum mode is 0, 1 or 2, not {mode!r}")
+        self._check(
+            self._lib.shimmer_logandstream_set_handshake_crc_mode(self._protocol(), mode)
+        )
+
+    @property
     def crc_failures(self) -> int:
         """How many frames from the device failed their checksum on this link: data packets and
         in-stream replies, each dropped, and replies to commands, reported but not enforced; a
@@ -1234,19 +1280,101 @@ class LogAndStreamProtocol:
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Reads the device's whole configuration memory again and replaces the held configuration
-        with it (C ABI 29): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x8E; its text says how
+        with it (C ABI 30): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x8E; its text says how
         many bytes differ from what was held) and READY. Nothing is written. READY only; refused
         unsent on a Shimmer3 before LogAndStream v0.5.4."""
         return self._call(self._lib.shimmer_logandstream_read_configuration, monotonic_ms, wall_ms)
 
+    def inquire(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
+        """Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+        configuration write's read-back ends, taken in as the handshake takes it
+        (``inquiry_response``). CONFIGURING meanwhile; then READY, INITIALISED (the channels may have
+        changed) and one COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first,
+        not complete."""
+        return self._call(self._lib.shimmer_logandstream_inquire, monotonic_ms, wall_ms)
+
     def read_calibration_dump(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Requests the device's calibration dump again and replaces the held one (C ABI 29), as
-        `read_configuration` does: one COMMAND_RESULT (0x9A), not complete if the device holds no dump
-        this library reads. Not `update_calibration_dump`: nothing is written. READY only; refused
-        unsent on a Shimmer3 before LogAndStream v0.6.7."""
+        """Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone,
+        taken in as the handshake takes them (``calibration_dump``, None until the read is whole).
+        CONFIGURING meanwhile; then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is
+        now held: not for one whose length reads 0xFFFF (an erased calibration memory). Refused
+        unsent, its result at once and not complete, on a Shimmer3 before LogAndStream v0.6.7.
+        Unanswered, the protocol fails, the result first, not complete."""
         return self._call(self._lib.shimmer_logandstream_read_calibration_dump, monotonic_ms, wall_ms)
+
+    def write_calibration_dump(
+        self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+        writeCalibrationDump: the whole dump, in ``calibration_dump``'s form (its two length bytes
+        first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it
+        has as many bytes as its first two say, to its configuration too, so the configuration and
+        the dump are read back, as ``write_calibration`` does: CONFIGURING, INITIALISED, one
+        CONFIGURATION_RESULT saying how many bytes the device holds other than written, and READY.
+        Not complete if the device refuses it (while logging); refused unsent on a Shimmer3 before
+        LogAndStream v0.6.7. No bytes write nothing. Refused unsent too (a result at once, not
+        complete) unless it is 10 to 1024 bytes and its first two say how many follow them, as the
+        firmware takes a dump whole."""
+        data = bytes(data)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_calibration_dump(p, data, len(data), m, w),
+            monotonic_ms,
+            wall_ms,
+        )
+
+    def _bytes_or_none(self, query) -> Optional[bytes]:
+        """What a C ABI 26 query gave, a copy; None for its NULL."""
+        n = ctypes.c_uint32()
+        ptr = query(self._protocol(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else None
+
+    @property
+    def calibration_dump(self) -> Optional[bytes]:
+        """The device's calibration dump as the handshake, or the read-back after a configuration
+        or dump write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as
+        the device sent them. What ``write_calibration_dump`` takes. None while no complete dump is
+        held: on a Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads
+        it; from a write's start until its read-back has read it again; and when its length reads
+        0xFFFF (an erased calibration memory) or more than is read, which leaves it unapplied."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_calibration_dump)
+
+    @property
+    def inquiry_response(self) -> Optional[bytes]:
+        """The last inquiry reply, the handshake's or the one after a configuration write (C ABI
+        26): its payload after the response's opcode (0x02), without the link's checksum. That is
+        the divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a
+        Shimmer3, 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in
+        packet order. None before an inquiry is answered."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_inquiry_response)
+
+    @property
+    def inquiry_channel_ids(self) -> Optional[bytes]:
+        """The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty
+        for a device with no sensor on, None before an inquiry is answered."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_inquiry_channel_ids)
+
+    @property
+    def status_bytes(self) -> Optional[bytes]:
+        """The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C
+        ABI 26): its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's
+        checksum (1 byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024). None before a
+        status. It is the latest status received by the last call that gave the core input, not
+        necessarily the STATUS event being handled: two statuses in one receive (a read's reply and
+        a push in one notification) are two STATUS events, and while the first is handled this, and
+        ``status_pushed``, are already the second's."""
+        return self._bytes_or_none(self._lib.shimmer_logandstream_status_bytes)
+
+    @property
+    def status_pushed(self) -> Optional[bool]:
+        """Whether the last status (``status_bytes``) was pushed by the firmware unasked (True), or
+        answered a GET_STATUS the core sent (False); None before a status. The core tells them by
+        when they come: a status that arrives while a GET_STATUS is awaited is taken as its reply,
+        and one that arrives when none is awaited as pushed, even the late reply to a read it gave
+        up on."""
+        pushed = self._lib.shimmer_logandstream_status_pushed(self._protocol())
+        return None if pushed < 0 else pushed == 1
 
     def read_configuration_memory(
         self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1514,7 +1642,8 @@ class LogAndStreamProtocol:
     def sd_abort(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        """Stops a download under way (SD_TRANSFER_ABORT): the window's status, or 2 s, ends it."""
+        """Stops a download under way (SD_TRANSFER_ABORT): the window's status and the
+        abort's ACK, in either order, or 2 s, end it."""
         return self._call(self._lib.shimmer_logandstream_sd_abort, monotonic_ms, wall_ms)
 
     def sd_backup_path(self, card_path: str, import_stamp: str) -> str:
@@ -1700,17 +1829,8 @@ class LogAndStreamProtocol:
         ptr = self._lib.shimmer_logandstream_configuration(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
 
-    @property
-    def calibration_dump(self) -> bytes:
-        """The calibration dump the device holds, as the handshake or the last write read it back,
-        as long as its own first two bytes say; empty until it is all read (see
-        ``write_calibration_dump``)."""
-        n = ctypes.c_uint32()
-        ptr = self._lib.shimmer_logandstream_calibration_dump(self._protocol(), ctypes.byref(n))
-        return ctypes.string_at(ptr, n.value) if ptr else b""
-
     def stream_timeline(self) -> StreamTimeline:
-        """What places this device's stream on the time axis (C ABI 28): the host's clock at the
+        """What places this device's stream on the time axis (C ABI 30): the host's clock at the
         first packet, or the device's own real-time clock once ``read_real_time_clock`` has read it.
         The source is the one the next packet, or the stream running, uses."""
         source, skew, uncertainty = ctypes.c_int32(), ctypes.c_double(), ctypes.c_double()
@@ -1897,6 +2017,9 @@ class LogAndStreamProtocol:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
+        if kind == _native.EVENT_FACTORY_TEST_REPORT_TEXT:
+            text = lib.shimmer_logandstream_event_text(p).decode("utf-8")
+            return Event(EventType.FACTORY_TEST_REPORT_TEXT, message=text)
         if kind == _native.EVENT_FACTORY_TEST_RESULT:
             values = lib.shimmer_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])

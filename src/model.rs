@@ -1136,6 +1136,12 @@ pub struct DeviceModel {
     bmp390: Option<Bmp390>,
     /// The pressure sensor a Shimmer3R named in its coefficients reply.
     pressure_sensor_in_band: Option<u8>,
+    /// The handshake asked for the pressure sensor's coefficients and the firmware refused the
+    /// command or did not answer it. Pressure and temperature then decode raw only, their
+    /// calibrated values NaN, rather than compensated with a BMP180's or BMP280's defaults or an
+    /// earlier link's coefficients. A BMP581 compensates on-chip and needs none, so it is not
+    /// affected. Set and cleared by the handshake (`LogAndStreamProtocol`).
+    pub pressure_coefficients_unserved: bool,
     /// SDH_PRESSURE_SENSOR_ID, from firmware that records it.
     pressure_sensor_sd_header: Option<u8>,
     /// SDH_BUTTON_LOG_MODE, an SD header's byte 225.
@@ -2719,7 +2725,14 @@ impl DeviceModel {
         }
         if let Some((sensor, _, _)) = d.pressure {
             let (up, ut) = (raw(PRESSURE), raw(TEMPERATURE));
+            // Coefficients the firmware would not serve: raw only (a BMP581 needs none).
+            let unserved = self.pressure_coefficients_unserved
+                && matches!(
+                    sensor,
+                    Some(PRESSURE_SENSOR_BMP180 | PRESSURE_SENSOR_BMP280 | PRESSURE_SENSOR_BMP390)
+                );
             let (pa, celsius) = match sensor {
+                _ if unserved => (f64::NAN, f64::NAN),
                 Some(PRESSURE_SENSOR_BMP180) => {
                     self.bmp180.compensate(up, ut, self.pressure_resolution)
                 }

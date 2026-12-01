@@ -180,6 +180,23 @@ public class TraceReplayTest {
 				case "setclock":
 					out = p.setRealTimeClock(mono, wall);
 					break;
+				case "setclockat":
+					out = p.setRealTimeClockAt(Long.parseLong(call[4]), mono, wall);
+					break;
+				case "autoclock":
+					p.setAutoClock(call[4].equals("1"));
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
+				case "handshakecrc":
+					p.setHandshakeCrcMode(Integer.parseInt(call[4]));
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
+				case "inquire":
+					out = p.inquire(mono, wall);
+					break;
+				case "readcalibdump":
+					out = p.readCalibrationDump(mono, wall);
+					break;
 				case "startlogging":
 					out = p.startLogging(mono, wall);
 					break;
@@ -212,9 +229,6 @@ public class TraceReplayTest {
 					break;
 				case "readconfig":
 					out = p.readConfiguration(mono, wall);
-					break;
-				case "readcalibdump":
-					out = p.readCalibrationDump(mono, wall);
 					break;
 				case "readinfomem":
 					out = p.readConfigurationMemory(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
@@ -281,7 +295,6 @@ public class TraceReplayTest {
 					out = p.setRebootOnDisconnect(call[4].equals("1"), mono, wall);
 					break;
 				case "macaddress":
-				case "calibrationdump":
 				case "rewrittenbytes":
 				case "calibrations":
 				case "sdbackuppath":
@@ -299,6 +312,9 @@ public class TraceReplayTest {
 				case "exgmodes":
 				case "raterows":
 				case "settinggate":
+				case "calibdump":
+				case "inquiry":
+				case "statusbytes":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -322,10 +338,6 @@ public class TraceReplayTest {
 				if (call[1].equals("macaddress")) {
 					String mac = p.getMacAddress();
 					got.add("macaddress\t" + (mac == null ? "none" : mac));
-				}
-				if (call[1].equals("calibrationdump")) {
-					byte[] dump = p.getCalibrationDump();
-					got.add("calibrationdump	" + (dump.length == 0 ? "none" : hex(dump)));
 				}
 				if (call[1].equals("rewrittenbytes")) {
 					StringBuilder ranges = new StringBuilder();
@@ -358,6 +370,22 @@ public class TraceReplayTest {
 					MemoryRead r = p.getMemoryRead();
 					got.add(r == null ? "memoryread\tnone"
 							: "memoryread\t" + r.command + "\t" + r.offset + "\t" + hex(r.bytes));
+				}
+				if (call[1].equals("calibdump")) {
+					byte[] dump = p.getCalibrationDump();
+					got.add(dump == null ? "calibdump\tnone" : "calibdump\t" + hex(dump));
+				}
+				if (call[1].equals("inquiry")) {
+					byte[] reply = p.getInquiryResponse();
+					byte[] ids = p.getInquiryChannelIds();
+					got.add(reply == null || ids == null ? "inquiry\tnone"
+							: "inquiry\t" + hex(reply) + "\t" + hex(ids));
+				}
+				if (call[1].equals("statusbytes")) {
+					byte[] status = p.getStatusBytes();
+					Boolean pushed = p.getStatusPushed();
+					got.add(status == null || pushed == null ? "statusbytes\tnone"
+							: "statusbytes\t" + hex(status) + "\t" + (pushed ? 1 : 0));
 				}
 				if (call[1].equals("olderconfig")) {
 					try (Configuration c = p.editOlderConfiguration()) {
@@ -1419,6 +1447,9 @@ public class TraceReplayTest {
 				break;
 			case FACTORY_TEST_RESULT:
 				lines.add("event\tfactorytest\t" + bits(e.values) + "\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
+				break;
+			case FACTORY_TEST_REPORT_TEXT:
+				lines.add("event\tfactorytestreporttext\t" + hex(e.message.getBytes(StandardCharsets.UTF_8)));
 				break;
 			case COMMAND_RESULT:
 				lines.add("event\tcommandresult\t" + bits(e.values) + "\t" + e.message);

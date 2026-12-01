@@ -409,6 +409,27 @@ class VerisenseOperationalConfig:
         )
         return self._notes()
 
+    @property
+    def ppg_needs_algorithm_hub(self) -> bool:
+        """Whether this board and firmware stream the PPG only while the algorithm hub runs
+        (``algo_hub`` on): a Pulse+ from revision 9 on every firmware released so far, where the
+        board offers the hub (``algo_hub``, from firmware v1.04.023) (C ABI 29)."""
+        return self._lib.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(self._config()) == 1
+
+    def algorithm_hub_issues(self) -> list[tuple[str, str]]:
+        """What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty
+        or saturated: each issue's key (``ppg_without_algorithm_hub``,
+        ``algorithm_report_mode_off``, ``algorithm_afe_off``) and what it means. Nothing is
+        changed; show them, and let the user decide (C ABI 29)."""
+        lib, c = self._lib, self._config()
+        return [
+            (
+                lib.shimmer_logandstream_verisense_config_issue_key(c, i).decode("utf-8"),
+                lib.shimmer_logandstream_verisense_config_issue(c, i).decode("utf-8"),
+            )
+            for i in range(lib.shimmer_logandstream_verisense_config_issue_count(c))
+        ]
+
     def close(self) -> None:
         """Frees the core's configuration. Further calls raise; closing again does nothing."""
         if self._c:
@@ -646,8 +667,8 @@ class VerisenseDataFile:
     ASM_PC's file parser reads it: ``read`` reads one alone, ``recover_rtc`` one device's together.
     ``payloads`` are those read, in order; ``problems`` what could not be read, or is warned of, each
     a dict of fields whose "kind" is CUT_SHORT, ERASED, CRC, UNSUPPORTED_DESIGN, UNREADABLE,
-    NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always read: what cannot be is a
-    problem.
+    NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or HUB_PPG_COLUMNS (a warning, with its text). A
+    file is always read: what cannot be is a problem.
 
         f = VerisenseDataFile.read(Path("data.bin").read_bytes())
         for p in f.payloads:

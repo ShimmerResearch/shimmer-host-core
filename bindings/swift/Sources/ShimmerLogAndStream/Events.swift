@@ -120,6 +120,11 @@ public enum EventType: Int32, Sendable {
     /// line (`FactoryTestVerdict`; none for the LED suites) and the failure mask that line prints,
     /// raw (0 if none); `Event.message`: the report, from its TEST START line, as far as it came.
     case factoryTestResult = 14
+    /// The factory test's report as it comes (C ABI 27): `Event.message` is the next part the
+    /// protocol collected (the TEST START line whole, then the text as it arrives, without bytes
+    /// that are not text). Joined in order, the parts are the FACTORY_TEST_RESULT's report, which
+    /// follows them.
+    case factoryTestReportText = 42
     /// How `LogAndStreamProtocol.readBluetoothModuleVersion`, `toggleLed` or `updateSdLogConfig`
     /// ended; each ends with exactly one. `Event.values`: complete (1 if the device answered, else
     /// 0) and the command's opcode (0xA1, 0x06 or 0x9C); `Event.message`: the Bluetooth module's

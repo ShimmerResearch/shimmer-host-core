@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 29;
+export const ABI_VERSION = 30;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -93,8 +93,6 @@ export interface Core {
   linkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number;
   writeConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   writeExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number;
-  /** ABI 27: a whole calibration dump. */
-  writeCalibrationDump(p: Handle, dump: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** The offset (3), sensitivity (3) and alignment (9) as C takes them. */
   writeCalibration(
     p: Handle,
@@ -108,6 +106,12 @@ export interface Core {
   ): number;
   readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the clock set to `atMs`, milliseconds since the Unix epoch, a whole number. */
+  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: whether the core sets the device's clock on its own. */
+  setAutoClock(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  autoClock(p: Handle): number;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */
@@ -120,10 +124,19 @@ export interface Core {
   /** ABI 21: the last small commands, and a Shimmer3 before LogAndStream v0.5.4. */
   setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
   crcMode(p: Handle): number;
+  /** ABI 28: the checksum mode the handshake turns on, 0, 1 or 2. */
+  setHandshakeCrcMode(p: Handle, mode: number): number;
+  /** 0, 1 or 2; -1 for a null handle. */
+  handshakeCrcMode(p: Handle): number;
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 30: the configuration read again from the unit. */
   readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 26: a whole calibration dump, in `calibrationDump`'s form. */
+  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 27: the inquiry and the calibration dump read again. */
+  inquire(p: Handle, monotonicMs: number, wallMs: number): number;
   readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
@@ -181,15 +194,21 @@ export interface Core {
   channelUnits(p: Handle, i: number): string | null;
   channelFormat(p: Handle, i: number): number;
   configuration(p: Handle): Uint8Array<ArrayBuffer> | null;
-  /** ABI 27: the calibration dump the device holds; null until it is all read. */
+  /** ABI 26: the bytes the protocol last read; null until read. The channel IDs are empty, not
+   * null, for an inquiry that lists none. */
   calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null;
-  /** ABI 27: the configuration bytes the firmware rewrites on a write, as runs; each of start,
+  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null;
+  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null;
+  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** 1 pushed, 0 a reply, -1 before a status. */
+  statusPushed(p: Handle): number;
+  /** ABI 30: the configuration bytes the firmware rewrites on a write, as runs; each of start,
    * length and mask is -1 past the count. */
   configRewrittenRangeCount(p: Handle): number;
   configRewrittenRangeStart(p: Handle, i: number): number;
   configRewrittenRangeLength(p: Handle, i: number): number;
   configRewrittenRangeMask(p: Handle, i: number): number;
-  /** ABI 28: what places the stream on the time axis: the return code, the source (0 none, 1 host,
+  /** ABI 30: what places the stream on the time axis: the return code, the source (0 none, 1 host,
    * 2 clock estimated, 3 clock aligned), the device's clock minus the host's, and the uncertainty;
    * the last two NaN for sources 0 and 1. */
   streamTimeline(p: Handle): [code: number, source: number, skewMs: number, uncertaintyMs: number];
@@ -277,7 +296,7 @@ export interface Core {
   configProblem(c: Handle, i: number): string | null;
   configMessage(c: Handle): string | null;
   /** ABI 22: configuration bytes 232 and 233. */
-  /** ABI 28: why a sensor cannot be turned on; null when it can. */
+  /** ABI 30: why a sensor cannot be turned on; null when it can. */
   configSensorUnavailable(c: Handle, key: string): string | null;
   configExgModeCount(c: Handle): number;
   configExgModeLabel(c: Handle, i: number): string | null;
@@ -361,6 +380,13 @@ export interface Core {
   verisenseConfigNoteCount(c: Handle): number;
   verisenseConfigNote(c: Handle, i: number): string | null;
   verisenseConfigRefusal(c: Handle): string | null;
+  /** 1 if this board and firmware stream the PPG only while the algorithm hub runs, where the board
+   * offers the hub (ABI 29). */
+  verisenseConfigPpgNeedsAlgorithmHub(c: Handle): number;
+  /** The algorithm hub's issues in the bytes as they are, found afresh (ABI 29). */
+  verisenseConfigIssueCount(c: Handle): number;
+  verisenseConfigIssueKey(c: Handle, i: number): string | null;
+  verisenseConfigIssue(c: Handle, i: number): string | null;
 
   /** A stream from an operational configuration; 0 for none. */
   verisenseStreamNew(config: Handle): Handle;
@@ -622,7 +648,7 @@ export interface Core {
   verisenseConnectRetryAgain(r: Handle): number;
   verisenseConnectRetryReason(r: Handle): string | null;
 
-  /** Reconnecting after a lost link (`reconnect_*`, ABI 26). The policy's fields are the C ABI's,
+  /** Reconnecting after a lost link (`reconnect_*`, ABI 30). The policy's fields are the C ABI's,
    * in its order; 0 for `maxAttempts` or `maxDurationMs` is no limit. */
   reconnectNew(
     nowMs: number,

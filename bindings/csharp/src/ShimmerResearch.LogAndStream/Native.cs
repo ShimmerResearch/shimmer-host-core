@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 29;
+        public const uint Version = 30;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -40,6 +40,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int EventSdResult = 16;
         public const int EventSdData = 17;
         public const int EventNamesResult = 18;
+        public const int EventFactoryTestReportText = 42;
         public const int EventExpansionBoardMemory = 19;
         public const int EventDockResult = 20;
         public const int EventOccupancy = 21;
@@ -455,17 +456,18 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
-        // A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
-        [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern unsafe byte* shimmer_logandstream_calibration_dump(ProtocolHandle p, out uint len);
+        // The bytes the firmware rewrites on a write (ABI 30)
         [DllImport(Lib)] public static extern uint shimmer_logandstream_config_rewritten_range_count(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_start(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_length(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_mask(ProtocolHandle p, uint i);
-        // What places the stream on the time axis (ABI 28)
+        // What places the stream on the time axis (ABI 30)
         [DllImport(Lib)] public static extern int shimmer_logandstream_stream_timeline(ProtocolHandle p, out int source, out double skewMs, out double uncertaintyMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_auto_clock(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_auto_clock(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
@@ -478,9 +480,19 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_crc_mode(ProtocolHandle p, uint mode, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern ulong shimmer_logandstream_crc_failures(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_handshake_crc_mode(ProtocolHandle p, uint mode);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_handshake_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_inquire(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        // The bytes the protocol last read, and the calibration dump's write (ABI 26)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_calibration_dump(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_inquiry_response(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_inquiry_channel_ids(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_logandstream_status_bytes(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_status_pushed(ProtocolHandle p);
         // The SR number (ABI 24)
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
@@ -567,7 +579,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_config_problem_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_problem(ConfigurationHandle c, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_message(ConfigurationHandle c);
-        // Host views of a configuration (ABI 28)
+        // Host views of a configuration (ABI 30)
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_sensor_unavailable(ConfigurationHandle c, byte[] key);
         [DllImport(Lib)] public static extern uint shimmer_logandstream_config_exg_mode_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_exg_mode_label(ConfigurationHandle c, uint i);
@@ -668,6 +680,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_note_count(VerisenseConfigHandle c);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_note(VerisenseConfigHandle c, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_refusal(VerisenseConfigHandle c);
+        // A Verisense's algorithm hub (ABI 29)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_config_issue_count(VerisenseConfigHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_issue_key(VerisenseConfigHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_config_issue(VerisenseConfigHandle c, uint i);
 
         // A Verisense's streamed data (ABI 12)
         [DllImport(Lib)] public static extern VerisenseStreamHandle shimmer_logandstream_verisense_stream_new(VerisenseConfigHandle config);
@@ -741,7 +758,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_verisense_connect_retry_again(VerisenseConnectRetryHandle r);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_verisense_connect_retry_reason(VerisenseConnectRetryHandle r);
 
-        // Reconnecting after a lost link (ABI 26)
+        // Reconnecting after a lost link (ABI 30)
         [DllImport(Lib)] public static extern ReconnectHandle shimmer_logandstream_reconnect_new(ulong nowMs, ulong initialDelayMs, ulong retryDelayMs, double backoffFactor, ulong maxDelayMs, ulong attemptTimeoutMs, ulong settleMs, uint maxAttempts, ulong maxDurationMs);
         [DllImport(Lib)] public static extern void shimmer_logandstream_reconnect_free(IntPtr reconnect);
         [DllImport(Lib)] public static extern int shimmer_logandstream_reconnect_tick(ReconnectHandle r, ulong monotonicMs);

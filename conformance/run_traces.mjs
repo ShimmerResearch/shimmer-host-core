@@ -39,6 +39,7 @@ const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
 const LOGGING_RESULT = 13;
 const FACTORY_TEST_RESULT = 14;
+const FACTORY_TEST_REPORT_TEXT = 42;
 const COMMAND_RESULT = 15;
 const SD_RESULT = 16;
 const SD_DATA = 17;
@@ -126,8 +127,6 @@ function call(p, op, mono, wall, arg, more) {
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_configuration(p, ptr, len, mono, wall));
     case "writeexg":
       return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_exg_registers(p, ptr, len, mono, wall));
-    case "writecalibdump":
-      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall));
     case "writecalibration": {
       // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
       // alignment by rows.
@@ -140,6 +139,16 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_read_real_time_clock(p, mono, wall);
     case "setclock":
       return x.shimmer_logandstream_set_real_time_clock(p, mono, wall);
+    case "setclockat":
+      return x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(arg), mono, wall);
+    case "autoclock":
+      return x.shimmer_logandstream_set_auto_clock(p, Number(arg));
+    case "handshakecrc":
+      return x.shimmer_logandstream_set_handshake_crc_mode(p, Number(arg));
+    case "inquire":
+      return x.shimmer_logandstream_inquire(p, mono, wall);
+    case "readcalibdump":
+      return x.shimmer_logandstream_read_calibration_dump(p, mono, wall);
     case "readbattery":
       return x.shimmer_logandstream_read_battery(p, mono, wall);
     case "readstatus":
@@ -166,8 +175,10 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
     case "readconfig":
       return x.shimmer_logandstream_read_configuration(p, mono, wall);
-    case "readcalibdump":
-      return x.shimmer_logandstream_read_calibration_dump(p, mono, wall);
+    case "writecalibdump":
+      return withBytes(unhex(arg), (ptr, len) =>
+        x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall),
+      );
     case "readinfomem":
       return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writeinfomem":
@@ -219,7 +230,6 @@ function call(p, op, mono, wall, arg, more) {
     case "rebootondisconnect":
       return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
-    case "calibrationdump":
     case "rewrittenbytes":
     case "calibrations":
     case "sdbackuppath":
@@ -237,6 +247,9 @@ function call(p, op, mono, wall, arg, more) {
     case "exgmodes":
     case "raterows":
     case "settinggate":
+    case "calibdump":
+    case "inquiry":
+    case "statusbytes":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -354,6 +367,9 @@ function drain(p) {
     } else if (kind === FACTORY_TEST_RESULT) {
       const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
       lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
+    } else if (kind === FACTORY_TEST_REPORT_TEXT) {
+      const part = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
+      lines.push(`event\tfactorytestreporttext\t${part}`);
     } else if (kind === SD_RESULT) {
       lines.push(`event\tsdresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
       for (let e = 0; e < x.shimmer_logandstream_sd_entry_count(p); e++) {
@@ -399,10 +415,6 @@ function replay(name, trace) {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
       }
-      if (op === "calibrationdump") {
-        const dump = x.shimmer_logandstream_calibration_dump(p, scratch);
-        got.push(`calibrationdump	${dump ? hex(memory().slice(dump, dump + lengthOut())) : "none"}`);
-      }
       if (op === "rewrittenbytes") {
         const ranges = [];
         for (let r = 0; r < x.shimmer_logandstream_config_rewritten_range_count(p); r++) {
@@ -426,6 +438,23 @@ function replay(name, trace) {
         const at = x.shimmer_logandstream_memory_read_values(p, scratch);
         const values = Array.from({ length: lengthOut() }, (_, k) => view().getFloat64(at + 8 * k, true));
         got.push(bytes ? `memoryread\t${values[0]}\t${values[1]}\t${hex(read)}` : "memoryread\tnone");
+      }
+      if (op === "calibdump") {
+        const dump = x.shimmer_logandstream_calibration_dump(p, scratch);
+        got.push(dump ? `calibdump\t${hex(memory().slice(dump, dump + lengthOut()))}` : "calibdump\tnone");
+      }
+      if (op === "inquiry") {
+        const bytes = x.shimmer_logandstream_inquiry_response(p, scratch);
+        const reply = memory().slice(bytes, bytes + lengthOut());
+        const at = x.shimmer_logandstream_inquiry_channel_ids(p, scratch);
+        const ids = memory().slice(at, at + lengthOut());
+        got.push(bytes ? `inquiry\t${hex(reply)}\t${hex(ids)}` : "inquiry\tnone");
+      }
+      if (op === "statusbytes") {
+        const bytes = x.shimmer_logandstream_status_bytes(p, scratch);
+        const status = memory().slice(bytes, bytes + lengthOut());
+        const pushed = x.shimmer_logandstream_status_pushed(p);
+        got.push(bytes ? `statusbytes\t${hex(status)}\t${pushed}` : "statusbytes\tnone");
       }
       if (op === "olderconfig") {
         const c = x.shimmer_logandstream_config_new_from_older_device(p);
@@ -1441,6 +1470,20 @@ function verisenseCall(m, state, call) {
       const c = state.config;
       const rc = withKey(call[2], (k) => x.shimmer_logandstream_verisense_config_set_sensor_enabled(c, k, Number(call[3])));
       lines.push(...changed(c, rc));
+      break;
+    }
+    case "ppgneedshub":
+      lines.push(`ppgneedshub\t${x.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(state.config)}`);
+      break;
+    case "hubissues": {
+      const c = state.config;
+      const count = x.shimmer_logandstream_verisense_config_issue_count(c);
+      lines.push(`issues\t${count}`);
+      for (let i = 0; i < count; i++) {
+        lines.push(
+          `issue\t${text(x.shimmer_logandstream_verisense_config_issue_key(c, i))}\t${text(x.shimmer_logandstream_verisense_config_issue(c, i))}`,
+        );
+      }
       break;
     }
     case "stream": {

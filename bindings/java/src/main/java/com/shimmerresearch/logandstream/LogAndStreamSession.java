@@ -162,6 +162,50 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.setRealTimeClock(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/**
+	 * See {@link LogAndStreamProtocol#setRealTimeClockAt}: the clock set to {@code atMs}, milliseconds
+	 * since the Unix epoch (C ABI 27).
+	 *
+	 * @throws IllegalArgumentException for a time before the epoch; nothing is sent
+	 */
+	public void setRealTimeClock(long atMs) {
+		if (atMs < 0) {
+			throw new IllegalArgumentException("setRealTimeClock(" + atMs + "): a time is milliseconds since the Unix epoch, from 0");
+		}
+		post(() -> apply(mProtocol.setRealTimeClockAt(atMs, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setAutoClock} (C ABI 27): false keeps the library from setting the
+	 * device's clock on its own, at the handshake and before a logging start. Call it before
+	 * {@link #connect} for the handshake to leave the clock alone.
+	 */
+	public void setAutoClock(boolean on) {
+		post(() -> mProtocol.setAutoClock(on));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setHandshakeCrcMode} (C ABI 28): the checksum mode the handshake
+	 * turns on, 0, 1 (the default) or 2. Call it before {@link #connect}, in place of a
+	 * {@link LogAndStreamProtocol#setCrcMode} after it.
+	 *
+	 * @throws IllegalArgumentException for a mode other than 0, 1 or 2; nothing is changed
+	 */
+	public void setHandshakeCrcMode(int mode) {
+		LogAndStreamProtocol.checkHandshakeCrcMode(mode);
+		post(() -> mProtocol.setHandshakeCrcMode(mode));
+	}
+
+	/** See {@link LogAndStreamProtocol#inquire} (C ABI 27). */
+	public void inquire() {
+		post(() -> apply(mProtocol.inquire(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readCalibrationDump} (C ABI 27). */
+	public void readCalibrationDump() {
+		post(() -> apply(mProtocol.readCalibrationDump(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#startLogging}. */
 	public void startLogging() {
 		post(() -> apply(mProtocol.startLogging(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));

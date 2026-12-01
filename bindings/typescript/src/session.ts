@@ -59,6 +59,32 @@ export interface SessionHandlers {
   onEnded?: (reason: string, session: ShimmerSession) => void;
 }
 
+/** A session's handlers, and how its protocol starts out. */
+export interface SessionOptions extends SessionHandlers {
+  /** Whether the library sets the device's clock on its own, as the Java driver does: at the
+   * handshake (unless the device is logging to its SD card) and before a logging start
+   * (`LogAndStreamProtocol.setAutoClock`). True if not given; false leaves the device's clock alone
+   * unless `setRealTimeClock` is called. */
+  autoClock?: boolean;
+  /** The checksum mode the handshake turns on (`LogAndStreamProtocol.setHandshakeCrcMode`): 0 none,
+   * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
+   * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
+  handshakeCrcMode?: number;
+}
+
+/** How `factoryTest` reports as it goes, and how it is stopped. */
+export interface FactoryTestOptions {
+  /** Each part of the report as the library collects it (FACTORY_TEST_REPORT_TEXT), in order; joined,
+   * they are the result's report. None after the result, or after `signal` aborts. */
+  onText?: (text: string) => void;
+  /** Stops waiting for the test: the promise rejects at once with the signal's reason. The firmware
+   * cannot be stopped, so the device prints on and the session stays FACTORY_TESTING until its
+   * report ends (or goes quiet for 10 s after TEST START, or its suite's time runs out and the rest
+   * is swallowed), READY then by itself; `whenFactoryTestIdle` resolves
+   * then. A call that needs READY made before then fails the protocol, and ends the session. */
+  signal?: AbortSignal;
+}
+
 /** What a configuration write did. */
 export interface ConfigurationResult {
   /** Every change was written. */
@@ -135,7 +161,7 @@ export class ShimmerSession {
   status: DeviceStatus | null = null;
 
   private readonly lib: LogAndStream;
-  private readonly handlers: SessionHandlers;
+  private readonly handlers: SessionOptions;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The Bluetooth module's update under way: it cancels it. */
   private updating: (() => void) | null = null;
@@ -148,11 +174,13 @@ export class ShimmerSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: SessionHandlers = {}) {
+  constructor(lib: LogAndStream, link: Link, handlers: SessionOptions = {}) {
     this.lib = lib;
     this.link = link;
     this.handlers = handlers;
     this.protocol = lib.protocol();
+    if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
+    if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
   }
 
   get state(): State {
@@ -212,27 +240,66 @@ export class ShimmerSession {
     );
   }
 
-  /** Starts streaming and logging to the SD card together (`LogAndStreamProtocol.startStreamingAndLogging`);
-   * resolves once the device is streaming. The device logs only if it can (a card in and usable, not
-   * docked or on USB power), and says so nowhere: read its status (`readStatus`) to know. */
+  /** Starts streaming and logging to the SD card together
+   * (`LogAndStreamProtocol.startStreamingAndLogging`, START_SDBT); resolves once the device is
+   * streaming. The device logs only if it can, so read its status (`readStatus`) to know. Firmware
+   * that refuses a start it cannot log for (a NACK) starts nothing, not even the stream, and the
+   * session is READY again: that rejects at once, with the LOGGING_RESULT's message. Rejects at once
+   * too, with the library's words, when the firmware has no START_SDBT, and nothing is sent. */
   startStreamingAndLogging(): Promise<void> {
+    let refusal: Event | undefined;
     return this.step(
-      () => this.waitForState([State.STREAMING], STEP_MS, "the stream and logging to start"),
-      () => this.protocol.startStreamingAndLogging(),
+      () =>
+        this.wait<void>(STEP_MS, "the stream and logging to start", (event, resolve, reject) => {
+          const refused = event?.type === EventType.DISCARDED && event === refusal;
+          if (event?.type === EventType.LOGGING_RESULT || refused) {
+            reject(new Error(event.message));
+            return true;
+          }
+          if (event !== null || this.protocol.state !== State.STREAMING) return false;
+          resolve();
+          return true;
+        }),
+      () => {
+        const out = this.protocol.startStreamingAndLogging();
+        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
+        return out;
+      },
     );
   }
 
-  /** Stops streaming and logging together (`LogAndStreamProtocol.stopStreamingAndLogging`). While
-   * streaming it resolves with null once the device is READY again; from READY it stops logging
-   * alone and resolves with that result, which is not complete if the device would not. */
-  stopStreamingAndLogging(): Promise<LoggingResult | null> {
-    if (this.state === State.STREAMING) {
-      return this.step(
-        () => this.waitForState([State.READY], STEP_MS, "the stream and logging to stop").then(() => null),
-        () => this.protocol.stopStreamingAndLogging(),
-      );
-    }
-    return this.loggingCall(() => this.protocol.stopStreamingAndLogging());
+  /** Stops streaming and logging together (`LogAndStreamProtocol.stopStreamingAndLogging`,
+   * STOP_SDBT), whichever of the two runs. While streaming, resolves once the device is READY
+   * again, as `stopStreaming` does. From READY it stops logging alone, and resolves once the device
+   * has acknowledged that, or rejects with the LOGGING_RESULT's message if it did not (unanswered,
+   * or not sent). Rejects with the library's words when the firmware has no STOP_SDBT, and nothing
+   * is sent. */
+  stopStreamingAndLogging(): Promise<void> {
+    const streaming = this.state === State.STREAMING;
+    let refusal: Event | undefined;
+    return this.step(
+      () =>
+        this.wait<void>(STEP_MS, "the stream and logging to stop", (event, resolve, reject) => {
+          if (event?.type === EventType.DISCARDED && event === refusal) {
+            reject(new Error(event.message));
+            return true;
+          }
+          if (!streaming) {
+            if (event?.type !== EventType.LOGGING_RESULT) return false;
+            if (event.values[0] !== 0) resolve();
+            else reject(new Error(event.message));
+            return true;
+          }
+          if (event !== null || this.protocol.state !== State.READY) return false;
+          resolve();
+          return true;
+        }),
+      () => {
+        const out = this.protocol.stopStreamingAndLogging();
+        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
+        return out;
+      },
+    );
   }
 
   /** Sets the sampling rate, as the Java driver does; resolves with what was written. */
@@ -266,15 +333,11 @@ export class ShimmerSession {
     );
   }
 
-  /** Writes a whole calibration dump (`LogAndStreamProtocol.writeCalibrationDump`); resolves with
-   * what was written. */
-  writeCalibrationDump(dump: Uint8Array): Promise<ConfigurationResult> {
-    return this.configurationWrite(() => this.protocol.writeCalibrationDump(dump));
-  }
-
-  /** The calibration dump the device holds (`LogAndStreamProtocol.calibrationDump`). */
-  get calibrationDump(): Uint8Array<ArrayBuffer> {
-    return this.protocol.calibrationDump;
+  /** Writes a calibration dump the host built, in `calibrationDump`'s form
+   * (`LogAndStreamProtocol.writeCalibrationDump`); resolves with what was written, as
+   * `writeCalibration` does. */
+  writeCalibrationDump(bytes: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeCalibrationDump(bytes));
   }
 
   /** The configuration bytes the firmware rewrites on a write
@@ -291,6 +354,12 @@ export class ShimmerSession {
   /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.protocol.configuration;
+  }
+
+  /** The device's calibration dump as last read (`LogAndStreamProtocol.calibrationDump`); null while
+   * none is held. */
+  get calibrationDump(): Uint8Array<ArrayBuffer> | null {
+    return this.protocol.calibrationDump;
   }
 
   /** The device's hardware, firmware and expansion board (`LogAndStreamProtocol.deviceIdentity`). */
@@ -325,15 +394,47 @@ export class ShimmerSession {
     );
   }
 
-  /** Sets the device's clock to now (`LogAndStreamProtocol.setRealTimeClock`); resolves once the
-   * command is sent. Its ACK is the protocol's: one that never comes fails it, and ends the
-   * session. */
-  async setRealTimeClock(): Promise<void> {
+  /** Sets the device's clock to now (`LogAndStreamProtocol.setRealTimeClock`), or to `atMs`,
+   * milliseconds since the Unix epoch (`LogAndStreamProtocol.setRealTimeClockAt`, C ABI 27);
+   * resolves once the command is sent. Its ACK is the protocol's: one that never comes fails it,
+   * and ends the session. Rejects, sending nothing, for an `atMs` that is not a whole number from
+   * 0. */
+  async setRealTimeClock(atMs?: number): Promise<void> {
     await this.step(
       async () => undefined,
-      () => this.protocol.setRealTimeClock(),
+      () => (atMs === undefined ? this.protocol.setRealTimeClock() : this.protocol.setRealTimeClockAt(atMs)),
     );
     await this.writing;
+  }
+
+  /** Asks the device for its channels again (`LogAndStreamProtocol.inquire`, C ABI 27): resolves
+   * with the inquiry reply it gave (`LogAndStreamProtocol.inquiryResponse`: its payload after the
+   * opcode, without the checksum) once the session is READY again, with `channels` as the reply
+   * gives them. Rejects with the result's message if the inquiry did not finish. */
+  inquire(): Promise<Uint8Array<ArrayBuffer>> {
+    return this.readAgain(
+      () => this.protocol.inquire(),
+      0x01,
+      STEP_MS,
+      "the inquiry",
+      () => this.protocol.inquiryResponse,
+    );
+  }
+
+  /** Reads the device's calibration dump again (`LogAndStreamProtocol.readCalibrationDump`, C ABI
+   * 27): resolves with the dump (`calibrationDump`: its two length bytes, then the rest) once the
+   * session is READY again, the calibrations in use taken from it. Rejects with the result's
+   * message when no whole dump was read: its length reads more than a dump holds (an erased
+   * calibration memory), the firmware has none (a Shimmer3 before LogAndStream v0.6.7, sent
+   * nothing), or it did not finish. */
+  readCalibrationDump(): Promise<Uint8Array<ArrayBuffer>> {
+    return this.readAgain(
+      () => this.protocol.readCalibrationDump(),
+      0x9a,
+      STEP_MS * 2,
+      "the calibration dump read",
+      () => this.protocol.calibrationDump,
+    );
   }
 
   /** Starts logging to the device's SD card (`LogAndStreamProtocol.startLogging`); resolves with
@@ -351,19 +452,47 @@ export class ShimmerSession {
   /** The firmware's factory test (`LogAndStreamProtocol.startFactoryTest`); resolves with its result
    * once the session is READY again: a report given up is swallowed to its end first. The
    * everything and chips suites (0 and 2) write a test file to the device's SD card, and delete
-   * it. */
-  factoryTest(suite: number): Promise<FactoryTestResult> {
+   * it. `onText` gets the report as it comes (C ABI 27); `signal` stops waiting for it, while the
+   * device finishes its report (`FactoryTestOptions`, `whenFactoryTestIdle`). */
+  factoryTest(suite: number, { onText, signal }: FactoryTestOptions = {}): Promise<FactoryTestResult> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     let result: FactoryTestResult | null = null;
     return this.step(
       () =>
-        this.wait<FactoryTestResult>(FACTORY_TEST_MS, "the factory test", (event, resolve) => {
-          if (event?.type === EventType.FACTORY_TEST_RESULT) result = event.factoryTest;
-          if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
-          resolve(result);
-          return true;
-        }),
+        this.wait<FactoryTestResult>(
+          FACTORY_TEST_MS,
+          "the factory test",
+          (event, resolve) => {
+            if (event?.type === EventType.FACTORY_TEST_REPORT_TEXT) onText?.(event.message);
+            if (event?.type === EventType.FACTORY_TEST_RESULT) result = event.factoryTest;
+            if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
+            resolve(result);
+            return true;
+          },
+          signal,
+        ),
       () => this.protocol.startFactoryTest(suite),
     );
+  }
+
+  /** Resolves once no factory test holds the link: at once if the session is not FACTORY_TESTING,
+   * otherwise once it is READY again (the report ended, or what was left of it was swallowed), or
+   * the session has ended. Never rejects. After a `factoryTest` whose `signal` aborted, await this
+   * before a call that needs READY. */
+  whenFactoryTestIdle(): Promise<void> {
+    if (this.ended !== null || this.closed || this.protocol.state !== State.FACTORY_TESTING) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.waiters.add({
+        check: () => {
+          if (this.protocol.state === State.FACTORY_TESTING) return false;
+          resolve();
+          return true;
+        },
+        fail: () => resolve(),
+      });
+    });
   }
 
   /** Reads the Bluetooth module's version (`LogAndStreamProtocol.readBluetoothModuleVersion`);
@@ -387,22 +516,6 @@ export class ShimmerSession {
     return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
   }
 
-  /** Programs the board's SR number, its identity page, then reads it back
-   * (`LogAndStreamProtocol.writeExpansionBoard`); resolves with its result, complete only if the
-   * board read back is the one written. Factory work: a wrong number changes how the firmware
-   * drives the board, and the device keeps what it decided from its old board until it restarts. */
-  writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
-    try {
-      boardValues(boardId, revision, specialRevision); // a RangeError before any wait is armed
-    } catch (e) {
-      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-    }
-    return this.command(
-      () => this.protocol.writeExpansionBoard(boardId, revision, specialRevision),
-      "the SR number write",
-    );
-  }
-
   /** The link's checksum mode in force (`LogAndStreamProtocol.crcMode`): 0 off, or the bytes each
    * frame from the device carries. */
   get crcMode(): number {
@@ -412,12 +525,6 @@ export class ShimmerSession {
   /** Frames the link's checksum has failed since the mode was set (`LogAndStreamProtocol.crcFailures`). */
   get crcFailures(): number {
     return this.protocol.crcFailures;
-  }
-
-  /** Sets the link's checksum mode, 0 off, 1 or 2 bytes (`LogAndStreamProtocol.setCrcMode`);
-   * resolves with its result, which is not complete for a mode the firmware does not take. */
-  setCrcMode(mode: number): Promise<CommandResult> {
-    return this.command(() => this.protocol.setCrcMode(mode), "the checksum mode");
   }
 
   /** Has the device rewrite its SD configuration file (`LogAndStreamProtocol.updateSdLogConfig`);
@@ -497,32 +604,13 @@ export class ShimmerSession {
     );
   }
 
-  /** Reads `length` bytes of the device's configuration memory from `offset`
-   * (`LogAndStreamProtocol.readConfigurationMemory`, in chunks of 128), leaving `configuration` as
-   * it is: resolves with the bytes read. Rejects, with the library's reason, if the range is
-   * outside the configuration or the device does not answer it. */
-  async readConfigurationMemory(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
-    const r = await this.command(() => this.protocol.readConfigurationMemory(offset, length), "the configuration memory read");
-    const read = this.protocol.memoryRead;
-    if (!r.complete || read === null || read.offset !== offset || read.bytes.length !== length) throw new Error(r.message);
-    return read.bytes;
-  }
-
   /** Reads the device's whole configuration memory again and replaces the held copy
-   * (`LogAndStreamProtocol.readConfiguration`, C ABI 29): `configuration` is then what the device
+   * (`LogAndStreamProtocol.readConfiguration`, C ABI 30): `configuration` is then what the device
    * holds. Resolves with the library's result, whose message says how many bytes differ from what
    * was held; it is not complete if the device refuses (a Shimmer3 before LogAndStream v0.5.4).
    * Nothing is written. */
   readConfiguration(): Promise<CommandResult> {
     return this.command(() => this.protocol.readConfiguration(), "the configuration read");
-  }
-
-  /** Requests the device's calibration dump again and replaces the held one
-   * (`LogAndStreamProtocol.readCalibrationDump`, C ABI 29): `calibrationDump` and `calibrations` are
-   * then what the device holds. Resolves with the library's result, not complete if the device holds
-   * no dump the library reads. Nothing is written; this is not `updateCalibrationDump`. */
-  readCalibrationDump(): Promise<CommandResult> {
-    return this.command(() => this.protocol.readCalibrationDump(), "the calibration dump read");
   }
 
   /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
@@ -542,6 +630,53 @@ export class ShimmerSession {
   /** Arms or disarms the reboot on disconnect (`LogAndStreamProtocol.setRebootOnDisconnect`). */
   setRebootOnDisconnect(arm: boolean): Promise<CommandResult> {
     return this.command(() => this.protocol.setRebootOnDisconnect(arm), "the reboot on disconnect");
+  }
+
+  /** Sets the link's checksum mode, 0 off, 1 or 2 bytes (`LogAndStreamProtocol.setCrcMode`);
+   * resolves with its result, which is not complete, and nothing sent, for a mode the firmware does
+   * not take. */
+  setCrcMode(mode: number): Promise<CommandResult> {
+    return this.command(() => this.protocol.setCrcMode(mode), "the checksum mode");
+  }
+
+  /** Reads `length` bytes of the configuration memory from `address` (0 its first byte;
+   * `LogAndStreamProtocol.readConfigurationMemory`); resolves with them. Rejects with the result's
+   * message if the read is not complete. */
+  readConfigurationMemory(address: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    return this.memoryRead(
+      () => this.protocol.readConfigurationMemory(address, length),
+      "the configuration memory read",
+    );
+  }
+
+  /** Reads `length` bytes of the expansion board's EEPROM from host `offset` (0 to 2031;
+   * `LogAndStreamProtocol.readExpansionBoardMemory`); resolves with them. Rejects with the
+   * result's message if the read is not complete. */
+  readExpansionBoardMemory(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
+    return this.memoryRead(
+      () => this.protocol.readExpansionBoardMemory(offset, length),
+      "the expansion board memory read",
+    );
+  }
+
+  /** Writes `data` to the expansion board's EEPROM at host `offset`
+   * (`LogAndStreamProtocol.writeExpansionBoardMemory`); resolves with its result, complete or not.
+   * Nothing is read back. */
+  writeExpansionBoardMemory(offset: number, data: Uint8Array): Promise<CommandResult> {
+    return this.command(
+      () => this.protocol.writeExpansionBoardMemory(offset, data),
+      "the expansion board memory write",
+    );
+  }
+
+  /** Programs the board's identity, its SR number (`LogAndStreamProtocol.writeExpansionBoard`);
+   * resolves with its result, complete only if the board read back is the one written. Throws for a
+   * value that is not a byte. */
+  writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    return this.command(
+      () => this.protocol.writeExpansionBoard(boardId, revision, specialRevision),
+      "the SR number write",
+    );
   }
 
   /** The firmware's data-rate test for `durationMs`; resolves with its result. */
@@ -774,6 +909,44 @@ export class ShimmerSession {
     );
   }
 
+  /** An inquiry or calibration dump read again: resolves with what `held` then gives, or rejects with
+   * its COMMAND_RESULT's message if that is not complete. */
+  private readAgain(
+    call: () => Output,
+    opcode: number,
+    ms: number,
+    what: string,
+    held: () => Uint8Array<ArrayBuffer> | null,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    return this.step(
+      () =>
+        this.wait<Uint8Array<ArrayBuffer>>(ms, what, (event, resolve, reject) => {
+          if (event?.type !== EventType.COMMAND_RESULT || event.values[1] !== opcode) return false;
+          const bytes = held();
+          if (event.values[0] === 0 || bytes === null) reject(new Error(event.message));
+          else resolve(bytes);
+          return true;
+        }),
+      call,
+    );
+  }
+
+  /** A read by address: resolves with the bytes it read (`LogAndStreamProtocol.memoryRead`, a copy),
+   * or rejects with its COMMAND_RESULT's message if that is not complete. */
+  private memoryRead(call: () => Output, what: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.step(
+      () =>
+        this.wait<Uint8Array<ArrayBuffer>>(STEP_MS, what, (event, resolve, reject) => {
+          if (event?.type !== EventType.COMMAND_RESULT) return false;
+          const read = this.protocol.memoryRead;
+          if (event.values[0] === 0 || read === null) reject(new Error(event.message));
+          else resolve(read.bytes);
+          return true;
+        }),
+      call,
+    );
+  }
+
   private sdCall(call: () => Output, ms: number, what: string): Promise<SdResult> {
     return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => e.sd), call);
   }
@@ -817,13 +990,16 @@ export class ShimmerSession {
     );
   }
 
-  /** Waits for a step's result, armed before the call that starts it, so no reply can be missed. */
+  /** Waits for a step's result, armed before the call's output is applied, so no reply can be
+   * missed. The call is made first, so that one that throws (a value it does not take) leaves
+   * nothing waiting to fail later. */
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
+    const out = call();
     const result = waitFor();
-    this.apply(call());
+    this.apply(out);
     return result;
   }
 
@@ -911,32 +1087,43 @@ export class ShimmerSession {
     });
   }
 
-  /** Waits for `settle` to settle it, failing after `ms`, or never for null. */
+  /** Waits for `settle` to settle it, failing after `ms`, or never for null; `signal` stops the
+   * wait, rejecting with its reason. */
   private wait<T>(
     ms: number | null,
     what: string,
     settle: (event: Event | null, resolve: (value: T) => void, reject: (error: Error) => void) => boolean,
+    signal?: AbortSignal,
   ): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     return new Promise<T>((resolve, reject) => {
+      const done = (): void => {
+        clearTimeout(timeout);
+        signal?.removeEventListener("abort", onAbort);
+      };
       const timeout =
         ms === null
           ? undefined
           : setTimeout(() => {
               this.waiters.delete(waiter);
+              done();
               reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
             }, ms);
       const fail = (error: Error): void => {
-        clearTimeout(timeout);
+        done();
         reject(error);
+      };
+      const onAbort = (): void => {
+        this.waiters.delete(waiter);
+        fail(signal?.reason);
       };
       const waiter: Waiter = {
         check: (event) =>
           settle(
             event,
             (value) => {
-              clearTimeout(timeout);
+              done();
               resolve(value);
             },
             fail,
@@ -944,6 +1131,7 @@ export class ShimmerSession {
         fail,
       };
       this.waiters.add(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 }

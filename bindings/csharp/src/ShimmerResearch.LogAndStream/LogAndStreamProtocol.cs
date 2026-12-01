@@ -88,15 +88,6 @@ namespace ShimmerResearch.LogAndStream
             Call((p, m, w) => Native.shimmer_logandstream_write_exg_registers(p, registers, (uint)registers.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>
-        /// Writes a whole calibration dump, from READY: the bytes <see cref="CalibrationDump"/> gives (or
-        /// your own), in chunks of 128 from address 0, then read back and reported as
-        /// <see cref="SetSamplingRate"/>. An empty dump writes nothing; one over 4097 bytes fails the
-        /// protocol, as a call in the wrong state does.
-        /// </summary>
-        public Output WriteCalibrationDump(byte[] dump, long? monotonicMs = null, long? wallMs = null) =>
-            Call((p, m, w) => Native.shimmer_logandstream_write_calibration_dump(p, dump, (uint)dump.Length, m, w), monotonicMs, wallMs);
-
-        /// <summary>
         /// Writes one sensor's calibration at one range, from READY: the device's whole calibration
         /// dump with that one set, read back and reported as <see cref="SetSamplingRate"/>. One the
         /// device has no place for, or a value that is not a number, ends with a result that is not
@@ -122,6 +113,34 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>Sets the device's clock to the wall clock, from READY.</summary>
         public Output SetRealTimeClock(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_set_real_time_clock, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Sets the device's clock to <paramref name="atMs"/>, milliseconds since the Unix epoch, from
+        /// READY (C ABI 27), as the Java driver's writeRealWorldClock(long) writes a time it is given:
+        /// SET_RWC with that time in the device's ticks. It goes as <see cref="SetRealTimeClock"/>
+        /// goes: no event; unanswered, the protocol fails.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A time before the epoch; nothing is sent.</exception>
+        public Output SetRealTimeClockAt(long atMs, long? monotonicMs = null, long? wallMs = null)
+        {
+            if (atMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(atMs), atMs, "a time is milliseconds since the Unix epoch, from 0");
+            return Call((p, m, w) => Native.shimmer_logandstream_set_real_time_clock_at(p, (ulong)atMs, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>
+        /// Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does:
+        /// at the handshake (unless the device is logging) and before a logging start from READY. True
+        /// unless turned off. Off, the device's clock is set only by <see cref="SetRealTimeClock"/> and
+        /// <see cref="SetRealTimeClockAt"/>. Setting it sends nothing; it can change at any time, and
+        /// takes effect at the next handshake or logging start: before <see cref="Connect"/>, for the
+        /// handshake to leave the clock alone.
+        /// </summary>
+        public bool AutoClock
+        {
+            get => Native.shimmer_logandstream_auto_clock(Handle) == 1;
+            set => Library.Check(Native.shimmer_logandstream_set_auto_clock(Handle, value ? 1 : 0), "protocol");
+        }
 
         /// <summary>
         /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
@@ -196,6 +215,31 @@ namespace ShimmerResearch.LogAndStream
         public int CrcMode => Native.shimmer_logandstream_crc_mode(Handle);
 
         /// <summary>
+        /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in its
+        /// own mode from the start, without a second SET_CRC (<see cref="SetCrcMode"/>) after the
+        /// handshake: 1 byte by default, as the Java driver; 2; or 0 for none, for which the
+        /// handshake sends SET_CRC 0, as a device whose last link dropped unseen keeps that link's
+        /// mode. With none, nothing from the device is checked: a damaged data packet is decoded as
+        /// a good sample, a 0xFF met while finding the next frame can be taken for an ACK (an SD
+        /// download's too), and a STOP's ACK cannot be told from the stream. The handshake sends
+        /// SET_CRC only where the firmware has it, 1 or 2 only where it keeps checksums, and 1 byte
+        /// where it refuses 2; <see cref="CrcMode"/> gives the mode in force. Set it before
+        /// <see cref="Connect"/>: a protocol serves one link, and the setting is read when the
+        /// firmware version arrives in the handshake. Setting it sends nothing. Anything but 0, 1
+        /// or 2 throws, the setting left as it was.
+        /// </summary>
+        public int HandshakeCrcMode
+        {
+            get => Native.shimmer_logandstream_handshake_crc_mode(Handle);
+            set
+            {
+                if (value < 0 || value > 2)
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "the handshake's checksum mode is 0, 1 or 2");
+                Library.Check(Native.shimmer_logandstream_set_handshake_crc_mode(Handle, (uint)value), "protocol");
+            }
+        }
+
+        /// <summary>
         /// How many frames from the device failed their checksum on this link: data packets and
         /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
         /// damaged frame once. With checksums off nothing is checked, and it does not move.
@@ -213,20 +257,129 @@ namespace ShimmerResearch.LogAndStream
 
         /// <summary>
         /// Reads the device's whole configuration memory again and replaces the held configuration
-        /// with it (C ABI 29): one CommandResult (0x8E) saying how many bytes differ from what was
+        /// with it (C ABI 30): one CommandResult (0x8E) saying how many bytes differ from what was
         /// held. Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
         /// </summary>
         public Output ReadConfiguration(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_read_configuration, monotonicMs, wallMs);
 
         /// <summary>
-        /// Requests the device's calibration dump again and replaces the held one (C ABI 29): one
-        /// CommandResult (0x9A), not complete if the device holds no dump this library reads. Not
-        /// <see cref="UpdateCalibrationDump"/>: nothing is written. READY only; refused unsent on a
-        /// Shimmer3 before LogAndStream v0.6.7.
+        /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+        /// configuration write's read-back ends, taken in as the handshake takes it
+        /// (<see cref="InquiryResponse"/>). CONFIGURING meanwhile; then READY, Initialised (the
+        /// channels may have changed) and one CommandResult (0x01). Unanswered, the protocol fails, the
+        /// result first, not complete.
+        /// </summary>
+        public Output Inquire(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_inquire, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, as the
+        /// Java driver's readCalibrationDump reads them, taken in as the handshake takes them
+        /// (<see cref="CalibrationDump"/>, null until the read is whole). CONFIGURING meanwhile; then
+        /// READY and one CommandResult (0x9A), complete if a whole dump is now held: not for one whose
+        /// length reads 0xFFFF (an erased calibration memory). Refused unsent, its result at once and
+        /// not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol fails, the
+        /// result first, not complete.
         /// </summary>
         public Output ReadCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_read_calibration_dump, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
+        /// writeCalibrationDump: the whole dump, in <see cref="CalibrationDump"/>'s form (its two
+        /// length bytes first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware
+        /// applies it once it has as many bytes as its first two say, to its configuration too, so
+        /// the configuration and the dump are read back, as <see cref="WriteCalibration"/> does: one
+        /// ConfigurationResult, saying how many bytes the device holds other than written. Not
+        /// complete if the device refuses it (while logging); refused unsent on a Shimmer3 before
+        /// LogAndStream v0.6.7. No bytes write nothing. Refused unsent too (a result at once, not
+        /// complete) unless it is 10 to 1024 bytes and its first two say how many follow them, as the
+        /// firmware takes a dump whole.
+        /// </summary>
+        public Output WriteCalibrationDump(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
+            Call((p, m, w) => Native.shimmer_logandstream_write_calibration_dump(p, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// The device's calibration dump as the handshake, or the read-back after a configuration or
+        /// dump write, read it (C ABI 26): its two length bytes, then as many bytes as they say, as the
+        /// device sent them; a copy. What <see cref="WriteCalibrationDump"/> takes. Null while no
+        /// complete dump is held: on a Shimmer3 before LogAndStream v0.6.7, which has none; before
+        /// the handshake reads it; from a write's start until its read-back has read it again; and
+        /// when its length reads 0xFFFF (an erased calibration memory) or more than is read, which
+        /// leaves the dump unapplied.
+        /// </summary>
+        public unsafe byte[]? CalibrationDump
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_calibration_dump(Handle, out var len);
+                return ptr == null ? null : Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The last inquiry reply, the handshake's or the one after a configuration write (C ABI 26):
+        /// its payload after the response's opcode (0x02), without the link's checksum; a copy. That
+        /// is the divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a
+        /// Shimmer3, 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in
+        /// packet order. Null before an inquiry is answered.
+        /// </summary>
+        public unsafe byte[]? InquiryResponse
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_inquiry_response(Handle, out var len);
+                return ptr == null ? null : Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty for
+        /// a device with no sensor on, null before an inquiry is answered.
+        /// </summary>
+        public unsafe byte[]? InquiryChannelIds
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_inquiry_channel_ids(Handle, out var len);
+                return ptr == null ? null : Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The last status the device sent, the reply to a GET_STATUS or one it pushed unasked (C ABI
+        /// 26): its status bytes as received, without the frame's ACK, 0x8A and 0x71 or the link's
+        /// checksum (1 byte on a Shimmer3, 2 on a Shimmer3R from LogAndStream v1.00.024); a copy. Null
+        /// before a status. It is the latest status received by the last call that gave the core
+        /// input, not necessarily the STATUS event being handled: two statuses in one receive (a
+        /// read's reply and a push in one notification) are two STATUS events, and while the first is
+        /// handled this, and <see cref="StatusPushed"/>, are already the second's.
+        /// </summary>
+        public unsafe byte[]? StatusBytes
+        {
+            get
+            {
+                var ptr = Native.shimmer_logandstream_status_bytes(Handle, out var len);
+                return ptr == null ? null : Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// Whether the last status (<see cref="StatusBytes"/>) was pushed by the firmware unasked
+        /// (true), or answered a GET_STATUS the core sent (false); null before a status. The core
+        /// tells them by when they come: a status that arrives while a GET_STATUS is awaited is taken
+        /// as its reply, and one that arrives when none is awaited as pushed, even the late reply to a
+        /// read it gave up on.
+        /// </summary>
+        public bool? StatusPushed
+        {
+            get
+            {
+                var pushed = Native.shimmer_logandstream_status_pushed(Handle);
+                return pushed < 0 ? (bool?)null : pushed == 1;
+            }
+        }
 
         /// <summary>
         /// Reads <paramref name="length"/> bytes of the configuration memory from
@@ -413,7 +566,8 @@ namespace ShimmerResearch.LogAndStream
             return Call((p, m, w) => Native.shimmer_logandstream_sd_download(p, z, offset, m, w), monotonicMs, wallMs);
         }
 
-        /// <summary>Stops a download under way: the window's status, or 2 s, ends it.</summary>
+        /// <summary>Stops a download under way: the window's status and the abort's ACK, in
+        /// either order, or 2 s, end it.</summary>
         public Output SdAbort(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_logandstream_sd_abort, monotonicMs, wallMs);
 
@@ -571,19 +725,6 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
-        /// The calibration dump the device holds, as the handshake or the last write read it back, as
-        /// long as its own first two bytes say; empty until it is all read.
-        /// </summary>
-        public unsafe byte[] CalibrationDump
-        {
-            get
-            {
-                var ptr = Native.shimmer_logandstream_calibration_dump(Handle, out var len);
-                return Utf8.Bytes(ptr, len);
-            }
-        }
-
-        /// <summary>
         /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
         /// the SD configuration-file flag's bit), for this device's layout: a read-back that differs from
         /// what was written only there is no fault. Empty before the handshake.
@@ -605,7 +746,7 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
-        /// What places this device's stream on the time axis, and how far to trust it (C ABI 28): the host's
+        /// What places this device's stream on the time axis, and how far to trust it (C ABI 30): the host's
         /// clock at the first packet, or the device's own real-time clock once <see cref="ReadRealTimeClock"/>
         /// has been answered (a read made while streaming changes the next stream only). The skew and the
         /// uncertainty are NaN where there is no read.
@@ -774,6 +915,9 @@ namespace ShimmerResearch.LogAndStream
                 case EventType.LoggingResult:
                 case EventType.CommandResult:
                     e.Values = Values();
+                    e.Message = Text();
+                    break;
+                case EventType.FactoryTestReportText:
                     e.Message = Text();
                     break;
                 case EventType.Battery:

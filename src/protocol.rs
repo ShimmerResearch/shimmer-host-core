@@ -36,7 +36,8 @@
 //! The host can read the Bluetooth module's version, flip the red LED, have the device rewrite
 //! its SD configuration file and set the link's checksum mode (`read_bluetooth_module_version`,
 //! `toggle_led`, `update_sd_log_config`, `set_crc_mode`); each ends with one
-//! `Event::CommandResult`.
+//! `Event::CommandResult`. The mode the handshake turns on can be chosen before it
+//! (`set_handshake_crc_mode`).
 //!
 //! On firmware with the event channel (DEV-971), a host can opt the link in to the button's and the
 //! TTL input's records (`probe_event_channel`, `set_event_stream`, `read_event_channel_status`),
@@ -140,6 +141,12 @@ pub const SET_DATA_RATE_TEST: u8 = 0xA4;
 pub const DATA_RATE_TEST_RESPONSE: u8 = 0xA5;
 pub const PRESSURE_CALIBRATION_COEFFICIENTS_RESPONSE: u8 = 0xA6;
 pub const GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND: u8 = 0xA7;
+
+/// What the handshake says when the firmware refuses or does not answer the read of the pressure
+/// sensor's coefficients, after the refusal or the timeout.
+const PRESSURE_COEFFICIENTS_UNSERVED: &str = "the firmware does not serve the pressure sensor's \
+    coefficients, so pressure and temperature stream raw only, without calibrated values";
+
 /// `[0xA8][suite]`: the factory self-test, acknowledged and then reported as plain text
 /// (`factory_test`).
 pub const SET_FACTORY_TEST: u8 = 0xA8;
@@ -163,9 +170,15 @@ const EXG_CHIP_1_REGISTERS: usize = 10;
 /// The last address of the calibration dump the Java driver reads (ShimmerDevice
 /// MAX_CALIB_DUMP_MAX).
 const MAX_CALIB_DUMP: usize = 4096;
-/// The longest calibration dump the Java driver writes, from address 0 to MAX_CALIB_DUMP
-/// (ShimmerBluetooth.writeMem): 4097 bytes.
-pub const MAX_CALIB_DUMP_WRITE: usize = MAX_CALIB_DUMP + 1;
+/// The longest calibration dump the firmware takes, its two length bytes included: its calibration
+/// memory's 1024 bytes (log-and-stream-common `Calibration/shimmer_calibration.h`
+/// SHIMMER_CALIB_RAM_MAX, on a Shimmer3R INFOMEM_CALIB_SIZE). ShimCalib_ramWrite NACKs a start
+/// declaring more.
+pub const MAX_CALIB_DUMP_WRITE: usize = 1024;
+/// The shortest calibration dump the firmware takes: the two length bytes and the 8-byte version
+/// header after them (SC_OFFSET_FIRST_SENSOR), which ShimCalib_ramWrite NACKs a start declaring
+/// less than.
+pub const MIN_CALIB_DUMP_WRITE: usize = 10;
 /// How often the battery is read once the device is ready, streaming or not: the Java driver's
 /// TIMER_READ_BATT_STATUS_PERIOD.
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
@@ -199,7 +212,8 @@ pub enum State {
     Failed,
     /// The data-rate test is running, from its start command until the link is handed back.
     Testing,
-    /// A configuration is being written, read back and taken in, from READY until READY again.
+    /// A configuration is being written, read back and taken in, from READY until READY again;
+    /// or read again on its own (`inquire`, `read_calibration_dump`, C ABI 27).
     Configuring,
     /// The factory self-test is running, from its command until the link is handed back.
     FactoryTesting,
@@ -262,12 +276,19 @@ pub enum Event {
     /// How `start_factory_test` ended, and the report the device printed; each test ends with
     /// exactly one.
     FactoryTestResult(FactoryTestReport),
+    /// The factory test's report as it comes (C ABI 27): the next part the core collected, from
+    /// its `TEST START` line (which comes whole, once the line has ended) on, without the bytes
+    /// that are not text. Joined in order, the parts are the report's text as far as it came,
+    /// which the `FactoryTestResult` that follows them gives whole.
+    FactoryTestReportText(String),
     /// How one of the commands a host sends on its own ended (`read_bluetooth_module_version`,
-    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`, `write_expansion_board`); each ends
-    /// with exactly one. `command` is its opcode (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND,
-    /// UPD_SDLOG_CFG_COMMAND, SET_CRC_COMMAND or SET_DAUGHTER_CARD_ID_COMMAND), and `complete`
-    /// says whether the device answered it. The text is the module's version for a version read
-    /// that is complete, and otherwise says what happened, or why not.
+    /// `toggle_led`, `update_sd_log_config`, `set_crc_mode`, `write_expansion_board`, `inquire`,
+    /// `read_calibration_dump`); each ends with exactly one. `command` is its opcode
+    /// (GET_BT_VERSION_STR_COMMAND, TOGGLE_LED_COMMAND, UPD_SDLOG_CFG_COMMAND, SET_CRC_COMMAND,
+    /// SET_DAUGHTER_CARD_ID_COMMAND, INQUIRY_COMMAND or GET_CALIB_DUMP_COMMAND), and `complete`
+    /// says whether the device answered it (for a calibration dump read, whether a whole dump is
+    /// now held). The text is the module's version for a version read that is complete, and
+    /// otherwise says what happened, or why not.
     CommandResult {
         command: u8,
         complete: bool,
@@ -761,6 +782,11 @@ pub struct LogAndStreamProtocol {
     config_length: usize,
     calib_dump: Vec<u8>,
     calib_dump_length: Option<usize>,
+    /// The last inquiry reply's payload (`inquiry_response`).
+    inquiry: Option<Vec<u8>>,
+    /// The last status the device sent, its status bytes, and whether it was pushed unasked
+    /// (`status_bytes`, `status_pushed`).
+    last_status: Option<(Vec<u8>, bool)>,
 
     test: Option<DataRateTest>,
 
@@ -810,6 +836,13 @@ pub struct LogAndStreamProtocol {
     memory_ops: VecDeque<MemoryOp>,
     /// The memory a read by address read last.
     memory_read: Option<MemoryRead>,
+    /// A read the host asked for on its own (`inquire`, `read_calibration_dump`), until its result.
+    host_read: Option<HostRead>,
+    /// Whether the core sets the device's clock on its own (`set_auto_clock`): at the handshake,
+    /// and before a logging start from READY.
+    auto_clock: bool,
+    /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
+    handshake_crc: u8,
 }
 
 /// A command sent while streaming, at once, whose answer is a bare ACK between two packets (or a
@@ -889,6 +922,44 @@ fn event_stream_acknowledged(enabled: bool) -> &'static str {
 /// How a refused event stream request ends (NACK).
 const EVENT_STREAM_REFUSED: &str = "refused (NACK); the firmware has no event channel";
 
+/// A read the host asked for on its own, from READY (`inquire`, `read_calibration_dump`), from its
+/// call to its result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostRead {
+    /// INQUIRY alone; the reply held before it (`inquiry_response`), to say whether it changed.
+    Inquiry { before: Option<Vec<u8>> },
+    /// GET_CALIB_DUMP's pages alone.
+    CalibrationDump,
+}
+
+impl HostRead {
+    /// The opcode its `CommandResult` carries.
+    fn command(&self) -> u8 {
+        match self {
+            HostRead::Inquiry { .. } => INQUIRY_COMMAND,
+            HostRead::CalibrationDump => GET_CALIB_DUMP_COMMAND,
+        }
+    }
+
+    /// What its result's text calls it. Not `command_result_name`'s: the handshake and a
+    /// configuration write send the same commands, which end with no result of their own.
+    fn what(&self) -> &'static str {
+        match self {
+            HostRead::Inquiry { .. } => "inquiry",
+            HostRead::CalibrationDump => "calibration dump read",
+        }
+    }
+
+    /// Its `CommandResult`: "<what>: <how>".
+    fn result(&self, complete: bool, how: &str, out: &mut Output) {
+        out.events.push(Event::CommandResult {
+            command: self.command(),
+            complete,
+            text: format!("{}: {}", self.what(), how),
+        });
+    }
+}
+
 /// A configuration write in progress.
 struct ConfigWrite {
     /// The configuration bytes written, whole.
@@ -945,6 +1016,8 @@ impl LogAndStreamProtocol {
             config_length: 0,
             calib_dump: Vec::new(),
             calib_dump_length: None,
+            inquiry: None,
+            last_status: None,
             test: None,
             next_battery_read_at: None,
             battery_asked_at: None,
@@ -966,6 +1039,9 @@ impl LogAndStreamProtocol {
             event_frames: false,
             memory_ops: VecDeque::new(),
             memory_read: None,
+            host_read: None,
+            auto_clock: true,
+            handshake_crc: CRC_ONE_BYTE,
         }
     }
 
@@ -993,8 +1069,9 @@ impl LogAndStreamProtocol {
     }
 
     /// The checksum mode the link is in, as the core last set it (SET_CRC): 0 off, or the bytes
-    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte,
-    /// where `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
+    /// each frame from the device carries, 1 or 2. Off until the handshake turns it on (1 byte
+    /// unless the host chose otherwise, `set_handshake_crc_mode`, and only where
+    /// `DeviceModel::is_bt_crc_mode_supported`), and then as `set_crc_mode` left it. The
     /// firmware has no command to read it back, so this is the host's side, as the Java driver's
     /// getCurrentBtCommsCrcMode is.
     pub fn crc_mode(&self) -> u8 {
@@ -1022,15 +1099,116 @@ impl LogAndStreamProtocol {
         self.names_record.as_ref()
     }
 
-    /// The device's calibration dump as the handshake, or the last write, read it back: from its
-    /// first byte, as long as its own first two bytes say (`write_calibration_dump` writes such
-    /// bytes whole). Empty until the whole dump has been read, and for one that is never applied:
-    /// a dump whose length is more than the Java driver reads (an erased calibration memory's).
-    pub fn calibration_dump(&self) -> &[u8] {
-        match self.calib_dump_length {
-            Some(length) if self.calib_dump.len() >= length => &self.calib_dump[..length],
-            _ => &[],
+    /// The device's calibration dump as the protocol last read it (GET_CALIB_DUMP from address
+    /// 0), by the handshake or by the read-back after a configuration, ExG, calibration or
+    /// calibration dump write: its two length bytes, then as many bytes as they say, as the device
+    /// sent them. It is what `write_calibration_dump` takes, as the Java driver's
+    /// calibByteDumpParse reads it. None while no complete dump is held: on a release without the
+    /// calibration dump (`Feature::CalibrationDump`), before the handshake reads it, from when a
+    /// write's read-back starts until the dump has been read again, and when its first page gives
+    /// a length that is not read, as the 0xFFFF of an erased calibration memory is (the dump then
+    /// stays unapplied, as in the Java driver).
+    pub fn calibration_dump(&self) -> Option<&[u8]> {
+        self.calib_dump.get(..self.calib_dump_length?)
+    }
+
+    /// The last inquiry reply as the protocol read it, by the handshake or by the inquiry that
+    /// follows a configuration write: its payload, after the response's opcode (0x02) and without
+    /// the link's checksum. That is the sampling rate's divider (2 bytes, least significant
+    /// first), the sensors' configuration bytes (4 on a Shimmer3, 7 on a Shimmer3R), the channel
+    /// count, the buffer size, then the channel IDs, one byte each, in the order of the data
+    /// packet (as the Java driver's processInquiryResponse reads it). None before an inquiry has
+    /// been answered.
+    pub fn inquiry_response(&self) -> Option<&[u8]> {
+        self.inquiry.as_deref()
+    }
+
+    /// The channel IDs of the last inquiry reply (`inquiry_response`), in the order of the data
+    /// packet; empty for a device with no sensor on. None before an inquiry has been answered.
+    pub fn inquiry_channel_ids(&self) -> Option<&[u8]> {
+        self.inquiry.as_ref().map(|_| &self.model.channel_ids[..])
+    }
+
+    /// The status bytes of the last status the device sent, a reply to GET_STATUS or a status it
+    /// pushed unasked, as received: without the in-stream frame's ACK, 0x8A and 0x71 before them
+    /// or the link's checksum after them. One byte on a Shimmer3, and from LogAndStream v1.00.024
+    /// two on a Shimmer3R (`DeviceModel::status_byte_count`). None before a status. It is the latest
+    /// status received as of the last call that gave the core input, not necessarily the
+    /// `Event::Status` a host is handling: two statuses in one `receive` (a read's reply and a push
+    /// in one notification) are two `Event::Status`, and by the time a host handles the first, this
+    /// and `status_pushed` are already the second's.
+    pub fn status_bytes(&self) -> Option<&[u8]> {
+        self.last_status.as_ref().map(|(bytes, _)| &bytes[..])
+    }
+
+    /// Whether the last status (`status_bytes`) was pushed by the firmware unasked (true), or
+    /// answered a GET_STATUS the core sent (false): the handshake's, `read_status`'s, the factory
+    /// test's or the 5 s keep-alive's. None before a status. The firmware frames the two alike,
+    /// so the core tells them apart by when they come: a status that arrives while a GET_STATUS
+    /// is awaited is taken as its reply, even if the firmware pushed it then, and one that
+    /// arrives when none is awaited is taken as pushed, even if it is the late reply to a read
+    /// the core gave up waiting for.
+    pub fn status_pushed(&self) -> Option<bool> {
+        self.last_status.as_ref().map(|&(_, pushed)| pushed)
+    }
+
+    /// Whether the core sets the device's clock on its own (`set_auto_clock`); true unless a host
+    /// turned it off.
+    pub fn auto_clock(&self) -> bool {
+        self.auto_clock
+    }
+
+    /// Whether the core sets the device's clock on its own, to the wall clock (SET_RWC, stamped
+    /// when sent), as the Java driver does (C ABI 27): at the handshake, once its status read says
+    /// the device is not logging to its SD card (as initializeShimmer3or3R's status read does),
+    /// and before a logging start from READY (`start_logging`, as startSDLogging does). On by
+    /// default. Off, the core never does: the device's clock is left as it is unless the host sets
+    /// it (`set_real_time_clock`, `set_real_time_clock_at`), and everything else is unchanged. It
+    /// takes effect at the next of those two, so a host turns it off before `connect` for the
+    /// handshake to leave the clock alone. It can be changed at any time, and sends nothing.
+    pub fn set_auto_clock(&mut self, on: bool) {
+        self.auto_clock = on;
+    }
+
+    /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 1 unless a host chose
+    /// another.
+    pub fn handshake_crc_mode(&self) -> u8 {
+        self.handshake_crc
+    }
+
+    /// The checksum mode the handshake turns on (C ABI 28), for a host that wants the link in a
+    /// mode of its own from the start rather than switching it after (`set_crc_mode`), which sends
+    /// SET_CRC a second time. 1 byte by default, as the Java driver's initializeShimmer3or3R
+    /// (enableBtCommsOneByteCrc); 2 bytes; or 0, none, for which the handshake sends SET_CRC 0, as
+    /// the Java driver's disableBtCommsCrc does. That cannot be left out: the firmware turns its
+    /// mode off only at boot and on a disconnect it sees, so a device reached again over a link
+    /// whose drop it never saw (Web Bluetooth's `disconnect()`, iOS) keeps the previous session's
+    /// mode until told (log-and-stream-common `docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md` §3.3,
+    /// §8.1), and its replies and packets would carry checksum bytes the core did not expect. The
+    /// firmware switches its mode before it composes the ACK, so the ACK is a bare 0xFF whatever
+    /// mode it was in.
+    ///
+    /// Without checksums nothing from the device is checked: a damaged data packet is decoded as
+    /// a good sample; a 0xFF met while finding the next frame can be taken for an ACK, in an SD
+    /// download too; and a STOP's ACK cannot be told from the stream's own bytes.
+    ///
+    /// SET_CRC 0 goes only where the firmware has the command (`DeviceModel::crc_mode_refusal`:
+    /// version code 8), and 1 or 2 only where it keeps checksums
+    /// (`DeviceModel::is_bt_crc_mode_supported`): elsewhere the handshake sends no SET_CRC. On
+    /// firmware that refuses 2 bytes (a Shimmer3R from v1.00.024 to v1.00.049) it turns on 1, as
+    /// it always has; `crc_mode` gives the mode the link is in. Set it before `connect`: a
+    /// protocol serves one link, and the setting is read when the firmware version arrives in the
+    /// handshake. It sends nothing. A mode above 2 is not one (the firmware would take it as off)
+    /// and is refused, the setting left as it was.
+    pub fn set_handshake_crc_mode(&mut self, mode: u8) -> Result<(), String> {
+        if mode > 2 {
+            return Err(format!(
+                "checksum mode {} is not one (0 off, 1 or 2 bytes)",
+                mode
+            ));
         }
+        self.handshake_crc = mode;
+        Ok(())
     }
 
     /// The device as configured by the handshake; complete once the state is READY.
@@ -1140,6 +1318,7 @@ impl LogAndStreamProtocol {
         self.end_sd_unfinished("the link was lost", &mut out);
         self.end_names_unfinished("the link was lost", &mut out);
         self.end_memory_unfinished("the link was lost", &mut out);
+        self.end_host_read_unfinished("the link was lost", &mut out);
         self.link_lost = true;
         self.settling = false;
         self.held_until = None;
@@ -1493,8 +1672,17 @@ impl LogAndStreamProtocol {
     /// the dump and the configuration are then read back, with the channels, as after a
     /// configuration write (the driver reads back the dump). It ends the same way: an INITIALISED,
     /// one `ConfigurationResult` and READY; the device refuses it while logging to its SD card.
-    /// An empty dump writes nothing, as in the Java; one longer than the driver writes
-    /// (`MAX_CALIB_DUMP_WRITE`) fails the protocol, as a call in the wrong state does.
+    /// An empty dump writes nothing, as in the Java.
+    ///
+    /// The firmware takes a dump whole or not at all (log-and-stream-common
+    /// `Calibration/shimmer_calibration.c`, ShimCalib_ramWrite): it NACKs a start whose first two
+    /// bytes declare more than its calibration memory holds (`MAX_CALIB_DUMP_WRITE` in all) or
+    /// fewer than the version header (`MIN_CALIB_DUMP_WRITE` in all), and applies the dump as soon
+    /// as it has as many bytes as they declare, so it would apply a dump declaring fewer than are
+    /// sent part-way, and never apply one declaring more. Each of those is refused unsent, with a
+    /// `ConfigurationResult` that is not complete: a dump outside `MIN_CALIB_DUMP_WRITE` to
+    /// `MAX_CALIB_DUMP_WRITE` bytes, or whose first two bytes (least significant first) say
+    /// another number follow them than do.
     pub fn write_calibration_dump(&mut self, bytes: &[u8], now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
@@ -1507,20 +1695,37 @@ impl LogAndStreamProtocol {
         if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
             return out;
         }
-        if bytes.len() > MAX_CALIB_DUMP_WRITE {
-            let why = format!(
-                "write_calibration_dump() given {} bytes; a calibration dump is at most {}",
-                bytes.len(),
-                MAX_CALIB_DUMP_WRITE
-            );
-            return self.failed(out, why);
-        }
         let what = "calibration dump";
         if bytes.is_empty() {
             out.events.push(Event::ConfigurationResult {
                 complete: true,
                 sampling_rate: self.model.sampling_rate,
                 message: format!("{}: empty; nothing written", what),
+            });
+            return out;
+        }
+        let refused = if !(MIN_CALIB_DUMP_WRITE..=MAX_CALIB_DUMP_WRITE).contains(&bytes.len()) {
+            Some(format!(
+                "{} byte(s), and the device takes {} to {}",
+                bytes.len(),
+                MIN_CALIB_DUMP_WRITE,
+                MAX_CALIB_DUMP_WRITE
+            ))
+        } else {
+            let declared = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            (declared != bytes.len() - 2).then(|| {
+                format!(
+                    "its first two bytes say {} byte(s) follow them, and {} do",
+                    declared,
+                    bytes.len() - 2
+                )
+            })
+        };
+        if let Some(why) = refused {
+            out.events.push(Event::ConfigurationResult {
+                complete: false,
+                sampling_rate: self.model.sampling_rate,
+                message: format!("{}: not sent; {}", what, why),
             });
             return out;
         }
@@ -1646,46 +1851,6 @@ impl LogAndStreamProtocol {
             by_commands: false,
             applied: false,
             reads: Some(GET_INFOMEM_COMMAND),
-        });
-        self.set_state(State::Configuring, &mut out);
-        self.send_next(now, &mut out);
-        out
-    }
-
-    /// Requests the device's calibration dump again, from READY, and replaces the held one
-    /// (`calibration_dump`) with what it answers: the handshake's own read, GET_CALIB_DUMP from
-    /// address 0 in chunks of 128 as far as the dump's own length says. This is not
-    /// `update_calibration_dump`, which has the device rewrite its dump; nothing is written. It
-    /// ends with one `CommandResult` (`GET_CALIB_DUMP_COMMAND`), not complete if the device holds
-    /// no dump this library reads (an erased memory's length is over the Java driver's longest),
-    /// an INITIALISED and READY. A firmware without the calibration dump
-    /// (`Feature::CalibrationDump`) is refused unsent, with a result that says why. Not READY
-    /// fails the protocol. Unanswered, the protocol fails.
-    pub fn read_calibration_dump(&mut self, now: Time) -> Output {
-        let mut out = Output::default();
-        if self.link_lost {
-            return out;
-        }
-        if self.state != State::Ready {
-            let why = format!("read_calibration_dump() called in state {:?}", self.state);
-            return self.failed(out, why);
-        }
-        if let Some(why) = self.model.lacks(Feature::CalibrationDump) {
-            let how = format!("calibration dump read: not sent; {}", why);
-            Self::memory_result(GET_CALIB_DUMP_COMMAND, false, &how, &mut out);
-            return out;
-        }
-        self.queue_calibration_dump_read();
-        self.config_write = Some(ConfigWrite {
-            bytes: Vec::new(),
-            written: Vec::new(),
-            what: "calibration dump read".into(),
-            sent: String::new(),
-            refused: false,
-            calib_dump: true,
-            by_commands: false,
-            applied: false,
-            reads: Some(GET_CALIB_DUMP_COMMAND),
         });
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
@@ -1875,10 +2040,157 @@ impl LogAndStreamProtocol {
         out
     }
 
+    /// Sets the device's clock to a given time, `at_ms` milliseconds since the Unix epoch, from
+    /// READY (C ABI 27): SET_RWC with that time in the device's ticks (`rtc_bytes`), as the Java
+    /// driver's writeRealWorldClock(long) writes a time it is given (over the dock; over Bluetooth
+    /// its writeRealTimeClock writes the PC's time, as `set_real_time_clock` does). It goes as
+    /// `set_real_time_clock` goes: from READY only, a call in another state failing the protocol;
+    /// acknowledged, it ends with no event; unanswered, the protocol fails. The firmware takes any
+    /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc). From LogAndStream_Shimmer3R
+    /// v1.01.028, a device that is sensing applies it when sensing stops, as if made when it came;
+    /// earlier firmware applies it at once, stepping a running stream's or log's timestamps. The
+    /// conversion is the driver's, `(long) (ms * 32.768)`, which saturates for a time too far
+    /// ahead for the device's 64-bit tick count.
+    pub fn set_real_time_clock_at(&mut self, at_ms: u64, now: Time) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("set_real_time_clock_at() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let mut out = out;
+        let data = std::iter::once(SET_RWC_COMMAND)
+            .chain(rtc_bytes(at_ms))
+            .collect();
+        self.queue.push_back(Command::ack("SET_RWC", data));
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
+    /// configuration write's read-back ends (and as the Java driver's inquiry sends it). The reply
+    /// gives the sampling rate's divider, the sensors' settings and the channels, which are taken
+    /// in as the handshake takes them (`inquiry_response`). The state is CONFIGURING meanwhile, as
+    /// for a configuration write, so nothing else shares the link; it ends with READY, an
+    /// `Initialised` (the channels may have changed: read them again) and one `CommandResult`
+    /// (INQUIRY_COMMAND), whose text says whether the reply is the one held before. The firmware
+    /// answers it while it logs too, keeping the channel list its session started with
+    /// (log-and-stream-common `Comms/shimmer_bt_uart.c`, ShimBt_sendRsp). Unanswered, the
+    /// protocol fails, as for any command from READY, the result coming first, not complete.
+    pub fn inquire(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("inquire() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        self.queue.push_back(Command::reply(
+            "INQUIRY",
+            vec![INQUIRY_COMMAND],
+            INQUIRY_RESPONSE,
+            Reply::Inquiry,
+        ));
+        self.host_read = Some(HostRead::Inquiry {
+            before: self.inquiry.clone(),
+        });
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// Reads the device's calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages
+    /// alone, from address 0 for as long as its first two bytes say, as the handshake reads them
+    /// (the Java driver's readCalibrationDump), and taken in as the handshake takes them, the
+    /// calibrations in use with it (`calibration_dump`). The state is CONFIGURING meanwhile, as
+    /// for a configuration write, and `calibration_dump` gives nothing until the read is whole. It
+    /// ends with READY and one `CommandResult` (GET_CALIB_DUMP_COMMAND), complete if a whole dump
+    /// is now held: not when its length reads more than a dump holds (an erased calibration
+    /// memory's 0xFFFF), or its first reply is too short to say. The firmware answers it while it
+    /// logs too (it is not among ShimBt_isCmdBlockedWhileSensing's). A release without the
+    /// calibration dump (`Feature::CalibrationDump`: a Shimmer3 before LogAndStream v0.6.7) is not
+    /// sent it: its result comes at once, not complete. Unanswered, the protocol fails, as for any
+    /// command from READY, the result coming first, not complete.
+    pub fn read_calibration_dump(&mut self, now: Time) -> Output {
+        let mut out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("read_calibration_dump() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        if let Some(why) = self.model.lacks(Feature::CalibrationDump) {
+            HostRead::CalibrationDump.result(false, &format!("not sent; {}", why), &mut out);
+            return out;
+        }
+        self.calib_dump.clear();
+        self.calib_dump_length = None;
+        self.queue.push_back(Self::calib_dump_read(0, MEM_CHUNK));
+        self.host_read = Some(HostRead::CalibrationDump);
+        self.set_state(State::Configuring, &mut out);
+        self.send_next(now, &mut out);
+        out
+    }
+
+    /// A host's read (`inquire`, `read_calibration_dump`) has been answered: READY again and its
+    /// result, after an `Initialised` for an inquiry.
+    fn finish_host_read(&mut self, read: HostRead, out: &mut Output) {
+        self.set_state(State::Ready, out);
+        let (complete, how) = match &read {
+            HostRead::Inquiry { before } => {
+                out.events.push(self.initialised());
+                let how = if before.is_some() && *before == self.inquiry {
+                    "answered; the same reply as the one held before"
+                } else {
+                    "answered; the channels are as this reply gives them"
+                };
+                (true, how.to_string())
+            }
+            HostRead::CalibrationDump => match (self.calibration_dump(), self.calib_dump_length) {
+                (Some(dump), _) => (
+                    true,
+                    format!(
+                        "read; {} byte(s), its two length bytes included, taken in as the \
+                         handshake takes it",
+                        dump.len()
+                    ),
+                ),
+                (None, Some(length)) => (
+                    false,
+                    format!(
+                        "answered, but its length reads {} byte(s), more than a calibration dump \
+                         holds (an erased calibration memory reads 65535); none is held, and the \
+                         calibrations in use are as they were",
+                        length - 2
+                    ),
+                ),
+                (None, None) => (
+                    false,
+                    "answered with too few bytes to say the dump's length; none is held, and the \
+                     calibrations in use are as they were"
+                        .to_string(),
+                ),
+            },
+        };
+        read.result(complete, &how, out);
+    }
+
+    /// A host's read that cannot finish (the link lost, the protocol failed): its result.
+    fn end_host_read_unfinished(&mut self, why: &str, out: &mut Output) {
+        if let Some(read) = self.host_read.take() {
+            read.result(false, &format!("not finished; {}", why), out);
+        }
+    }
+
     /// Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
     /// startSDLogging. From READY: the device's clock set first (SET_RWC, stamped when sent),
-    /// unless it is known to be logging already (`sd_logging`), then START_LOGGING_ONLY. The
-    /// device then logs on its own, and the link stays READY. It ends with one `LoggingResult`.
+    /// unless it is known to be logging already (`sd_logging`) or the host has turned that off
+    /// (`set_auto_clock`), then START_LOGGING_ONLY. The device then logs on its own, and the link
+    /// stays READY. It ends with one `LoggingResult`.
     ///
     /// The firmware does not refuse either command for sensing (neither is among
     /// ShimBt_isCmdBlockedWhileSensing's), and pushes no status after either, since the host
@@ -1937,7 +2249,7 @@ impl LogAndStreamProtocol {
             return out;
         }
         let command = if start {
-            if !self.sd_logging {
+            if !self.sd_logging && self.auto_clock {
                 self.queue
                     .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
             }
@@ -3177,6 +3489,39 @@ impl LogAndStreamProtocol {
         command.reply == Reply::AudioStatus { probe: true }
     }
 
+    /// The handshake's read of the pressure sensor's coefficients: GET_PRESSURE_CALIBRATION_COEFFICIENTS,
+    /// or a Shimmer3's GET_BMP180/GET_BMP280_CALIBRATION_COEFFICIENTS before version code 9.
+    fn is_pressure_coefficients_read(command: &Command) -> bool {
+        matches!(
+            command.reply,
+            Reply::PressureCoefficients | Reply::LegacyPressureCoefficients
+        )
+    }
+
+    /// GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK). LogAndStream_Shimmer3R v1.01.006
+    /// refuses it on a board with a BMP581, which the handshake does not ask where the SR-number
+    /// rule finds one, but a board the rule does not know is asked. The Java driver drops the link
+    /// on any command it is not answered while connecting. Here the handshake goes on without
+    /// the coefficients, and pressure and temperature decode raw only
+    /// (`DeviceModel::pressure_coefficients_unserved`): a device that will not give its
+    /// coefficients can still stream everything else, and its pressure counts are still its own.
+    fn pressure_coefficients_refused(&mut self, now: Time, out: &mut Output) -> bool {
+        if self.rx.len() < 1 + self.crc_bytes {
+            return false;
+        }
+        self.rx.drain(..1 + self.crc_bytes);
+        self.report_dropped(out);
+        self.in_flight = None;
+        self.deadline = None;
+        self.model.pressure_coefficients_unserved = true;
+        out.events.push(Event::Discarded(format!(
+            "GET_PRESSURE_CALIBRATION_COEFFICIENTS refused (NACK); {}",
+            PRESSURE_COEFFICIENTS_UNSERVED
+        )));
+        self.send_next(now, out);
+        true
+    }
+
     /// Audio probes that cannot finish (the link lost, the protocol failed): their results, the
     /// answer unknown.
     fn end_audio_probe_unfinished(&mut self, why: &str, out: &mut Output) {
@@ -3371,9 +3716,11 @@ impl LogAndStreamProtocol {
         out
     }
 
-    /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame, or a wait of
-    /// `sd_transfer::ABORT_WAIT_MS`, ends it with its `SdResult` (not complete), then READY.
-    /// Nothing happens if no download is under way.
+    /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame and the abort's
+    /// own ACK, which the device may send in either order, or a wait of
+    /// `sd_transfer::ABORT_WAIT_MS`, end it with its `SdResult` (not complete), then READY: the
+    /// link is the download's until then, so that the ACK is never taken for the next command's.
+    /// Nothing happens if no download is under way, or once one has been asked to stop.
     pub fn sd_abort(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         let Some(download) = self.sd_download.as_mut() else {
@@ -3429,7 +3776,7 @@ impl LogAndStreamProtocol {
                     out.events.push(Event::SdData { offset, bytes });
                 }
                 Step::Write(bytes) => out.writes.push(bytes),
-                Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, out),
+                Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, false, out),
                 Step::EventRecord(record) => out.events.push(Event::EventRecord(record)),
                 Step::Discarded(why) => out.events.push(Event::Discarded(why)),
                 Step::Finished(result) => {
@@ -3736,6 +4083,19 @@ impl LogAndStreamProtocol {
                 let how = format!("{}; carrying on, as the Java driver does", why);
                 Self::logging_result(start, false, &how, &mut out);
                 self.send_next(now, &mut out);
+            } else if self
+                .in_flight
+                .as_ref()
+                .is_some_and(Self::is_pressure_coefficients_read)
+            {
+                // Firmware that does not answer the read: the handshake goes on without the
+                // coefficients (`pressure_coefficients_refused`).
+                self.model.pressure_coefficients_unserved = true;
+                out.events.push(Event::Discarded(format!(
+                    "{}; {}",
+                    why, PRESSURE_COEFFICIENTS_UNSERVED
+                )));
+                self.complete(now, &mut out);
             } else if self.in_flight.as_ref().is_some_and(Self::is_audio_probe) {
                 // Firmware without audio drops 0xBC unanswered: the answer, not a failure.
                 self.in_flight = None;
@@ -3818,8 +4178,9 @@ impl LogAndStreamProtocol {
             return;
         };
         let mut data = cmd.data.clone();
-        if data[0] == SET_RWC_COMMAND {
-            // Stamped when sent, not when queued.
+        if data[0] == SET_RWC_COMMAND && data.len() == 1 {
+            // Stamped when sent, not when queued; a time the host gave (`set_real_time_clock_at`)
+            // goes as it is.
             data = std::iter::once(SET_RWC_COMMAND)
                 .chain(rtc_bytes(now.wall_ms))
                 .collect();
@@ -3953,7 +4314,10 @@ impl LogAndStreamProtocol {
                 self.set_state(State::Ready, out);
                 out.events.push(self.initialised());
             }
-            State::Configuring => self.finish_config_write(out),
+            State::Configuring => match self.host_read.take() {
+                Some(read) => self.finish_host_read(read, out),
+                None => self.finish_config_write(out),
+            },
             _ => {}
         }
     }
@@ -4147,7 +4511,7 @@ impl LogAndStreamProtocol {
         self.set_state(State::Ready, out);
         out.events.push(self.initialised());
         if let Some(command) = write.reads {
-            let (complete, how) = if command == GET_INFOMEM_COMMAND {
+            let (complete, how) = {
                 let held = &self.model.config;
                 let changed = (0..held.len().max(write.bytes.len()))
                     .filter(|&i| held.get(i) != write.bytes.get(i))
@@ -4163,17 +4527,6 @@ impl LogAndStreamProtocol {
                     )
                 };
                 (true, how)
-            } else {
-                match self.calibration_dump().len() {
-                    0 => (
-                        false,
-                        format!(
-                            "{}: the device holds no calibration dump this library reads",
-                            write.what
-                        ),
-                    ),
-                    n => (true, format!("{}: {} byte(s) read", write.what, n)),
-                }
             };
             Self::memory_result(command, complete, &how, out);
             return;
@@ -4318,9 +4671,9 @@ impl LogAndStreamProtocol {
         if !self.ack_seen {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
-            // (while the device logs to its SD card), and a log's start (where the device cannot
-            // log, by firmware that says so), so only there is 0xFE a NACK rather than a stray
-            // byte.
+            // (while the device logs to its SD card), a log's start (where the device cannot
+            // log, by firmware that says so), and the pressure sensor's coefficients (by firmware
+            // that does not serve them), so only there is 0xFE a NACK rather than a stray byte.
             let refusable = matches!(
                 cmd.data[0],
                 START_LOGGING_ONLY_COMMAND
@@ -4335,6 +4688,7 @@ impl LogAndStreamProtocol {
                     | names::SET_DAUGHTER_CARD_MEM_COMMAND
                     | SET_DAUGHTER_CARD_ID_COMMAND
                     | names::SET_FEATURE_COMMAND
+                    | GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND
             ) || (self.writing_by_commands()
                 && setting_commands::is_setting_command(cmd.data[0]));
             // An event record frame before the ACK is taken first: its own bytes (an initial
@@ -4392,6 +4746,9 @@ impl LogAndStreamProtocol {
                     names::SET_DAUGHTER_CARD_MEM_COMMAND => self.names_write_refused(now, out),
                     SET_DAUGHTER_CARD_ID_COMMAND => self.board_write_refused(now, out),
                     names::SET_FEATURE_COMMAND => self.set_feature_refused(now, out),
+                    GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND => {
+                        self.pressure_coefficients_refused(now, out)
+                    }
                     _ => self.config_write_refused(now, out),
                 };
             }
@@ -4537,7 +4894,7 @@ impl LogAndStreamProtocol {
         let frame: Vec<u8> = self.rx.drain(..length).collect();
         self.ack_seen = false;
         match payload {
-            Some(n) => self.in_stream_reply(opcode, &frame[at + 2..at + 2 + n], out),
+            Some(n) => self.in_stream_reply(opcode, &frame[at + 2..at + 2 + n], false, out),
             None => out.events.push(Event::Discarded(format!(
                 "in-stream response 0x{:02X} dropped while {}'s reply was awaited",
                 opcode, awaiting
@@ -4643,7 +5000,7 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         if !prefixed {
             let frame: Vec<u8> = self.rx.drain(..framed + self.crc_bytes).collect();
-            self.in_stream_reply(opcode, &frame[2..framed], out);
+            self.in_stream_reply(opcode, &frame[2..framed], false, out);
             return true;
         }
         self.ack_seen = false;
@@ -4651,7 +5008,9 @@ impl LogAndStreamProtocol {
     }
 
     /// A battery or status reply, asked for or not, however it came: taken in and reported.
-    fn in_stream_reply(&mut self, opcode: u8, payload: &[u8], out: &mut Output) {
+    /// `asked`: it came as the reply to a read the core sent and awaits, not unasked (for a
+    /// status, `status_pushed`).
+    fn in_stream_reply(&mut self, opcode: u8, payload: &[u8], asked: bool, out: &mut Output) {
         match opcode {
             VBATT_RESPONSE => {
                 self.battery_asked_at = None;
@@ -4664,6 +5023,7 @@ impl LogAndStreamProtocol {
                 let status = DeviceStatus::from_bytes(payload);
                 // The Java driver's parseStatusByte
                 self.sd_logging = status.sd_logging;
+                self.last_status = Some((payload.to_vec(), !asked));
                 out.events.push(Event::Status(status));
             }
             _ => {}
@@ -4688,7 +5048,14 @@ impl LogAndStreamProtocol {
                     n
                 ))),
                 // A reply asked for, a late one, or a status pushed unasked.
-                Frame::InStream { opcode, payload } => self.in_stream_reply(opcode, &payload, out),
+                Frame::InStream { opcode, payload } => {
+                    let asked = if opcode == STATUS_RESPONSE {
+                        self.status_asked_at.is_some()
+                    } else {
+                        self.battery_asked_at.is_some()
+                    };
+                    self.in_stream_reply(opcode, &payload, asked, out)
+                }
                 Frame::Event(record) => out.events.push(Event::EventRecord(record)),
                 answer @ (Frame::Ack | Frame::Nack) if !self.stream_commands.is_empty() => {
                     // That of a command sent mid-stream (TOGGLE_LED, a logging start or stop,
@@ -4820,7 +5187,11 @@ impl LogAndStreamProtocol {
         let Some(test) = self.factory_test.as_mut() else {
             return false;
         };
-        match test.receive(&self.rx, now.monotonic_ms) {
+        let end = test.receive(&self.rx, now.monotonic_ms);
+        if let Some(text) = test.new_text() {
+            out.events.push(Event::FactoryTestReportText(text));
+        }
+        match end {
             None => {
                 self.rx.clear();
                 false
@@ -5025,12 +5396,15 @@ impl LogAndStreamProtocol {
                 }
             }
             Reply::CalibDump => self.on_calib_dump(payload, out),
-            Reply::Inquiry => self.model.apply_inquiry(payload),
+            Reply::Inquiry => {
+                self.model.apply_inquiry(payload);
+                self.inquiry = Some(payload.to_vec());
+            }
             // In-stream replies, `[opcode][payload]`: their opcode was checked on arrival
             // (foreign_in_stream).
-            Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], out),
+            Reply::Battery => self.in_stream_reply(payload[0], &payload[1..], true, out),
             Reply::Status => {
-                self.in_stream_reply(payload[0], &payload[1..], out);
+                self.in_stream_reply(payload[0], &payload[1..], true, out);
                 if self.state == State::FactoryTesting
                     && DeviceStatus::from_bytes(&payload[1..]).sensing
                 {
@@ -5040,7 +5414,7 @@ impl LogAndStreamProtocol {
                 // it), unless the device is logging to its SD card: a log under way keeps its
                 // clock. As the Java driver's processInstreamResponse does on STATUS_RESPONSE
                 // before it is initialised.
-                if self.state == State::Connecting && !self.sd_logging {
+                if self.state == State::Connecting && !self.sd_logging && self.auto_clock {
                     self.queue
                         .push_back(Command::ack("SET_RWC", vec![SET_RWC_COMMAND]));
                 }
@@ -5082,14 +5456,25 @@ impl LogAndStreamProtocol {
 
     /// The rest of the handshake depends on the firmware and, for the pressure sensor, on the
     /// expansion board, so it is queued only once both are known. As the Java driver's
-    /// initializeShimmer3or3R reads them: checksums on; the configuration (GET_INFOMEM), or, on
+    /// initializeShimmer3or3R reads them: checksums on (1 byte, or as `set_handshake_crc_mode` set
+    /// them, off included); the configuration (GET_INFOMEM), or, on
     /// firmware without it, the calibration and both ExG chips' registers by their own commands;
     /// the pressure sensor's coefficients; the calibration dump; the status and the battery; and
-    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`).
+    /// the channels (INQUIRY). Each is read only where the firmware has it (`Feature`). Unlike
+    /// the Java driver's, the handshake goes on if the pressure sensor's coefficients are refused
+    /// or not answered (`pressure_coefficients_refused`).
     fn queue_rest_of_handshake(&mut self) {
-        if self.model.is_bt_crc_mode_supported() {
+        let crc_mode = match self.handshake_crc {
+            // Off is sent too: a device whose last link dropped unseen keeps that link's mode.
+            CRC_OFF if self.model.crc_mode_refusal(CRC_OFF).is_none() => Some(CRC_OFF),
+            CRC_OFF => None,
+            _ if !self.model.is_bt_crc_mode_supported() => None,
+            mode if self.model.crc_mode_refusal(mode).is_some() => Some(CRC_ONE_BYTE),
+            mode => Some(mode),
+        };
+        if let Some(mode) = crc_mode {
             self.queue
-                .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, CRC_ONE_BYTE]));
+                .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
         }
         self.config_length = self.model.config_byte_length();
         self.config.clear();
@@ -5117,6 +5502,9 @@ impl LogAndStreamProtocol {
                 Reply::AllCalibration,
             ));
         }
+        // A firmware that refuses or does not answer the read leaves the link without them, and
+        // pressure and temperature raw only (`pressure_coefficients_refused`).
+        self.model.pressure_coefficients_unserved = false;
         if self.model.reads_pressure_coefficients() {
             self.queue.push_back(Command::reply(
                 "GET_PRESSURE_CALIBRATION_COEFFICIENTS",
@@ -5397,6 +5785,7 @@ impl LogAndStreamProtocol {
         self.end_sd_unfinished(&why, &mut out);
         self.end_names_unfinished(&why, &mut out);
         self.end_memory_unfinished(&why, &mut out);
+        self.end_host_read_unfinished(&why, &mut out);
         self.settling = false;
         self.in_flight = None;
         self.deadline = None;

@@ -89,12 +89,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_device(Pointer protocol, int item);
 
-	// A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
-
-	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
-			long wallMs);
-
-	Pointer shimmer_logandstream_calibration_dump(Pointer protocol, IntByReference len);
+	// The bytes the firmware rewrites on a write (ABI 30)
 
 	int shimmer_logandstream_config_rewritten_range_count(Pointer protocol);
 
@@ -104,7 +99,7 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_config_rewritten_range_mask(Pointer protocol, int i);
 
-	// The stream's time axis, and what a host shows beside a configuration (ABI 28)
+	// The stream's time axis, and what a host shows beside a configuration (ABI 30)
 
 	int shimmer_logandstream_stream_timeline(Pointer protocol, IntByReference source, DoubleByReference skewMs,
 			DoubleByReference uncertaintyMs);
@@ -140,6 +135,14 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The clock set to a given time, and the core's own clock set made optional (ABI 27)
+
+	int shimmer_logandstream_set_real_time_clock_at(Pointer protocol, long atMs, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_set_auto_clock(Pointer protocol, int on);
+
+	int shimmer_logandstream_auto_clock(Pointer protocol);
+
 	// SD logging (ABI 8)
 
 	int shimmer_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
@@ -172,11 +175,36 @@ interface NativeLibrary extends Library {
 
 	long shimmer_logandstream_crc_failures(Pointer protocol);
 
+	// The checksum mode the handshake turns on (ABI 28)
+
+	int shimmer_logandstream_set_handshake_crc_mode(Pointer protocol, int mode);
+
+	int shimmer_logandstream_handshake_crc_mode(Pointer protocol);
+
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
 	int shimmer_logandstream_read_configuration(Pointer protocol, long monotonicMs, long wallMs);
 
+	// The inquiry and the calibration dump read again (ABI 27)
+
+	int shimmer_logandstream_inquire(Pointer protocol, long monotonicMs, long wallMs);
+
 	int shimmer_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
+
+	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
+			long wallMs);
+
+	Pointer shimmer_logandstream_calibration_dump(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_response(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_inquiry_channel_ids(Pointer protocol, IntByReference len);
+
+	Pointer shimmer_logandstream_status_bytes(Pointer protocol, IntByReference len);
+
+	int shimmer_logandstream_status_pushed(Pointer protocol);
 
 	// The SR number (ABI 24)
 
@@ -408,6 +436,16 @@ interface NativeLibrary extends Library {
 	Pointer shimmer_logandstream_verisense_config_note(Pointer config, int i);
 
 	Pointer shimmer_logandstream_verisense_config_refusal(Pointer config);
+
+	// A Verisense's algorithm hub (ABI 29)
+
+	int shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(Pointer config);
+
+	int shimmer_logandstream_verisense_config_issue_count(Pointer config);
+
+	Pointer shimmer_logandstream_verisense_config_issue_key(Pointer config, int i);
+
+	Pointer shimmer_logandstream_verisense_config_issue(Pointer config, int i);
 
 	// A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
 
@@ -805,7 +843,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_verisense_connect_retry_reason(Pointer retry);
 
-	// Reconnecting after a lost link (ABI 26)
+	// Reconnecting after a lost link (ABI 30)
 	Pointer shimmer_logandstream_reconnect_new(long nowMs, long initialDelayMs, long retryDelayMs, double backoffFactor,
 			long maxDelayMs, long attemptTimeoutMs, long settleMs, int maxAttempts, long maxDurationMs);
 
@@ -1121,7 +1159,11 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_recorded_action_status(Pointer sensor);
 
-	int ABI_VERSION = 29;
+	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
+	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
+	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
+	// The Verisense Pulse+ algorithm hub's rules (ABI 29).
+	int ABI_VERSION = 30;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1154,6 +1196,7 @@ interface NativeLibrary extends Library {
 	int EVENT_SD_RESULT = 16;
 	int EVENT_SD_DATA = 17;
 	int EVENT_NAMES_RESULT = 18;
+	int EVENT_FACTORY_TEST_REPORT_TEXT = 42;
 	int EVENT_EXPANSION_BOARD_MEMORY = 19;
 	int EVENT_DOCK_RESULT = 20;
 	int EVENT_VERISENSE_READY = 25;

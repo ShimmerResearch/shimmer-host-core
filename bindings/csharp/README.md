@@ -32,7 +32,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `VerisenseUtilities` | What a host does around a Verisense: its advertised name split and built, its MAC ID, its pairing PIN and default passkey, the names of the files it syncs and their folders, a duplicate's name, and the words for its charger status and firmware version |
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
-| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when to try again, when a try has run too long, when to give up, as steps for the host to take on its monotonic clock; and `PlanStreamResume`, what to send once back (C ABI 26) |
+| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when to try again, when a try has run too long, when to give up, as steps for the host to take on its monotonic clock; and `PlanStreamResume`, what to send once back (C ABI 30) |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
@@ -40,7 +40,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 25 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 29 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -113,6 +113,31 @@ C ABI 22 adds the event channel and audio recording:
   its result; `EventChannel` and `Audio`; `EventRecordReceived`, raised for each record;
   `ApplyFirmwareRules(configuration)`; `SdCompanionPath` and `SdDataPathForCompanion`. A status
   read the library does not send fails with the library's reason.
+
+C ABI 27 adds `SetRealTimeClockAt(atMs)`, the device's clock set to a time in milliseconds since
+the Unix epoch; `AutoClock`, false to keep the library from setting the clock on its own at the
+handshake and before a logging start; `Inquire()` and `ReadCalibrationDump()`, the inquiry and the
+calibration dump read again, each ending with one CommandResult (0x01, 0x9A); and
+`EventType.FactoryTestReportText`, the factory test's report as it comes. The session has
+`AutoClock`, `SetRealTimeClockAsync(atMs)`, `InquireAsync()` and `ReadCalibrationDumpAsync()` (each
+completing with the bytes read, or failing with the result's message), and
+`FactoryTestAsync(suite, onText)`.
+
+C ABI 28 adds `HandshakeCrcMode`, on the protocol and the session: the checksum mode the handshake
+turns on, 0 none, 1 (the default) or 2 bytes, set before connecting, for a host that wants its own
+mode without a second `SetCrcMode` once READY. Anything else throws `ArgumentOutOfRangeException`.
+
+C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
+`LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the
+read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
+they say), and `WriteCalibrationDump(data)`, which writes one in that form (chunks of 128 from
+address 0, then read back, ending as `WriteCalibration` ends); `InquiryResponse`, the last inquiry
+reply's payload after its opcode, and `InquiryChannelIds`, its channel IDs in packet order;
+`StatusBytes`, the last status's bytes as received, and `StatusPushed`, whether the firmware pushed
+it unasked or it answered a GET_STATUS the core sent, told by when it came. Each is null until read;
+`CalibrationDump` is null too on a Shimmer3 before LogAndStream v0.6.7, while a write's read-back is
+under way, and when the dump's length reads 0xFFFF (erased). The session has no call of its own for
+them yet.
 
 C ABI 24 adds the SR number, the board's identity, programmed as Consensys's factory build does:
 `LogAndStreamProtocol.WriteExpansionBoard(boardId, revision, specialRevision)` over Bluetooth (a
@@ -255,7 +280,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 26.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 30.
 
 ## Build and test
 
@@ -273,8 +298,8 @@ tests run against the recorded sensor at the pace it was recorded, a handshake t
 On real Shimmers, over BLE and Bluetooth Classic on Windows, the HIL runner in `hil/csharp`
 (`hil/csharp/README.md`) runs the HIL suite's items through this binding's session.
 
-C ABI 27: `LogAndStreamProtocol.CalibrationDump`, `WriteCalibrationDump` and `ConfigRewrittenRanges` (`RewrittenRange(Start, Length, Mask)`), and `ShimmerSession.WriteCalibrationDumpAsync`: a whole calibration dump as bytes, and the configuration bytes the firmware rewrites on a write.
+C ABI 30: `LogAndStreamProtocol.ConfigRewrittenRanges` (`RewrittenRange(Start, Length, Mask)`): the configuration bytes the firmware rewrites on a write.
 
-C ABI 28: `LogAndStreamProtocol.StreamTimeline` (`StreamTimeline(Source, SkewMs, UncertaintyMs)`, `TimelineSource`: what places the stream on the time axis, the host's clock or the sensor's own once read), and on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMode`, `RateRows` and `SettingGate`.
+C ABI 30: `LogAndStreamProtocol.StreamTimeline` (`StreamTimeline(Source, SkewMs, UncertaintyMs)`, `TimelineSource`: what places the stream on the time axis, the host's clock or the sensor's own once read), and on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMode`, `RateRows` and `SettingGate`.
 
-C ABI 29: `LogAndStreamProtocol.ReadConfiguration` and `ReadCalibrationDump`: a real re-read from the unit, each replacing the held copy (`Configuration`, `CalibrationDump`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held; 0x9A). Nothing is written.
+C ABI 30: `LogAndStreamProtocol.ReadConfiguration`: a real re-read from the unit, replacing the held copy (`Configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Nothing is written.

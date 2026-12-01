@@ -372,6 +372,26 @@ export class VerisenseOperationalConfig {
     return this.notes();
   }
 
+  /** Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
+   * on): a Pulse+ from revision 9 on every firmware released so far, where the board offers the hub
+   * (`algo_hub`, from firmware v1.04.023) (C ABI 29). */
+  get ppgNeedsAlgorithmHub(): boolean {
+    return this.core.verisenseConfigPpgNeedsAlgorithmHub(this.handle()) === 1;
+  }
+
+  /** What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
+   * saturated: each issue's key (`ppg_without_algorithm_hub`, `algorithm_report_mode_off`,
+   * `algorithm_afe_off`) and what it means. Nothing is changed: show them, and let the user decide
+   * (C ABI 29). */
+  algorithmHubIssues(): { key: string; message: string }[] {
+    const c = this.handle();
+    const issues: { key: string; message: string }[] = [];
+    for (let i = 0, n = this.core.verisenseConfigIssueCount(c); i < n; i++) {
+      issues.push({ key: this.core.verisenseConfigIssueKey(c, i) ?? "", message: this.core.verisenseConfigIssue(c, i) ?? "" });
+    }
+    return issues;
+  }
+
   /** Frees the core's configuration. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.c) {
@@ -461,8 +481,8 @@ export interface VerisenseFilePayload {
  * ASM_PC's file parser reads it (`LogAndStream.readVerisenseFile`, or one device's files together,
  * `LogAndStream.recoverVerisenseRtc`). `payloads` are those read, in order; `problems` what could not
  * be read, or is warned of, each a record of fields whose "kind" is CUT_SHORT, ERASED, CRC,
- * UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE or CLOCK_NOT_RECOVERED. A file is always
- * read: what cannot be is a problem.
+ * UNSUPPORTED_DESIGN, UNREADABLE, NOT_DECODED, LIGHT_RATE, CLOCK_NOT_RECOVERED or HUB_PPG_COLUMNS
+ * (a warning, with its text). A file is always read: what cannot be is a problem.
  */
 export interface VerisenseDataFile {
   readonly payloads: readonly VerisenseFilePayload[];

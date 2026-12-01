@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 29
+ABI_VERSION = 30
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -39,6 +39,7 @@ EVENT_COMMAND_RESULT = 15
 EVENT_SD_RESULT = 16
 EVENT_SD_DATA = 17
 EVENT_NAMES_RESULT = 18
+EVENT_FACTORY_TEST_REPORT_TEXT = 42  # the factory test's report as it comes (ABI 27)
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
 EVENT_OCCUPANCY = 21  # a base's (ABI 18)
@@ -246,6 +247,9 @@ _SIGNATURES = {
     ),
     "shimmer_logandstream_read_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_set_real_time_clock": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_set_real_time_clock_at": (c_int32, [_PROTOCOL, c_uint64, *_TIME]),
+    "shimmer_logandstream_set_auto_clock": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_logandstream_auto_clock": (c_int32, [_PROTOCOL]),
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
@@ -263,9 +267,20 @@ _SIGNATURES = {
     "shimmer_logandstream_set_crc_mode": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     "shimmer_logandstream_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_crc_failures": (c_uint64, [_PROTOCOL]),
+    # The checksum mode the handshake turns on (ABI 28)
+    "shimmer_logandstream_set_handshake_crc_mode": (c_int32, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_handshake_crc_mode": (c_int32, [_PROTOCOL]),
     "shimmer_logandstream_update_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_read_configuration": (c_int32, [_PROTOCOL, *_TIME]),
+    "shimmer_logandstream_inquire": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_read_calibration_dump": (c_int32, [_PROTOCOL, *_TIME]),
+    # The bytes the protocol last read, and the calibration dump's write (ABI 26)
+    "shimmer_logandstream_write_calibration_dump": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_calibration_dump": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_inquiry_response": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_inquiry_channel_ids": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_status_bytes": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    "shimmer_logandstream_status_pushed": (c_int32, [_PROTOCOL]),
     # The SR number (ABI 24)
     "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),
@@ -413,6 +428,11 @@ _SIGNATURES = {
     "shimmer_logandstream_verisense_config_note_count": (c_uint32, [_VERISENSE_CONFIG]),
     "shimmer_logandstream_verisense_config_note": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
     "shimmer_logandstream_verisense_config_refusal": (c_char_p, [_VERISENSE_CONFIG]),
+    # A Verisense's algorithm hub (ABI 29)
+    "shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub": (c_int32, [_VERISENSE_CONFIG]),
+    "shimmer_logandstream_verisense_config_issue_count": (c_uint32, [_VERISENSE_CONFIG]),
+    "shimmer_logandstream_verisense_config_issue_key": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
+    "shimmer_logandstream_verisense_config_issue": (c_char_p, [_VERISENSE_CONFIG, c_uint32]),
     # A Verisense's streamed data, the files it logs, and their data blocks (ABI 12)
     "shimmer_logandstream_verisense_stream_new": (_VERISENSE_STREAM, [_VERISENSE_CONFIG]),
     "shimmer_logandstream_verisense_stream_free": (None, [_VERISENSE_STREAM]),
@@ -627,7 +647,7 @@ _SIGNATURES = {
     "shimmer_logandstream_if820_unsupported": (c_char_p, [_PROTOCOL]),
     "shimmer_logandstream_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
     "shimmer_logandstream_if820_update_available": (c_int32, [c_char_p, c_char_p]),
-    # Reconnecting after a lost link (ABI 26)
+    # Reconnecting after a lost link (ABI 30)
     "shimmer_logandstream_reconnect_new": (
         _RECONNECT,
         [c_uint64, c_uint64, c_uint64, c_double, c_uint64, c_uint64, c_uint64, c_uint32, c_uint64],
@@ -645,14 +665,12 @@ _SIGNATURES = {
     "shimmer_logandstream_reconnect_step_code": (c_int32, [_RECONNECT]),
     "shimmer_logandstream_reconnect_step_delay_ms": (c_int64, [_RECONNECT]),
     "shimmer_logandstream_reconnect_plan_resume": (c_int32, [c_int32, c_int32, c_int32, c_int32]),
-    # A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 27)
-    "shimmer_logandstream_write_calibration_dump": (c_int32, [_PROTOCOL, c_char_p, c_uint32, *_TIME]),
-    "shimmer_logandstream_calibration_dump": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
+    # A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 30)
     "shimmer_logandstream_config_rewritten_range_count": (c_uint32, [_PROTOCOL]),
     "shimmer_logandstream_config_rewritten_range_start": (c_int32, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_config_rewritten_range_length": (c_int32, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_config_rewritten_range_mask": (c_int32, [_PROTOCOL, c_uint32]),
-    # The stream's time axis, and what a host shows beside a configuration (ABI 28)
+    # The stream's time axis, and what a host shows beside a configuration (ABI 30)
     "shimmer_logandstream_stream_timeline": (
         c_int32,
         [_PROTOCOL, POINTER(c_int32), POINTER(c_double), POINTER(c_double)],

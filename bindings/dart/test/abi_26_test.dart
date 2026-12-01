@@ -1,54 +1,29 @@
-// The calls of C ABI 26 through the Dart binding, beyond what the traces replay: the defaults, the
-// policy the library repairs, and what to send once reconnected. The same checks as the library's
-// own tests of its C ABI.
+// The calls of C ABI 26 through the Dart binding, beyond what the traces replay: the bytes the
+// protocol last read are none before the handshake, and the calibration dump's write is from READY
+// only. The same checks as the library's own tests of its C ABI.
 
 import 'package:shimmer_logandstream/shimmer_logandstream.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('the default policy tries at 1 s, then 2, 4, 8 and every 15 s', () {
-    final r = Reconnector(1000);
-    expect(r.nextDeadline, 2000);
-    expect(r.attempts, 0);
-    expect(r.outcome, isNull);
-    var now = 2000;
-    final waits = <int?>[];
-    for (var i = 1; i <= 6; i++) {
-      expect(r.tick(now).single, isA<ReconnectStart>());
-      final failed = r.attemptFailed(i, now).single as ReconnectAttemptFailed;
-      waits.add(failed.nextDelayMs);
-      now += failed.nextDelayMs!;
-    }
-    expect(waits, [2000, 4000, 8000, 15000, 15000, 15000]);
-    r.dispose();
+  test('nothing read is held before the handshake', () {
+    final p = LogAndStreamProtocol();
+    expect(p.calibrationDump, isNull);
+    expect(p.inquiryResponse, isNull);
+    expect(p.inquiryChannelIds, isNull);
+    expect(p.statusBytes, isNull);
+    expect(p.statusPushed, isNull);
+    p.dispose();
   });
 
-  test('a try that connects ends the reconnect, and Cancel ends it at once', () {
-    final r = Reconnector(0);
-    r.tick(1000);
-    final steps = r.attemptSucceeded(1, 1200);
-    expect((steps.single as ReconnectFinished).outcome, ReconnectOutcome.connected);
-    expect(r.outcome, ReconnectOutcome.connected);
-    expect(r.nextDeadline, isNull);
-    r.dispose();
-    expect(() => r.tick(0), throwsStateError);
-
-    final c = Reconnector(0, policy: const ReconnectPolicy(maxAttempts: 2));
-    expect((c.cancel().single as ReconnectFinished).outcome, ReconnectOutcome.cancelled);
-    c.dispose();
-  });
-
-  test('what to send once reconnected', () {
-    const streaming = ActivityAtDrop(streaming: true, sdLogging: false);
-    const both = ActivityAtDrop(streaming: true, sdLogging: true);
-    expect(planStreamResume(streaming, streaming: true, sdLogging: false), StreamResume.none);
-    expect(planStreamResume(streaming, streaming: false, sdLogging: false), StreamResume.startStreaming);
-    expect(planStreamResume(both, streaming: false, sdLogging: true), StreamResume.startStreaming);
-    expect(planStreamResume(both, streaming: false, sdLogging: false), StreamResume.startStreamingAndLogging);
-    expect(planStreamResume(both), StreamResume.startStreaming);
-    expect(
-      planStreamResume(const ActivityAtDrop(streaming: false, sdLogging: true), streaming: false, sdLogging: false),
-      StreamResume.none,
-    );
+  test('the calibration dump is written from READY only', () {
+    final p = LogAndStreamProtocol();
+    p.connect(monotonicMs: 1000, wallMs: 2000);
+    final out = p.writeCalibrationDump([0x02, 0x00, 0x01, 0x02], monotonicMs: 1010, wallMs: 2010);
+    expect(out.writes, isEmpty);
+    expect(out.events.first.message, 'write_calibration_dump() called in state Connecting');
+    expect(p.state, State.failed);
+    expect(p.calibrationDump, isNull);
+    p.dispose();
   });
 }
