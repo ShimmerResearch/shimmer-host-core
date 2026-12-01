@@ -996,6 +996,21 @@ fn operational_configurations_and_their_edits_are_written_as_vectors() {
     v.set(&mut c, "ppg_fw_control", 1);
     v.sensor(&mut c, "ppg_green", true);
     v.hub_issues(&c);
+
+    // Both photodiodes of each PPG colour (tests/verisense_algorithm_hub.rs, ppg_both_pds_*): from
+    // v2.02.000 on a Pulse+ from revision 9, GEN_CFG_3's bit 6. Byte 4 0x62 read as it, the hub on
+    // and LED mode 2, the bit cleared and set again with the rest of the byte kept. On v2.01.005,
+    // which ignores the bit, no such setting.
+    let mut both_pds = defaults.clone();
+    both_pds[4] = 0x62;
+    let mut c = v.config((68, 10), (2, 2, 0), &both_pds).unwrap();
+    v.get(&c, "ppg_both_pds");
+    v.get(&c, "led_mode");
+    v.set(&mut c, "ppg_both_pds", 0);
+    v.set(&mut c, "ppg_both_pds", 1);
+    let mut c = v.config((68, 10), (2, 1, 5), &both_pds).unwrap();
+    v.get(&c, "ppg_both_pds");
+    v.set(&mut c, "ppg_both_pds", 1);
 }
 
 // --- The sensors' data -------------------------------------------------------------------------------
@@ -1297,13 +1312,48 @@ fn streamed_data_payloads_are_written_as_vectors() {
         let mut s = v.stream(hw(68, 10), fw(2, 2, 0), &op);
         v.decode(&mut s, &hub_payload(500_000, &three_samples));
     }
+
+    // Both photodiodes of each PPG colour (tests/verisense_data_block_cases.rs,
+    // a_hub_ppg_block_with_both_photodiodes_holds_two_values_for_each_channel_on): GEN_CFG_3's
+    // bit 6 on v2.02.000. The firmware change's V1, all three channels in one sample, the six FIFO
+    // words, with the hub at 25 and at 200 Hz and with the firmware's own PPG, at 200 Hz; its V2, IR
+    // and red in two samples with their second photodiodes at full scale; and on v2.01.005, which
+    // ignores the bit, all three columns of a sample with no count.
+    let six = [
+        1, 0xB0, 0x2A, 0x02, 0xA0, 0x55, 0x02, 0x10, 0x6E, 0x06, 0xC8, 0xF1, 0x06, 0x40, 0x3A, 0x06,
+        0xF0, 0xD2, 0x06,
+    ];
+    for (gen_cfg_3, sample_rate) in [(0x60u8, 0u8), (0x60, 2), (0xC0, 2)] {
+        let mut op = hub_op(0x70, sample_rate);
+        op[4] = gen_cfg_3;
+        let mut s = v.stream(hw(68, 10), fw(2, 2, 0), &op);
+        v.decode(&mut s, &hub_payload(600_000, &six));
+    }
+    let mut op = hub_op(0x10 | 0x20, 0);
+    op[4] = 0x40;
+    let mut s = v.stream(hw(68, 9), fw(2, 2, 0), &op);
+    v.decode(
+        &mut s,
+        &hub_payload(
+            700_000,
+            &[
+                2, 0x10, 0x6E, 0x06, 0xFF, 0xFF, 0x07, 0x40, 0x3A, 0x06, 0xFF, 0xFF, 0x07, 0x11,
+                0x6E, 0x06, 0xFF, 0xFF, 0x07, 0x41, 0x3A, 0x06, 0xFF, 0xFF, 0x07,
+            ],
+        ),
+    );
+    let mut op = hub_op(0x70, 0);
+    op[4] = 0x40;
+    let mut s = v.stream(hw(68, 10), fw(2, 1, 5), &op);
+    v.decode(&mut s, &hub_payload(800_000, &six[1..10]));
 }
 
 /// One payload of a Pulse+ (SR68-9), as the firmware packages it (recordBuffers.c,
 /// PayloadPackaging; tests/verisense_data_file_cases.rs's `Device`): the channels on (header byte
 /// 17), the PPG_SR code run (byte 21) and SMP_AVE (byte 22), the LED bytes (23-27) and GEN_CFG_3
-/// (29); a PPG block of two samples of green, IR and red (before v2.02.000, the hub's 32 samples
-/// of all three with no count), or none with no channel on; the clock never set.
+/// (29); a PPG block of two samples of green, IR and red, each followed by its second photodiode
+/// where GEN_CFG_3's bit 6 (PPG_BOTH_PDS) is set (before v2.02.000, the hub's 32 samples of all
+/// three with no count), or none with no channel on; the clock never set.
 fn fw_control_file(
     firmware: (u8, u8, u16),
     channels: u8,
@@ -1331,7 +1381,7 @@ fn fw_control_file(
         body.extend_from_slice(&end.to_le_bytes()[..3]);
         if firmware >= (2, 2, 0) {
             body.push(2);
-            body.extend(1..=18u8);
+            body.extend(1..=if gen_cfg_3 & 0x40 != 0 { 36u8 } else { 18 });
         } else {
             body.extend((0..32 * 9).map(|i| i as u8));
         }
@@ -1431,6 +1481,20 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
         v.read(
             &mut files,
             &fw_control_file((2, 2, 0), 0x70, 0x82, [0x50, 0x50, 0x50, 0, 0], codes),
+        );
+    }
+
+    // Both photodiodes of each PPG colour (tests/verisense_data_file_cases.rs,
+    // a_payload_header_says_whether_its_ppg_holds_both_photodiodes): header byte 29's bit 6 with
+    // the hub, with the firmware's own PPG, and on v2.01.005, which ignores the bit.
+    for (firmware, gen_cfg_3, leds) in [
+        ((2, 2, 0), 0x60, [0; 5]),
+        ((2, 2, 0), 0xC0, [0x50, 0x50, 0x50, 0, 0]),
+        ((2, 1, 5), 0x60, [0; 5]),
+    ] {
+        v.read(
+            &mut files,
+            &fw_control_file(firmware, 0x70, gen_cfg_3, leds, (2, 0)),
         );
     }
 

@@ -221,6 +221,11 @@ pub struct Payload {
     /// The LED drive the header records (bytes 23-27) where the firmware ran the PPG itself
     /// (`ppg_fw_control`); None otherwise.
     pub ppg_led_drive: Option<PpgLedDrive>,
+    /// Whether the PPG blocks hold both photodiodes of each of green, IR and red that is on
+    /// (`data_block::ppg_both_pds_active`, from header bytes 17 and 29), where the header records
+    /// it: a Pulse+ from revision 9 from firmware v2.02.000 (`data_block::has_ppg_both_pds`). None
+    /// elsewhere: earlier firmware copies a bit 6 set into byte 29 without acting on it.
+    pub ppg_both_pds: Option<bool>,
     /// What decoding its blocks needs of its configuration.
     pub data_config: DataConfig,
     /// The footer's temperature, raw and in °C.
@@ -620,8 +625,8 @@ impl<'a> Header<'a> {
 ///   LSM6DSV's accel ODR and range (18), gyro ODR and range (19) and mag rate (20, 1-0); and the
 ///   GSR's range (20, 7-5);
 /// - bytes 21-22: the PPG's ADC range (21, 6-5), rate (4-2) and averaging (22, 7-5); byte 28 the
-///   ADC's rate; byte 29 the mag (2), ambient light (3), skin temperature (4), algorithm hub (5)
-///   and PPG_FW_CONTROL (7); bytes 30-32 their settings.
+///   ADC's rate; byte 29 the mag (2), ambient light (3), skin temperature (4), algorithm hub (5),
+///   PPG_BOTH_PDS (6) and PPG_FW_CONTROL (7); bytes 30-32 their settings.
 ///
 /// On a second-generation board the PPG is the hub's, its rate 25 or 200 Hz and from firmware
 /// v2.02.000 its blue bit ignored (`data_block::ppg_rate_hz`, `ppg_records`). Where the firmware
@@ -694,6 +699,8 @@ fn data_config(
     let hub = second_generation;
     let fw_control =
         data_block::ppg_fw_control_active(hardware, firmware, cfg2 as u8, gen_cfg_3 as u8);
+    let both_pds =
+        data_block::ppg_both_pds_active(hardware, firmware, cfg2 as u8, gen_cfg_3 as u8);
     d.ppg = data_block::ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
         red,
         ir,
@@ -709,6 +716,7 @@ fn data_config(
         ),
         hub,
         fw_control,
+        both_pds,
     });
     let (battery, gsr, vprog) = (cfg2 & 0x02 != 0, cfg2 & 0x80 != 0, cfg2 & 0x01 != 0);
     d.adc = (design >= 12 && (battery || gsr || vprog)).then(|| Adc {
@@ -740,7 +748,9 @@ fn data_config(
 ///
 /// The second-generation PPG block is the algorithm hub's, as the firmware drains it (the doc,
 /// §4.4). From firmware v2.02.000 it is counted at its start, each sample 3 bytes for each of the
-/// header's green, IR and red that is on, and a header with none of them on has no such block.
+/// header's green, IR and red that is on, 6 where the header records both photodiodes of each
+/// (`data_block::ppg_both_pds_active`, header bytes 17 and 29), and a header with none of them on has
+/// no such block.
 /// Before it, the block holds no count: it is taken here as the most the hub's staging holds, 32
 /// samples of three channels. That firmware writes whatever one drain of the hub read, so a block
 /// of fewer samples cannot be walked by its length.
@@ -766,7 +776,10 @@ fn block_data_length(header: &Header, contents: &[u8], at: usize) -> Result<usiz
                     "block {} is a hub PPG block, but the header has none of green, IR and red on",
                     at
                 )),
-                n => Ok(1 + 3 * n * count(1)?),
+                n => {
+                    let both = header.data.ppg.as_ref().is_some_and(|p| p.both_pds);
+                    Ok(1 + 3 * n * (1 + both as usize) * count(1)?)
+                }
             }
         }
         PPG if header.hardware.is_second_generation() => Ok(32 * 9),
@@ -1106,6 +1119,9 @@ fn read_payload(
     let ppg_fw_control = data_block::has_ppg_fw_control(header.hardware, header.firmware)
         .then(|| header.data.ppg.as_ref().is_some_and(|p| p.fw_control));
     let ppg_led_drive = (ppg_fw_control == Some(true)).then(|| ppg_led_drive(header.config));
+    // Both photodiodes of each PPG colour, where the header records it.
+    let ppg_both_pds = data_block::has_ppg_both_pds(header.hardware, header.firmware)
+        .then(|| header.data.ppg.as_ref().is_some_and(|p| p.both_pds));
 
     r.end_time_ms = end_time_ms;
     Ok(Payload {
@@ -1121,6 +1137,7 @@ fn read_payload(
         first_index_after_reset: le(header.config, FIRST_INDEX, 2) as u16,
         ppg_fw_control,
         ppg_led_drive,
+        ppg_both_pds,
         data_config: header.data.clone(),
         temperature_raw,
         temperature_c: temperature_c(header, temperature_raw),

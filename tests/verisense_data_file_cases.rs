@@ -1154,3 +1154,77 @@ fn payloads_without_the_microcontroller_clock_are_not_recovered() {
         assert!(files[0].problems.is_empty());
     }
 }
+
+// --- Both photodiodes of each PPG colour (PPG_BOTH_PDS) -------------------------------------------
+
+/// A Pulse+ payload with green, IR and red on (header byte 17) and GEN_CFG_3 (header byte 29),
+/// holding one PPG block of one sample: six values from v2.02.000 with byte 29's bit 6, three
+/// otherwise; before v2.02.000, 32 samples of nine bytes with no count, as that firmware's
+/// block is walked.
+fn both_pds_payload(firmware: (u8, u8, u16), hardware: (u8, u8), gen_cfg_3: u8) -> DataFile {
+    let mut device = Device::new(firmware, hardware);
+    device.config[13] = 0x70;
+    device.config[25] = gen_cfg_3;
+    let six = [
+        0xB0, 0x2A, 0x02, 0xA0, 0x55, 0x02, 0x10, 0x6E, 0x06, 0xC8, 0xF1, 0x06, 0x40, 0x3A, 0x06,
+        0xF0, 0xD2, 0x06,
+    ];
+    let data = if firmware < (2, 2, 0) {
+        six[..9].repeat(32)
+    } else if gen_cfg_3 & 0x40 != 0 {
+        [&[1u8][..], &six[..]].concat()
+    } else {
+        [&[1u8][..], &six[..3], &six[6..9], &six[12..15]].concat()
+    };
+    read_data_file(&device.payload(&[(PPG, 100_000, data)], 100_200))
+}
+
+/// A payload's header says whether its PPG blocks hold both photodiodes (header byte 29's bit 6,
+/// from v2.02.000, on a Pulse+ from revision 9 with a PPG channel on), and its blocks are read so:
+/// the six FIFO words, each channel followed by its second photodiode.
+#[test]
+fn a_payload_header_says_whether_its_ppg_holds_both_photodiodes() {
+    let both = both_pds_payload((2, 2, 0), (68, 10), 0x60);
+    assert_eq!(both.payloads[0].ppg_both_pds, Some(true));
+    assert!(both.problems.is_empty(), "{:?}", both.problems);
+    let block = &both.payloads[0].blocks[0].block;
+    let names: Vec<&str> = block.samples[0].values.iter().map(|v| v.channel).collect();
+    assert_eq!(
+        names,
+        [
+            "PPG_Green",
+            "PPG_Green_PD3",
+            "PPG_IR",
+            "PPG_IR_PD1",
+            "PPG_Red",
+            "PPG_Red_PD1"
+        ]
+    );
+    let raw: Vec<f64> = block.samples[0]
+        .values
+        .iter()
+        .map(|v| v.raw.unwrap())
+        .collect();
+    assert_eq!(
+        raw,
+        [142000.0, 152992.0, 421392.0, 455112.0, 408128.0, 447216.0]
+    );
+    // With PPG_FW_CONTROL too.
+    let fw = both_pds_payload((2, 2, 0), (68, 9), 0xC0);
+    assert_eq!(fw.payloads[0].ppg_both_pds, Some(true));
+    assert_eq!(fw.payloads[0].ppg_fw_control, Some(true));
+    assert_eq!(fw.payloads[0].blocks[0].block.samples[0].values.len(), 6);
+    // The bit clear: three values.
+    let three = both_pds_payload((2, 2, 0), (68, 10), 0x20);
+    assert_eq!(three.payloads[0].ppg_both_pds, Some(false));
+    assert_eq!(three.payloads[0].blocks[0].block.samples[0].values.len(), 3);
+    // v2.01.005 copies the bit without acting on it: no such field, and three columns.
+    let older = both_pds_payload((2, 1, 5), (68, 10), 0x60);
+    assert_eq!(older.payloads[0].ppg_both_pds, None);
+    assert_eq!(older.payloads[0].blocks[0].block.samples[0].values.len(), 3);
+    // Another board's header has no such field, whatever its byte 29 holds.
+    let mut imu = Device::new((2, 2, 0), (61, 5));
+    imu.config[25] = 0x40;
+    let file = read_data_file(&imu.payload(&[], 1000));
+    assert_eq!(file.payloads[0].ppg_both_pds, None);
+}
