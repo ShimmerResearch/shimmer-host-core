@@ -47,4 +47,32 @@ Bluetooth Classic serial ports are unchanged in every binding.
 | The rest of Python's and Java's tests, and C#'s | Their code is unchanged: only the serial links and their docs changed |
 | React Native | It has no serial link |
 | Swift, Dart | Not on this machine, and they have no USB link |
-| **A dock and a base on the bench** | Not run yet. The open question is whether a Shimmer3 in a single dock answers with DTR deasserted, as Consensys opens it, or is held in reset, as another host's note says. The Base6's ports need the same check. Until a bench run says so, this change rests on Consensys's code |
+| **A base on the bench** | Not run yet (the single dock: see the bench section below). The open question is whether a Shimmer3 in a single dock answers with DTR deasserted, as Consensys opens it, or is held in reset, as another host's note says. The Base6's ports need the same check. Until a bench run says so, this change rests on Consensys's code |
+
+## On the bench: a Shimmer3 in a single dock, 2026-12-01
+
+- **Commit:** this branch with main at `45b7787` merged, the library built from it (MSVC host)
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200; Python
+  3.10.5 with pyserial
+- **Unit:** a Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.013, in a single dock: an FTDI FT2232
+  (`0403:6010`), its two ports COM29 (A) and COM30 (B)
+- **What ran:** a script through the Python binding's `DockProtocol`, the port opened as this
+  branch's `UsbSerialLink` opens it (built unopened, RTS asserted, DTR set, then opened). Three
+  passes on each port: DTR as the rule gives it for the port's vendor (deasserted), then asserted,
+  then deasserted again. Each pass: the dock handshake (MAC, versions, the ID page, the
+  configuration, the Bluetooth module's version, the battery, the clock), then a battery read and a
+  clock read. Nothing written to the unit.
+
+| Port | DTR deasserted | DTR asserted | DTR deasserted again |
+|---|---|---|---|
+| COM30 (B) | READY in 0.36 s: MAC, identity (SR48-4-2, v1.01.013), configuration 384 bytes, battery 4.19 V, clock | READY in 0.39 s, the same | READY in 0.38 s, the same |
+| COM29 (A) | no reply to READ MAC (asked twice) | no reply | no reply |
+
+Port B is the Shimmer's UART: the unit answers with DTR deasserted, as Consensys opens it, and as
+well with it asserted. Its clock read kept counting across the three passes, so the line changing
+did not reset it. Port A does not answer the dock protocol in either state.
+
+So a Shimmer3 in a single dock is not held in reset by DTR deasserted, on its UART port. The other
+host's note that it is was not borne out here.
+
+**Still owed:** the Base6's command port and Shimmer UART with DTR deasserted; no base was connected.
