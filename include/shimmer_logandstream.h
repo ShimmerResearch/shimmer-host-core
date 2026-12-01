@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 30).
+ * (ABI version 31).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -701,7 +701,12 @@
  *         it (bytes of another length fail the protocol): the 128-byte chunks that differ from what
  *         the device holds, each acknowledged before the next, then read back. Its text counts the
  *         chunks written and the bytes the device stored otherwise; a chunk refused ends the
- *         writes, and what the device holds is still read back.
+ *         writes, and what the device holds is still read back. From ABI 31 the device's clock is
+ *         set to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes
+ *         a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk
+ *         differs; if the device does not acknowledge the clock, no chunk is sent, and the text
+ *         says so. dock_set_clock_with_configuration turns that off (on by default; a write takes
+ *         the setting as it is when called), and dock_clock_with_configuration reads it.
  *       dock_read_expansion_board_memory / dock_write_expansion_board_memory: the expansion board's
  *         EEPROM past its identity page, host offsets 0 to 2031, in chunks of 128; a read gives an
  *         EXPANSION_BOARD_MEMORY first (event_values its offset, dock_event_bytes the bytes). A
@@ -1267,7 +1272,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 30
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 31
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2095,6 +2100,11 @@ int32_t shimmer_logandstream_dock_read_configuration(ShimmerDock *dock, uint64_t
 int32_t shimmer_logandstream_dock_write_configuration(ShimmerDock *dock, const uint8_t *data,
                                                       uint32_t len, uint64_t monotonic_ms,
                                                       uint64_t wall_ms);
+/* ABI 31: whether a configuration write sets the device's clock first: on 0 leaves it alone, any
+   other value sets it first (the default). Sends nothing. */
+int32_t shimmer_logandstream_dock_set_clock_with_configuration(ShimmerDock *dock, int32_t on);
+/* ABI 31: 1 if a configuration write sets the clock first, 0 if not, -1 for a null handle */
+int32_t shimmer_logandstream_dock_clock_with_configuration(ShimmerDock *dock);
 /* offset: 0 to 2031, host offsets (SHIMMER_ERROR_ARGUMENT past 65535) */
 int32_t shimmer_logandstream_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
                                                               uint32_t length, uint64_t monotonic_ms,

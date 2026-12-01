@@ -629,7 +629,9 @@ the same device model, so `Configuration::of` edits the configuration as it edit
 device's. Then each of these ends with one result (complete; refused, with the device's error;
 unanswered after 500 ms; its reply damaged or malformed; or unfinished): `read_battery`,
 `read_real_time_clock`, `set_real_time_clock`, `read_configuration`, `write_configuration` (the
-changed chunks, then read back), `read_expansion_board_memory` and `write_expansion_board_memory`
+clock set to the wall clock first, as Consensys's BasicDock.CallableWriteConfig sets it, and no
+chunk sent if it fails, from C ABI 31, with `set_clock_with_configuration` to turn that off; then
+the changed chunks, then read back), `read_expansion_board_memory` and `write_expansion_board_memory`
 (in chunks of 128; the name record is there), and `read_bluetooth_module_version`; and
 `start_factory_test`, whose report is read as over Bluetooth. Calls wait their turn, and a factory
 test holds them until its report ends. `tests/dock.rs` holds every frame to the bytes the Java
@@ -849,11 +851,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 30 there are 359 traces (237 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 27 of the dock, 22 of the multi-slot docks, 14 of factory test
+At C ABI 31 there are 361 traces (237 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 30. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 31. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1415,8 +1417,9 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    so are C ABI 25 (the recorded sensor, DEV-1537), C ABI 26 (the bytes the protocol last
    read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
    alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
-   handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611) and C ABI 30 (what to
-   tell a person about the device's calibrations, DEV-1527).
+   handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
+   tell a person about the device's calibrations, DEV-1527) and C ABI 31 (the clock set before a
+   dock configuration write, DEV-1642).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

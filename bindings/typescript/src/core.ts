@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 30;
+export const ABI_VERSION = 31;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -464,6 +464,11 @@ export interface Core {
   dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
   dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number;
   dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 31: whether a configuration write sets the device's clock first (on by default). Sends
+   * nothing. */
+  dockSetClockWithConfiguration(d: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  dockClockWithConfiguration(d: Handle): number;
   dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
   dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;

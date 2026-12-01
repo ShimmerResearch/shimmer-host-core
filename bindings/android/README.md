@@ -125,6 +125,15 @@ the Java driver warns of it (SensorKionixAccel). The record stays in force, so d
 unchanged: an app shows the warning, once a connection, and the user recalibrates. The
 instrumented tests replay its traces with the rest.
 
+And C ABI 31's, shared with the Java binding: `DockProtocol.writeConfiguration` now sets the
+device's clock to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes
+a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk differs. If the
+device does not acknowledge the clock, no chunk is sent. The result's message starts "the clock set
+to the wall clock, then " or "the clock not set, so ". `DockProtocol.setClockWithConfiguration(false)`
+turns that off, and `isClockWithConfiguration()` reads it. It is on by default, sends nothing, and a
+write takes the setting as it is when called. The instrumented tests replay its traces with the
+rest.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

@@ -534,6 +534,16 @@ const DOCK_CALLS: Record<string, DockCall> = {
   readclock: (d, m, w) => d.readRealTimeClock(m, w),
   setclock: (d, m, w) => d.setRealTimeClock(m, w),
   readconfig: (d, m, w) => d.readConfiguration(m, w),
+  // Whether a configuration write sets the clock first (C ABI 31): it sends nothing, and the
+  // setting must then read back as set.
+  clockwithconfig: (d, _m, _w, a) => {
+    const on = Number(a[0]) !== 0;
+    d.setClockWithConfiguration(on);
+    if (d.clockWithConfiguration !== on) {
+      throw new Error(`clockwithconfig ${a[0]}: the setting reads back as ${d.clockWithConfiguration}`);
+    }
+    return { writes: [], events: [] };
+  },
   writeconfig: (d, m, w, a) => d.writeConfiguration(unhex(a[0]!), m, w),
   readmemory: (d, m, w, a) => d.readExpansionBoardMemory(Number(a[0]), Number(a[1]), m, w),
   writememory: (d, m, w, a) => d.writeExpansionBoardMemory(Number(a[0]), unhex(a[1]!), m, w),

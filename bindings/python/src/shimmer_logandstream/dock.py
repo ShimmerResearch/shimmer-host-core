@@ -119,7 +119,15 @@ class DockProtocol:
         """Writes the device's whole configuration as the host built it (``edit_configuration()``):
         the 128-byte chunks that differ from what it holds, then read back. Its result counts the
         chunks written and the bytes the device stored otherwise. Bytes of another length fail the
-        protocol."""
+        protocol.
+
+        From C ABI 31 the device's clock is set to ``wall_ms`` first (WRITE RTC_CFG_TIME, stamped
+        when sent), as Consensys writes a docked device's configuration
+        (BasicDock.CallableWriteConfig), even when no chunk differs; if the device does not
+        acknowledge the clock, no chunk is sent and the configuration is read back. The result's
+        count of chunks then follows "the clock set to the wall clock, then " or "the clock not set,
+        so " (after what was refused, if anything was). ``set_clock_with_configuration(False)``
+        leaves the clock alone (``clock_with_configuration``)."""
         data = bytes(data)
         return self._call(
             lambda d, m, w: self._lib.shimmer_logandstream_dock_write_configuration(d, data, len(data), m, w),
@@ -228,6 +236,17 @@ class DockProtocol:
             monotonic_ms,
             wall_ms,
         )
+
+    @property
+    def clock_with_configuration(self) -> bool:
+        """Whether ``write_configuration`` sets the device's clock to the wall clock first (C ABI
+        31), as Consensys does (BasicDock.CallableWriteConfig). True unless turned off."""
+        return self._lib.shimmer_logandstream_dock_clock_with_configuration(self._dock()) == 1
+
+    def set_clock_with_configuration(self, on: bool) -> None:
+        """Turns the clock's setting before a configuration write off (False) or back on (C ABI 31).
+        It sends nothing, can change at any time, and a write takes it as it is when called."""
+        self._check(self._lib.shimmer_logandstream_dock_set_clock_with_configuration(self._dock(), 1 if on else 0))
 
     # --- Queries ---------------------------------------------------------------------------
 

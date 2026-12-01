@@ -241,6 +241,15 @@ in force, so decoded values are unchanged; show the warning once a connection, a
 recalibrate. `Session.calibration_warnings` gives the same, and `SdDataFile.calibration_warnings`
 checks a file's header the same way (empty until the header is read).
 
+**The clock with a configuration write over the dock** (C ABI 31): `DockProtocol.write_configuration`
+sets the device's clock to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys
+writes a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk differs.
+If the device does not acknowledge the clock, no chunk is sent and the configuration is read back.
+The result's count then follows "the clock set to the wall clock, then " or "the clock not set, so ".
+`set_clock_with_configuration(False)` leaves the clock alone and `clock_with_configuration` says
+which it does; it is on by default, sends nothing, and a write takes it as it is when called.
+LogAndStream Capture's write over USB leaves it on.
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

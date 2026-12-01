@@ -1692,24 +1692,20 @@ fn the_shimmer_s_uart_is_spoken_to_only_once_its_slot_has_settled() {
 
 #[test]
 fn a_slot_s_clock_and_configuration_are_written_over_the_shimmer_s_uart() {
-    // SmartDock's configuration write: the slot selected, then the clock set and the
-    // configuration written (BasicDock.internalWriteShimmerInfoMemByUartFromCallable), in the
-    // order the host calls them.
+    // SmartDock's configuration write (SmartDock.java's CallableWriteConfig): the slot selected,
+    // then the clock set and the configuration written, as the dock protocol's configuration
+    // write now does on its own (C ABI 31, `set_clock_with_configuration`, on by default).
     let mut bench = Bench::with(&[2, 5]);
     let (mut base, mut now) = connected(&mut bench.base);
     let mut dock = select_and_connect(&mut base, &mut bench, 2, &mut now);
     bench.shimmers.get_mut(&2).unwrap().requests.clear();
     let mut bytes = dock.model().config.clone();
     bytes[3] ^= 0x01;
-    let first = dock.set_real_time_clock(time(now));
-    dock.write_configuration(&bytes, time(now));
+    let first = dock.write_configuration(&bytes, time(now));
     let events = run_dock(&mut dock, &mut bench, first, &mut now);
     assert_eq!(
         dock_results(&events),
-        vec![
-            (DockRequest::SetRealTimeClock, DockOutcome::Complete),
-            (DockRequest::WriteConfiguration, DockOutcome::Complete)
-        ]
+        vec![(DockRequest::WriteConfiguration, DockOutcome::Complete)]
     );
     let slot2 = &bench.shimmers[&2];
     assert!(slot2.clock_set);

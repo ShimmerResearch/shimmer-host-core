@@ -645,6 +645,12 @@ interface NativeLibrary extends Library {
 	int shimmer_logandstream_dock_write_configuration(Pointer dock, byte[] data, int len, long monotonicMs,
 			long wallMs);
 
+	// Whether a configuration write sets the device's clock first, as Consensys does (ABI 31)
+
+	int shimmer_logandstream_dock_set_clock_with_configuration(Pointer dock, int on);
+
+	int shimmer_logandstream_dock_clock_with_configuration(Pointer dock);
+
 	int shimmer_logandstream_dock_read_expansion_board_memory(Pointer dock, int offset, int length,
 			long monotonicMs, long wallMs);
 
@@ -1112,7 +1118,8 @@ interface NativeLibrary extends Library {
 	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
 	// The Verisense Pulse+ algorithm hub's rules (ABI 29).
 	// What to tell a person about the device's calibrations, for a connection and an SD data file (ABI 30).
-	int ABI_VERSION = 30;
+	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
+	int ABI_VERSION = 31;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

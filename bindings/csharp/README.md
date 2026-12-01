@@ -5,7 +5,7 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, and a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 30), by
+(`include/shimmer_logandstream.h`, ABI 31), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -21,7 +21,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | Class | The C ABI's |
 |---|---|
 | `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations and what to warn of them, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
-| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
+| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`, written after the clock is set unless turned off), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks, the button mode in its two parts; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
@@ -39,7 +39,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 30 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 31 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -134,6 +134,15 @@ a `Key`, stable for a host to tell them apart, and the `Message`. Today there is
 low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92, the Kionix
 alignment), which reads about 17 % high, as the Java driver warns of it. The record stays in force,
 so decoded values are unchanged: show the warning once a connection, and the user recalibrates.
+
+C ABI 31 sets the device's clock before a configuration write over the dock, as Consensys does
+(BasicDock.CallableWriteConfig): `DockProtocol.WriteConfiguration` first sets the clock to the wall
+clock (WRITE RTC_CFG_TIME, stamped when sent), even when no chunk differs, and sends no chunk if the
+device does not acknowledge it; what the device holds is still read back. The result's message says
+which, the chunks' account following "the clock set to the wall clock, then " or, after the clock's
+failure, "the clock not set, so ". `DockProtocol.ClockWithConfiguration`, true by default, turns it
+off; setting it sends nothing, and a write takes it as it is when the write is called. Over
+Bluetooth nothing changes: the protocol's own clock setting is `AutoClock` (C ABI 27).
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the
@@ -288,7 +297,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 30.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 31.
 
 ## Build and test
 

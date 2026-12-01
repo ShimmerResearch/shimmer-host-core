@@ -1636,6 +1636,14 @@ impl TracedDock {
         self.record(Self::call_line("readconfig", t), out)
     }
 
+    /// Whether a configuration write sets the clock first (C ABI 31): it sends nothing, so only
+    /// the deadline follows.
+    pub fn set_clock_with_configuration(&mut self, on: bool, t: u64) {
+        self.p.set_clock_with_configuration(on);
+        let call = format!("{}\t{}", Self::call_line("clockwithconfig", t), u8::from(on));
+        self.record(call, DockOutput::default());
+    }
+
     pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> DockOutput {
         let out = self.p.write_configuration(bytes, time(t));
         let call = format!("{}\t{}", Self::call_line("writeconfig", t), hex(bytes));

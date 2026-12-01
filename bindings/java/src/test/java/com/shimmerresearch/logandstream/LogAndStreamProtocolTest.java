@@ -297,6 +297,27 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
+	 * A dock configuration write sets the clock first unless turned off (C ABI 31): on by default,
+	 * turned off and back on without sending anything; and for a null handle the C ABI's getter is -1
+	 * and its setter refuses the argument, which the binding never reaches.
+	 */
+	@Test
+	public void theDocksClockWithConfigurationIsOnByDefaultAndSendsNothing() {
+		try (DockProtocol d = new DockProtocol()) {
+			assertTrue(d.isClockWithConfiguration());
+			d.setClockWithConfiguration(false);
+			assertFalse(d.isClockWithConfiguration());
+			d.setClockWithConfiguration(true);
+			assertTrue(d.isClockWithConfiguration());
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, d.getState());
+			assertEquals(Long.MAX_VALUE, d.nextDeadline());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		assertEquals(-1, lib.shimmer_logandstream_dock_clock_with_configuration(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_logandstream_dock_set_clock_with_configuration(null, 0));
+	}
+
+	/**
 	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
 	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
 	 */
@@ -333,7 +354,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(30, NativeLibrary.ABI_VERSION);
+		assertEquals(31, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

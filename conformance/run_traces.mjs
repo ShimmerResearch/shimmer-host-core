@@ -929,6 +929,15 @@ function dockCall(d, op, mono, wall, args) {
       return x.shimmer_logandstream_dock_set_real_time_clock(d, mono, wall);
     case "readconfig":
       return x.shimmer_logandstream_dock_read_configuration(d, mono, wall);
+    case "clockwithconfig": {
+      // Whether a configuration write sets the clock first (ABI 31); it sends nothing, and the
+      // setting must then read back as set.
+      const on = Number(args[0]);
+      const rc = x.shimmer_logandstream_dock_set_clock_with_configuration(d, on);
+      const now = x.shimmer_logandstream_dock_clock_with_configuration(d);
+      if (now !== on) throw new Error(`clockwithconfig ${on}: the setting reads back as ${now}`);
+      return rc;
+    }
     case "writeconfig":
       return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_write_configuration(d, ptr, len, mono, wall));
     case "readmemory":

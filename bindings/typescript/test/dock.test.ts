@@ -193,6 +193,56 @@ test("the clock set to a given time, and the factory test's report and stop, as 
   }
 });
 
+test("a configuration write sets the clock first unless told not to, and the setting is as it was after", async () => {
+  const device = await recordedUsb();
+  const fake = fakePort(device);
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  // WRITE MAIN_PROCESSOR RTC_CFG_TIME: the frame's start, WRITE, 10 bytes, then the component and
+  // the property.
+  const clockWrites = () => device.writes.filter((w) => [0x24, 0x01, 0x0a, 0x01, 0x04].every((b, i) => w[i] === b)).length;
+  /** The clock writes and the result's message of one configuration write. */
+  const write = async (bytes: Uint8Array, options?: { setClock?: boolean }) => {
+    const before = clockWrites();
+    const r = await s.writeConfiguration(bytes, options);
+    assert.ok(r.complete, r.message);
+    return { clock: clockWrites() - before, message: r.message };
+  };
+  try {
+    await s.start();
+    const edit = s.editConfiguration()!;
+    edit.set("gyro_range", 2);
+    const bytes = edit.bytes;
+    edit.close();
+
+    // On by default, as Consensys writes a docked device's configuration: the clock, then the chunk.
+    assert.equal(s.clockWithConfiguration, true);
+    const first = await write(bytes);
+    assert.equal(first.clock, 1);
+    assert.match(first.message, /^the clock set to the wall clock, then /);
+
+    // This write alone leaves the clock alone; the setting is still on afterwards.
+    const alone = await write(bytes, { setClock: false });
+    assert.equal(alone.clock, 0);
+    assert.doesNotMatch(alone.message, /clock/);
+    assert.equal(s.clockWithConfiguration, true);
+    assert.equal((await write(bytes)).clock, 1);
+
+    // Off for every write; this write alone sets it, and it is off again afterwards.
+    s.setClockWithConfiguration(false);
+    assert.equal(s.clockWithConfiguration, false);
+    assert.equal(s.protocol.clockWithConfiguration, false);
+    const once = await write(bytes, { setClock: true });
+    assert.equal(once.clock, 1);
+    assert.match(once.message, /^the clock set to the wall clock, then /);
+    assert.equal(s.clockWithConfiguration, false);
+    const off = await write(bytes);
+    assert.equal(off.clock, 0);
+    assert.doesNotMatch(off.message, /clock/);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a port that goes ends the session, and a request then fails", async () => {
   const fake = fakePort(await recordedUsb());
   let ended = "";

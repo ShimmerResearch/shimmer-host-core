@@ -146,12 +146,23 @@ public final class DockProtocol {
     /// Writes the device's whole configuration as the host built it (`editConfiguration()`): the
     /// 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
     /// written and the bytes the device stored otherwise. Bytes of another length fail the protocol.
+    /// From C ABI 31, while `clockWithConfiguration` is on, the device's clock is set to `wallMs`
+    /// first, even when no chunk differs; if the device does not acknowledge it, no chunk is sent.
     public func writeConfiguration(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
         try call(monotonicMs, wallMs) { d, m, w in
             withBytes(data) { shimmer_logandstream_dock_write_configuration(d, $0, $1, m, w) }
         }
+    }
+
+    /// Whether `writeConfiguration(_:)` sets the device's clock to the wall clock first (WRITE
+    /// RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration
+    /// (BasicDock.CallableWriteConfig; C ABI 31). True unless turned off. Setting it sends
+    /// nothing; a write takes it as it is when the write is called.
+    public var clockWithConfiguration: Bool {
+        get { shimmer_logandstream_dock_clock_with_configuration(d) == 1 }
+        set { _ = shimmer_logandstream_dock_set_clock_with_configuration(d, newValue ? 1 : 0) }
     }
 
     /// Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031), in

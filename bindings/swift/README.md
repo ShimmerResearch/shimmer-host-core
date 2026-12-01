@@ -173,6 +173,12 @@ default record (offset 2253, sensitivity 92, the Kionix alignment), which reads 
 the Java driver warns of it. The record stays in force, so decoded values are unchanged: show the
 warning once a connection. `SdSession` does not have it yet. Written on Windows, not yet compiled.
 
+C ABI 31's: `DockProtocol.writeConfiguration(_:)` sets the device's clock to the wall clock first
+(WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration, even
+when no chunk differs; a clock the device does not acknowledge ends the write with no chunk sent.
+`DockProtocol.clockWithConfiguration` (true by default) turns that off, and a write takes it as it
+is when called; setting it sends nothing. Written by hand on Windows, not compiled or run.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
