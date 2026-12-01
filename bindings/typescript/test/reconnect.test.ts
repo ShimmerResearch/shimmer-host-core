@@ -31,6 +31,11 @@ const wasm =
 const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits until `done` holds, checking every 20 ms, for up to `ms`: the recorded sensor's first
+ * samples come about 300 ms after a stream starts, so a fixed wait of that length is a race. */
+const until = async (done: () => boolean, ms = 5000) => {
+  for (const end = Date.now() + ms; !done() && Date.now() < end; ) await sleep(20);
+};
 
 /** The recorded Shimmer3R: its handshake and stream, a status read, and streaming and logging. */
 const device = async () =>
@@ -167,7 +172,7 @@ test("a link dropped mid-stream is reconnected on a new link, and the stream com
     await rs.start();
     const first = rs.session!;
     await first.startStreaming();
-    await sleep(300);
+    await until(() => w.samples() > 0);
     assert.ok(w.samples() > 0);
     sensor.drop("out of range");
     assert.equal(rs.session, null, "no session while reconnecting");
@@ -182,7 +187,7 @@ test("a link dropped mid-stream is reconnected on a new link, and the stream com
     assert.equal(back.session.state, State.STREAMING);
     assert.equal(links.length, 2, "a new link for the try");
     const before = w.samples();
-    await sleep(300);
+    await until(() => w.samples() > before);
     assert.ok(w.samples() > before, "samples again");
     assert.deepEqual(w.seen, ["disconnected out of range", "reconnecting 1", "reconnected 1 startStreaming"]);
     assert.equal(rs.reconnecting, false);
