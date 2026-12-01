@@ -237,6 +237,222 @@ impl AlgorithmHubIssue {
     }
 }
 
+// --- The LSM6DSV's operating modes -------------------------------------------------------------
+
+/// The first firmware that runs the LSM6DSV's accel and gyro in the operating modes the
+/// configuration selects (`lsm6dsv_accel_op_mode`, byte 18's bits 7-6, and `lsm6dsv_gyro_op_mode`,
+/// byte 20's bit 2; DEV-1638), and runs a rate the mode lacks at one it has. None while no release
+/// carries it: until then every firmware ignores both modes, runs both high-performance, and hands
+/// the chip each rate code as it is, code 1 among them, which is undefined for the accel in
+/// high-performance mode and reserved for the gyro (the firmware's operational configuration doc,
+/// §5b.4).
+pub const LSM6DSV_OP_MODES_MIN_FIRMWARE: Option<FirmwareVersion> = None;
+
+/// Whether firmware of this version runs the LSM6DSV's operating modes: from `from` (see
+/// `LSM6DSV_OP_MODES_MIN_FIRMWARE`). Never while `from` is None, nor for a version not known (none
+/// read, an erased production configuration's 0xFF, a blank one's 0.0.0).
+pub fn lsm6dsv_op_modes_honoured(
+    firmware: Option<FirmwareVersion>,
+    from: Option<FirmwareVersion>,
+) -> bool {
+    match (firmware.filter(|&f| known(f)), from) {
+        (Some(firmware), Some(from)) => firmware >= from,
+        _ => false,
+    }
+}
+
+// The rate codes the rule turns on (ODR_XL and ODR_G, LSM6DSV datasheet DS13476 Tables 51 and 54).
+const ODR_OFF: u8 = 0;
+/// 1.875 Hz: the accel's in its low-power modes only, and reserved for the gyro.
+const ODR_1HZ875: u8 = 1;
+/// 7.5 Hz: the accel's in high-performance mode only.
+const ODR_7HZ5: u8 = 2;
+const ODR_15HZ: u8 = 3;
+/// 240 Hz: the fastest rate of a low-power mode.
+const ODR_240HZ: u8 = 7;
+
+/// The accel's rate code as firmware from `LSM6DSV_OP_MODES_MIN_FIRMWARE` runs it in `op_mode`
+/// (`lsm6dsv_accel_op_mode`: 0 high-performance, 1-3 low-power modes 1-3): the code itself where the
+/// mode has that rate, and otherwise the mode kept and the rate changed (lsm6dsvAccelOdrForOpMode,
+/// Includes/ASM_common_source/LSM6DSV/lsm6dsv_op_mode.h; the firmware's operational configuration
+/// doc, §5b.4). High-performance mode has 7.5 Hz to 7680 Hz, so 1.875 Hz (code 1) runs at 7.5 Hz
+/// (2); the low-power modes have 1.875 Hz and 15 to 240 Hz, so 7.5 Hz runs at 15 Hz (3) and a code
+/// above 240 Hz (7) at 240 Hz (datasheet DS13476, Table 51). Off (0) stays off, and in
+/// high-performance mode codes 13-15, which the datasheet reserves, are left as they are.
+pub fn lsm6dsv_accel_rate_for_mode(code: u8, op_mode: u8) -> u8 {
+    if code == ODR_OFF {
+        code
+    } else if op_mode == 0 {
+        if code == ODR_1HZ875 {
+            ODR_7HZ5
+        } else {
+            code
+        }
+    } else if code == ODR_7HZ5 {
+        ODR_15HZ
+    } else {
+        code.min(ODR_240HZ)
+    }
+}
+
+/// The gyro's rate code as firmware from `LSM6DSV_OP_MODES_MIN_FIRMWARE` runs it in `op_mode`
+/// (`lsm6dsv_gyro_op_mode`: 0 high-performance, 1 low-power), by the accel's rule
+/// (lsm6dsvGyroOdrForOpMode, lsm6dsv_op_mode.h; the doc, §5b.4): the gyro has no 1.875 Hz, so code
+/// 1, which the datasheet reserves, runs at 7.5 Hz (2) in either mode; low-power mode has 7.5 to
+/// 240 Hz, so a code above 240 Hz (7) runs at 240 Hz there (datasheet DS13476, Table 54). Off (0)
+/// stays off, and in high-performance mode codes 13-15 are left as they are.
+pub fn lsm6dsv_gyro_rate_for_mode(code: u8, op_mode: u8) -> u8 {
+    if code == ODR_1HZ875 {
+        ODR_7HZ5
+    } else if op_mode != 0 {
+        code.min(ODR_240HZ)
+    } else {
+        code
+    }
+}
+
+/// The LSM6DSV's accel and gyro as the firmware runs them (`OperationalConfig::lsm6dsv_run`): each
+/// one's operating mode (0 high-performance) and rate code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lsm6dsvRun {
+    pub accel_op_mode: u8,
+    pub accel_rate: u8,
+    pub gyro_op_mode: u8,
+    pub gyro_rate: u8,
+}
+
+/// What in an operational configuration runs the LSM6DSV otherwise than it says
+/// (`OperationalConfig::lsm6dsv_issues`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lsm6dsvIssue {
+    /// On firmware that runs the operating modes: the accel's rate code `configured` is one its
+    /// mode `op_mode` lacks, and runs as `runs` (`lsm6dsv_accel_rate_for_mode`).
+    AccelRateChanged {
+        op_mode: u8,
+        configured: u8,
+        runs: u8,
+    },
+    /// The same for the gyro (`lsm6dsv_gyro_rate_for_mode`).
+    GyroRateChanged {
+        op_mode: u8,
+        configured: u8,
+        runs: u8,
+    },
+    /// On firmware without the operating modes, or of no known version: the accel set to low-power
+    /// mode `op_mode`, which the firmware ignores, running it high-performance.
+    AccelOpModeIgnored { op_mode: u8 },
+    /// The same for the gyro's low-power mode.
+    GyroOpModeIgnored,
+    /// On such firmware: the accel's rate code 1, 1.875 Hz, which the firmware hands the chip as it
+    /// is while running it high-performance, a mode without that rate: undefined.
+    AccelRateUndefined,
+    /// On such firmware: the gyro's rate code 1, which the datasheet reserves and the firmware hands
+    /// the chip as it is.
+    GyroRateUndefined,
+}
+
+/// A rate code's rate (`data_block::LSM6DSV_RATES`), "off" for 0, and the code for one past them.
+fn lsm6dsv_rate_text(code: u8) -> String {
+    if code == ODR_OFF {
+        return "off".to_string();
+    }
+    match super::data_block::LSM6DSV_RATES.get(code as usize) {
+        Some(hz) => format!("{} Hz", hz),
+        None => format!("code {}", code),
+    }
+}
+
+/// The accel's mode (`lsm6dsv_accel_op_mode`), and the gyro's, in words.
+fn lsm6dsv_mode_text(gyro: bool, op_mode: u8) -> String {
+    match (gyro, op_mode) {
+        (_, 0) => "high-performance mode".to_string(),
+        (true, _) => "low-power mode".to_string(),
+        (false, m) => format!("low-power mode {}", m),
+    }
+}
+
+impl Lsm6dsvIssue {
+    /// The issue's key.
+    pub fn key(self) -> &'static str {
+        match self {
+            Lsm6dsvIssue::AccelRateChanged { .. } => "lsm6dsv_accel_rate_changed",
+            Lsm6dsvIssue::GyroRateChanged { .. } => "lsm6dsv_gyro_rate_changed",
+            Lsm6dsvIssue::AccelOpModeIgnored { .. } => "lsm6dsv_accel_op_mode_ignored",
+            Lsm6dsvIssue::GyroOpModeIgnored => "lsm6dsv_gyro_op_mode_ignored",
+            Lsm6dsvIssue::AccelRateUndefined => "lsm6dsv_accel_rate_undefined",
+            Lsm6dsvIssue::GyroRateUndefined => "lsm6dsv_gyro_rate_undefined",
+        }
+    }
+
+    /// What it means, and what to set, in plain words.
+    pub fn message(self) -> String {
+        match self {
+            Lsm6dsvIssue::AccelRateChanged {
+                op_mode,
+                configured,
+                runs,
+            } => rate_changed_message(false, op_mode, configured, runs),
+            Lsm6dsvIssue::GyroRateChanged {
+                op_mode,
+                configured,
+                runs,
+            } => rate_changed_message(true, op_mode, configured, runs),
+            Lsm6dsvIssue::AccelOpModeIgnored { op_mode } => format!(
+                "the accel will run in high-performance mode, not {}: firmware without the \
+                 LSM6DSV's operating modes ignores lsm6dsv_accel_op_mode; set it to 0 \
+                 (high-performance)",
+                lsm6dsv_mode_text(false, op_mode)
+            ),
+            Lsm6dsvIssue::GyroOpModeIgnored => "the gyro will run in high-performance mode, not \
+                 low-power mode: firmware without the LSM6DSV's operating modes ignores \
+                 lsm6dsv_gyro_op_mode; set it to 0 (high-performance)"
+                .to_string(),
+            Lsm6dsvIssue::AccelRateUndefined => "lsm6dsv_accel_rate 1 (1.875 Hz) is undefined \
+                 here: firmware without the LSM6DSV's operating modes runs the accel in \
+                 high-performance mode, which has no 1.875 Hz, and hands the chip the code as it \
+                 is; set lsm6dsv_accel_rate to 2 (7.5 Hz) or above"
+                .to_string(),
+            Lsm6dsvIssue::GyroRateUndefined => "lsm6dsv_gyro_rate 1 is reserved: the gyro has no \
+                 1.875 Hz, and firmware without the LSM6DSV's operating modes hands the \
+                 chip the code as it is; set lsm6dsv_gyro_rate to 2 (7.5 Hz) or above"
+                .to_string(),
+        }
+    }
+}
+
+/// A rate changed for its mode, in words: what it runs at, why, and what to set.
+fn rate_changed_message(gyro: bool, op_mode: u8, configured: u8, runs: u8) -> String {
+    let (sensor, key) = if gyro {
+        ("gyro", "lsm6dsv_gyro")
+    } else {
+        ("accel", "lsm6dsv_accel")
+    };
+    let mode = lsm6dsv_mode_text(gyro, op_mode);
+    let why = match configured {
+        ODR_1HZ875 if gyro => "the gyro has no 1.875 Hz, and its code 1 is reserved".to_string(),
+        ODR_1HZ875 | ODR_7HZ5 => format!("{} has no {}", mode, lsm6dsv_rate_text(configured)),
+        _ => format!("{} has nothing above 240 Hz", mode),
+    };
+    let other_mode = match (gyro, op_mode, configured) {
+        // Code 1 is no gyro rate in either mode.
+        (true, _, ODR_1HZ875) => String::new(),
+        (false, 0, _) => format!(", or {}_op_mode to a low-power mode", key),
+        _ => format!(", or {}_op_mode to 0 (high-performance)", key),
+    };
+    format!(
+        "the {} will run at {} ({}_rate {}), not {}: {}; set {}_rate to {}{}",
+        sensor,
+        lsm6dsv_rate_text(runs),
+        key,
+        runs,
+        lsm6dsv_rate_text(configured),
+        why,
+        key,
+        runs,
+        other_mode
+    )
+}
+
 /// The parts whose settings the configuration holds, each a firmware driver.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -699,6 +915,93 @@ impl OperationalConfig {
         }
         if hub && !(fixed && ppg) && self.get("algo_afe_enabled") == Some(0) {
             issues.push(AlgorithmHubIssue::AutomaticExposureOff);
+        }
+        issues
+    }
+
+    // --- The LSM6DSV's operating modes ------------------------------------------------------------
+
+    /// The LSM6DSV's accel and gyro as this firmware runs them: on firmware from
+    /// `LSM6DSV_OP_MODES_MIN_FIRMWARE`, each in the mode set, at its rate as the mode has it
+    /// (`lsm6dsv_accel_rate_for_mode`, `lsm6dsv_gyro_rate_for_mode`); on firmware without the modes,
+    /// or of no known version, both high-performance, at the rate codes set. None where the board and
+    /// firmware have no LSM6DSV settings, which are a second-generation board's from v1.04.023.
+    pub fn lsm6dsv_run(&self) -> Option<Lsm6dsvRun> {
+        self.lsm6dsv_run_from(LSM6DSV_OP_MODES_MIN_FIRMWARE)
+    }
+
+    /// `lsm6dsv_run`, with `from` in place of `LSM6DSV_OP_MODES_MIN_FIRMWARE`.
+    pub fn lsm6dsv_run_from(&self, from: Option<FirmwareVersion>) -> Option<Lsm6dsvRun> {
+        let code = |key: &str| self.get(key).map(|v| v as u8);
+        let (accel_rate, gyro_rate) = (code("lsm6dsv_accel_rate")?, code("lsm6dsv_gyro_rate")?);
+        if !lsm6dsv_op_modes_honoured(Some(self.firmware), from) {
+            return Some(Lsm6dsvRun {
+                accel_op_mode: 0,
+                accel_rate,
+                gyro_op_mode: 0,
+                gyro_rate,
+            });
+        }
+        let accel_op_mode = code("lsm6dsv_accel_op_mode")?;
+        let gyro_op_mode = code("lsm6dsv_gyro_op_mode")?;
+        Some(Lsm6dsvRun {
+            accel_op_mode,
+            accel_rate: lsm6dsv_accel_rate_for_mode(accel_rate, accel_op_mode),
+            gyro_op_mode,
+            gyro_rate: lsm6dsv_gyro_rate_for_mode(gyro_rate, gyro_op_mode),
+        })
+    }
+
+    /// What in the bytes as they are runs the LSM6DSV otherwise than they say, the accel's first and
+    /// then the gyro's, each only while its sensor is on (`accel2`, GEN_CFG_0's ACCEL_2_EN; `gyro`,
+    /// GYRO_EN). On firmware from `LSM6DSV_OP_MODES_MIN_FIRMWARE`: a rate its mode lacks, and what it
+    /// runs as instead. On firmware without the modes, or of no known version: a low-power mode,
+    /// which it ignores, and rate code 1, which it hands the chip as it is. None where the board and
+    /// firmware have no LSM6DSV settings. Nothing is changed: a host shows them, and the user
+    /// decides.
+    pub fn lsm6dsv_issues(&self) -> Vec<Lsm6dsvIssue> {
+        self.lsm6dsv_issues_from(LSM6DSV_OP_MODES_MIN_FIRMWARE)
+    }
+
+    /// `lsm6dsv_issues`, with `from` in place of `LSM6DSV_OP_MODES_MIN_FIRMWARE`.
+    pub fn lsm6dsv_issues_from(&self, from: Option<FirmwareVersion>) -> Vec<Lsm6dsvIssue> {
+        let mut issues = Vec::new();
+        let Some(run) = self.lsm6dsv_run_from(from) else {
+            return issues;
+        };
+        let code = |key: &str| self.get(key).unwrap_or(0) as u8;
+        let honoured = lsm6dsv_op_modes_honoured(Some(self.firmware), from);
+        if self.sensor_enabled("accel2") == Some(true) {
+            let (configured, op_mode) = (code("lsm6dsv_accel_rate"), code("lsm6dsv_accel_op_mode"));
+            if honoured && run.accel_rate != configured {
+                issues.push(Lsm6dsvIssue::AccelRateChanged {
+                    op_mode,
+                    configured,
+                    runs: run.accel_rate,
+                });
+            }
+            if !honoured && op_mode != 0 {
+                issues.push(Lsm6dsvIssue::AccelOpModeIgnored { op_mode });
+            }
+            if !honoured && configured == ODR_1HZ875 {
+                issues.push(Lsm6dsvIssue::AccelRateUndefined);
+            }
+        }
+        if self.sensor_enabled("gyro") == Some(true) {
+            let (configured, op_mode) = (code("lsm6dsv_gyro_rate"), code("lsm6dsv_gyro_op_mode"));
+            if honoured && run.gyro_rate != configured {
+                issues.push(Lsm6dsvIssue::GyroRateChanged {
+                    op_mode,
+                    configured,
+                    runs: run.gyro_rate,
+                });
+            }
+            if !honoured && op_mode != 0 {
+                issues.push(Lsm6dsvIssue::GyroOpModeIgnored);
+            }
+            if !honoured && configured == ODR_1HZ875 {
+                issues.push(Lsm6dsvIssue::GyroRateUndefined);
+            }
         }
         issues
     }

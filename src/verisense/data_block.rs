@@ -78,12 +78,18 @@ pub struct Lsm6ds3 {
 }
 
 /// The LSM6DSV and the LIS2MDL behind its sensor hub: the accel's range code (0-3, ±2 g to ±16 g)
-/// and rate, the gyro's (0-4, 125-2000 dps) and the mag's rate, each where it is on.
+/// and rate, the gyro's (0-4, 125-2000 dps) and the mag's rate, each where it is on; and the
+/// accel's operating mode (0 high-performance, 1-3 low-power modes 1-3) and the gyro's (0
+/// high-performance, 1 low-power), each where its sensor is on, as the firmware ran them: 0 for
+/// firmware without the modes (DEV-1638), which runs both high-performance. Decoding does not
+/// depend on them: a sample's scale is its range's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lsm6dsv {
     pub accel: Option<(u8, f64)>,
     pub gyro: Option<(u8, f64)>,
     pub mag_rate_hz: Option<f64>,
+    pub accel_op_mode: Option<u8>,
+    pub gyro_op_mode: Option<u8>,
 }
 
 /// The PPG: the channels on, in the order a first-generation block holds them (red, IR, green,
@@ -484,20 +490,24 @@ impl DataConfig {
             rate_hz: at(&LSM6DS3_FIFO_RATES, get("accel2_gyro_fifo_rate")),
         });
         let mag = on("mag");
+        // The modes and rates as the firmware runs them (`OperationalConfig::lsm6dsv_run`).
+        let run = config.lsm6dsv_run();
         let lsm6dsv = (second_generation && (gyro || accel2 || mag)).then(|| Lsm6dsv {
             accel: accel2.then(|| {
                 (
                     get("lsm6dsv_accel_range") as u8,
-                    at(&LSM6DSV_RATES, get("lsm6dsv_accel_rate")),
+                    at(&LSM6DSV_RATES, run.map_or(0, |r| r.accel_rate as i64)),
                 )
             }),
             gyro: gyro.then(|| {
                 (
                     get("lsm6dsv_gyro_range").min(4) as u8,
-                    at(&LSM6DSV_RATES, get("lsm6dsv_gyro_rate")),
+                    at(&LSM6DSV_RATES, run.map_or(0, |r| r.gyro_rate as i64)),
                 )
             }),
             mag_rate_hz: mag.then(|| at(&MAG_RATES, get("mag_rate"))),
+            accel_op_mode: accel2.then(|| run.map_or(0, |r| r.accel_op_mode)),
+            gyro_op_mode: gyro.then(|| run.map_or(0, |r| r.gyro_op_mode)),
         });
         let (red, ir, green, blue) = (on("ppg_red"), on("ppg_ir"), on("ppg_green"), on("ppg_blue"));
         let firmware = config.firmware();

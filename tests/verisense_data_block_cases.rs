@@ -354,6 +354,8 @@ fn lsm6dsv_config(accel: bool, gyro: bool, mag: bool) -> DataConfig {
         accel: accel.then_some((1, 60.0)),
         gyro: gyro.then_some((2, 60.0)),
         mag_rate_hz: mag.then_some(30.0),
+        accel_op_mode: accel.then_some(0),
+        gyro_op_mode: gyro.then_some(0),
     });
     config
 }
@@ -483,6 +485,8 @@ fn the_lsm6dsv_gyro_sensitivity_doubles_per_range() {
             accel: None,
             gyro: Some((range as u8, 15.0)),
             mag_rate_hz: None,
+            accel_op_mode: None,
+            gyro_op_mode: Some(0),
         });
         let b = decode(&config, LSM6DSV, &fifo(&[entry(0x01, 0, 0, 1000)])).unwrap();
         // Gyro Y from raw Z.
@@ -508,6 +512,8 @@ fn the_lsm6dsv_accel_is_at_the_datasheets_sensitivity() {
         accel: Some((0, 15.0)),
         gyro: None,
         mag_rate_hz: None,
+        accel_op_mode: Some(0),
+        gyro_op_mode: None,
     });
     let b = decode(&config, LSM6DSV, &fifo(&[entry(0x02, 0, 0, 32767)])).unwrap();
     // Accel Y from raw Z.
@@ -1404,6 +1410,8 @@ fn the_gap_window_is_the_configurations_alone() {
         accel: Some((0, 960.0)),
         gyro: None,
         mag_rate_hz: None,
+        accel_op_mode: Some(0),
+        gyro_op_mode: None,
     });
     assert_eq!(fast.gap_window(LSM6DSV), Some((960.0 * 0.9, 960.0 * 1.1)));
 }

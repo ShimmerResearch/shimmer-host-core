@@ -718,7 +718,10 @@ pub(super) static SPECS: &[Spec] = &[
         1,
     )
     .when(lsm6ds3),
-    // The LSM6DSV and the LIS2MDL, bytes 18-20, the registers' codes (the doc, §5b).
+    // The LSM6DSV and the LIS2MDL, bytes 18-20, the registers' codes (the doc, §5b), but for the
+    // mag's rate code and the two operating modes, which are the configuration's own codes. Each
+    // rate is labelled with the modes that have it (LSM6DSV datasheet DS13476, Tables 51 and 54):
+    // the firmware runs a rate its mode lacks at another (`lsm6dsv_accel_rate_for_mode`).
     bits(
         "lsm6dsv_accel_rate",
         "Accel Rate",
@@ -737,6 +740,19 @@ pub(super) static SPECS: &[Spec] = &[
         2,
     )
     .when(lsm6dsv),
+    // lsm6dsvOpModeXl, bits 7-6 (DEV-1638, the doc §5b.1): 0, high-performance, is what every
+    // configuration held before the field. Firmware without it ignores the bits and runs
+    // high-performance (`LSM6DSV_OP_MODES_MIN_FIRMWARE`).
+    bits(
+        "lsm6dsv_accel_op_mode",
+        "Accel Operating Mode",
+        LSM6DSV_ACCEL_OP_MODE_OPTIONS,
+        18,
+        6,
+        2,
+    )
+    .when(lsm6dsv),
+    // Code 1 is reserved: the gyro has no 1.875 Hz (the doc, §5b.2).
     bits(
         "lsm6dsv_gyro_rate",
         "Gyro Rate",
@@ -745,6 +761,7 @@ pub(super) static SPECS: &[Spec] = &[
         0,
         4,
     )
+    .reserving(&[1])
     .when(lsm6dsv),
     bits(
         "lsm6dsv_gyro_range",
@@ -753,6 +770,17 @@ pub(super) static SPECS: &[Spec] = &[
         19,
         4,
         4,
+    )
+    .when(lsm6dsv),
+    // lsm6dsvOpModeG, byte 20's bit 2 (DEV-1638, the doc §5b.3), beside the mag's rate; bits 7-3
+    // are unused. Ignored, as the accel's is, by firmware without it.
+    bits(
+        "lsm6dsv_gyro_op_mode",
+        "Gyro Operating Mode",
+        LSM6DSV_GYRO_OP_MODE_OPTIONS,
+        20,
+        2,
+        1,
     )
     .when(lsm6dsv),
     bits("mag_rate", "Mag Rate", MAG_RATE_OPTIONS, 20, 0, 2).when(mag),
@@ -1241,36 +1269,42 @@ const ACCEL2_HIGH_PASS_SLOPE_FILTER_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"),
 const ACCEL2_LOW_PASS_ON_6D_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];
 const LSM6DSV_ACCEL_RATE_OPTIONS: &[(i64, &str)] = &[
     (0, "Off"),
-    (1, "1.875 Hz"),
-    (2, "7.5 Hz"),
+    (1, "1.875 Hz (low-power only)"),
+    (2, "7.5 Hz (high-performance only)"),
     (3, "15 Hz"),
     (4, "30 Hz"),
     (5, "60 Hz"),
     (6, "120 Hz"),
     (7, "240 Hz"),
-    (8, "480 Hz"),
-    (9, "960 Hz"),
-    (10, "1920 Hz"),
-    (11, "3840 Hz"),
-    (12, "7680 Hz"),
+    (8, "480 Hz (high-performance only)"),
+    (9, "960 Hz (high-performance only)"),
+    (10, "1920 Hz (high-performance only)"),
+    (11, "3840 Hz (high-performance only)"),
+    (12, "7680 Hz (high-performance only)"),
 ];
 const LSM6DSV_ACCEL_RANGE_OPTIONS: &[(i64, &str)] =
     &[(0, "+-2g"), (1, "+-4g"), (2, "+-8g"), (3, "+-16g")];
+const LSM6DSV_ACCEL_OP_MODE_OPTIONS: &[(i64, &str)] = &[
+    (0, "High-performance"),
+    (1, "Low-power mode 1 (2 samples averaged)"),
+    (2, "Low-power mode 2 (4 samples averaged)"),
+    (3, "Low-power mode 3 (8 samples averaged)"),
+];
 const LSM6DSV_GYRO_RATE_OPTIONS: &[(i64, &str)] = &[
     (0, "Off"),
-    (1, "1.875 Hz"),
     (2, "7.5 Hz"),
     (3, "15 Hz"),
     (4, "30 Hz"),
     (5, "60 Hz"),
     (6, "120 Hz"),
     (7, "240 Hz"),
-    (8, "480 Hz"),
-    (9, "960 Hz"),
-    (10, "1920 Hz"),
-    (11, "3840 Hz"),
-    (12, "7680 Hz"),
+    (8, "480 Hz (high-performance only)"),
+    (9, "960 Hz (high-performance only)"),
+    (10, "1920 Hz (high-performance only)"),
+    (11, "3840 Hz (high-performance only)"),
+    (12, "7680 Hz (high-performance only)"),
 ];
+const LSM6DSV_GYRO_OP_MODE_OPTIONS: &[(i64, &str)] = &[(0, "High-performance"), (1, "Low-power")];
 const LSM6DSV_GYRO_RANGE_OPTIONS: &[(i64, &str)] = &[
     (0, "125 dps"),
     (1, "250 dps"),

@@ -90,6 +90,8 @@ impl Stream {
                 _ => None,
             },
             mag_rate_hz: matches!(self, Stream::Mag).then_some(30.0),
+            accel_op_mode: matches!(self, Stream::Accel(_)).then_some(0),
+            gyro_op_mode: matches!(self, Stream::Gyro(_)).then_some(0),
         });
         config
     }

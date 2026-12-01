@@ -997,6 +997,28 @@ names it and both follow the firmware's version. The hub's own data block (senso
 decoded, as the Java driver does not decode it either; when it is, its heart rate and SpO2 are in
 tenths of a bpm and of a percent, as the firmware writes them.
 
+**The LSM6DSV's operating modes** (DEV-1638). On a second-generation board, byte 18's bits 7-6
+select the accel's operating mode (`lsm6dsv_accel_op_mode`: high-performance, or low-power mode 1, 2
+or 3, which average 2, 4 or 8 samples) and byte 20's bit 2 the gyro's (`lsm6dsv_gyro_op_mode`:
+high-performance or low-power); 0, high-performance, is what every configuration held before the
+fields. Each rate option says which modes have it (LSM6DSV datasheet DS13476, Tables 51 and 54):
+the accel's 1.875 Hz is low-power only, its 7.5 Hz and everything above 240 Hz high-performance
+only, and the gyro has no 1.875 Hz, so its code 1, which the datasheet reserves, is no option and is
+refused. Firmware with the modes keeps the mode and runs a rate it lacks at another
+(`lsm6dsv_accel_rate_for_mode`, `lsm6dsv_gyro_rate_for_mode`, after the firmware's
+`lsm6dsv_op_mode.h`): the accel's 1.875 Hz in high-performance mode at 7.5 Hz, its 7.5 Hz in a
+low-power mode at 15 Hz, the gyro's code 1 at 7.5 Hz, and anything above 240 Hz in a low-power mode
+at 240 Hz. Firmware without them ignores both modes, runs both high-performance and hands the chip
+each rate code as it is, code 1 among them, which is then undefined. `OperationalConfig::lsm6dsv_run`
+gives the modes and rates the firmware runs, which `DataConfig::of` decodes a stream with, and
+`lsm6dsv_issues` what in a configuration runs otherwise than it says, for each of the accel and gyro
+that is on, for a host to show; nothing is changed. No release carries the modes yet, so
+`LSM6DSV_OP_MODES_MIN_FIRMWARE` is None and every firmware is taken as without them; once a release
+does, it names it. A payload header holds the modes in the same bits, beside the rates that ran, and
+the file reader gives them with the LSM6DSV's other settings (`data_block::Lsm6dsv`), each field read
+from its own bits. The C ABI reads and writes the two settings by key, as any other; `lsm6dsv_run`,
+`lsm6dsv_issues` and the decoded modes are in Rust only.
+
 **The firmware's own PPG** (`ppg_fw_control`). From firmware v2.02.000 a Pulse+ from revision 9
 can run its PPG without the hub's algorithm: GEN_CFG_3's bit 7 (`PPG_FW_CONTROL`), a setting there
 and only there, has the firmware set the MAX86176 up itself, regulate its LEDs and turn the visible
