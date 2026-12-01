@@ -70,7 +70,9 @@ def cargoNdk = tasks.register('cargoNdk', Exec) {
     inputs.file(new File(coreRoot, 'Cargo.toml'))
     outputs.dir(jniLibsDir)
     doFirst {
-        environment 'ANDROID_NDK_HOME', android.ndkDirectory.absolutePath
+        // The NDK at ndkVersion, as the Android Gradle plugin finds it (androidComponents: plugin 9
+        // has no android.ndkDirectory).
+        environment 'ANDROID_NDK_HOME', androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath
     }
 }
 tasks.named('preBuild') {
