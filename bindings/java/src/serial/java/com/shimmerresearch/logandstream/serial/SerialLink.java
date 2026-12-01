@@ -78,16 +78,18 @@ public final class SerialLink {
         port.setFlowControl(SerialPort.FLOW_CONTROL_DISABLED);
         port.setComPortTimeouts(SerialPort.TIMEOUT_NONBLOCKING | SerialPort.TIMEOUT_WRITE_BLOCKING, 0,
                 WRITE_TIMEOUT_MS);
-        if (!port.openPort()) {
-            throw new IOException("could not open " + name + " (error " + port.getLastErrorCode() + ")");
-        }
         if (usb) {
+            // Set before opening: jSerialComm applies them as the port opens, so DTR is never raised,
+            // even for a moment, on a port where Consensys leaves it down.
             port.setRTS();
             if (dockDataTerminalReady(port.getVendorID())) {
                 port.setDTR();
             } else {
                 port.clearDTR();
             }
+        }
+        if (!port.openPort()) {
+            throw new IOException("could not open " + name + " (error " + port.getLastErrorCode() + ")");
         }
         return new SerialLink(name, port);
     }
