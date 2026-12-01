@@ -3,6 +3,7 @@ name = "shimmer-logandstream"
 version = "0.1.0"
 edition = "2021"
 description = "The Shimmer LogAndStream protocol and device model: no I/O, a C ABI, for every platform"
+license = "BSD-3-Clause"
 publish = false
 
 [lib]

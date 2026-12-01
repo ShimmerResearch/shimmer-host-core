@@ -1442,3 +1442,9 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    a firmware release has it.
 8. Audio recording (DEV-99): in the library, the C ABI (22), its traces, every binding and the
    Capture apps. Still to come: a run against a unit, once a firmware release has it.
+
+## Licence
+
+The 3-clause BSD licence (`BSD-3-Clause`), as the Shimmer Android API has it: see `LICENSE`. Every
+package here declares it (Cargo, npm, PyPI, NuGet, CocoaPods). The dependencies a binding ships
+with keep their own licences.

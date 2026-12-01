@@ -16,6 +16,7 @@
     <PackageId>ShimmerResearch.LogAndStream</PackageId>
     <Version>0.1.0</Version>
     <Authors>Shimmer Research</Authors>
+    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
     <Description>The Shimmer LogAndStream protocol and device model (Shimmer3, Shimmer3R), SD data files and the Bluetooth module update, from the shimmer-logandstream core through its C ABI.</Description>
   </PropertyGroup>
 
