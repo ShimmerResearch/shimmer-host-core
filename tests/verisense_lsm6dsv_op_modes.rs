@@ -558,21 +558,21 @@ fn each_issue_has_a_key_and_says_what_to_set() {
             Lsm6dsvIssue::AccelOpModeIgnored { op_mode: 2 },
             "lsm6dsv_accel_op_mode_ignored",
             "the accel will run in high-performance mode, not low-power mode 2: firmware without \
-             the LSM6DSV's operating modes (DEV-1638) ignores lsm6dsv_accel_op_mode; set it to 0 \
+             the LSM6DSV's operating modes ignores lsm6dsv_accel_op_mode; set it to 0 \
              (high-performance)",
         ),
         (
             Lsm6dsvIssue::GyroOpModeIgnored,
             "lsm6dsv_gyro_op_mode_ignored",
             "the gyro will run in high-performance mode, not low-power mode: firmware without the \
-             LSM6DSV's operating modes (DEV-1638) ignores lsm6dsv_gyro_op_mode; set it to 0 \
+             LSM6DSV's operating modes ignores lsm6dsv_gyro_op_mode; set it to 0 \
              (high-performance)",
         ),
         (
             Lsm6dsvIssue::AccelRateUndefined,
             "lsm6dsv_accel_rate_undefined",
             "lsm6dsv_accel_rate 1 (1.875 Hz) is undefined here: firmware without the LSM6DSV's \
-             operating modes (DEV-1638) runs the accel in high-performance mode, which has no \
+             operating modes runs the accel in high-performance mode, which has no \
              1.875 Hz, and hands the chip the code as it is; set lsm6dsv_accel_rate to 2 (7.5 Hz) \
              or above",
         ),
@@ -580,7 +580,7 @@ fn each_issue_has_a_key_and_says_what_to_set() {
             Lsm6dsvIssue::GyroRateUndefined,
             "lsm6dsv_gyro_rate_undefined",
             "lsm6dsv_gyro_rate 1 is reserved: the gyro has no 1.875 Hz, and firmware without the \
-             LSM6DSV's operating modes (DEV-1638) hands the chip the code as it is; set \
+             LSM6DSV's operating modes hands the chip the code as it is; set \
              lsm6dsv_gyro_rate to 2 (7.5 Hz) or above",
         ),
     ] {
