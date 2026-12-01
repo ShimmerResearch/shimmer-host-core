@@ -1109,7 +1109,8 @@ pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndSt
 /// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
 /// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
 /// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
-/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's),
+/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's;
+/// an estimated stream is placed 500 ms after its first arrival, its samples held until then),
 /// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
 /// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
 /// next call to this function; null for a null handle.

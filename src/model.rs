@@ -623,14 +623,24 @@ fn unwrap(
 //   GET_RWC returns: the first packet is the value congruent to them, mod 2^24, nearest the read
 //   plus the host's elapsed time, which has only to be good to +/-256 s to pick the wrap.
 // - Shimmer3, estimated. The clock is the counter plus an offset that never goes over Bluetooth
-//   (shimmer3-firmware hal_RTC.c), so the offset is taken from the read's midpoint against the
-//   first packet's arrival, half the read's round trip its uncertainty.
+//   (shimmer3-firmware hal_RTC.c), so the offset is taken from the read's midpoint against a
+//   packet's arrival, half the read's round trip its uncertainty. Every packet's arrival is later
+//   than its sampling by the link's delay, never earlier, so each one gives an offset that places
+//   the stream too late by that delay. The stream's first packets come slowest: on Shimmer3s over
+//   BLE the first was 40 to 48 ms slower than the stream's fastest, in every one of five streams.
+//   So the stream is placed by the earliest of the offsets its packets give in the first
+//   ESTIMATE_WINDOW_MS of arrivals, the packet with the least delay, and those samples are held
+//   until then (`settle`). What is left is the fastest packet's own delay.
 // - Neither, host-anchored: no read, or a clock the status says was never set. The first packet's
 //   arrival, as System_Timestamp_Plot (what Consensys plots against).
 //
 // Sample spacing is the device's own counter in every case. A gap in the stream longer than half
 // the counter's period hides whole wraps from the counter; the host's clock shows them, so the
 // timeline adds them back (the Java driver's `Timestamp` is left as it computes it).
+
+/// How long an estimated stream's first arrivals are watched for the packet with the least delay,
+/// on the host's clock from the first. Its samples are held until then.
+pub const ESTIMATE_WINDOW_MS: f64 = 500.0;
 
 /// Where a stream's `RealTime` values come from (C ABI 32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -658,8 +668,8 @@ pub struct TimelineState {
     pub source: TimelineSource,
     /// The stream's first sample, in ms since 1970 on the device's clock.
     pub first_sample_ms: f64,
-    /// How far that may be off: 0 for exact, half the read's round trip for estimated, NaN for
-    /// the host's.
+    /// How far that may be off: 0 for exact, half the read's round trip for estimated (to which
+    /// the fastest packet's own delay adds, always later), NaN for the host's.
     pub uncertainty_ms: f64,
     /// The counter's wraps the host's clock showed a gap hid, added back.
     pub recovered_wraps: u32,
@@ -680,6 +690,22 @@ struct Timeline {
     offset_ticks: f64,
     extra_wraps: f64,
     last: Option<(f64, f64)>,
+    /// An estimated stream within its first ESTIMATE_WINDOW_MS: the samples so far carry the
+    /// first packet's offset (`offset_ticks`), until `settle` places them by the earliest.
+    settling: Option<Settling>,
+    /// Set when the stream is placed: how far the samples given out while settling must move, in
+    /// ms (never above 0); taken by `settle`.
+    shift_ms: Option<f64>,
+}
+
+/// An estimated stream's first arrivals: until when they are watched, the earliest offset their
+/// packets give so far, and the first sample's ticks and the read's half round trip.
+#[derive(Debug, Clone, Copy)]
+struct Settling {
+    until_ms: f64,
+    earliest_offset: f64,
+    first_ticks: f64,
+    half_round_trip_ms: f64,
 }
 
 impl Timeline {
@@ -688,6 +714,35 @@ impl Timeline {
         self.offset_ticks = 0.0;
         self.extra_wraps = 0.0;
         self.last = None;
+        self.settling = None;
+        self.shift_ms = None;
+    }
+
+    /// Whether an estimated stream's samples are still being held for its placing.
+    fn is_settling(&self) -> bool {
+        self.settling.is_some()
+    }
+
+    /// Places an estimated stream by the earliest offset its packets gave, if it is not placed
+    /// yet, and returns how far the samples given out while it settled move, in ms (0 if none).
+    fn settle(&mut self) -> f64 {
+        if let Some(s) = self.settling.take() {
+            self.place(s);
+        }
+        self.shift_ms.take().unwrap_or(0.0)
+    }
+
+    fn place(&mut self, s: Settling) {
+        let per_ms = RTC_HZ / 1000.0;
+        self.shift_ms = Some((s.earliest_offset - self.offset_ticks) / per_ms);
+        self.offset_ticks = s.earliest_offset;
+        self.state = Some(TimelineState {
+            source: TimelineSource::Estimated,
+            first_sample_ms: (s.first_ticks + s.earliest_offset) / per_ms,
+            uncertainty_ms: s.half_round_trip_ms,
+            recovered_wraps: self.extra_wraps as u32,
+            wrap_margin_ms: f64::NAN,
+        });
     }
 
     /// One sample's `RealTime`: `raw` its timestamp, `unwrapped` the counter unwrapped, `pc_ms` its
@@ -705,6 +760,21 @@ impl Timeline {
         }
         self.last = Some((unwrapped, pc_ms));
         let ticks = unwrapped + self.extra_wraps * modulo;
+        if let Some(s) = self.settling.as_mut() {
+            // Still settling: this packet's offset, if earlier, places the stream better. The
+            // sample carries the first packet's until `settle` moves it.
+            if let Some(a) = self.anchor {
+                let offset = a.rwc_ticks as f64 - (ticks - (pc_ms - a.host_mid_ms) * per_ms);
+                s.earliest_offset = s.earliest_offset.min(offset);
+            }
+            let value = (ticks + self.offset_ticks) / per_ms;
+            if pc_ms >= s.until_ms {
+                let s = *s;
+                self.settling = None;
+                self.place(s);
+            }
+            return value;
+        }
         if self.state.is_none() {
             let anchor = self.anchor.filter(|_| self.rtc_set != Some(false));
             let (source, offset, uncertainty, margin) = match anchor {
@@ -716,9 +786,17 @@ impl Timeline {
                     (TimelineSource::Exact, candidate - ticks, 0.0, margin)
                 }
                 Some(a) => {
+                    // The first packet's offset, until the window's earliest replaces it.
                     let counter_at_read = ticks - (pc_ms - a.host_mid_ms) * per_ms;
                     let offset = a.rwc_ticks as f64 - counter_at_read;
-                    (TimelineSource::Estimated, offset, a.half_round_trip_ms, f64::NAN)
+                    self.offset_ticks = offset;
+                    self.settling = Some(Settling {
+                        until_ms: pc_ms + ESTIMATE_WINDOW_MS,
+                        earliest_offset: offset,
+                        first_ticks: ticks,
+                        half_round_trip_ms: a.half_round_trip_ms,
+                    });
+                    return (ticks + offset) / per_ms;
                 }
                 None => (TimelineSource::Host, pc_ms * per_ms - ticks, f64::NAN, f64::NAN),
             };
@@ -775,10 +853,24 @@ impl DeviceModel {
         self.timeline.anchor
     }
 
-    /// How the stream's `RealTime` values were placed; None before its first sample, and when the
-    /// channel is off.
+    /// How the stream's `RealTime` values were placed; None before its first sample (an
+    /// estimated stream: until it is placed, ESTIMATE_WINDOW_MS after its first arrival), and when
+    /// the channel is off.
     pub fn timeline_state(&self) -> Option<TimelineState> {
         self.timeline.state
+    }
+
+    /// Whether an estimated stream is still in its first ESTIMATE_WINDOW_MS: the samples decoded
+    /// since it started are to be held, and moved by `settle_timeline` before they are given out.
+    pub fn timeline_settling(&self) -> bool {
+        self.timeline.is_settling()
+    }
+
+    /// Places an estimated stream now, if it is still settling, by the earliest offset its
+    /// packets gave so far. Returns how far the `RealTime` of each sample decoded while it settled
+    /// moves, in ms: 0 or less, and 0 once taken.
+    pub fn settle_timeline(&mut self) -> f64 {
+        self.timeline.settle()
     }
 }
 
@@ -2965,10 +3057,68 @@ mod timeline_tests {
         let mut t = anchored(rwc, 1000.0, 1040.0);
         let first = t.stamp(5000.0, 5000.0, 1220.0, M24, false);
         assert!((first - (rwc as f64 / PER_MS + 200.0)).abs() < 1e-6, "{}", first);
+        // Not placed until its first ESTIMATE_WINDOW_MS of arrivals are in.
+        assert!(t.is_settling());
+        assert!(t.state.is_none());
+        // With no other packet, the first one's offset stands: nothing moves.
+        assert_eq!(t.settle(), 0.0);
         let state = t.state.unwrap();
         assert_eq!(state.source, TimelineSource::Estimated);
+        assert_eq!(state.first_sample_ms, first);
         assert_eq!(state.uncertainty_ms, 20.0);
         assert!(state.wrap_margin_ms.is_nan());
+    }
+
+    #[test]
+    fn a_shimmer3_is_placed_by_its_fastest_packet_in_the_first_half_second() {
+        // Packets every 640 ticks (19.53 ms). The first arrives 60 ms after it was sampled, those
+        // behind it 45 ms, then 5 ms, then 20 ms: each later packet gives an earlier offset, and
+        // the 5 ms one places the stream, 55 ms earlier than the first would have.
+        let rwc = 58_000_000_000_000u64;
+        let mut t = anchored(rwc, 1000.0, 1040.0);
+        let period = 640.0 / PER_MS;
+        let sampled = |n: f64| 1100.0 + n * period;
+        let first = t.stamp(5000.0, 5000.0, sampled(0.0) + 60.0, M24, false);
+        let mut given = vec![first];
+        for (n, delay) in [(1.0, 45.0), (2.0, 45.0), (3.0, 5.0), (4.0, 20.0)] {
+            let ticks = 5000.0 + n * 640.0;
+            given.push(t.stamp(ticks, ticks, sampled(n) + delay, M24, false));
+            assert!(t.is_settling());
+        }
+        // Until placed, every sample carries the first packet's offset, spaced by the counter.
+        for (n, v) in given.iter().enumerate() {
+            assert!((v - (first + n as f64 * period)).abs() < 1e-3);
+        }
+        // A packet past the window places the stream. It still carries the first packet's offset,
+        // as the samples before it do: all of them move 55 ms earlier.
+        let n = 30.0;
+        let ticks = 5000.0 + n * 640.0;
+        let late = t.stamp(ticks, ticks, sampled(n) + 30.0, M24, false);
+        assert!(!t.is_settling());
+        assert!((late - (first + n * period)).abs() < 1e-3);
+        let shift = t.settle();
+        assert!((shift + 55.0).abs() < 1e-3, "{}", shift);
+        let state = t.state.unwrap();
+        assert!((state.first_sample_ms - (first - 55.0)).abs() < 1e-3, "{:?}", state);
+        assert_eq!(state.uncertainty_ms, 20.0);
+        // Placed, later samples take the placed offset at once, and nothing moves again.
+        let ticks = 5000.0 + 31.0 * 640.0;
+        let next = t.stamp(ticks, ticks, sampled(31.0) + 70.0, M24, false);
+        assert!((next - (state.first_sample_ms + 31.0 * period)).abs() < 1e-3);
+        assert_eq!(t.settle(), 0.0);
+    }
+
+    #[test]
+    fn an_exact_or_host_placed_stream_is_never_held() {
+        let high = (5.0e13 / M24).floor() * M24;
+        let mut t = anchored((high + 1000.0) as u64, 0.0, 10.0);
+        t.stamp(2000.0, 2000.0, 100.0, M24, true);
+        assert!(!t.is_settling());
+        assert_eq!(t.state.unwrap().source, TimelineSource::Exact);
+        let mut t = Timeline::default();
+        t.stamp(2000.0, 2000.0, 100.0, M24, false);
+        assert!(!t.is_settling());
+        assert_eq!(t.state.unwrap().source, TimelineSource::Host);
     }
 
     #[test]

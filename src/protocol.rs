@@ -63,7 +63,9 @@ use crate::names::{self, NameField, NameRecord, Names};
 use crate::sd_transfer::{self, SdDownload, SdResult, Step};
 use crate::setting_commands;
 use crate::framing::{DataPacketFramer, DataRateFramer, Frame};
-use crate::model::{BatteryStatus, Channel, DeviceModel, DeviceStatus, Feature, Sample};
+use crate::model::{
+    BatteryStatus, Channel, DeviceModel, DeviceStatus, Feature, Sample, ESTIMATE_WINDOW_MS,
+};
 
 pub const ACK: u8 = 0xFF;
 /// The firmware's refusal, sent in place of the ACK: for instance to a command blocked while the
@@ -805,6 +807,10 @@ pub struct LogAndStreamProtocol {
     config_write: Option<ConfigWrite>,
     /// Until when the next command waits, after a command that pauses the link.
     held_until: Option<u64>,
+    /// An estimated stream's first samples, held until it is placed (`model.settle_timeline`),
+    /// and when that is due on the monotonic clock.
+    held_samples: Vec<Sample>,
+    held_samples_until: Option<u64>,
     /// The device's clock as GET_RWC last read it, in milliseconds; None until then, and while
     /// a read is on its way.
     real_time_clock: Option<i64>,
@@ -1022,6 +1028,8 @@ impl LogAndStreamProtocol {
             last_traffic_at: 0,
             config_write: None,
             held_until: None,
+            held_samples: Vec::new(),
+            held_samples_until: None,
             real_time_clock: None,
             rwc_sent_ms: None,
             sd_logging: false,
@@ -1281,6 +1289,7 @@ impl LogAndStreamProtocol {
             status_reply,
             stream_command_ack,
             self.held_until,
+            self.held_samples_until,
         ]
         .into_iter()
         .flatten()
@@ -1316,6 +1325,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
+        // An estimated stream's samples still held come before what the loss ends.
+        self.release_held_samples(&mut out, 0);
         if let Some(test) = self.test.as_mut() {
             test.fail("the link was lost".into(), Some(now.monotonic_ms));
             self.end_data_rate_test(false, &mut out);
@@ -1454,6 +1465,8 @@ impl LogAndStreamProtocol {
             return out;
         }
         self.model.prepare_for_streaming();
+        self.held_samples.clear();
+        self.held_samples_until = None;
         self.set_state(State::Starting, &mut out);
         self.queue.push_back(command);
         self.send_next(now, &mut out);
@@ -3960,6 +3973,19 @@ impl LogAndStreamProtocol {
     /// Starts the handshake once the link is quiet, fires a command timeout if one is due, and
     /// moves the data-rate test on.
     pub fn tick(&mut self, now: Time) -> Output {
+        let due = self
+            .held_samples_until
+            .is_some_and(|until| now.monotonic_ms >= until);
+        let mut out = self.tick_inner(now);
+        // An estimated stream's held samples: given out when placing them is due, and ahead of
+        // anything this call reports.
+        if due || (!out.events.is_empty() && !self.held_samples.is_empty()) {
+            self.release_held_samples(&mut out, 0);
+        }
+        out
+    }
+
+    fn tick_inner(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         if self.settling {
             if now.monotonic_ms >= self.quiet_at {
@@ -4938,6 +4964,28 @@ impl LogAndStreamProtocol {
         self.take_in_stream_frame("no command", out)
     }
 
+    /// Gives out an estimated stream's held samples, placed (`model.settle_timeline`), at `at` in
+    /// `out.events`: ahead of whatever the call added after they arrived.
+    fn release_held_samples(&mut self, out: &mut Output, at: usize) {
+        self.held_samples_until = None;
+        if self.held_samples.is_empty() {
+            return;
+        }
+        let shift = self.model.settle_timeline();
+        let released: Vec<Event> = self
+            .held_samples
+            .drain(..)
+            .map(|mut s| {
+                // RealTime is the last channel.
+                if let Some(v) = s.values.last_mut() {
+                    *v += shift;
+                }
+                Event::Sample(s)
+            })
+            .collect();
+        out.events.splice(at..at, released);
+    }
+
     /// A battery or status reply, asked for or not, however it came: taken in and reported.
     /// `asked`: it came as the reply to a read the core sent and awaits, not unasked (for a
     /// status, `status_pushed`).
@@ -4971,10 +5019,31 @@ impl LogAndStreamProtocol {
         let frames = framer.push(&bytes);
         self.crc_failures += framer.take_crc_failures();
         for frame in frames {
+            if !matches!(frame, Frame::Packet(_) | Frame::Dropped(_)) {
+                // Anything else in the stream comes after the samples before it. Bytes dropped
+                // are reported as they go, even ahead of samples held.
+                let at = out.events.len();
+                self.release_held_samples(out, at);
+            }
             match frame {
-                Frame::Packet(packet) => out
-                    .events
-                    .push(Event::Sample(self.model.decode(&packet, now.wall_ms))),
+                Frame::Packet(packet) => {
+                    let sample = self.model.decode(&packet, now.wall_ms);
+                    let settling = self.model.timeline_settling();
+                    if settling || !self.held_samples.is_empty() {
+                        // An estimated stream's first ESTIMATE_WINDOW_MS: held until placed.
+                        if self.held_samples.is_empty() {
+                            self.held_samples_until =
+                                Some(now.monotonic_ms + ESTIMATE_WINDOW_MS as u64);
+                        }
+                        self.held_samples.push(sample);
+                        if !settling {
+                            let at = out.events.len();
+                            self.release_held_samples(out, at);
+                        }
+                    } else {
+                        out.events.push(Event::Sample(sample));
+                    }
+                }
                 Frame::Dropped(n) => out.events.push(Event::Discarded(format!(
                     "{} unexpected byte(s) dropped",
                     n

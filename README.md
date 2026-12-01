@@ -277,8 +277,10 @@ Not yet run on a device.
 channel, ms since 1970 on the device's clock, as log-and-stream-common's
 docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream. The last clock read before the stream
 (`read_real_time_clock`) anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24
-bits of that clock; estimated on a Shimmer3, from the read's midpoint, half its round trip the
-uncertainty; and, with no read or a clock never set, the first packet's arrival on the host's clock.
+bits of that clock; estimated on a Shimmer3, from the read's midpoint against the packet with the
+least delay in the stream's first 500 ms of arrivals (its first samples held until then), half
+the read's round trip the uncertainty; and, with no read or a clock never set, the first packet's
+arrival on the host's clock.
 A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
 and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
 computes it. `tests/timeline.rs` and three traces hold it; not yet run on a device.
