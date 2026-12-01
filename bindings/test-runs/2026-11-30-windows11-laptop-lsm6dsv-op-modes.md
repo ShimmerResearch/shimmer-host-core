@@ -32,3 +32,19 @@ What changed, in the core only:
 | Swift, Dart (and Flutter), Android, React Native | no Swift, Dart or Android toolchain on this machine; no code of theirs changed |
 | The Capture apps, the offline HIL | no change reaches them: none edits a Verisense's configuration |
 | A unit | no firmware release carries the modes yet; the rule is the firmware's own (`lsm6dsv_op_mode.h`), with its tables written out in the tests |
+
+## Again, with main merged after DEV-1624 and DEV-1629, 2026-12-01
+
+Main gained the firmware's own Pulse+ PPG and both photodiodes, which add settings in byte 4 and
+lines in the same vector file. The merge kept both sides of the README and of `OperationalConfig`.
+
+- **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200.
+- **Toolchain:** Rust 1.99.0, the `rust-toolchain.toml` channel, with the MSVC host from the Visual
+  Studio Build Tools environment, in a fresh target directory.
+- **Vectors:** `SHIMMER_UPDATE_TRACES=1 cargo test --release --test verisense_vectors`, 9 passed.
+  `operational_config` regenerated: the file git merged line by line was out of order where both
+  sides had added, and came out with 80 lines added and 52 removed against it.
+- **Core (Rust):** `cargo test --release --no-fail-fast`, 1,888 passed, 0 failed.
+
+Not run again: the bindings and the WebAssembly replay, which wait for the test pass after the open
+pull requests are merged; and a unit.

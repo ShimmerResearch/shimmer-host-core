@@ -826,6 +826,8 @@ fn ppg_config(red: bool, ir: bool, green: bool, blue: bool, rate_hz: f64) -> Dat
         adc_range: 1,
         rate_hz,
         hub: false,
+        fw_control: false,
+        both_pds: false,
     });
     config
 }
@@ -900,6 +902,8 @@ fn the_second_generation_ppg_is_the_hubs_three_channels() {
         adc_range: 0,
         rate_hz: 100.0,
         hub: true,
+        fw_control: false,
+        both_pds: false,
     });
     let data = [
         1, 0, 0, 2, 0, 0, 3, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0x80, 0, 1, 0,
@@ -1104,6 +1108,8 @@ fn each_set_of_hub_ppg_enables_is_the_blocks_channels() {
         adc_range: 0,
         rate_hz: 25.0,
         hub: true,
+        fw_control: false,
+        both_pds: false,
     });
     let b = decode(&config, PPG, &[1, 7, 0, 0]).unwrap();
     assert_eq!(channels(&b), ["PPG_Green"]);
@@ -1134,6 +1140,8 @@ fn a_hub_ppg_block_that_is_not_its_count_is_refused() {
         adc_range: 0,
         rate_hz: 25.0,
         hub: true,
+        fw_control: false,
+        both_pds: false,
     });
     assert!(decode(&blue, PPG, &[0])
         .unwrap_err()
@@ -1586,4 +1594,116 @@ fn other_hosts_streamed_payloads_decode_as_the_references_have_them() {
     )
     .unwrap_err();
     assert!(error.contains("rate is off"), "{}", error);
+}
+
+/// A Pulse+ configuration on v2.02.000 with these channel enables (byte 2) and PPG_BOTH_PDS
+/// (byte 4's bit 6) set.
+fn both_pds_config(enables: u8) -> DataConfig {
+    op_config(board(68, 10), firmware(2, 2, 0), &[(2, enables), (4, 0x40)])
+}
+
+/// With PPG_BOTH_PDS each of green, IR and red that is on is followed by its second photodiode:
+/// green's 3, IR's and red's 1, two signed 24-bit values each least significant first, the six the
+/// MAX86176's FIFO words in their order where all three are on (verisense-firmware's storage format
+/// doc, §4.4; its sensor hub doc, §4.3). The vectors of the firmware change, V1 to V4 and V6.
+#[test]
+fn a_hub_ppg_block_with_both_photodiodes_holds_two_values_for_each_channel_on() {
+    let six = [
+        "PPG_Green",
+        "PPG_Green_PD3",
+        "PPG_IR",
+        "PPG_IR_PD1",
+        "PPG_Red",
+        "PPG_Red_PD1",
+    ];
+    // V1: all three, one sample, 19 bytes.
+    let v1 = [
+        0x01, 0xB0, 0x2A, 0x02, 0xA0, 0x55, 0x02, 0x10, 0x6E, 0x06, 0xC8, 0xF1, 0x06, 0x40, 0x3A,
+        0x06, 0xF0, 0xD2, 0x06,
+    ];
+    let config = both_pds_config(0x70);
+    assert!(config.ppg.as_ref().unwrap().both_pds);
+    let b = decode(&config, PPG, &v1).unwrap();
+    assert_eq!(channels(&b), six);
+    let values = [142000.0, 152992.0, 421392.0, 455112.0, 408128.0, 447216.0];
+    for (channel, value) in six.iter().zip(values) {
+        assert_eq!(raw(&b, 0, channel), value, "{}", channel);
+        assert_eq!(calibrated(&b, 0, channel), value, "{}", channel);
+    }
+    // V2: IR and red, two samples, their second photodiodes at full scale.
+    let v2 = [
+        0x02, 0x10, 0x6E, 0x06, 0xFF, 0xFF, 0x07, 0x40, 0x3A, 0x06, 0xFF, 0xFF, 0x07, 0x11, 0x6E,
+        0x06, 0xFF, 0xFF, 0x07, 0x41, 0x3A, 0x06, 0xFF, 0xFF, 0x07,
+    ];
+    let b = decode(&both_pds_config(0x10 | 0x20), PPG, &v2).unwrap();
+    assert_eq!(channels(&b), ["PPG_IR", "PPG_IR_PD1", "PPG_Red", "PPG_Red_PD1"]);
+    assert_eq!(b.samples.len(), 2);
+    assert_eq!(raw(&b, 1, "PPG_IR"), 421393.0);
+    assert_eq!(raw(&b, 1, "PPG_IR_PD1"), 524287.0);
+    assert_eq!(raw(&b, 1, "PPG_Red"), 408129.0);
+    assert_eq!(raw(&b, 0, "PPG_Red_PD1"), 524287.0);
+    // V3: green alone, signed.
+    let b = decode(&both_pds_config(0x40), PPG, &[1, 0xD8, 0xFF, 0xFF, 0, 0, 0xF8]).unwrap();
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_Green_PD3"]);
+    assert_eq!(raw(&b, 0, "PPG_Green"), -40.0);
+    assert_eq!(raw(&b, 0, "PPG_Green_PD3"), -524288.0);
+    // V4: the bit clear, the block as before.
+    let b = decode(
+        &hub_config(firmware(2, 2, 0), 0x70, 0, 0),
+        PPG,
+        &[1, 0xB0, 0x2A, 0x02, 0x10, 0x6E, 0x06, 0x40, 0x3A, 0x06],
+    )
+    .unwrap();
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
+    // V6: a count of two with one sample's bytes is refused.
+    let mut v6 = v1;
+    v6[0] = 2;
+    let error = decode(&config, PPG, &v6).unwrap_err();
+    assert!(error.contains("of 2 samples of 18 bytes is 37 bytes"), "{}", error);
+}
+
+/// Every set of green, IR and red with both photodiodes, at 25 and at 200 Hz: two values for each
+/// channel on, the block's samples timed at the configuration's rate.
+#[test]
+fn each_set_of_channels_with_both_photodiodes_is_the_blocks_channels() {
+    for enables in 1..8u8 {
+        let (green, ir, red) = (enables & 1 != 0, enables & 2 != 0, enables & 4 != 0);
+        let bits = (green as u8) << 6 | (ir as u8) << 4 | (red as u8) << 5;
+        let expected: Vec<&str> = [
+            (green, ["PPG_Green", "PPG_Green_PD3"]),
+            (ir, ["PPG_IR", "PPG_IR_PD1"]),
+            (red, ["PPG_Red", "PPG_Red_PD1"]),
+        ]
+        .iter()
+        .filter(|c| c.0)
+        .flat_map(|c| c.1)
+        .collect();
+        for (sample_rate, hz) in [(0u8, 25.0), (2, 200.0)] {
+            let config = op_config(
+                board(68, 9),
+                firmware(2, 2, 0),
+                &[(2, bits), (4, 0x60), (60, sample_rate << 2)],
+            );
+            assert_eq!(config.sampling_rate(PPG), Some(hz));
+            let n = expected.len();
+            let mut data = vec![8u8];
+            data.extend((0..8 * n).flat_map(|i| [i as u8, 0, 0]));
+            let b = decode(&config, PPG, &data).unwrap();
+            assert_eq!(b.samples.len(), 8, "{:#04x}", bits);
+            assert_eq!(channels(&b), expected, "{:#04x}", bits);
+            for (i, channel) in expected.iter().enumerate() {
+                assert_eq!(raw(&b, 7, channel), (7 * n + i) as f64);
+            }
+        }
+    }
+}
+
+/// Before v2.02.000 the firmware ignores the bit: its blocks are read as they were.
+#[test]
+fn before_v2_02_000_the_bit_changes_nothing() {
+    let config = op_config(board(68, 10), firmware(2, 1, 5), &[(2, 0x70), (4, 0x40)]);
+    assert!(!config.ppg.as_ref().unwrap().both_pds);
+    let b = decode(&config, PPG, &[1u8; 18]).unwrap();
+    assert_eq!(b.samples.len(), 2);
+    assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
 }

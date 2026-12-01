@@ -21,6 +21,7 @@
 
 mod settings;
 
+use super::data_block;
 use super::payloads::ProductionConfig;
 use super::{
     FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
@@ -43,7 +44,9 @@ const VALID_CONFIG_BYTE: u8 = 0x5A;
 // The enable bits' bytes (ASM_definitions.h, GEN_CFG_0 to GEN_CFG_3): accel1, accel2 and gyro on
 // in GEN_CFG_0's bits 7-5, with Bluetooth 4 and USB 3; GSR, PPG green, red and IR, ECG and PPG
 // blue in GEN_CFG_1's bits 7-2; step count, charging voltage and battery in GEN_CFG_2's bits 5,
-// 2 and 1; mag, ambient light, skin temperature and the algorithm hub in GEN_CFG_3's bits 2-5.
+// 2 and 1; mag, ambient light, skin temperature and the algorithm hub in GEN_CFG_3's bits 2-5
+// (whose bit 7, PPG_FW_CONTROL, is a setting, `ppg_fw_control`, and bit 6, PPG_BOTH_PDS, another,
+// `ppg_both_pds`).
 const GEN_CFG_0: usize = 1;
 const GEN_CFG_1: usize = 2;
 const GEN_CFG_2: usize = 3;
@@ -878,7 +881,9 @@ impl OperationalConfig {
     ///
     /// On firmware from `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`, which hands the hub no report mode
     /// 0 and turns the control on with the PPG, report mode 0 is no issue, nor the control off while
-    /// a PPG channel is on.
+    /// a PPG channel is on. Where the firmware runs the PPG itself (`ppg_fw_control_active`) the
+    /// PPG needs no `algo_hub`, which would turn that off: the firmware sets the front end up and
+    /// measures without the hub's algorithm (verisense-firmware's sensor hub doc, §4.4).
     pub fn algorithm_hub_issues(&self) -> Vec<AlgorithmHubIssue> {
         self.algorithm_hub_issues_from(HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE)
     }
@@ -898,7 +903,11 @@ impl OperationalConfig {
             .iter()
             .any(|&k| self.sensor_enabled(k) == Some(true));
         let fixed = fixed_from.is_some_and(|f| known(self.firmware) && self.firmware >= f);
-        if ppg && !hub && ppg_needs_algorithm_hub(self.hardware, Some(self.firmware), fixed_from) {
+        if ppg
+            && !hub
+            && !self.ppg_fw_control_active()
+            && ppg_needs_algorithm_hub(self.hardware, Some(self.firmware), fixed_from)
+        {
             issues.push(AlgorithmHubIssue::PpgWithoutAlgorithmHub);
         }
         if hub && !fixed && self.get("algo_report_mode") == Some(0) {
@@ -995,6 +1004,40 @@ impl OperationalConfig {
             }
         }
         issues
+    }
+
+    // --- The firmware's own PPG ------------------------------------------------------------------
+
+    /// Whether the firmware runs the PPG itself, the hub only a bridge and no algorithm running,
+    /// as the bytes are (`data_block::ppg_fw_control_active`): on a Pulse+ from revision 9 from
+    /// firmware v2.02.000, `ppg_fw_control` on and `algo_hub` off, with one of green, IR and red
+    /// on. The PPG then streams at `ppg_sample_rate`'s rate over `ppg_sample_average`'s samples,
+    /// the rate stepped down to 200 Hz at most as the firmware steps it
+    /// (`data_block::fw_ppg_rate_hz`), with no algorithm block,
+    /// and bytes 61-66 and 71 (`ppg_led_default_current` to `ppg_led_pilot_current`, and
+    /// `ppg_proximity_detection_mode`) set how the firmware drives its LEDs. A stream carries no
+    /// payload header, so this is how its host knows.
+    pub fn ppg_fw_control_active(&self) -> bool {
+        data_block::ppg_fw_control_active(
+            self.hardware,
+            self.firmware,
+            self.bytes[GEN_CFG_1],
+            self.bytes[GEN_CFG_3],
+        )
+    }
+
+    /// Whether the PPG block holds both photodiodes of each of green, IR and red that is on, as the
+    /// bytes are (`data_block::ppg_both_pds_active`): on a Pulse+ from revision 9 from firmware
+    /// v2.02.000, `ppg_both_pds` on with one of green, IR and red on, whoever runs the PPG. Each
+    /// is followed by its second photodiode, 6 bytes for each in place of 3. A stream carries no
+    /// payload header, so this is how its host knows.
+    pub fn ppg_both_pds_active(&self) -> bool {
+        data_block::ppg_both_pds_active(
+            self.hardware,
+            self.firmware,
+            self.bytes[GEN_CFG_1],
+            self.bytes[GEN_CFG_3],
+        )
     }
 
     // --- Settings --------------------------------------------------------------------------------

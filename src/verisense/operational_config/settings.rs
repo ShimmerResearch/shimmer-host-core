@@ -171,6 +171,16 @@ fn mag(b: &Board) -> bool {
 fn ppg(b: &Board) -> bool {
     b.has(Part::Ppg)
 }
+/// GEN_CFG_3's PPG_FW_CONTROL, on a Pulse+ from revision 9 from firmware v2.02.000; earlier
+/// firmware ignores the bit.
+fn ppg_fw_control(b: &Board) -> bool {
+    data_block::has_ppg_fw_control(b.hardware, b.firmware)
+}
+/// GEN_CFG_3's PPG_BOTH_PDS, on a Pulse+ from revision 9 from firmware v2.02.000; earlier firmware
+/// ignores the bit.
+fn ppg_both_pds(b: &Board) -> bool {
+    data_block::has_ppg_both_pds(b.hardware, b.firmware)
+}
 fn light(b: &Board) -> bool {
     b.has(Part::Light)
 }
@@ -775,7 +785,40 @@ pub(super) static SPECS: &[Spec] = &[
     .when(lsm6dsv),
     bits("mag_rate", "Mag Rate", MAG_RATE_OPTIONS, 20, 0, 2).when(mag),
     // The PPG, bytes 59-71 (the doc, §6.5): the MAX86916, or the MAX86176 behind the algorithm
-    // hub.
+    // hub. Of these the hub's PPG reads only PPG_SR (25 or 200 Hz), unless the firmware runs it
+    // itself, when it reads PPG_SR and SMP_AVE as the MAX86916 does.
+    //
+    // PPG_FW_CONTROL, GEN_CFG_3's bit 7, from firmware v2.02.000 on a Pulse+ from revision 9 (the
+    // doc, §3.4): with one of green, IR and red on and `algo_hub` off, the firmware runs the
+    // MAX86176 itself, the hub only a bridge, at PPG_SR's rate over SMP_AVE's samples, 200 Hz at
+    // most (`data_block::fw_ppg_rate_hz`), and with no algorithm
+    // (`OperationalConfig::ppg_fw_control_active`); with `algo_hub` on the algorithm runs and the
+    // bit is ignored. Bytes 61-64, 66 and 71 then set how the firmware drives the LEDs, with the
+    // meaning they have on the MAX86916 (the doc, §6; the sensor hub doc, §4.4); a zero is used
+    // as zero.
+    bits(
+        "ppg_fw_control",
+        "PPG Firmware Control",
+        PPG_FW_CONTROL_OPTIONS,
+        4,
+        7,
+        1,
+    )
+    .when(ppg_fw_control),
+    // PPG_BOTH_PDS, GEN_CFG_3's bit 6 (which was PPG_VIA_HUB), from firmware v2.02.000 on a Pulse+
+    // from revision 9 (the doc, §3.4): the PPG block holds both photodiodes of each of green, IR and
+    // red that is on, the second (green's photodiode 3, IR's and red's photodiode 1) after the
+    // first, whoever runs the PPG and at either rate (`OperationalConfig::ppg_both_pds_active`).
+    // The second is not regulated, and can read full scale.
+    bits(
+        "ppg_both_pds",
+        "PPG Both Photodiodes",
+        PPG_BOTH_PDS_OPTIONS,
+        4,
+        6,
+        1,
+    )
+    .when(ppg_both_pds),
     bits(
         "ppg_sample_rate",
         "PPG Rate",
@@ -813,7 +856,10 @@ pub(super) static SPECS: &[Spec] = &[
     )
     .reserving(&[6, 7])
     .when(ppg),
-    // The whole of byte 71, which the firmware passes to the MAX86916 as it is (ppgProxMode).
+    // The whole of byte 71, which the firmware passes to the MAX86916 as it is (ppgProxMode). With
+    // PPG_FW_CONTROL the firmware reads its bits 1-0 alone: 0 a fixed current with the LEDs never
+    // off; 1 the AGC, with green and red off while off skin, its frames going on at its rate; 2 or 3
+    // the AGC and the MAX86176's own proximity mode, with no frames at all while off skin.
     bytes(
         "ppg_proximity_detection_mode",
         "Proximity Detection Mode",
@@ -822,7 +868,8 @@ pub(super) static SPECS: &[Spec] = &[
         1,
     )
     .when(ppg),
-    // Milliamps, held to the byte; the doc gives 204 mA as the practical most.
+    // Milliamps, held to the byte; the doc gives 204 mA as the practical most. With PPG_FW_CONTROL:
+    // the current the LEDs start at, and the fixed one with the AGC off.
     bytes(
         "ppg_led_default_current",
         "PPG Default LED Current (mA)",
@@ -831,6 +878,8 @@ pub(super) static SPECS: &[Spec] = &[
         1,
     )
     .when(ppg),
+    // With PPG_FW_CONTROL, the AGC's ceiling for IR and red, and for green (there is no blue LED);
+    // the firmware holds each to the MAX86176's 127.5 mA.
     bytes(
         "ppg_led_max_current_red_ir",
         "PPG Max Red and IR LED Current (mA)",
@@ -847,6 +896,8 @@ pub(super) static SPECS: &[Spec] = &[
         1,
     )
     .when(ppg),
+    // With PPG_FW_CONTROL, the AGC's target as a share of the ADC's positive range (the doc gives
+    // 10-90%).
     bytes(
         "ppg_agc_target_percent",
         "PPG AGC Target (% of range)",
@@ -856,6 +907,7 @@ pub(super) static SPECS: &[Spec] = &[
     )
     .held(0, 100)
     .when(ppg),
+    // With PPG_FW_CONTROL, IR's current while off skin.
     bytes(
         "ppg_led_pilot_current",
         "PPG Pilot LED Current (mA)",
@@ -1286,6 +1338,8 @@ const PPG_ADC_RESOLUTION_OPTIONS: &[(i64, &str)] = &[
 ];
 const PPG_SAMPLE_AVERAGE_OPTIONS: &[(i64, &str)] =
     &[(0, "1"), (1, "2"), (2, "4"), (3, "8"), (4, "16"), (5, "32")];
+const PPG_FW_CONTROL_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];
+const PPG_BOTH_PDS_OPTIONS: &[(i64, &str)] = &[(0, "Disabled"), (1, "Enabled")];
 const PPG_PROXIMITY_DETECTION_MODE_OPTIONS: &[(i64, &str)] = &[
     (0, "AGC Off / Prox Off"),
     (1, "AGC On / Driver Prox"),

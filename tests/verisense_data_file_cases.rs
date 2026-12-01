@@ -662,6 +662,202 @@ fn a_counted_hub_ppg_block_that_cannot_be_walked_skips_its_payload() {
     assert_eq!((ppg.hub, ppg.rate_hz), (true, 25.0));
 }
 
+// --- The firmware's own PPG (PPG_FW_CONTROL) ------------------------------------------------------
+
+/// A Pulse+ payload with the channels given (header byte 17), GEN_CFG_3 (header byte 29), the LED
+/// bytes (header bytes 23-27) and PPG_SR at 200 Hz (header byte 21) with SMP_AVE 1 (byte 22),
+/// holding a PPG block of two samples of green, IR and red (all three columns, with no count,
+/// before v2.02.000), or none with no channel on.
+fn fw_control_payload(
+    firmware: (u8, u8, u16),
+    channels: u8,
+    gen_cfg_3: u8,
+    leds: [u8; 5],
+) -> DataFile {
+    let samples = if firmware >= (2, 2, 0) { 2 } else { 32 };
+    fw_control_payload_at(firmware, channels, gen_cfg_3, leds, (2, 0), samples)
+}
+
+/// The same, with header byte 21's PPG_SR and byte 22's SMP_AVE codes given, and a block of
+/// `samples` samples of green, IR and red (from v2.02.000 counted, each sample's three values
+/// its index, its index + 1 and its index + 2).
+fn fw_control_payload_at(
+    firmware: (u8, u8, u16),
+    channels: u8,
+    gen_cfg_3: u8,
+    leds: [u8; 5],
+    (sample_rate, average): (u8, u8),
+    samples: u8,
+) -> DataFile {
+    let mut device = Device::new(firmware, (68, 9));
+    device.config[13] = channels;
+    device.config[17] = sample_rate << 2;
+    device.config[18] = average << 5;
+    device.config[19..24].copy_from_slice(&leds);
+    device.config[25] = gen_cfg_3;
+    let blocks = if channels == 0 {
+        vec![]
+    } else if firmware >= (2, 2, 0) {
+        let mut data = vec![samples];
+        for i in 0..samples {
+            data.extend([i, 0, 0, i + 1, 0, 0, i + 2, 0, 0]);
+        }
+        vec![(PPG, 100_000, data)]
+    } else {
+        vec![(PPG, 100_000, vec![1u8; samples as usize * 9])]
+    };
+    read_data_file(&device.payload(&blocks, 100_200))
+}
+
+/// The LED drive in mA (green, IR, red) a payload gives.
+fn led_drive(file: &DataFile) -> Option<(f64, f64, f64)> {
+    file.payloads[0]
+        .ppg_led_drive
+        .map(|d| (d.green_ma, d.ir_ma, d.red_ma))
+}
+
+/// The six vectors of the firmware's own PPG, on a Pulse+ with green, IR and red on (header byte 17
+/// 0x70) unless said: whether the firmware ran it (header byte 29's bit 7 set, its ALGO_HUB_EN
+/// clear, a channel on, from v2.02.000), and where it did, each LED's drive, code × 0.125 mA ×
+/// (range + 1) (verisense-firmware's storage format doc, header bytes 21-27 and 29).
+#[test]
+fn a_payload_header_says_whether_the_firmware_ran_the_ppg_and_its_led_drive() {
+    let v2_2_0 = (2, 2, 0);
+    // V1: 10 mA each, the 32 mA range.
+    let v1 = fw_control_payload(v2_2_0, 0x70, 0x82, [0x50, 0x50, 0x50, 0, 0]);
+    assert_eq!(v1.payloads[0].ppg_fw_control, Some(true));
+    assert_eq!(led_drive(&v1), Some((10.0, 10.0, 10.0)));
+    // V2: green and red at code 160 in the 64 mA range, IR at 0.
+    let v2 = fw_control_payload(v2_2_0, 0x70, 0x82, [0xA0, 0x00, 0xA0, 0, 0x11]);
+    assert_eq!(v2.payloads[0].ppg_fw_control, Some(true));
+    assert_eq!(led_drive(&v2), Some((40.0, 0.0, 40.0)));
+    // V3: full scale in the 128 mA range.
+    let v3 = fw_control_payload(v2_2_0, 0x70, 0x82, [0xFF, 0xFF, 0xFF, 0, 0x3F]);
+    assert_eq!(v3.payloads[0].ppg_fw_control, Some(true));
+    assert_eq!(led_drive(&v3), Some((127.5, 127.5, 127.5)));
+    // V4: ALGO_HUB_EN set, so the algorithm ran.
+    let v4 = fw_control_payload(v2_2_0, 0x70, 0xA2, [0; 5]);
+    assert_eq!(v4.payloads[0].ppg_fw_control, Some(false));
+    assert_eq!(led_drive(&v4), None);
+    // V5: v2.01.005 copies the bit without acting on it; its header records no mode, and its LED
+    // bytes are not read.
+    let v5 = fw_control_payload((2, 1, 5), 0x70, 0x82, [0x50, 0x50, 0x50, 0, 0]);
+    assert_eq!(v5.payloads[0].ppg_fw_control, None);
+    assert_eq!(led_drive(&v5), None);
+    assert!(matches!(v5.problems[..], [Problem::HubPpgColumns { .. }]));
+    // V6: no PPG channel on, and no PPG block.
+    let v6 = fw_control_payload(v2_2_0, 0x00, 0x82, [0; 5]);
+    assert_eq!(v6.payloads[0].ppg_fw_control, Some(false));
+    assert_eq!(led_drive(&v6), None);
+    for f in [&v1, &v2, &v3, &v4, &v6] {
+        assert!(f.problems.is_empty(), "{:?}", f.problems);
+    }
+    // Another board's header has no such field, whatever its byte 29 holds.
+    let mut imu = Device::new(v2_2_0, (61, 5));
+    imu.config[25] = 0x80;
+    let file = read_data_file(&imu.payload(&[], 1000));
+    assert_eq!(file.payloads[0].ppg_fw_control, None);
+}
+
+/// The shared vectors V7-V15 as a payload header records them: header byte 21 holds the PPG_SR
+/// code the firmware ran (`fw_ppg_sample_rate_code`), byte 22 SMP_AVE, and the rate is the one
+/// divided by the other (verisense-firmware's storage format doc, §4.4). Each: (PPG_SR and SMP_AVE
+/// asked for, the rate, the PPG_SR code run).
+const FW_PPG_RATE_VECTORS: [(&str, u8, u8, f64, u8); 9] = [
+    ("V7", 0, 1, 25.0, 0),
+    ("V8", 0, 0, 50.0, 0),
+    ("V9", 2, 0, 200.0, 2),
+    ("V10", 3, 0, 200.0, 2),
+    ("V11", 5, 2, 200.0, 4),
+    ("V12", 5, 3, 125.0, 5),
+    ("V13", 5, 5, 31.25, 5),
+    ("V14", 0, 7, 1.5625, 0),
+    ("V15", 0, 2, 12.5, 0),
+];
+
+/// The firmware's own PPG is timed at header byte 21's PPG_SR over byte 22's SMP_AVE, byte 21
+/// being the code it ran; each block's samples 1/rate apart, the last at the block's end. With
+/// ALGO_HUB_EN, or with the bit clear, the hub's rule as before: 200 Hz from PPG_SR's code 2.
+#[test]
+fn the_firmwares_own_ppg_is_timed_at_ppg_sr_over_smp_ave() {
+    let read = |gen_cfg_3: u8, codes: (u8, u8), samples: u8| {
+        let file = fw_control_payload_at(
+            (2, 2, 0),
+            0x70,
+            gen_cfg_3,
+            [0x50, 0x50, 0x50, 0, 0],
+            codes,
+            samples,
+        );
+        assert!(file.problems.is_empty(), "{:?}", file.problems);
+        let ppg = file.payloads[0].data_config.ppg.clone().unwrap();
+        let block = file.payloads[0].blocks[0].block.clone();
+        assert_eq!(block.sampling_rate, ppg.rate_hz);
+        assert_eq!(block.samples.len(), samples as usize);
+        let names: Vec<&str> = block.samples[0].values.iter().map(|v| v.channel).collect();
+        assert_eq!(names, ["PPG_Green", "PPG_IR", "PPG_Red"]);
+        (ppg.rate_hz, ppg.fw_control, block)
+    };
+    for (name, _, ave, hz, run) in FW_PPG_RATE_VECTORS {
+        let (rate, fw_control, block) = read(0x82, (run, ave), 2);
+        assert_eq!((rate, fw_control), (hz, true), "{}", name);
+        let apart = block.samples[1].time_ms - block.samples[0].time_ms;
+        assert!((apart - 1000.0 / hz).abs() < 1e-9, "{}: {} ms", name, apart);
+        assert_eq!(block.samples[1].time_ms, block.end_time_ms, "{}", name);
+    }
+    // Above 25 Hz a block holds up to 24 samples: 24 at 200 Hz, 5 ms apart, the last at the end.
+    let (rate, _, block) = read(0x82, (2, 0), 24);
+    assert_eq!(rate, 200.0);
+    assert_eq!(block.samples[23].time_ms, block.end_time_ms);
+    for (i, pair) in block.samples.windows(2).enumerate() {
+        assert!(
+            (pair[1].time_ms - pair[0].time_ms - 5.0).abs() < 1e-9,
+            "sample {}",
+            i
+        );
+        let values: Vec<f64> = pair[0].values.iter().map(|v| v.calibrated).collect();
+        assert_eq!(values, [i as f64, i as f64 + 1.0, i as f64 + 2.0]);
+    }
+    // Outside the mode: the hub's 25 or 200 Hz, SMP_AVE unread.
+    for gen_cfg_3 in [0x02, 0xA2] {
+        assert_eq!(read(gen_cfg_3, (2, 0), 2).0, 200.0);
+        assert_eq!(read(gen_cfg_3, (0, 1), 2).0, 25.0);
+        assert_eq!(read(gen_cfg_3, (5, 3), 2).0, 200.0);
+        assert!(!read(gen_cfg_3, (5, 3), 2).1);
+    }
+}
+
+/// The LED drive changes as the firmware's AGC steps and, like the first generation's LED bytes,
+/// starts no new run; the mode's bit, in GEN_CFG_3, does.
+#[test]
+fn the_led_drive_changing_starts_no_new_run() {
+    let mut device = Device::new((2, 2, 0), (68, 10));
+    device.config[13] = 0x40;
+    // PPG_SR 50 Hz over SMP_AVE 2: 25 Hz, a sample a block, the blocks 40 ms apart.
+    device.config[18] = 1 << 5;
+    device.config[25] = 0x80;
+    let block = |end: u64| (PPG, end, vec![1, 5, 0, 0]);
+    device.config[19] = 0x50;
+    let mut bytes = device.payload(&[block(100_000)], 100_200);
+    device.config[19] = 0x40;
+    device.config[23] = 0x01;
+    bytes.extend(device.payload(&[block(101_311)], 101_500));
+    device.config[25] = 0x00;
+    bytes.extend(device.payload(&[block(102_622)], 102_800));
+    let file = read_data_file(&bytes);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let restarts: Vec<Option<Restart>> = file.payloads.iter().map(|p| p.restart).collect();
+    assert_eq!(restarts, [None, None, Some(Restart::ConfigurationChanged)]);
+    let modes: Vec<Option<bool>> = file.payloads.iter().map(|p| p.ppg_fw_control).collect();
+    assert_eq!(modes, [Some(true), Some(true), Some(false)]);
+    let green: Vec<Option<f64>> = file
+        .payloads
+        .iter()
+        .map(|p| p.ppg_led_drive.map(|d| d.green_ma))
+        .collect();
+    assert_eq!(green, [Some(10.0), Some(16.0), None]);
+}
+
 /// ASM_PC_00011's Test_004_ASM_1248: a 24-byte file of an erased bank does not hang the parser.
 #[test]
 fn a_24_byte_erased_file_is_read_at_once() {
@@ -994,4 +1190,78 @@ fn payloads_without_the_microcontroller_clock_are_not_recovered() {
         }
         assert!(files[0].problems.is_empty());
     }
+}
+
+// --- Both photodiodes of each PPG colour (PPG_BOTH_PDS) -------------------------------------------
+
+/// A Pulse+ payload with green, IR and red on (header byte 17) and GEN_CFG_3 (header byte 29),
+/// holding one PPG block of one sample: six values from v2.02.000 with byte 29's bit 6, three
+/// otherwise; before v2.02.000, 32 samples of nine bytes with no count, as that firmware's
+/// block is walked.
+fn both_pds_payload(firmware: (u8, u8, u16), hardware: (u8, u8), gen_cfg_3: u8) -> DataFile {
+    let mut device = Device::new(firmware, hardware);
+    device.config[13] = 0x70;
+    device.config[25] = gen_cfg_3;
+    let six = [
+        0xB0, 0x2A, 0x02, 0xA0, 0x55, 0x02, 0x10, 0x6E, 0x06, 0xC8, 0xF1, 0x06, 0x40, 0x3A, 0x06,
+        0xF0, 0xD2, 0x06,
+    ];
+    let data = if firmware < (2, 2, 0) {
+        six[..9].repeat(32)
+    } else if gen_cfg_3 & 0x40 != 0 {
+        [&[1u8][..], &six[..]].concat()
+    } else {
+        [&[1u8][..], &six[..3], &six[6..9], &six[12..15]].concat()
+    };
+    read_data_file(&device.payload(&[(PPG, 100_000, data)], 100_200))
+}
+
+/// A payload's header says whether its PPG blocks hold both photodiodes (header byte 29's bit 6,
+/// from v2.02.000, on a Pulse+ from revision 9 with a PPG channel on), and its blocks are read so:
+/// the six FIFO words, each channel followed by its second photodiode.
+#[test]
+fn a_payload_header_says_whether_its_ppg_holds_both_photodiodes() {
+    let both = both_pds_payload((2, 2, 0), (68, 10), 0x60);
+    assert_eq!(both.payloads[0].ppg_both_pds, Some(true));
+    assert!(both.problems.is_empty(), "{:?}", both.problems);
+    let block = &both.payloads[0].blocks[0].block;
+    let names: Vec<&str> = block.samples[0].values.iter().map(|v| v.channel).collect();
+    assert_eq!(
+        names,
+        [
+            "PPG_Green",
+            "PPG_Green_PD3",
+            "PPG_IR",
+            "PPG_IR_PD1",
+            "PPG_Red",
+            "PPG_Red_PD1"
+        ]
+    );
+    let raw: Vec<f64> = block.samples[0]
+        .values
+        .iter()
+        .map(|v| v.raw.unwrap())
+        .collect();
+    assert_eq!(
+        raw,
+        [142000.0, 152992.0, 421392.0, 455112.0, 408128.0, 447216.0]
+    );
+    // With PPG_FW_CONTROL too.
+    let fw = both_pds_payload((2, 2, 0), (68, 9), 0xC0);
+    assert_eq!(fw.payloads[0].ppg_both_pds, Some(true));
+    assert_eq!(fw.payloads[0].ppg_fw_control, Some(true));
+    assert_eq!(fw.payloads[0].blocks[0].block.samples[0].values.len(), 6);
+    // The bit clear: three values.
+    let three = both_pds_payload((2, 2, 0), (68, 10), 0x20);
+    assert_eq!(three.payloads[0].ppg_both_pds, Some(false));
+    assert_eq!(three.payloads[0].blocks[0].block.samples[0].values.len(), 3);
+    // v2.01.005 copies the bit without acting on it: no such field, and three columns.
+    let older = both_pds_payload((2, 1, 5), (68, 10), 0x60);
+    assert_eq!(older.payloads[0].ppg_both_pds, None);
+    assert_eq!(older.payloads[0].blocks[0].block.samples[0].values.len(), 3);
+    // Another board's header has no such field, whatever its byte 29 holds.
+    let mut imu = Device::new((2, 2, 0), (61, 5));
+    imu.config[25] = 0x40;
+    let file = read_data_file(&imu.payload(&[], 1000));
+    assert_eq!(file.payloads[0].ppg_both_pds, None);
 }
