@@ -31,7 +31,7 @@ use super::calibration::{
 };
 use super::operational_config::OperationalConfig;
 use super::payloads::rtc_ms;
-use super::{FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS};
+use super::{FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS, VERISENSE_PULSE_PLUS};
 use crate::calibration::KinematicCalibration;
 use crate::model::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
 
@@ -92,6 +92,9 @@ pub struct Lsm6dsv {
 /// firmware v2.02.000 a count and the green, IR and red channels on, signed, before it three
 /// channels whichever are on, of which only green is what it is named (`hub_ppg_counted`,
 /// `HUB_PPG_COLUMNS_WARNING`); blue is never among them, as the board has no blue LED.
+/// `fw_control` is whether the firmware runs a Pulse+'s PPG itself, the hub only a bridge
+/// (`ppg_fw_control_active`): its block is the same, at PPG_SR's rate over SMP_AVE's samples
+/// (`fw_ppg_rate_hz`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ppg {
     pub red: bool,
@@ -101,6 +104,7 @@ pub struct Ppg {
     pub adc_range: u8,
     pub rate_hz: f64,
     pub hub: bool,
+    pub fw_control: bool,
 }
 
 /// The ADC's channels: the battery, the GSR at its range setting (0-3, or 4 for auto-range) and the
@@ -229,19 +233,122 @@ pub(super) fn ppg_records(
 /// earlier firmware ignored PPG_SR for it (the doc, §4.4, and the rate the firmware sets the hub's
 /// PPG to for a configuration). The 200 Hz rate is keyed to v2.02.000, as the layout is
 /// (`HUB_PPG_COUNTED`): a build that runs it but reports an older version is read at 25 Hz.
+///
+/// Where the firmware runs the PPG itself (`fw_control`, `ppg_fw_control_active`, from v2.02.000)
+/// the rate is the MAX86916's rule again, PPG_SR's rate over SMP_AVE's samples, with PPG_SR as
+/// given: a payload header's byte 21 holds the code the firmware ran. An operational
+/// configuration's code is the one asked for, which the firmware may step down first
+/// (`fw_ppg_sample_rate_code`), and `DataConfig::of` takes that step before it comes here
+/// (verisense-firmware's sensor hub doc, §4.4, and its storage format doc, §4.4).
 pub(super) fn ppg_rate_hz(
     hub: bool,
     firmware: FirmwareVersion,
+    fw_control: bool,
     sample_rate_code: i64,
     average_code: i64,
 ) -> f64 {
-    if !hub {
+    if !hub || fw_control {
         at(&PPG_RATES, sample_rate_code) / at(&PPG_AVERAGING, average_code)
     } else if hub_ppg_counted(firmware) && sample_rate_code >= HUB_PPG_FAST_CODE {
         HUB_PPG_FAST_RATE_HZ
     } else {
         HUB_PPG_RATE_HZ
     }
+}
+
+/// The frame clock the firmware runs the MAX86176 on where it runs the PPG itself
+/// (PPG_FW_CONTROL): the AFE's own 32.000 kHz oscillator, which every PPG_SR and SMP_AVE pair
+/// divides exactly (verisense-firmware's sensor hub doc, §4.4; MAX86176_PPG_FRAME_CLK_HZ,
+/// max86176_ppg.h).
+const FW_PPG_FRAME_CLOCK_HZ: f64 = 32000.0;
+
+/// The frame clocks one frame of that setup takes, three measurements of four 117.1 µs exposures
+/// (the MAX86176 datasheet's tMEASUREMENT; max86176Ppg_frameClocksPerFrame, max86176_ppg.c). The
+/// frame divider has to be greater.
+const FW_PPG_FRAME_CLOCKS: f64 = 133.0;
+
+/// The PPG_SR code the firmware runs where it runs a Pulse+'s PPG itself (PPG_FW_CONTROL), for an
+/// operational configuration's PPG_SR (byte 60, bits 4-2) and SMP_AVE (byte 59, bits 7-5): the code
+/// asked for, stepped down one code at a time, SMP_AVE kept, while the frame divider, 32000 ×
+/// SMP_AVE's samples ÷ PPG_SR's rate, is no greater than the 133 frame clocks a frame takes. So the
+/// fastest it runs is 200 Hz: PPG_SR 400 Hz and above with SMP_AVE 1 run at 200 Hz, as does
+/// 1000 Hz with SMP_AVE 4 (800 / 4). Code 0 always fits (verisense-firmware:
+/// algoHubStream_fwPpgRateForConfig, hal_algoHubStream.c; its sensor hub doc, §4.4).
+///
+/// A payload header's byte 21 records the code the firmware ran, so a logged payload's rate needs
+/// no step; predicting a stream's rate from an operational configuration does.
+pub fn fw_ppg_sample_rate_code(sample_rate_code: i64, average_code: i64) -> i64 {
+    let divider =
+        |code: i64| FW_PPG_FRAME_CLOCK_HZ * at(&PPG_AVERAGING, average_code) / at(&PPG_RATES, code);
+    let mut code = sample_rate_code.clamp(0, PPG_RATES.len() as i64 - 1);
+    while code > 0 && divider(code) <= FW_PPG_FRAME_CLOCKS {
+        code -= 1;
+    }
+    code
+}
+
+/// The rate the firmware runs a Pulse+'s PPG at where it runs it itself (PPG_FW_CONTROL), for an
+/// operational configuration's PPG_SR and SMP_AVE codes: the rate of the PPG_SR code it runs
+/// (`fw_ppg_sample_rate_code`) over SMP_AVE's samples, as the first generation's MAX86916 has it
+/// (50 to 3200 Hz over 1, 2, 4, 8, 16, then 32 for codes 5-7). So 1.5625 to 200 Hz: 25 Hz is
+/// PPG_SR 50 Hz with SMP_AVE 2 (verisense-firmware's sensor hub doc, §4.4).
+pub fn fw_ppg_rate_hz(sample_rate_code: i64, average_code: i64) -> f64 {
+    at(
+        &PPG_RATES,
+        fw_ppg_sample_rate_code(sample_rate_code, average_code),
+    ) / at(&PPG_AVERAGING, average_code)
+}
+
+/// The firmware from which a Pulse+ with the algorithm hub runs its PPG itself where the
+/// operational configuration's PPG_FW_CONTROL asks: v2.02.000 (verisense-firmware's operational
+/// configuration doc, §3.4, and its sensor hub doc, §4.4). Earlier firmware ignores the bit, and
+/// copies it into a payload header's byte 29 without acting on it, so a header's bit is read by the
+/// firmware that wrote it.
+pub const PPG_FW_CONTROL_MIN_FIRMWARE: FirmwareVersion = FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+};
+
+/// GEN_CFG_3's PPG_FW_CONTROL (bit 7) and ALGO_HUB_EN (bit 5): the operational configuration's
+/// byte 4, which a payload header's byte 29 copies.
+const PPG_FW_CONTROL: u8 = 0x80;
+const ALGO_HUB_EN: u8 = 0x20;
+/// GEN_CFG_1's green, red and IR enables (0x40, 0x20, 0x10): the operational configuration's byte
+/// 2, whose channel bits a payload header's byte 17 holds the same.
+const GREEN_RED_IR: u8 = 0x70;
+
+/// Whether the firmware runs a Pulse+'s PPG itself (PPG_FW_CONTROL), from GEN_CFG_1 and GEN_CFG_3:
+/// the operational configuration's bytes 2 and 4, or a payload header's bytes 17 and 29. The hub
+/// then only bridges: the firmware sets up the MAX86176, regulates its LEDs (AGC) and turns the
+/// visible ones off while the sensor is off skin, and no algorithm runs, so there is no algorithm
+/// block (sensor ID 8). The PPG block (sensor ID 4) is the counted layout as ever, at PPG_SR's
+/// rate over SMP_AVE's samples, 200 Hz at most (`fw_ppg_rate_hz`), up to 24 samples a block above
+/// 25 Hz.
+///
+/// It applies where the board and firmware have it (`has_ppg_fw_control`), GEN_CFG_3's bit 7 is set
+/// and its ALGO_HUB_EN clear (with ALGO_HUB_EN set the algorithm runs, and the bit is ignored), and
+/// GEN_CFG_1 has one of green, IR and red on (verisense-firmware's operational configuration doc,
+/// §3.4; its storage format doc, header byte 29; its sensor hub doc, §4.4).
+pub fn ppg_fw_control_active(
+    hardware: HardwareVersion,
+    firmware: FirmwareVersion,
+    gen_cfg_1: u8,
+    gen_cfg_3: u8,
+) -> bool {
+    has_ppg_fw_control(hardware, firmware)
+        && gen_cfg_3 & PPG_FW_CONTROL != 0
+        && gen_cfg_3 & ALGO_HUB_EN == 0
+        && gen_cfg_1 & GREEN_RED_IR != 0
+}
+
+/// Whether a board and firmware have PPG_FW_CONTROL: a Pulse+ from revision 9 (SR68-9 and SR68-10),
+/// whose MAX86176 is behind the MAX32674C hub, on firmware from v2.02.000
+/// (`PPG_FW_CONTROL_MIN_FIRMWARE`).
+pub fn has_ppg_fw_control(hardware: HardwareVersion, firmware: FirmwareVersion) -> bool {
+    hardware.major == VERISENSE_PULSE_PLUS
+        && hardware.minor >= 9
+        && firmware >= PPG_FW_CONTROL_MIN_FIRMWARE
 }
 
 /// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
@@ -297,6 +404,11 @@ impl DataConfig {
     /// The ambient light's rate index is the one the firmware runs it at, which it writes into a
     /// payload header (the operational configuration doc, §9): the configured index, or 1 Hz for
     /// one that is off (0) or past the table.
+    ///
+    /// Whether the firmware runs a Pulse+'s PPG itself is the configuration's
+    /// (`OperationalConfig::ppg_fw_control_active`), on the firmware it was read with: a stream
+    /// carries no payload header to say so. Its rate is then PPG_SR's over SMP_AVE's, PPG_SR first
+    /// stepped down as the firmware steps it (`fw_ppg_rate_hz`).
     pub fn of(config: &OperationalConfig) -> DataConfig {
         let on = |key: &str| config.sensor_enabled(key) == Some(true);
         let get = |key: &str| config.get(key).unwrap_or(0);
@@ -341,19 +453,23 @@ impl DataConfig {
         let (red, ir, green, blue) = (on("ppg_red"), on("ppg_ir"), on("ppg_green"), on("ppg_blue"));
         let firmware = config.firmware();
         let hub = second_generation;
+        let fw_control = config.ppg_fw_control_active();
+        let average = get("ppg_sample_average");
+        // The code the firmware runs, where it runs the PPG itself; a payload header records it.
+        let sample_rate = if fw_control {
+            fw_ppg_sample_rate_code(get("ppg_sample_rate"), average)
+        } else {
+            get("ppg_sample_rate")
+        };
         let ppg = ppg_records(hub, firmware, red, ir, green, blue).then(|| Ppg {
             red,
             ir,
             green,
             blue,
             adc_range: get("ppg_adc_resolution") as u8,
-            rate_hz: ppg_rate_hz(
-                hub,
-                firmware,
-                get("ppg_sample_rate"),
-                get("ppg_sample_average"),
-            ),
+            rate_hz: ppg_rate_hz(hub, firmware, fw_control, sample_rate, average),
             hub,
+            fw_control,
         });
         let (battery, gsr, vprog) = (on("vbatt"), on("gsr"), on("vprog"));
         let adc = (battery || gsr || vprog).then(|| Adc {
@@ -394,9 +510,10 @@ impl DataConfig {
     /// The rate a sensor's samples are timed at (`getSamplingRateForSensor`): the LSM6DSV's
     /// accel's, or its gyro's without it, or its mag's without either; the PPG's as `ppg_rate_hz`
     /// gives it, the MAX86916's divided by the samples it averages into each (the driver takes the
-    /// undivided rate) and the hub's 25 or 200 Hz (the driver takes the MAX86916's table); the
-    /// ambient light's as `light_rate_hz` gives it. None for a sensor that is off, and for the IDs
-    /// no block of a sensor here carries.
+    /// undivided rate) and the hub's 25 or 200 Hz, or where the firmware runs it the MAX86916's
+    /// rule, 200 Hz at most (the driver takes the MAX86916's table); the ambient light's as
+    /// `light_rate_hz` gives it. None for a sensor that is off, and for the IDs no block of a
+    /// sensor here carries.
     pub fn sampling_rate(&self, sensor_id: u8) -> Option<f64> {
         match sensor_id {
             ADC => self.adc.map(|a| a.rate_hz),

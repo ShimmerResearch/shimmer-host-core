@@ -820,6 +820,7 @@ fn ppg_config(red: bool, ir: bool, green: bool, blue: bool, rate_hz: f64) -> Dat
         adc_range: 1,
         rate_hz,
         hub: false,
+        fw_control: false,
     });
     config
 }
@@ -894,6 +895,7 @@ fn the_second_generation_ppg_is_the_hubs_three_channels() {
         adc_range: 0,
         rate_hz: 100.0,
         hub: true,
+        fw_control: false,
     });
     let data = [
         1, 0, 0, 2, 0, 0, 3, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0x80, 0, 1, 0,
@@ -1098,6 +1100,7 @@ fn each_set_of_hub_ppg_enables_is_the_blocks_channels() {
         adc_range: 0,
         rate_hz: 25.0,
         hub: true,
+        fw_control: false,
     });
     let b = decode(&config, PPG, &[1, 7, 0, 0]).unwrap();
     assert_eq!(channels(&b), ["PPG_Green"]);
@@ -1128,6 +1131,7 @@ fn a_hub_ppg_block_that_is_not_its_count_is_refused() {
         adc_range: 0,
         rate_hz: 25.0,
         hub: true,
+        fw_control: false,
     });
     assert!(decode(&blue, PPG, &[0])
         .unwrap_err()

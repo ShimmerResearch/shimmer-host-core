@@ -930,6 +930,17 @@
  * verisense_config_issue read each, its key and what it means. Nothing is changed: a host shows
  * them and the user decides. Firmware that runs the hub's algorithm for every PPG start, once
  * released, needs none of this for the PPG.
+ *   From firmware v2.02.000 the setting "ppg_fw_control" (GEN_CFG_3's bit 7) has the firmware run
+ *     the PPG itself, the hub only a bridge, where "algo_hub" is off and one of green, IR and red
+ *     is on: no algorithm runs, the PPG runs at "ppg_sample_rate"'s rate over
+ *     "ppg_sample_average"'s samples (1.5625 to 200 Hz: a rate the AFE cannot keep up with steps
+ *     "ppg_sample_rate" down a code at a time, as the firmware does, so 200 Hz at most), which is
+ *     how a stream's blocks are timed and a logged payload's from its header, and the PPG needs
+ *     no "algo_hub", so no "ppg_without_algorithm_hub" is found. "ppg_led_default_current", the two
+ *     "ppg_led_max_current_" settings, "ppg_agc_target_percent", "ppg_led_pilot_current" and
+ *     "ppg_proximity_detection_mode" then set how the firmware drives the LEDs. With "algo_hub" on
+ *     the algorithm runs and the setting is ignored; earlier firmware ignores it, and has no such
+ *     setting here.
  *
  * A Verisense's data (ABI 12). Its sensors' data blocks, decoded into samples as the Java driver
  * decodes them, each value calibrated with its sensor's default calibration. A block is a
@@ -959,7 +970,9 @@
  *     verisense_files_count - 1: into its payloads (verisense_files_payload_count), each a record of
  *     fields (verisense_files_payload_field_count, _key, _number, _text: its offset in the file, its
  *     header, its footer, its times, and restart, CONFIGURATION_CHANGED, RESET or
- *     MIDDAY_OR_MIDNIGHT, where the parser starts afresh) with its blocks
+ *     MIDDAY_OR_MIDNIGHT, where the parser starts afresh; on a Pulse+ from revision 9 from firmware
+ *     v2.02.000 its header's ppg_fw_control, 1 where the firmware ran the PPG itself, and then its
+ *     LEDs' drive, ppg_led_green_ma, ppg_led_ir_ma and ppg_led_red_ma) with its blocks
  *     (verisense_files_block_count, verisense_files_block), timed on the real-world clock, whose
  *     fields add index (its place in the payload), uc_end_time_ms (from payload design v10), run
  *     (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and
