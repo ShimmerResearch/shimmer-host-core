@@ -7,8 +7,9 @@
  * `LogAndStream.parseFactoryTestReport`, for a file records trace's through
  * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
  * button mode trace's through `LogAndStream.splitButtonMode` and the rest of the button mode's
- * calls, for a Verisense session's through VerisenseSession (its operations among them), or for a
- * Verisense DFU's through VerisenseDfu, and what it produced written back in the trace's form, must be the trace's
+ * calls, for a Verisense session's through VerisenseSession (its operations among them), for a
+ * Verisense DFU's through VerisenseDfu, or for a reconnect's through Reconnector and
+ * `LogAndStream.planStreamResume`, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
@@ -23,6 +24,7 @@ import {
   SdDataFileError,
   State,
   nameOf,
+  type CalibrationWarning,
   type Channel,
   type DockProtocol,
   type FactoryTestReport,
@@ -33,7 +35,10 @@ import {
   type LogAndStreamProtocol,
   type NameField,
   type Output,
+  type ReconnectAction,
   type SmartDockProtocol,
+  type StreamResume,
+  type Timeline,
   type UpdateStep,
   type VerisenseConnectRetry,
   type VerisenseDfu,
@@ -59,6 +64,7 @@ const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -276,6 +282,14 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  // Whether a stream gets the RealTime channel (C ABI 32): it sends nothing, and the setting must
+  // then read back as set.
+  sensorclocktime: (p, _m, _w, on) => {
+    const wanted = Number(on) !== 0;
+    p.setSensorClockTime(wanted);
+    if (p.sensorClockTime !== wanted) throw new Error(`sensorclocktime ${on}: the setting reads back as ${p.sensorClockTime}`);
+    return { writes: [], events: [] };
+  },
   handshakecrc: (p, _m, _w, mode) => {
     p.setHandshakeCrcMode(Number(mode));
     return { writes: [], events: [] };
@@ -319,6 +333,7 @@ const CALLS: Record<string, Call> = {
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
+  calibrationwarnings: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
   names: () => ({ writes: [], events: [] }),
   namecheck: () => ({ writes: [], events: [] }),
@@ -332,6 +347,7 @@ const CALLS: Record<string, Call> = {
   calibdump: () => ({ writes: [], events: [] }),
   inquiry: () => ({ writes: [], events: [] }),
   statusbytes: () => ({ writes: [], events: [] }),
+  timeline: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -422,18 +438,42 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
         got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
       }
     }
+    if (op === "timeline") got.push(timelineLine(p.timeline));
+    if (op === "calibrationwarnings") got.push(...calibrationWarningLines(p.calibrationWarnings));
     got.push(...traceLines(out, p));
     equal(got, expected, `the output of the call on line ${i + 1}`);
     i = end;
   }
 }
 
+/** A `timeline` query's answer (C ABI 32): timeline_values' 5 values, as a trace writes them. Null,
+ * not placed yet, is the C ABI's source 0, with NaN for the times and 0 wraps. */
+function timelineLine(t: Timeline | null): string {
+  const values =
+    t === null
+      ? [0, NaN, NaN, 0, NaN]
+      : [t.source, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps, t.wrapMarginMs];
+  return `timeline\t${values.map(bits).join(" ")}`;
+}
+
+/** Calibration warnings as a trace writes them, a line each (C ABI 30). */
+function calibrationWarningLines(warnings: readonly CalibrationWarning[]): string[] {
+  return warnings.map((w) => `calibrationwarning\t${w.key}\t${w.message}`);
+}
+
 /** An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
- * trace's error line. */
+ * trace's error line. A `calibrationwarnings` query answers with its lines alone. */
 function replaySdDataFile(f: SdDataFile, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, arg = ""] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
+    if (op === "calibrationwarnings") {
+      const [expected, end] = expectedAfter(lines, i);
+      equal(calibrationWarningLines(f.calibrationWarnings), expected, `the output of the call on line ${i + 1}`);
+      i = end;
+      continue;
+    }
+    if (op !== "receive" && op !== "finish") unknownCall(i, op);
     let events: Event[];
     let error: string | null = null;
     try {
@@ -519,6 +559,16 @@ const DOCK_CALLS: Record<string, DockCall> = {
   readclock: (d, m, w) => d.readRealTimeClock(m, w),
   setclock: (d, m, w) => d.setRealTimeClock(m, w),
   readconfig: (d, m, w) => d.readConfiguration(m, w),
+  // Whether a configuration write sets the clock first (C ABI 31): it sends nothing, and the
+  // setting must then read back as set.
+  clockwithconfig: (d, _m, _w, a) => {
+    const on = Number(a[0]) !== 0;
+    d.setClockWithConfiguration(on);
+    if (d.clockWithConfiguration !== on) {
+      throw new Error(`clockwithconfig ${a[0]}: the setting reads back as ${d.clockWithConfiguration}`);
+    }
+    return { writes: [], events: [] };
+  },
   writeconfig: (d, m, w, a) => d.writeConfiguration(unhex(a[0]!), m, w),
   readmemory: (d, m, w, a) => d.readExpansionBoardMemory(Number(a[0]), Number(a[1]), m, w),
   writememory: (d, m, w, a) => d.writeExpansionBoardMemory(Number(a[0]), unhex(a[1]!), m, w),
@@ -999,9 +1049,78 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
   }
 }
 
+/** A reconnector's actions in the trace's form. */
+function reconnectLines(actions: readonly ReconnectAction[]): string[] {
+  return actions.map((a) => {
+    switch (a.kind) {
+      case "start":
+      case "closeLate":
+        return `action\t${a.kind.toLowerCase()}\t${a.attempt}`;
+      case "abandon":
+        return `action\tabandon\t${a.attempt}\t${a.reason}`;
+      case "failed":
+        return `action\tfailed\t${a.attempt}\t${a.timedOut ? 1 : 0}\t${a.nextDelayMs ?? "none"}`;
+      case "finished":
+        return `action\tfinished\t${a.outcome.toLowerCase()}`;
+    }
+  });
+}
+
+const RESUME_WORDS: Record<StreamResume, string> = {
+  none: "none",
+  startStreaming: "start",
+  startStreamingAndLogging: "startandlog",
+};
+
+/** A reconnect trace (C ABI 33): its calls through a Reconnector made with the trace's policy, and
+ * what to send once back through `LogAndStream.planStreamResume`. */
+function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const [kind, ...p] = lines[1]!.split("\t");
+  equal([kind!], ["new"], "line 2");
+  const n = (k: number): number => Number(p[k]);
+  const limit = (k: number): number | null => (n(k) < 0 ? null : n(k));
+  const r = lib.reconnector(n(8), {
+    initialDelayMs: n(0),
+    retryDelayMs: n(1),
+    backoffFactor: n(2),
+    maxDelayMs: n(3),
+    attemptTimeoutMs: n(4),
+    settleMs: n(5),
+    maxAttempts: limit(6),
+    maxDurationMs: limit(7),
+  });
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...a] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const v = (k: number): number => Number(a[k]);
+      let got: string[];
+      if (op === "resume") {
+        const known = (k: number): boolean | null => (v(k) < 0 ? null : v(k) === 1);
+        const after = v(2) < 0 && v(3) < 0 ? null : { streaming: known(2), sdLogging: known(3) };
+        got = [`resume\t${RESUME_WORDS[lib.planStreamResume({ streaming: v(0) === 1, sdLogging: v(1) === 1 }, after)]}`];
+      } else {
+        const actions =
+          op === "tick" ? r.tick(v(0))
+          : op === "succeeded" ? r.attemptSucceeded(v(0), v(1))
+          : op === "failed" ? r.attemptFailed(v(0), v(1))
+          : op === "cancel" ? r.cancel()
+          : unknownCall(i, op);
+        got = [...reconnectLines(actions), `deadline\t${r.nextDeadline ?? "none"}`];
+      }
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    r.close();
+  }
+}
+
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
+  if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);

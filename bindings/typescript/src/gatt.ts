@@ -152,8 +152,10 @@ export class GattLink implements Link {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    // Still opening: the attempt sees `closed` and undoes itself.
     if (this.isOpen) this.teardown?.();
+    // Still opening: the attempt sees `closed` and undoes itself, and a connect still pending is
+    // ended, which a platform can otherwise hold forever (a reconnect's try, abandoned).
+    else if (this.opened) this.gatt.disconnect();
   }
 
   /** The Bluetooth module's update channel on this device. */

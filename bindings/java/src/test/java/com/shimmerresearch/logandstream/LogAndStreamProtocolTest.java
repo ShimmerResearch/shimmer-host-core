@@ -297,6 +297,83 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
+	 * A dock configuration write sets the clock first unless turned off (C ABI 31): on by default,
+	 * turned off and back on without sending anything; and for a null handle the C ABI's getter is -1
+	 * and its setter refuses the argument, which the binding never reaches.
+	 */
+	@Test
+	public void theDocksClockWithConfigurationIsOnByDefaultAndSendsNothing() {
+		try (DockProtocol d = new DockProtocol()) {
+			assertTrue(d.isClockWithConfiguration());
+			d.setClockWithConfiguration(false);
+			assertFalse(d.isClockWithConfiguration());
+			d.setClockWithConfiguration(true);
+			assertTrue(d.isClockWithConfiguration());
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, d.getState());
+			assertEquals(Long.MAX_VALUE, d.nextDeadline());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		assertEquals(-1, lib.shimmer_logandstream_dock_clock_with_configuration(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_logandstream_dock_set_clock_with_configuration(null, 0));
+	}
+
+	/**
+	 * The RealTime channel (C ABI 32) is off by default, turned on and off without sending anything, and
+	 * no stream is placed before one starts. For a null handle the C ABI's getter is -1, its setter
+	 * refuses the argument and timeline_values is null with a count of 0, which the binding never
+	 * reaches.
+	 */
+	@Test
+	public void theSensorClockTimeIsOffByDefaultAndSendsNothing() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertFalse(p.isSensorClockTime());
+			assertNull(p.getTimeline());
+			p.setSensorClockTime(true);
+			assertTrue(p.isSensorClockTime());
+			p.setSensorClockTime(false);
+			assertFalse(p.isSensorClockTime());
+			p.setSensorClockTime(true);
+			assertTrue(p.isSensorClockTime());
+			assertNull(p.getTimeline());
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, p.getState());
+			assertEquals(Long.MAX_VALUE, p.nextDeadline());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		assertEquals(-1, lib.shimmer_logandstream_sensor_clock_time(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_logandstream_set_sensor_clock_time(null, 1));
+		com.sun.jna.ptr.IntByReference count = new com.sun.jna.ptr.IntByReference(9);
+		assertNull(lib.shimmer_logandstream_timeline_values(null, count));
+		assertEquals(0, count.getValue());
+	}
+
+	/**
+	 * A Timeline from the C ABI's five values: each source by its code (0 none), the fields in order,
+	 * and back; equal field by field, a NaN equal to a NaN.
+	 */
+	@Test
+	public void aTimelineIsTheCAbisFiveValues() {
+		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }));
+		TimelineSource[] sources = { TimelineSource.HOST, TimelineSource.ESTIMATED, TimelineSource.EXACT };
+		for (int code = 1; code <= 3; code++) {
+			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0 }).source);
+		}
+		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5 };
+		Timeline t = Timeline.of(exact);
+		assertEquals(TimelineSource.EXACT, t.source);
+		assertEquals(1790960002500.25, t.firstSampleMs, 0);
+		assertEquals(0, t.uncertaintyMs, 0);
+		assertEquals(2, t.recoveredWraps);
+		assertEquals(255000.5, t.wrapMarginMs, 0);
+		assertArrayEquals(exact, Timeline.values(t), 0);
+		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }, Timeline.values(null), 0);
+		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN });
+		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }));
+		assertEquals(host.hashCode(), Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }).hashCode());
+		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN })));
+		assertEquals("host, first sample at 1.7909600035E12 ms, 1 wrap added back", host.toString());
+	}
+
+	/**
 	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
 	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
 	 */
@@ -333,7 +410,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(29, NativeLibrary.ABI_VERSION);
+		assertEquals(33, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
@@ -343,6 +420,38 @@ public class LogAndStreamProtocolTest {
 			Event.Type.valueOf(names[i]);
 		}
 		assertTrue(header.contains("#define SHIMMER_SD_COMPANION_NO_EXTENSION (" + SdCompanionKind.NO_EXTENSION + ")"));
+	}
+
+	/**
+	 * No calibration warnings (C ABI 30) before the handshake, for a connection or an SD data file
+	 * before its header; and past the last one, the C ABI's key and message are null, which the
+	 * binding's lists never reach.
+	 */
+	@Test
+	public void noCalibrationWarningsBeforeTheHandshakeAndNoneOutOfRange() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertTrue(p.getCalibrationWarnings().isEmpty());
+		}
+		try (SdDataFile f = new SdDataFile()) {
+			assertTrue(f.getCalibrationWarnings().isEmpty());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		com.sun.jna.Pointer p = lib.shimmer_logandstream_new();
+		try {
+			assertEquals(0, lib.shimmer_logandstream_calibration_warning_count(p));
+			assertNull(lib.shimmer_logandstream_calibration_warning_key(p, 0));
+			assertNull(lib.shimmer_logandstream_calibration_warning(p, 0));
+		} finally {
+			lib.shimmer_logandstream_free(p);
+		}
+		com.sun.jna.Pointer f = lib.shimmer_logandstream_sd_data_file_new();
+		try {
+			assertEquals(0, lib.shimmer_logandstream_sd_data_file_calibration_warning_count(f));
+			assertNull(lib.shimmer_logandstream_sd_data_file_calibration_warning_key(f, 0));
+			assertNull(lib.shimmer_logandstream_sd_data_file_calibration_warning(f, 0));
+		} finally {
+			lib.shimmer_logandstream_sd_data_file_free(f);
+		}
 	}
 
 	/** The dock's requests are the header's codes, the three of C ABI 21 among them. */

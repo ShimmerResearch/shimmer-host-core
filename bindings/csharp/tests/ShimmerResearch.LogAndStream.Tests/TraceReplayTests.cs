@@ -4,13 +4,18 @@
 // dock trace through SmartDockProtocol (and a DockProtocol for its Shimmer's UART), for an SD
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
-// calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
-// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, and what it produced written
+// calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, for a
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, or for a reconnect trace
+// through Reconnector (its policy a ReconnectPolicy) and PlanStreamResume (a calibrationwarnings query
+// through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
+// ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
+// back, and a timeline query through Timeline's values), and what it produced written
 // back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
 // bits.
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -32,6 +37,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string ButtonModeHeader = "shimmer-logandstream-button-mode-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
         private const string VerisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1";
+        private const string ReconnectHeader = "shimmer-logandstream-reconnect-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -56,6 +62,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("sd_", StringComparison.Ordinal)) >= 7);
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
+            Assert.True(names.Count(n => n.StartsWith("dock_configuration_clock_", StringComparison.Ordinal)) >= 2);
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
@@ -65,6 +72,10 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("audio_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("file_records_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("button_mode_", StringComparison.Ordinal)) >= 1);
+            Assert.True(names.Count(n => n.StartsWith("calibration_warning_", StringComparison.Ordinal)) >= 2);
+            Assert.True(names.Count(n => n.StartsWith("sd_calibration_warning_", StringComparison.Ordinal)) >= 1);
+            Assert.True(names.Count(n => n.StartsWith("timeline_", StringComparison.Ordinal)) >= 3);
+            Assert.True(names.Count(n => n.StartsWith("reconnect_", StringComparison.Ordinal)) >= 5);
         }
 
         [Theory]
@@ -86,6 +97,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case ButtonModeHeader: ReplayButtonMode(lines); return;
                 case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
                 case VerisenseDfuHeader: ReplayVerisenseDfu(lines); return;
+                case ReconnectHeader: ReplayReconnect(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
         }
@@ -266,6 +278,14 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "setclock": return p.SetRealTimeClock(m, w);
                 case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
                 case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "sensorclocktime":
+                {
+                    // A setting (C ABI 32): it sends nothing, so only the deadline follows; read back as set.
+                    var on = int.Parse(Arg(0)) != 0;
+                    p.SensorClockTime = on;
+                    Assert.Equal(on, p.SensorClockTime);
+                    return null!;
+                }
                 case "handshakecrc": p.HandshakeCrcMode = int.Parse(Arg(0)); return null!;
                 case "inquire": return p.Inquire(m, w);
                 case "readcalibdump": return p.ReadCalibrationDump(m, w);
@@ -307,6 +327,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 // Queries: their answers are written before the deadline, below.
                 case "macaddress":
                 case "calibrations":
+                case "calibrationwarnings":
                 case "sdbackuppath":
                 case "names":
                 case "namecheck":
@@ -320,6 +341,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "calibdump":
                 case "inquiry":
                 case "statusbytes":
+                case "timeline":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
             }
@@ -416,9 +438,30 @@ namespace ShimmerResearch.LogAndStream.Tests
                     foreach (var c in p.Calibrations)
                         got.Add($"calibration\t{c.SensorId}\t{c.Range}\t{c.Sensor}\t{c.RangeLabel}\t{Bits(c.Values)}");
                     break;
+                case "calibrationwarnings":
+                    got.AddRange(WarningLines(p.CalibrationWarnings));
+                    break;
+                case "timeline":
+                    // From the typed timeline, so that its reading of the values is checked too.
+                    got.Add($"timeline\t{Bits(p.Timeline?.Values ?? NotPlaced)}");
+                    break;
             }
             return got;
         }
+
+        /// <summary>
+        /// The C ABI's timeline values before a stream is placed (C ABI 32), which the binding gives as
+        /// null: source 0, no wraps, and the core's quiet NaN (its bits 7ff8000000000000) for the rest.
+        /// </summary>
+        private static readonly double[] NotPlaced =
+        {
+            0, BitConverter.Int64BitsToDouble(0x7ff8000000000000), BitConverter.Int64BitsToDouble(0x7ff8000000000000), 0,
+            BitConverter.Int64BitsToDouble(0x7ff8000000000000),
+        };
+
+        /// <summary>A calibrationwarnings call's answer: a line per warning, nothing when there are none.</summary>
+        private static IEnumerable<string> WarningLines(IReadOnlyList<CalibrationWarning> warnings) =>
+            warnings.Select(w => $"calibrationwarning\t{w.Key}\t{w.Message}");
 
         private static void ReplayProtocol(string[] lines)
         {
@@ -454,11 +497,25 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 var f = lines[i].Split('\t');
                 Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var expected = Expected(lines, i, out var end);
+                if (f[1] == "calibrationwarnings")
+                {
+                    // A query: its answer is the warnings alone, with no events and no records line.
+                    var warnings = WarningLines(reader.CalibrationWarnings).ToList();
+                    Assert.True(expected.SequenceEqual(warnings), Difference($"the output of the call on line {i + 1}", expected, warnings));
+                    i = end;
+                    continue;
+                }
                 IReadOnlyList<Event> events;
                 string? error = null;
                 try
                 {
-                    events = f[1] == "receive" ? reader.Receive(FromHex(f[2])) : reader.Finish();
+                    events = f[1] switch
+                    {
+                        "receive" => reader.Receive(FromHex(f[2])),
+                        "finish" => reader.Finish(),
+                        _ => throw new InvalidOperationException($"unknown call {f[1]}"),
+                    };
                 }
                 catch (SdDataFileException e)
                 {
@@ -468,7 +525,6 @@ namespace ShimmerResearch.LogAndStream.Tests
                 var got = EventLines(events, reader.Channels);
                 if (error != null) got.Add($"event\terror\t{error}");
                 got.Add($"records\t{reader.Records}\t{reader.DroppedRecords}");
-                var expected = Expected(lines, i, out var end);
                 Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
                 i = end;
             }
@@ -715,6 +771,14 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "setclock": return d.SetRealTimeClock(m, w);
                 case "readconfig": return d.ReadConfiguration(m, w);
                 case "writeconfig": return d.WriteConfiguration(FromHex(a[0]), m, w);
+                case "clockwithconfig":
+                {
+                    // A setting: it sends nothing, so only the deadline follows; read back as set.
+                    var on = int.Parse(a[0]) != 0;
+                    d.ClockWithConfiguration = on;
+                    Assert.Equal(on, d.ClockWithConfiguration);
+                    return null;
+                }
                 case "readmemory": return d.ReadExpansionBoardMemory(uint.Parse(a[0]), uint.Parse(a[1]), m, w);
                 case "writememory": return d.WriteExpansionBoardMemory(uint.Parse(a[0]), FromHex(a[1]), m, w);
                 case "readbtversion": return d.ReadBluetoothModuleVersion(m, w);
@@ -1191,6 +1255,93 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 d?.Dispose();
                 a?.Dispose();
+            }
+        }
+
+        // --- Reconnect traces -----------------------------------------------------------------------
+
+        private static List<string> ReconnectLines(Reconnector r, IEnumerable<ReconnectAction> actions)
+        {
+            var lines = new List<string>();
+            foreach (var a in actions)
+            {
+                switch (a.Kind)
+                {
+                    case ReconnectActionKind.StartAttempt: lines.Add($"action\tstart\t{a.Attempt}"); break;
+                    case ReconnectActionKind.AbandonAttempt:
+                        lines.Add($"action\tabandon\t{a.Attempt}\t" + a.Reason switch
+                        {
+                            AbandonReason.Timeout => "timeout",
+                            AbandonReason.Cancelled => "cancelled",
+                            var other => throw new InvalidOperationException($"no reason {other}"),
+                        });
+                        break;
+                    case ReconnectActionKind.AttemptFailed:
+                        lines.Add($"action\tfailed\t{a.Attempt}\t{(a.TimedOut ? 1 : 0)}\t{(a.NextDelayMs is long ms ? ms.ToString(CultureInfo.InvariantCulture) : "none")}");
+                        break;
+                    case ReconnectActionKind.CloseLateLink: lines.Add($"action\tcloselate\t{a.Attempt}"); break;
+                    case ReconnectActionKind.Finished:
+                        lines.Add("action\tfinished\t" + a.Outcome switch
+                        {
+                            ReconnectOutcome.Connected => "connected",
+                            ReconnectOutcome.Cancelled => "cancelled",
+                            ReconnectOutcome.GaveUp => "gaveup",
+                            var other => throw new InvalidOperationException($"no outcome {other}"),
+                        });
+                        break;
+                }
+            }
+            var deadline = r.NextDeadline;
+            lines.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline.Value.ToString(CultureInfo.InvariantCulture)}");
+            return lines;
+        }
+
+        private static void ReplayReconnect(string[] lines)
+        {
+            var p = lines[1].Split('\t');
+            Assert.Equal("new", p[0]);
+            long L(string s) => long.Parse(s, CultureInfo.InvariantCulture);
+            var maxAttempts = L(p[7]);
+            var maxDuration = L(p[8]);
+            var policy = new ReconnectPolicy
+            {
+                InitialDelayMs = L(p[1]),
+                RetryDelayMs = L(p[2]),
+                BackoffFactor = double.Parse(p[3], CultureInfo.InvariantCulture),
+                MaxDelayMs = L(p[4]),
+                AttemptTimeoutMs = L(p[5]),
+                SettleMs = L(p[6]),
+                MaxAttempts = maxAttempts < 0 ? (int?)null : (int)maxAttempts,
+                MaxDurationMs = maxDuration < 0 ? (long?)null : maxDuration,
+            };
+            using var r = new Reconnector(policy, L(p[9]));
+            var i = 2;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                bool? After(string s) => s == "-1" ? (bool?)null : s == "1";
+                var got = f[1] switch
+                {
+                    "resume" => new List<string>
+                    {
+                        "resume\t" + Reconnector.PlanStreamResume(f[2] == "1", f[3] == "1", After(f[4]), After(f[5])) switch
+                        {
+                            StreamResumeAction.None => "none",
+                            StreamResumeAction.StartStreaming => "start",
+                            StreamResumeAction.StartStreamingAndLogging => "startandlog",
+                            var other => throw new InvalidOperationException($"no resume {other}"),
+                        },
+                    },
+                    "tick" => ReconnectLines(r, r.Tick(L(f[2]))),
+                    "succeeded" => ReconnectLines(r, r.AttemptSucceeded(int.Parse(f[2], CultureInfo.InvariantCulture), L(f[3]))),
+                    "failed" => ReconnectLines(r, r.AttemptFailed(int.Parse(f[2], CultureInfo.InvariantCulture), L(f[3]))),
+                    "cancel" => ReconnectLines(r, r.Cancel()),
+                    _ => throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}"),
+                };
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
             }
         }
 

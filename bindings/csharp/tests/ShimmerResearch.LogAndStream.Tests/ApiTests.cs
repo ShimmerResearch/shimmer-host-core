@@ -59,6 +59,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Null(p.DeviceIdentity);
             Assert.Null(p.NameRecord);
             Assert.Empty(p.Calibrations);
+            Assert.Empty(p.CalibrationWarnings);
             Assert.Null(p.EditConfiguration());
         }
 
@@ -642,6 +643,258 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal(10, (int)DockRequest.EnterBootloader);
         }
 
+        [Fact]
+        public void ADocksConfigurationWriteSetsTheClockFirstUntilTurnedOffAndTheSettingSendsNothing()
+        {
+            // C ABI 31: on by default, as Consensys sets the clock before a docked configuration write.
+            using var d = new DockProtocol();
+            Assert.True(d.ClockWithConfiguration);
+            d.ClockWithConfiguration = false;
+            Assert.False(d.ClockWithConfiguration);
+            Assert.Equal(State.Disconnected, d.State);
+            Assert.Null(d.NextDeadline);
+            d.ClockWithConfiguration = true;
+            Assert.True(d.ClockWithConfiguration);
+            d.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => d.ClockWithConfiguration);
+            Assert.Throws<ObjectDisposedException>(() => d.ClockWithConfiguration = false);
+        }
+
+        // --- ABI 32 ------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheSensorsClockTimeIsOffUntilTurnedOnTheSettingSendsNothingAndNothingIsPlacedBeforeAStream()
+        {
+            var p = new LogAndStreamProtocol();
+            Assert.False(p.SensorClockTime);
+            Assert.Null(p.Timeline);
+            p.SensorClockTime = true;
+            Assert.True(p.SensorClockTime);
+            Assert.Equal(State.Disconnected, p.State);
+            Assert.Null(p.NextDeadline);
+            Assert.Null(p.Timeline);
+            p.SensorClockTime = false;
+            Assert.False(p.SensorClockTime);
+            p.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => p.SensorClockTime);
+            Assert.Throws<ObjectDisposedException>(() => p.SensorClockTime = true);
+            Assert.Throws<ObjectDisposedException>(() => p.Timeline);
+        }
+
+        [Fact]
+        public void AShimmer3RsClockReadPlacesTheStreamExactlyAndTheFirstSampleCarriesItsTime()
+        {
+            var events = new List<Event>();
+            using var p = AfterTrace("timeline_shimmer3r_exact", events);
+            Assert.True(p.SensorClockTime);
+            var realTime = p.ChannelIndex("RealTime");
+            Assert.Equal(p.Channels.Count - 1, realTime);
+            Assert.Equal(new Channel("RealTime", Format.Calibrated, "ms"), p.Channels[realTime]);
+            var t = p.Timeline;
+            Assert.NotNull(t);
+            Assert.Equal(TimelineSource.Exact, t!.Source);
+            Assert.Equal((0.0, 0), (t.UncertaintyMs, t.RecoveredWraps));
+            Assert.True(t.WrapMarginMs > 0, $"a wrap margin of {t.WrapMarginMs} ms");
+            var first = events.First(e => e.Type == EventType.Sample);
+            Assert.Equal(t.FirstSampleMs, first.Values![realTime]);
+            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs }, t.Values);
+        }
+
+        [Fact]
+        public void AStreamWithNoClockReadIsPlacedByTheHostsClockWithAMissedWrapAddedBack()
+        {
+            using var p = AfterTrace("timeline_host_with_a_missed_wrap");
+            var t = p.Timeline;
+            Assert.NotNull(t);
+            Assert.Equal(TimelineSource.Host, t!.Source);
+            Assert.True(double.IsNaN(t.UncertaintyMs));
+            Assert.True(double.IsNaN(t.WrapMarginMs));
+            Assert.Equal(1, t.RecoveredWraps);
+            using var shimmer3 = AfterTrace("timeline_shimmer3_estimated");
+            Assert.Equal(TimelineSource.Estimated, shimmer3.Timeline!.Source);
+            Assert.Equal(10.0, shimmer3.Timeline.UncertaintyMs);
+        }
+
+        // --- ABI 33 ------------------------------------------------------------------------------
+
+        private static ReconnectAction Start(int attempt) => new ReconnectAction(ReconnectActionKind.StartAttempt) { Attempt = attempt };
+
+        private static ReconnectAction Abandon(int attempt, AbandonReason reason) =>
+            new ReconnectAction(ReconnectActionKind.AbandonAttempt) { Attempt = attempt, Reason = reason };
+
+        private static ReconnectAction Failed(int attempt, bool timedOut, long? nextDelayMs) =>
+            new ReconnectAction(ReconnectActionKind.AttemptFailed) { Attempt = attempt, TimedOut = timedOut, NextDelayMs = nextDelayMs };
+
+        private static ReconnectAction CloseLate(int attempt) => new ReconnectAction(ReconnectActionKind.CloseLateLink) { Attempt = attempt };
+
+        private static ReconnectAction Finished(ReconnectOutcome outcome) => new ReconnectAction(ReconnectActionKind.Finished) { Outcome = outcome };
+
+        [Fact]
+        public void AReconnectWithTheLibrarysPolicyTriesAt1sBacksOffTo15sAndAbandonsATryAfter30s()
+        {
+            using var r = new Reconnector(0);
+            Assert.Equal(1000L, r.NextDeadline);
+            Assert.Empty(r.Tick(999));
+            long now = 1000;
+            var delays = new long[] { 2000, 4000, 8000, 15000, 15000 };
+            for (var attempt = 1; attempt <= delays.Length; attempt++)
+            {
+                Assert.Equal(new[] { Start(attempt) }, r.Tick(now));
+                Assert.Equal(now + 30000, r.NextDeadline);
+                now += 100;
+                Assert.Equal(new[] { Failed(attempt, false, delays[attempt - 1]) }, r.AttemptFailed(attempt, now));
+                now += delays[attempt - 1];
+                Assert.Equal(now, r.NextDeadline);
+            }
+
+            // The sixth overruns: abandoned at 30 s, given 5 s to unwind, then failed, timed out.
+            Assert.Equal(new[] { Start(6) }, r.Tick(now));
+            now += 30000;
+            Assert.Equal(new[] { Abandon(6, AbandonReason.Timeout) }, r.Tick(now));
+            Assert.Equal(now + 5000, r.NextDeadline);
+            Assert.Equal(new[] { Failed(6, true, 15000) }, r.AttemptFailed(6, now + 10));
+
+            // A report about a try that is not the current one is ignored.
+            Assert.Empty(r.AttemptSucceeded(6, now + 20));
+            Assert.Empty(r.AttemptFailed(3, now + 20));
+
+            Assert.Equal(new[] { Finished(ReconnectOutcome.Cancelled) }, r.Cancel());
+            Assert.Null(r.NextDeadline);
+            Assert.Empty(r.Cancel());
+            Assert.Empty(r.Tick(now + 100000));
+        }
+
+        /// <summary>A fixed run of a reconnect: six tries failing, a seventh overrunning, an eighth connecting; each call's actions and the deadline after it.</summary>
+        private static List<string> Script(Reconnector r)
+        {
+            var log = new List<string>();
+            void Record(IReadOnlyList<ReconnectAction> actions) =>
+                log.Add(string.Join("; ", actions) + " | " + (r.NextDeadline?.ToString() ?? "none"));
+            for (var attempt = 1; attempt <= 6; attempt++)
+            {
+                var due = r.NextDeadline!.Value;
+                Record(r.Tick(due));
+                Record(r.AttemptFailed(attempt, due + 250));
+            }
+            Record(r.Tick(r.NextDeadline!.Value));
+            Record(r.Tick(r.NextDeadline!.Value));
+            Record(r.Tick(r.NextDeadline!.Value));
+            Record(r.Tick(r.NextDeadline!.Value));
+            Record(r.AttemptSucceeded(8, r.NextDeadline!.Value - 1));
+            return log;
+        }
+
+        [Fact]
+        public void TheDefaultPolicyIsTheLibrarysOwnAndAHostsIsTakenAsTheLibraryTakesIt()
+        {
+            Assert.Equal(new ReconnectPolicy(), ReconnectPolicy.Default);
+            Assert.Equal((1000L, 2000L, 2.0, 15000L, 30000L, 5000L, (int?)null, (long?)null),
+                (ReconnectPolicy.Default.InitialDelayMs, ReconnectPolicy.Default.RetryDelayMs, ReconnectPolicy.Default.BackoffFactor,
+                 ReconnectPolicy.Default.MaxDelayMs, ReconnectPolicy.Default.AttemptTimeoutMs, ReconnectPolicy.Default.SettleMs,
+                 ReconnectPolicy.Default.MaxAttempts, ReconnectPolicy.Default.MaxDurationMs));
+
+            // The binding's defaults are the library's: the same run, with each, does the same.
+            using (var library = new Reconnector(5))
+            using (var binding = new Reconnector(ReconnectPolicy.Default, 5))
+            {
+                var expected = Script(library);
+                Assert.Equal(expected, Script(binding));
+                Assert.EndsWith("Finished, Attempt = 0, Reason = , TimedOut = False, NextDelayMs = , Outcome = Connected } | none", expected.Last());
+            }
+
+            // A limit on tries: the second failure gives up.
+            using (var two = new Reconnector(new ReconnectPolicy { MaxAttempts = 2 }, 0))
+            {
+                Assert.Equal(new[] { Start(1) }, two.Tick(1000));
+                Assert.Equal(new[] { Failed(1, false, 2000) }, two.AttemptFailed(1, 1100));
+                Assert.Equal(new[] { Start(2) }, two.Tick(3100));
+                Assert.Equal(new[] { Failed(2, false, null), Finished(ReconnectOutcome.GaveUp) }, two.AttemptFailed(2, 3200));
+                Assert.Null(two.NextDeadline);
+            }
+
+            // A limit on time: a next try that would start past it is not made.
+            using (var brief = new Reconnector(new ReconnectPolicy { MaxDurationMs = 3000 }, 0))
+            {
+                Assert.Equal(new[] { Start(1) }, brief.Tick(1000));
+                Assert.Equal(new[] { Failed(1, false, null), Finished(ReconnectOutcome.GaveUp) }, brief.AttemptFailed(1, 1500));
+            }
+
+            // What the library cannot use takes the default's: a factor below 1 and a timeout of 0; a
+            // limit of 0 tries is none.
+            using (var odd = new Reconnector(new ReconnectPolicy { InitialDelayMs = 0, BackoffFactor = 0.5, AttemptTimeoutMs = 0, MaxAttempts = 0 }, 0))
+            {
+                Assert.Equal(0L, odd.NextDeadline);
+                Assert.Equal(new[] { Start(1) }, odd.Tick(0));
+                Assert.Equal(30000L, odd.NextDeadline);
+                Assert.Equal(new[] { Failed(1, false, 2000) }, odd.AttemptFailed(1, 10));
+                Assert.Equal(new[] { Start(2) }, odd.Tick(2010));
+                Assert.Equal(new[] { Failed(2, false, 4000) }, odd.AttemptFailed(2, 2020));
+            }
+        }
+
+        [Fact]
+        public void ATryThatConnectsAfterItWasAbandonedIsClosedAndACancelAbandonsTheTryUnderWay()
+        {
+            using var r = new Reconnector(new ReconnectPolicy { AttemptTimeoutMs = 1000 }, 0);
+            Assert.Equal(new[] { Start(1) }, r.Tick(1000));
+            Assert.Equal(new[] { Abandon(1, AbandonReason.Timeout) }, r.Tick(2000));
+            Assert.Equal(7000L, r.NextDeadline);
+            Assert.Equal(new[] { CloseLate(1), Failed(1, true, 2000) }, r.AttemptSucceeded(1, 2500));
+            Assert.Equal(4500L, r.NextDeadline);
+
+            Assert.Equal(new[] { Start(2) }, r.Tick(4500));
+            Assert.Equal(new[] { Abandon(2, AbandonReason.Cancelled), Finished(ReconnectOutcome.Cancelled) }, r.Cancel());
+            Assert.Null(r.NextDeadline);
+            Assert.Equal(new[] { CloseLate(2) }, r.AttemptSucceeded(2, 4600));
+            Assert.Empty(r.AttemptSucceeded(2, 4700));
+        }
+
+        [Fact]
+        public void AReconnectRefusesNegativeTimesAndTriesAndIsUnusableOnceDisposed()
+        {
+            Assert.Throws<ArgumentNullException>(() => new Reconnector(null!, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(new ReconnectPolicy { InitialDelayMs = -1 }, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(new ReconnectPolicy { SettleMs = -1 }, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(new ReconnectPolicy { MaxAttempts = -1 }, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Reconnector(new ReconnectPolicy { MaxDurationMs = -1 }, 0));
+
+            var r = new Reconnector(0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => r.AttemptFailed(-1, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => r.AttemptSucceeded(-1, 0));
+            r.Dispose();
+            r.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => r.NextDeadline);
+            Assert.Throws<ObjectDisposedException>(() => r.Tick(1000));
+            Assert.Throws<ObjectDisposedException>(() => r.AttemptSucceeded(1, 1000));
+            Assert.Throws<ObjectDisposedException>(() => r.AttemptFailed(1, 1000));
+            Assert.Throws<ObjectDisposedException>(() => r.Cancel());
+        }
+
+        [Theory]
+        [InlineData(false, true, false, false, StreamResumeAction.None)]
+        [InlineData(true, false, true, false, StreamResumeAction.None)]
+        [InlineData(true, true, true, true, StreamResumeAction.None)]
+        [InlineData(true, false, false, false, StreamResumeAction.StartStreaming)]
+        [InlineData(true, true, false, true, StreamResumeAction.StartStreaming)]
+        [InlineData(true, true, false, false, StreamResumeAction.StartStreamingAndLogging)]
+        [InlineData(true, true, null, null, StreamResumeAction.StartStreaming)]
+        [InlineData(true, true, false, null, StreamResumeAction.StartStreaming)]
+        [InlineData(true, true, null, false, StreamResumeAction.StartStreamingAndLogging)]
+        [InlineData(true, false, null, null, StreamResumeAction.StartStreaming)]
+        public void OnlyAStreamIsPutBackAndALogOnlyWhenTheStatusSaysItEnded(bool streaming, bool logging, bool? streamingAfter, bool? loggingAfter,
+            StreamResumeAction expected)
+        {
+            Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, streamingAfter, loggingAfter));
+            if (streamingAfter != null && loggingAfter != null)
+            {
+                var status = new DeviceStatus(false, streamingAfter.Value || loggingAfter.Value, true, loggingAfter.Value, streamingAfter.Value,
+                    true, false, false, null, null, null);
+                Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, status));
+            }
+            if (streamingAfter == null && loggingAfter == null)
+                Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, (DeviceStatus?)null));
+        }
+
         // --- ABI 22 ------------------------------------------------------------------------------
 
         /// <summary>A protocol that has made every call of a protocol trace, and the events they produced.</summary>
@@ -961,6 +1214,27 @@ namespace ShimmerResearch.LogAndStream.Tests
                 Assert.Equal(((int?)bytes[225], audio), (f.ButtonLogMode, f.AudioMode));
                 Assert.Equal(((int?)bytes[225], audio), (s.ButtonLogMode, s.AudioMode));
             }
+        }
+
+        [Fact]
+        public void AnSdHeadersCalibrationWarningIsReadByKeyAndThereIsNoneBeforeTheHeader()
+        {
+            // A Shimmer3 file whose header holds the pre-2025 low-noise accel default.
+            using var f = new SdDataFile();
+            Assert.Empty(f.CalibrationWarnings);
+            foreach (var call in File.ReadLines(Trace("sd_calibration_warning_stale_ln_accel_default")).Select(l => l.Split('\t')))
+                if (call[0] == "call" && call[1] == "receive") f.Receive(TraceReplayTests.FromHex(call[2]));
+            var warning = Assert.Single(f.CalibrationWarnings);
+            Assert.Equal(CalibrationWarning.StaleLowNoiseAccelDefault, warning.Key);
+            Assert.Contains("17 %", warning.Message);
+            Assert.Equal(warning.Message, warning.ToString());
+            // Found afresh, the same each time.
+            Assert.Equal(warning, Assert.Single(f.CalibrationWarnings));
+
+            // A Shimmer3R's header: nothing to tell.
+            using var r = new SdDataFile();
+            r.Receive(File.ReadAllBytes(Sd("shimmer3r_bmp390_gsr.bin")));
+            Assert.Empty(r.CalibrationWarnings);
         }
 
         [Fact]

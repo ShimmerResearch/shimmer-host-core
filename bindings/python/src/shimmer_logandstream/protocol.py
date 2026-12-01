@@ -6,7 +6,7 @@ import ctypes
 import enum
 import time
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Callable, NamedTuple, Optional, Sequence
 
 from . import _native
 from .configuration import Configuration
@@ -577,6 +577,73 @@ class Calibration:
     """When it was calibrated, in milliseconds since the Unix epoch; 0 if undated."""
 
 
+class CalibrationWarning(NamedTuple):
+    """Something to tell a person about the device's calibrations
+    (``LogAndStreamProtocol.calibration_warnings``, ``SdDataFile.calibration_warnings``; C ABI
+    30). The calibration stays in force, so decoded values are unchanged: show it, once a
+    connection, and let the user recalibrate."""
+
+    key: str
+    """Stable, to tell one warning from another: "stale_ln_accel_default", a Shimmer3 whose own
+    low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92, the
+    Kionix alignment), which reads about 17 % high, as the Java driver warns of it
+    (SensorKionixAccel)."""
+    message: str
+    """What to tell a person."""
+
+
+def _calibration_warnings(
+    handle: int,
+    count: Callable[[int], int],
+    key: Callable[[int, int], Optional[bytes]],
+    message: Callable[[int, int], Optional[bytes]],
+) -> list[CalibrationWarning]:
+    """The warnings a handle's calibrations call for, through its count, key and message calls:
+    the count finds them afresh, and the other two read what it found."""
+    text = lambda b: "" if b is None else b.decode("utf-8")
+    return [CalibrationWarning(text(key(handle, i)), text(message(handle, i))) for i in range(count(handle))]
+
+
+class TimelineSource(enum.IntEnum):
+    """Where a stream's RealTime values come from (``LogAndStreamProtocol.timeline``, C ABI 32), as
+    log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
+    timeline. The last clock read before the stream (``read_real_time_clock``) anchors it."""
+
+    HOST = 1
+    """The first packet's arrival on the host's clock, as System_Timestamp_Plot: no clock read
+    since the clock was last set, or a status saying the clock was never set."""
+    ESTIMATED = 2
+    """A Shimmer3: the clock is the packet counter plus an offset the firmware never sends over
+    Bluetooth, so the offset is taken from the clock read's midpoint against the first packet's
+    arrival."""
+    EXACT = 3
+    """A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read gave."""
+
+
+class Timeline(NamedTuple):
+    """How a stream's RealTime values were placed (``LogAndStreamProtocol.timeline``, C ABI 32).
+    Samples are spaced by the device's counter whatever the source."""
+
+    source: TimelineSource
+    first_sample_ms: float
+    """The stream's first sample, in milliseconds since the Unix epoch on the device's clock."""
+    uncertainty_ms: float
+    """How far that may be off, in milliseconds: 0 exact, half the clock read's round trip
+    estimated, NaN on the host's clock."""
+    recovered_wraps: int
+    """The counter's wraps that a gap in the stream hid and the host's clock showed, added back."""
+    wrap_margin_ms: float
+    """Exact only: how much further the host's estimate of the first sample could have been off
+    before another wrap's value would have been nearer, in milliseconds; NaN otherwise."""
+
+    @classmethod
+    def from_values(cls, v: Sequence[float]) -> "Optional[Timeline]":
+        """From the C ABI's five values, in its order; None when the source is 0 (not placed)."""
+        if int(v[0]) == 0:
+            return None
+        return cls(TimelineSource(int(v[0])), v[1], v[2], int(v[3]), v[4])
+
+
 @dataclass(frozen=True)
 class MemoryRead:
     """What the last read by address read (``LogAndStreamProtocol.memory_read``)."""
@@ -1083,6 +1150,35 @@ class LogAndStreamProtocol:
         nothing, can change at any time, and takes effect at the next handshake or logging start:
         before ``connect``, for the handshake to leave the clock alone."""
         self._check(self._lib.shimmer_logandstream_set_auto_clock(self._protocol(), 1 if on else 0))
+
+    @property
+    def sensor_clock_time(self) -> bool:
+        """Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
+        device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels.
+        False unless turned on."""
+        return self._lib.shimmer_logandstream_sensor_clock_time(self._protocol()) == 1
+
+    def set_sensor_clock_time(self, on: bool) -> None:
+        """Gives a stream the RealTime channel (True) or not (False, the default) (C ABI 32), as
+        log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
+        timeline. It sends nothing and takes effect when the channels are next listed (the
+        handshake's INITIALISED, and after a configuration write or an inquiry): before
+        ``connect``. The last clock read before the stream (``read_real_time_clock``) anchors it;
+        ``timeline`` says how."""
+        self._check(self._lib.shimmer_logandstream_set_sensor_clock_time(self._protocol(), 1 if on else 0))
+
+    @property
+    def timeline(self) -> Optional[Timeline]:
+        """How the stream's RealTime values were placed (C ABI 32): exact on a Shimmer3R, estimated
+        on a Shimmer3, or on the host's clock without a clock read since the clock was set. None
+        before the stream's first sample, and when the channel is off. A gap in the stream longer
+        than half the counter's period has its hidden wraps added back from the host's clock
+        (``Timeline.recovered_wraps``); Timestamp is left as the Java driver computes it."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_logandstream_timeline_values(self._protocol(), ctypes.byref(n))
+        if not ptr:
+            return None
+        return Timeline.from_values([ptr[k] for k in range(n.value)])
 
     def start_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1818,6 +1914,21 @@ class LogAndStreamProtocol:
                 )
             )
         return out
+
+    @property
+    def calibration_warnings(self) -> list[CalibrationWarning]:
+        """What to tell a person about the device's calibrations (C ABI 30): today a Shimmer3
+        whose own low-noise accel calibration is the pre-2025 default record
+        (``stale_ln_accel_default``). The record stays in force, so decoded values are unchanged;
+        show each once a connection. Found afresh each time from what the handshake read; empty
+        before it, and when there is nothing to say."""
+        lib = self._lib
+        return _calibration_warnings(
+            self._protocol(),
+            lib.shimmer_logandstream_calibration_warning_count,
+            lib.shimmer_logandstream_calibration_warning_key,
+            lib.shimmer_logandstream_calibration_warning,
+        )
 
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:

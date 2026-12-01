@@ -97,9 +97,28 @@ export class DockProtocol {
 
   /** Writes the device's whole configuration as the host built it (`editConfiguration()`): the
    * 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
-   * written and the bytes the device stored otherwise. Bytes of another length fail the protocol. */
+   * written and the bytes the device stored otherwise. Bytes of another length fail the protocol.
+   *
+   * From C ABI 31 the device's clock is set to the wall clock first (WRITE RTC_CFG_TIME, stamped
+   * when sent), as Consensys writes a docked device's configuration, even when no chunk differs;
+   * if the device does not acknowledge the clock, no chunk is sent. The result's message then
+   * starts "the clock set to the wall clock, then " or "the clock not set, so ". Turn it off with
+   * `setClockWithConfiguration(false)`; a write takes the setting as it is when called. */
   writeConfiguration(bytes: Uint8Array, ...t: Times): Output {
     return this.call((d, m, w) => this.core.dockWriteConfiguration(d, bytes, m, w), t);
+  }
+
+  /** Whether `writeConfiguration` sets the device's clock first (C ABI 31), as Consensys does.
+   * True unless turned off. */
+  get clockWithConfiguration(): boolean {
+    return this.core.dockClockWithConfiguration(this.handle()) === 1;
+  }
+
+  /** Turns the clock setting before a configuration write off (false) or back on (C ABI 31). It
+   * sends nothing and can change at any time: a write takes the setting as it is when it is called,
+   * so changing it after the call leaves that write as it was. */
+  setClockWithConfiguration(on: boolean): void {
+    check(this.core.dockSetClockWithConfiguration(this.handle(), on), "dock");
   }
 
   /** Reads `length` bytes of the expansion board's memory from host `offset` (0 to 2031), in chunks

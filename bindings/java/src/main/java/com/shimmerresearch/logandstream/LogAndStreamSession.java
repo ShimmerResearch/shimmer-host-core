@@ -63,8 +63,10 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
+	private volatile List<CalibrationWarning> mCalibrationWarnings = Collections.emptyList();
 	private volatile Boolean mEventChannel = null;
 	private volatile Boolean mAudio = null;
+	private volatile Timeline mTimeline = null;
 	private volatile boolean mClosed = false;
 
 	public LogAndStreamSession(Transport transport, Listener listener) {
@@ -172,6 +174,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 	 */
 	public void setAutoClock(boolean on) {
 		post(() -> mProtocol.setAutoClock(on));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setSensorClockTime} (C ABI 32): true gives a stream the RealTime
+	 * channel, each sample's time on the device's clock in ms since 1970. Call it before
+	 * {@link #connect}, and read the clock ({@link #readRealTimeClock}) before a stream to anchor it;
+	 * {@link #getTimeline()} then says how the stream was placed.
+	 */
+	public void setSensorClockTime(boolean on) {
+		post(() -> mProtocol.setSensorClockTime(on));
 	}
 
 	/**
@@ -427,6 +439,22 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mCalibrations;
 	}
 
+	/**
+	 * See {@link LogAndStreamProtocol#getCalibrationWarnings()} (C ABI 30): as of the handshake or
+	 * the last write, kept with {@link #getCalibrations()}.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		return mCalibrationWarnings;
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#getTimeline()} (C ABI 32): how the stream's RealTime values were
+	 * placed, as of the last call into the protocol, and null when the protocol's is.
+	 */
+	public Timeline getTimeline() {
+		return mTimeline;
+	}
+
 	/** See {@link LogAndStreamProtocol#getEventChannel()}: null until the device has been asked. */
 	public Boolean getEventChannel() {
 		return mEventChannel;
@@ -464,10 +492,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mMacAddress = mProtocol.getMacAddress();
 		mEventChannel = mProtocol.getEventChannel();
 		mAudio = mProtocol.getAudio();
+		mTimeline = mProtocol.getTimeline();
 		for (Event e : events) {
 			// Listed again when the handshake or a write has read them, not with every packet.
 			if (e.type == Event.Type.INITIALISED || e.type == Event.Type.CONFIGURATION_RESULT) {
 				mCalibrations = Collections.unmodifiableList(mProtocol.getCalibrations());
+				mCalibrationWarnings = mProtocol.getCalibrationWarnings();
 				break;
 			}
 		}

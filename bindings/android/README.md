@@ -113,6 +113,66 @@ And C ABI 28's, shared with the Java binding: `setHandshakeCrcMode(mode)` and
 bytes), for an app that wants its own mode without a second `setCrcMode` once READY.
 `LogAndStreamSession.setHandshakeCrcMode` before `connect`.
 
+And C ABI 30's, shared with the Java binding: what to tell a person about the device's
+calibrations. `LogAndStreamProtocol.getCalibrationWarnings()` lists them afresh from what the
+handshake or the last write read (empty before the handshake), each a `CalibrationWarning` with a
+stable `key` and the `message` to show; `LogAndStreamSession.getCalibrationWarnings()` keeps them
+with the calibrations, and `SdDataFile.getCalibrationWarnings()` gives the same for a file's header
+(empty until it is read). Today there is one, `CalibrationWarning.STALE_LN_ACCEL_DEFAULT`
+(`stale_ln_accel_default`): a Shimmer3 whose own low-noise accel calibration is the pre-2025
+default record (offset 2253, sensitivity 92, the Kionix alignment), which reads about 17 % high, as
+the Java driver warns of it (SensorKionixAccel). The record stays in force, so decoded values are
+unchanged: an app shows the warning, once a connection, and the user recalibrates. The
+instrumented tests replay its traces with the rest.
+
+And C ABI 31's, shared with the Java binding: `DockProtocol.writeConfiguration` now sets the
+device's clock to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes
+a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk differs. If the
+device does not acknowledge the clock, no chunk is sent. The result's message starts "the clock set
+to the wall clock, then " or "the clock not set, so ". `DockProtocol.setClockWithConfiguration(false)`
+turns that off, and `isClockWithConfiguration()` reads it. It is on by default, sends nothing, and a
+write takes the setting as it is when called. The instrumented tests replay its traces with the
+rest.
+
+And C ABI 32's, shared with the Java binding: each streamed sample's time on the device's clock, as
+log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md (section 7.1) places a stream on an absolute
+timeline. `LogAndStreamProtocol.setSensorClockTime(true)` gives a Bluetooth stream the `RealTime`
+channel (calibrated, ms since 1970), the last of the channels, and `isSensorClockTime()` reads it.
+It is off by default, sends nothing, and takes effect when the channels are next listed, so an app
+sets it before `connect`. The last clock read before the stream (`readRealTimeClock`) anchors it:
+exactly on a Shimmer3R, whose packet timestamp is the low 24 bits of that clock; estimated on a
+Shimmer3, from the read's midpoint, half its round trip the uncertainty; and, with no read since the
+clock was last set or a clock never set, on the first packet's arrival on the host's clock. A gap
+longer than half the counter's period has its hidden wraps added back from the host's clock, and
+`Timestamp` is left as the Java driver computes it. `getTimeline()` says how the stream was placed:
+a `Timeline` with its `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`,
+`uncertaintyMs` (NaN for the host's clock), `recoveredWraps` and `wrapMarginMs` (exact only, NaN
+otherwise), or null before a stream's first sample is placed. `LogAndStreamSession` has
+`setSensorClockTime` and `getTimeline()`. The instrumented tests replay its traces with the rest.
+
+And C ABI 33's, shared with the Java binding: reconnecting after a lost link. A `Reconnector`, made
+when the link is lost (`new Reconnector(nowMs)` for the default policy: tries at 1 s, then 2, 4, 8
+and every 15 s after that, each allowed 30 s, until cancelled; or `new Reconnector(policy, nowMs)`
+with a `ReconnectPolicy`, whose `maxAttempts` and `maxDurationMs` are null for no limit), is driven
+like the protocol, with the app's monotonic time to every call: `tick(nowMs)` at
+`getNextDeadline()` (-1 when nothing is due), and `attemptSucceeded(attempt, nowMs)` or
+`attemptFailed(attempt, nowMs)` for each try it started; `cancel()` stops it. Each call returns a
+`List<ReconnectAction>`, to act on in order: its `kind` (`START_ATTEMPT`: open a new link to the
+same device, by its BLE address or the same serial port, and run the handshake with a new
+`LogAndStreamProtocol`; `ABANDON_ATTEMPT`: release that try, for its `reason`, `TIMEOUT` or
+`CANCELLED`, and report it failed once it has unwound; `ATTEMPT_FAILED`, `timedOut` or not, with
+`nextDelayMs` to the next try or -1 when giving up; `CLOSE_LATE_LINK`: close a link that connected
+after its try was abandoned; and `FINISHED`, with its `outcome`, `CONNECTED`, `CANCELLED` or
+`GAVE_UP`), and its `attempt`. Once back, `Reconnector.planStreamResume(streamingBefore,
+sdLoggingBefore, statusAfter)` says what to send, a `StreamResumeAction`: `NONE`,
+`START_STREAMING`, or `START_STREAMING_AND_LOGGING`. The firmware stops the stream on a lost link
+and leaves an SD log running, so a log is started again only when the status read once back
+(`readStatus`) says it ended: never without one (`statusAfter` null, or `sdLoggingAfter` null in
+the overload that takes the two values as `Boolean`s). Neither `LogAndStreamSession`
+nor the example app reconnects by itself yet: a session whose link is lost stays ended, and an app
+that reconnects drives a `Reconnector` and opens each try's link itself. The instrumented tests
+replay the reconnect traces with the rest.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

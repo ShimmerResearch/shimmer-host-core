@@ -142,6 +142,22 @@ final class ShimmerSession {
   String? get macAddress => protocol.macAddress;
   List<Calibration> get calibrations => protocol.calibrations;
 
+  /// What to tell a person about the device's calibrations ([LogAndStreamProtocol.calibrationWarnings],
+  /// C ABI 30): empty before the handshake. Show each once a connection.
+  List<CalibrationWarning> get calibrationWarnings => protocol.calibrationWarnings;
+
+  /// Whether a Bluetooth stream gets the RealTime channel, each sample's time on the device's clock
+  /// ([LogAndStreamProtocol.sensorClockTime], C ABI 32): false unless turned on. Setting it sends
+  /// nothing, and takes effect when the channels are next listed: set it before [start]. A clock
+  /// read ([readRealTimeClock]) before the stream anchors it.
+  bool get sensorClockTime => protocol.sensorClockTime;
+
+  set sensorClockTime(bool on) => protocol.sensorClockTime = on;
+
+  /// How the stream's RealTime values were placed ([LogAndStreamProtocol.timeline], C ABI 32): null
+  /// until a stream's first sample is placed, and for a stream without the channel.
+  Timeline? get timeline => protocol.timeline;
+
   /// The configuration the device holds, to edit; write its bytes with [writeConfiguration]. Take
   /// it afresh after [probeEventChannel] and [probeAudio], which decide which of its settings the
   /// device has; `Configuration.applyFirmwareRules(session.protocol)` makes the firmware's own

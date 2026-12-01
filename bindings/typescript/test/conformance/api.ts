@@ -5,16 +5,19 @@
  * session's files chosen and its rate, the factory test's report read, streaming and logging
  * together out of place; the event channel's and audio recording's calls out of place, their
  * settings in a configuration and the firmware's checks on one, the modes that record speech, the
- * files written beside a data file paired and read, and an SD header's two bytes; the button mode's
+ * files written beside a data file paired and read, and an SD header's two bytes; the calibration
+ * warnings of a connection and of an SD file, before, after and once closed; the button mode's
  * calls given what they cannot take; and a Verisense's session (its operations given numbers out
  * of range), connection retries, firmware update, attempts, calibration blob, factory test report
- * and a host's utilities where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
+ * and a host's utilities where the traces and vectors do not reach; and a reconnect on the library's
+ * default policy, which the reconnect traces do not use. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
 import {
   ButtonLogging,
   ButtonMode,
+  DEFAULT_RECONNECT_POLICY,
   EventType,
   Format,
   State,
@@ -31,6 +34,7 @@ import {
   verisenseDebugCommandName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
+  planStreamResume,
   type LogAndStream,
 } from "../../src/index.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
@@ -240,6 +244,48 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         s.close();
         assert.throws(() => s.buttonLogMode, /closed/);
         assert.throws(() => s.audioMode, /closed/);
+      },
+    ],
+    [
+      "a Shimmer3 whose low-noise accel calibration is the pre-2025 default is warned of, by a connection and by its SD file, and the record stays in force",
+      () => {
+        // The warning as the traces have it: its key, then its message.
+        const line = traces["calibration_warning_stale_ln_accel_default.trace"]!
+          .split("\n")
+          .find((l) => l.startsWith("calibrationwarning\t"))!;
+        const [, key, message] = line.split("\t");
+        assert.equal(key, "stale_ln_accel_default");
+        assert.match(message!, /offset 2253, sensitivity 92/);
+        const stale = [{ key, message }];
+
+        const fresh = lib.protocol();
+        assert.deepEqual(fresh.calibrationWarnings, [], "none before the handshake");
+        fresh.close();
+        const p = afterProbes(lib, traces["calibration_warning_stale_ln_accel_default.trace"]!);
+        assert.deepEqual(p.calibrationWarnings, stale);
+        assert.deepEqual(p.calibrationWarnings, stale, "found afresh, the same again");
+        // Only warned of: the device's own record is the one in force.
+        const ln = p.calibrations.find((c) => c.sensor === "accel_ln")!;
+        assert.deepEqual([ln.inForce.offset, ln.inForce.sensitivity, ln.own], [[2253, 2253, 2253], [92, 92, 92], true]);
+        p.close();
+        assert.throws(() => p.calibrationWarnings, /closed/);
+
+        // A device with calibrations of its own: nothing to warn of.
+        const own = afterProbes(lib, traces["calibration_warning_none.trace"]!);
+        assert.ok(own.calibrations.length > 0);
+        assert.deepEqual(own.calibrationWarnings, []);
+        own.close();
+
+        // A Shimmer3's SD file with that record in its header: the same warning.
+        const f = lib.sdDataFile();
+        assert.deepEqual(f.calibrationWarnings, [], "none before the header");
+        for (const l of traces["sd_calibration_warning_stale_ln_accel_default.trace"]!.split("\n")) {
+          const [kind, op, arg = ""] = l.split("\t");
+          if (kind === "call" && op === "receive") f.receive(unhex(arg));
+        }
+        assert.deepEqual(f.calibrationWarnings, stale);
+        f.close();
+        assert.throws(() => f.calibrationWarnings, /closed/);
       },
     ],
     [
@@ -753,6 +799,32 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         }
         assert.equal(f.samplingRate, 51.2);
         f.close();
+      },
+    ],
+    [
+      "a reconnect on the library's default policy times its tries as DEFAULT_RECONNECT_POLICY says (C ABI 33)",
+      () => {
+        // The traces give a policy; this is reconnector_new's, and the same written out.
+        const own = lib.reconnector(500);
+        const written = lib.reconnector(500, { ...DEFAULT_RECONNECT_POLICY });
+        try {
+          for (const r of [own, written]) {
+            assert.equal(r.nextDeadline, 1500);
+            assert.deepEqual(r.tick(1500), [{ kind: "start", attempt: 1 }]);
+            assert.equal(r.nextDeadline, 31500, "30 s for the try");
+            assert.deepEqual(r.tick(31500), [{ kind: "abandon", attempt: 1, reason: "timeout" }]);
+            assert.equal(r.nextDeadline, 36500, "5 s to unwind");
+            assert.deepEqual(r.attemptFailed(1, 32000), [{ kind: "failed", attempt: 1, timedOut: true, nextDelayMs: 2000 }]);
+          }
+        } finally {
+          own.close();
+          written.close();
+        }
+        assert.equal(
+          planStreamResume(lib.core, { streaming: true, sdLogging: true }, { streaming: false }),
+          "startStreaming",
+          "the log's state after unknown: no second log",
+        );
       },
     ],
   ];

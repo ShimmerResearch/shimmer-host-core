@@ -1,0 +1,15 @@
+shimmer-logandstream-reconnect-trace	1
+new	1000	2000	2	15000	30000	5000	2	-1	0
+call	tick	1000
+action	start	1
+deadline	31000
+call	failed	1	1500
+action	failed	1	0	2000
+deadline	3500
+call	tick	3500
+action	start	2
+deadline	33500
+call	failed	2	4000
+action	failed	2	0	none
+action	finished	gaveup
+deadline	none

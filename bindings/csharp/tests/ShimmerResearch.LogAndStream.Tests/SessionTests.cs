@@ -150,6 +150,45 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public async Task AShimmer3HoldingThePre2025LowNoiseAccelDefaultIsWarnedOfAndOneWithoutItIsNot()
+        {
+            using (var link = Sensor("calibration_warning_stale_ln_accel_default"))
+            {
+                await using var s = new ShimmerSession(link);
+                Assert.Empty(s.CalibrationWarnings);
+                await Within(s.OpenAsync());
+                var warning = Assert.Single(s.CalibrationWarnings);
+                Assert.Equal(CalibrationWarning.StaleLowNoiseAccelDefault, warning.Key);
+                // Only a warning: the calibration stays in force.
+                Assert.Contains(s.Calibrations, c => c.Sensor == "accel_ln" && c.Own && c.InForce.Offset.All(o => o == 2253));
+            }
+            using (var link = Sensor("calibration_warning_none"))
+            {
+                await using var s = new ShimmerSession(link);
+                await Within(s.OpenAsync());
+                Assert.Empty(s.CalibrationWarnings);
+            }
+        }
+
+        [Fact]
+        public async Task TheSensorsClockTimeSetBeforeOpeningGivesTheRealTimeChannelAndAStreamWithNoClockReadIsPlacedByTheHost()
+        {
+            // C ABI 32: no clock read anchors the stream, so the first packet's arrival on the host's clock places it.
+            using var link = Sensor();
+            await using var s = new ShimmerSession(link);
+            Assert.False(s.SensorClockTime);
+            s.SensorClockTime = true;
+            Assert.True(s.SensorClockTime);
+            await Within(s.OpenAsync());
+            Assert.Equal(new Channel("RealTime", Format.Calibrated, "ms"), s.Channels[s.Channels.Count - 1]);
+            Assert.Null(s.Timeline);
+            await Within(s.StartStreamingAsync());
+            await Task.Delay(500);
+            await Within(s.StopStreamingAsync());
+            Assert.Equal(TimelineSource.Host, s.Timeline?.Source);
+        }
+
+        [Fact]
         public async Task ReadsTheSdCardsFreeSpaceListsADirectoryWholeAndDownloadsAFileInOrder()
         {
             using var link = Sensor("sd_free_space", "sd_list_directory_paged", "sd_download_two_windows");

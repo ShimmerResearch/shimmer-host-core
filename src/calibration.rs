@@ -437,6 +437,94 @@ impl DeviceModel {
             })
             .collect()
     }
+
+    /// What a host should tell a person about the calibrations the device holds (C ABI 30), in a
+    /// fixed order: today only `CalibrationWarning::StaleLnAccelDefault`, a Shimmer3 whose own
+    /// low-noise accel calibration is the pre-2025 default. The record stays in force, so decoded
+    /// values are unchanged: this only says so. Found afresh from what was read (the calibration
+    /// dump, the configuration's blocks, or an SD file's header), so none before the handshake.
+    pub fn calibration_warnings(&self) -> Vec<CalibrationWarning> {
+        use crate::model::{Imu, SENSOR_ANALOG_ACCEL};
+        if !matches!(self.imu, Imu::Shimmer3 | Imu::Shimmer3NewImu) {
+            return Vec::new();
+        }
+        let stale = self.calibrations.iter().any(|((sensor_id, _), c)| {
+            *sensor_id == SENSOR_ANALOG_ACCEL
+                && match (c.current_offset, c.current_sensitivity, c.current_alignment) {
+                    (Some(offset), Some(sensitivity), Some(alignment)) => {
+                        is_stale_kxtc9_default(&offset, &sensitivity, &alignment)
+                    }
+                    // A part not read from the device is its default, not the unit's record.
+                    _ => false,
+                }
+        });
+        if stale {
+            vec![CalibrationWarning::StaleLnAccelDefault]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+// --- The pre-2025 KXTC9-2050 default record (DEV-1527) ------------------------------------------
+//
+// LogAndStream before log-and-stream-common 8dce5c2 (DEV-4, February 2025) wrote the KXTC9-2050's
+// figures at 3.3 V into a new-IMU Shimmer3's own low-noise accel calibration record
+// (ShimCalib_setDefaultKionixCalib). Every Shimmer3 runs the part from the 3.0 V rail that is also
+// the ADC's reference, where it reads 2047 at zero g and 83 counts per m/s² (the defaults here,
+// `model::default_calibrations`), so a unit first set up then reads gravity about 17 % high. The
+// rule, as the Java driver has it (SensorKionixAccel.isStaleKxtc9DefaultCalibration), is to warn,
+// never to substitute: applying 2047/83 in its place would change a customer's calibrated output
+// after nothing more than an update.
+
+/// The offset the firmware wrote, per axis.
+pub const STALE_KXTC9_DEFAULT_OFFSET: f64 = 2253.0;
+/// The sensitivity the firmware wrote, per axis.
+pub const STALE_KXTC9_DEFAULT_SENSITIVITY: f64 = 92.0;
+/// The Kionix low-noise accel's default alignment, which the stale record carries.
+const KIONIX_LN_ACCEL_DEFAULT_ALIGNMENT: Matrix =
+    [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]];
+
+/// What a host says, once a connection or an SD file, when it finds the record: the Java driver's
+/// words (SensorKionixAccel.STALE_LN_ACCEL_DEFAULT_WARNING).
+pub const STALE_LN_ACCEL_DEFAULT_WARNING: &str = "This sensor's low-noise accelerometer still has \
+the pre-2025 default calibration (offset 2253, sensitivity 92), which reads about 17 % high on a \
+Shimmer3. Raw data is unaffected. Recalibrate the low-noise accelerometer in Consensys to correct \
+it.";
+
+/// Something about a calibration the device holds that a host should tell a person about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalibrationWarning {
+    /// A Shimmer3's own low-noise accel calibration is the pre-2025 KXTC9-2050 default record.
+    StaleLnAccelDefault,
+}
+
+impl CalibrationWarning {
+    /// A stable key, for a host to tell warnings apart without reading their text.
+    pub fn key(self) -> &'static str {
+        match self {
+            CalibrationWarning::StaleLnAccelDefault => "stale_ln_accel_default",
+        }
+    }
+
+    /// What to tell a person.
+    pub fn message(self) -> &'static str {
+        match self {
+            CalibrationWarning::StaleLnAccelDefault => STALE_LN_ACCEL_DEFAULT_WARNING,
+        }
+    }
+}
+
+/// Whether a low-noise accel calibration is exactly the pre-2025 KXTC9-2050 default record: offset
+/// 2253 and sensitivity 92 on every axis, with the Kionix default alignment. Values alone decide
+/// it, as in the Java driver: the firmware wrote the record with no date, but a host that wrote the old
+/// defaults back to a unit stored the same values with one, and either way they are wrong for the
+/// hardware. A real calibration does not land on exactly these numbers.
+pub fn is_stale_kxtc9_default(offset: &[f64; 3], sensitivity: &Matrix, alignment: &Matrix) -> bool {
+    (0..3).all(|i| {
+        offset[i] == STALE_KXTC9_DEFAULT_OFFSET
+            && sensitivity[i][i] == STALE_KXTC9_DEFAULT_SENSITIVITY
+    }) && *alignment == KIONIX_LN_ACCEL_DEFAULT_ALIGNMENT
 }
 
 fn no_calibration(sensor_id: u16, range: u8) -> String {

@@ -5,8 +5,9 @@
 // a factory report's through FactoryTestReport (a Verisense's with parseVerisense); a Verisense
 // session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
 // VerisenseDfu and VerisenseDfuAttempts; a file records trace's through FileRecords; a button mode
-// trace's through Configuration's button mode calls. What it produced, written back in the trace's
-// form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// trace's through Configuration's button mode calls; a reconnect trace's through Reconnector and
+// planStreamResume. What it produced, written back in the trace's form, must be the trace's lines
+// exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
 import 'dart:io';
@@ -29,6 +30,7 @@ const verisenseSessionHeader = 'shimmer-logandstream-verisense-session-trace\t1'
 const verisenseDfuHeader = 'shimmer-logandstream-verisense-dfu-trace\t1';
 const fileRecordsHeader = 'shimmer-logandstream-file-records-trace\t1';
 const buttonModeHeader = 'shimmer-logandstream-button-mode-trace\t1';
+const reconnectHeader = 'shimmer-logandstream-reconnect-trace\t1';
 
 void main() {
   final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
@@ -54,6 +56,7 @@ void main() {
       'audio_',
       'file_records_',
       'button_mode_',
+      'reconnect_',
     ]) {
       expect(names.where((n) => n.startsWith(prefix)), isNotEmpty, reason: prefix);
     }
@@ -75,6 +78,7 @@ void replay(List<String> lines) {
   if (lines.first == verisenseDfuHeader) return replayVerisenseDfu(lines);
   if (lines.first == fileRecordsHeader) return replayFileRecords(lines);
   if (lines.first == buttonModeHeader) return replayButtonMode(lines);
+  if (lines.first == reconnectHeader) return replayReconnect(lines);
   expect(lines.first, header);
   final p = LogAndStreamProtocol();
   String deadline() => 'deadline\t${p.nextDeadline ?? 'none'}';
@@ -115,6 +119,18 @@ void replay(List<String> lines) {
             'calibration\t${c.sensorId}\t${c.range}\t${c.sensor}\t${c.rangeLabel}\t${[...c.inForce.values, ...c.defaults.values, c.own ? 1.0 : 0.0, c.source.code.toDouble(), c.calibratedAtMs].map(bits).join(' ')}',
           deadline(),
         ];
+      case 'calibrationwarnings':
+        // C ABI 30: a line per warning, none when there are none.
+        got = [for (final c in p.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}', deadline()];
+      case 'timeline':
+        // C ABI 32: its five values as their IEEE bits. Null is the core's source 0, whose other
+        // values are NaN, NaN, 0 and NaN.
+        final t = p.timeline;
+        final nan = double_('7ff8000000000000');
+        final values = t == null
+            ? [0.0, nan, nan, 0.0, nan]
+            : [t.source.code.toDouble(), t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps.toDouble(), t.wrapMarginMs];
+        got = ['timeline\t${values.map(bits).join(' ')}', deadline()];
       case 'crc':
         got = ['crc\t${p.crcMode}\t${p.crcFailures}', deadline()];
       case 'memoryread':
@@ -203,6 +219,13 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
       p.autoClock = arg == '1';
       return Output(const [], const []);
     }(),
+    // A setting that sends nothing (C ABI 32), and the setting read back.
+    'sensorclocktime' => () {
+      final on = int.parse(arg) != 0;
+      p.sensorClockTime = on;
+      expect(p.sensorClockTime, on, reason: 'the setting read back');
+      return Output(const [], const []);
+    }(),
     'handshakecrc' => () {
       p.handshakeCrcMode = int.parse(arg);
       return Output(const [], const []);
@@ -267,13 +290,18 @@ void replaySdDataFile(List<String> lines) {
     final fields = lines[i].split('\t');
     expect(fields[0], 'call', reason: 'line ${i + 1}');
     List<String> got;
-    try {
-      final events = fields[1] == 'receive' ? f.receive(bytes(fields[2])) : f.finish();
-      got = eventLines(events, f.channels);
-    } on SdDataFileException catch (e) {
-      got = [...eventLines(e.eventsBefore, f.channels), 'event\terror\t${e.message}'];
+    if (fields[1] == 'calibrationwarnings') {
+      // A query (C ABI 30): its answer is the warnings alone, no events and no records line.
+      got = [for (final c in f.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}'];
+    } else {
+      try {
+        final events = fields[1] == 'receive' ? f.receive(bytes(fields[2])) : f.finish();
+        got = eventLines(events, f.channels);
+      } on SdDataFileException catch (e) {
+        got = [...eventLines(e.eventsBefore, f.channels), 'event\terror\t${e.message}'];
+      }
+      got.add('records\t${f.records}\t${f.droppedRecords}');
     }
-    got.add('records\t${f.records}\t${f.droppedRecords}');
     final end = nextCall(lines, i);
     expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
     i = end;
@@ -341,6 +369,13 @@ Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => 
   'readclock' => d.readRealTimeClock(monotonicMs: m, wallMs: w),
   'setclock' => d.setRealTimeClock(monotonicMs: m, wallMs: w),
   'readconfig' => d.readConfiguration(monotonicMs: m, wallMs: w),
+  // A setting that sends nothing (C ABI 31), and the setting read back.
+  'clockwithconfig' => () {
+    final on = int.parse(args[0]) != 0;
+    d.clockWithConfiguration = on;
+    expect(d.clockWithConfiguration, on, reason: 'the setting read back');
+    return Output(const [], const []);
+  }(),
   'writeconfig' => d.writeConfiguration(bytes(args[0]), monotonicMs: m, wallMs: w),
   'readmemory' => d.readExpansionBoardMemory(int.parse(args[0]), int.parse(args[1]), monotonicMs: m, wallMs: w),
   'writememory' => d.writeExpansionBoardMemory(int.parse(args[0]), bytes(args[1]), monotonicMs: m, wallMs: w),
@@ -624,6 +659,89 @@ List<String> stepLines(List<If820Step> steps) => [
           If820Service.secure => 1,
           If820Service.plain => 0,
         }, result.durationMs].join('\t')}\t${result.message}',
+    },
+];
+
+// Reconnecting after a lost link (C ABI 33): the test's own words for each reason, outcome and
+// resume, so that a code wrong in the binding fails the replay.
+
+const reconnectAbandonReasons = {
+  ReconnectAbandonReason.timeout: 'timeout',
+  ReconnectAbandonReason.cancelled: 'cancelled',
+};
+const reconnectOutcomes = {
+  ReconnectOutcome.connected: 'connected',
+  ReconnectOutcome.cancelled: 'cancelled',
+  ReconnectOutcome.gaveUp: 'gaveup',
+};
+const streamResumeActions = {
+  StreamResumeAction.none: 'none',
+  StreamResumeAction.startStreaming: 'start',
+  StreamResumeAction.startStreamingAndLogging: 'startandlog',
+};
+
+/// A reconnect trace through Reconnector (made with the trace's policy), and its `resume` calls
+/// through planStreamResume.
+void replayReconnect(List<String> lines) {
+  final p = lines[1].split('\t');
+  expect(p[0], 'new', reason: 'line 2');
+  int? limit(String v) => int.parse(v) < 0 ? null : int.parse(v);
+  final r = Reconnector.withPolicy(
+    ReconnectPolicy(
+      initialDelayMs: int.parse(p[1]),
+      retryDelayMs: int.parse(p[2]),
+      backoffFactor: double.parse(p[3]),
+      maxDelayMs: int.parse(p[4]),
+      attemptTimeoutMs: int.parse(p[5]),
+      settleMs: int.parse(p[6]),
+      maxAttempts: limit(p[7]),
+      maxDurationMs: limit(p[8]),
+    ),
+    int.parse(p[9]),
+  );
+  var i = 2;
+  while (i < lines.length) {
+    final f = lines[i].split('\t');
+    expect(f[0], 'call', reason: 'line ${i + 1}');
+    int n(int k) => int.parse(f[k + 2]);
+    final List<String> got;
+    if (f[1] == 'resume') {
+      bool? known(int v) => v < 0 ? null : v != 0;
+      final action = planStreamResume(
+        streamingBefore: n(0) != 0,
+        sdLoggingBefore: n(1) != 0,
+        streamingAfter: known(n(2)),
+        sdLoggingAfter: known(n(3)),
+      );
+      got = ['resume\t${streamResumeActions[action]}'];
+    } else {
+      final actions = switch (f[1]) {
+        'tick' => r.tick(n(0)),
+        'succeeded' => r.attemptSucceeded(n(0), n(1)),
+        'failed' => r.attemptFailed(n(0), n(1)),
+        'cancel' => r.cancel(),
+        _ => throw ArgumentError('unknown call ${f[1]}'),
+      };
+      got = [...reconnectActionLines(actions), 'deadline\t${r.nextDeadline ?? 'none'}'];
+    }
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  r.dispose();
+}
+
+/// A reconnect's actions, as trace lines.
+List<String> reconnectActionLines(List<ReconnectAction> actions) => [
+  for (final action in actions)
+    switch (action) {
+      ReconnectStartAttempt(:final attempt) => 'action\tstart\t$attempt',
+      ReconnectAbandonAttempt(:final attempt, :final reason) =>
+        'action\tabandon\t$attempt\t${reconnectAbandonReasons[reason]}',
+      ReconnectAttemptFailed(:final attempt, :final timedOut, :final nextDelayMs) =>
+        'action\tfailed\t$attempt\t${timedOut ? 1 : 0}\t${nextDelayMs ?? 'none'}',
+      ReconnectCloseLateLink(:final attempt) => 'action\tcloselate\t$attempt',
+      ReconnectFinished(:final outcome) => 'action\tfinished\t${reconnectOutcomes[outcome]}',
     },
 ];
 

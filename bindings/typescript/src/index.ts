@@ -15,7 +15,9 @@
  * package's `/wasm`. The transport is the host's. `ShimmerSession` drives the protocol over a `Link`,
  * as bindings/HOST.md defines a link: the web's are `BleLink` (Web Bluetooth) and `SerialLink` (Web
  * Serial, for Bluetooth Classic), from the package's `/web`; `TraceSensor` answers from a recorded
- * session. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
+ * session. `ReconnectingSession` keeps one device connected across lost links, a new session on a
+ * new link each time, timed by the library's `Reconnector` (C ABI 33), and puts back the stream as
+ * `planStreamResume` says. The files the same firmware logs to its SD card are read by `SdDataFile`, as Consensys
  * imports them; a file it does not read (one logged with SD sync, for one) throws `SdDataFileError`.
  * A logging session's files are read as one recording by `SdSession`. The factory test's report is
  * read test by test by `LogAndStream.parseFactoryTestReport`. The files the firmware writes beside
@@ -57,6 +59,25 @@ export {
 } from "./factoryTestReport.ts";
 export { type FileRecord, type FileRecords } from "./fileRecords.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
+export {
+  DEFAULT_RECONNECT_POLICY,
+  Reconnector,
+  planStreamResume,
+  type ActivityAtDrop,
+  type ReconnectAbandonReason,
+  type ReconnectAction,
+  type ReconnectOutcome,
+  type ReconnectPolicy,
+  type StatusAfter,
+  type StreamResume,
+} from "./reconnect.ts";
+export {
+  ReconnectingSession,
+  type LinkFactory,
+  type ReconnectClock,
+  type Reconnected,
+  type ReconnectingSessionOptions,
+} from "./reconnectingSession.ts";
 export {
   IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
@@ -170,6 +191,7 @@ export {
   SdCommand,
   SlotAccess,
   State,
+  TimelineSource,
   monotonicMs,
   nameOf,
   wallMs,
@@ -184,6 +206,7 @@ export {
   type SrBoard,
   type Calibration,
   type CalibrationValues,
+  type CalibrationWarning,
   type Channel,
   type DataRate,
   type DeviceIdentity,
@@ -204,4 +227,5 @@ export {
   type SdResult,
   type Setting,
   type SettingOption,
+  type Timeline,
 } from "./types.ts";

@@ -1108,7 +1108,8 @@ fn the_clock_is_read_and_set_as_the_java_driver_converts_it() {
 #[test]
 fn calls_go_one_at_a_time_in_the_order_made() {
     // A clock set and a configuration write made together go in that order, each frame after the
-    // one before it is answered; their results come in the same order.
+    // one before it is answered; their results come in the same order. The write sets the clock
+    // itself first, as Consensys does (`set_clock_with_configuration`, on by default).
     let mut dev = Device::shimmer3r();
     let (mut p, mut now, _) = connected(&mut dev);
     let mut bytes = p.model().config.clone();
@@ -1124,6 +1125,7 @@ fn calls_go_one_at_a_time_in_the_order_made() {
     assert_eq!(
         kinds,
         vec![
+            (WRITE, 0x01, 0x04),
             (WRITE, 0x01, 0x04),
             (WRITE, 0x01, 0x06),
             (READ, 0x01, 0x06),
@@ -1245,6 +1247,8 @@ fn the_configuration_is_read_in_three_chunks_of_128_from_offset_0() {
 fn a_configuration_write_sends_each_changed_chunk_then_reads_it_back() {
     let mut dev = Device::shimmer3r();
     let (mut p, mut now, _) = connected(&mut dev);
+    // The chunks alone; the clock that goes first by default is below.
+    p.set_clock_with_configuration(false);
     let held = p.model().config.clone();
 
     // Every chunk changed: three WRITEs at 0, 128 and 256, [length][offset LSB][MSB][bytes],
@@ -1346,6 +1350,7 @@ fn bytes_the_firmware_owns_are_not_counted_as_stored_otherwise() {
     bytes[3] ^= 0x10;
     dev.corrects = (224..230).map(|i| (i, 0x11 + i as u8)).collect();
     dev.corrects.push((230, 0xFE));
+    p.set_clock_with_configuration(false);
     let out = p.write_configuration(&bytes, time(now));
     let events = run(&mut p, &mut dev, out, &mut now);
     assert_eq!(
@@ -1376,6 +1381,7 @@ fn a_chunk_refused_ends_the_writes_and_the_configuration_is_read_back() {
     let pattern: Vec<u8> = (0..384).map(|i| ((i * 3) & 0xFF) as u8).collect();
     dev.errors
         .push((unhex("24 01 85 01 06 80 80 00"), BAD_ARG_RESPONSE));
+    p.set_clock_with_configuration(false);
     let out = p.write_configuration(&pattern, time(now));
     let events = run(&mut p, &mut dev, out, &mut now);
     let kinds: Vec<(u8, u8)> = dev.requests.iter().map(|r| (r[1], r[6])).collect();
@@ -2125,6 +2131,175 @@ fn a_configuration_chunk_refused_is_traced() {
     let out = p.write_configuration(&pattern, now);
     let events = run(&mut p, &mut dev, out, &mut now);
     assert_eq!(outcomes(&events), vec![DockOutcome::BadArgument]);
+}
+
+// --- The clock set before a configuration write (C ABI 31) ---------------------------------------
+//
+// Consensys writes a docked device's configuration as BasicDock.CallableWriteConfig does: the clock
+// from the PC's time first (writeRealWorldClockFromPcTime, WRITE RTC_CFG_TIME), then the
+// configuration; a clock write that fails throws, so the configuration is never written. Within
+// the library's dock range every device supports it (ShimmerVerObject.isSupportedRtcConfigViaUart).
+
+/// The RTC_CFG_TIME write's frame start: WRITE, 10 bytes (component, property and the 8 ticks),
+/// MAIN_PROCESSOR, RTC_CFG_TIME.
+const RTC_CFG_TIME_WRITE: &str = "24 01 0a 01 04";
+
+#[test]
+fn a_configuration_write_sets_the_clock_first_as_consensys_does() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    assert!(p.clock_with_configuration(), "on by default");
+    let mut bytes = p.model().config.clone();
+    bytes[150] ^= 0x10;
+    let out = p.write_configuration(&bytes, time(now));
+    // The clock goes first, stamped when sent: the milliseconds times 32.768, 8 bytes LSB first.
+    assert_eq!(out.writes.len(), 1);
+    assert!(out.writes[0].starts_with(&unhex(RTC_CFG_TIME_WRITE)));
+    let ticks = (now as f64 * 32.768) as i64;
+    assert_eq!(out.writes[0][5..13], ticks.to_le_bytes());
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let kinds: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (WRITE, 0x01, 0x04),
+            (WRITE, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+        ]
+    );
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteConfiguration,
+            DockOutcome::Complete,
+            "the clock set to the wall clock, then 1 of 1 configuration chunk(s) written and read \
+             back"
+                .to_string()
+        )
+    );
+    assert_eq!(p.model().config, bytes);
+}
+
+#[test]
+fn the_clock_is_set_even_when_no_chunk_changed() {
+    // Consensys writes the clock whatever the configuration holds.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let held = p.model().config.clone();
+    let out = p.write_configuration(&held, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let kinds: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+    assert_eq!(kinds, vec![(WRITE, 0x01, 0x04)]);
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::WriteConfiguration,
+            DockOutcome::Complete,
+            "the clock set to the wall clock, then already the device's; nothing written"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn a_clock_refused_leaves_the_configuration_unwritten() {
+    // No chunk is sent once the clock fails, as Consensys does not write the configuration then;
+    // what the device holds is still read back, as after a chunk refused.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let held = p.model().config.clone();
+    dev.errors.push((unhex(RTC_CFG_TIME_WRITE), BAD_ARG_RESPONSE));
+    let mut bytes = held.clone();
+    bytes[150] ^= 0x10;
+    let out = p.write_configuration(&bytes, time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let kinds: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (WRITE, 0x01, 0x04),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+        ]
+    );
+    let (request, outcome, text) = one_result(&events);
+    assert_eq!(request, DockRequest::WriteConfiguration);
+    assert_eq!(outcome, DockOutcome::BadArgument);
+    assert!(
+        text.ends_with("the clock not set, so 0 of 1 configuration chunk(s) written and read back"),
+        "{}",
+        text
+    );
+    assert_eq!(p.model().config, held);
+}
+
+#[test]
+fn the_setting_is_taken_when_the_write_is_called() {
+    // A write queued with the setting on sets the clock even if the setting is turned off before
+    // its turn comes; one called after leaves the clock alone.
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let mut first = p.model().config.clone();
+    first[150] ^= 0x10;
+    let mut second = first.clone();
+    second[20] ^= 0x01;
+    let out = p.read_battery(time(now));
+    assert!(p.write_configuration(&first, time(now)).writes.is_empty());
+    p.set_clock_with_configuration(false);
+    assert!(!p.clock_with_configuration());
+    assert!(p.write_configuration(&second, time(now)).writes.is_empty());
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let kinds: Vec<(u8, u8, u8)> = dev.requests.iter().map(|r| (r[1], r[3], r[4])).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (READ, 0x02, 0x02),
+            (WRITE, 0x01, 0x04),
+            (WRITE, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (WRITE, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+            (READ, 0x01, 0x06),
+        ]
+    );
+    let texts: Vec<String> = results(&events).into_iter().map(|r| r.2).collect();
+    assert!(texts[1].starts_with("the clock set to the wall clock, then 1 of 1"), "{:?}", texts);
+    assert!(texts[2].starts_with("1 of 1"), "{:?}", texts);
+}
+
+#[test]
+fn a_clock_refused_before_a_configuration_write_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_configuration_clock_refused", &mut dev);
+    dev.errors.push((unhex(RTC_CFG_TIME_WRITE), BAD_ARG_RESPONSE));
+    let mut bytes = p.model().config.clone();
+    bytes[150] ^= 0x10;
+    let out = p.write_configuration(&bytes, now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::BadArgument]);
+}
+
+#[test]
+fn a_configuration_write_with_the_clock_off_then_on_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_configuration_clock_off_then_on", &mut dev);
+    let mut events = Vec::new();
+    p.set_clock_with_configuration(false, now);
+    let mut bytes = p.model().config.clone();
+    bytes[150] ^= 0x10;
+    let out = p.write_configuration(&bytes, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    p.set_clock_with_configuration(true, now);
+    bytes[150] ^= 0x10;
+    let out = p.write_configuration(&bytes, now);
+    events.extend(run(&mut p, &mut dev, out, &mut now));
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete; 2]);
 }
 
 #[test]

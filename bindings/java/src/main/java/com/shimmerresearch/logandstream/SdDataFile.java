@@ -90,6 +90,18 @@ public final class SdDataFile implements AutoCloseable {
 	}
 
 	/**
+	 * What to tell a person about the calibrations in the file's header (C ABI 30), as
+	 * {@link LogAndStreamProtocol#getCalibrationWarnings} for a connection: found afresh, and empty
+	 * until the header is read. The calibrations stay in force, so the samples are unchanged.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		Pointer f = file();
+		return CalibrationWarning.list(mLib.shimmer_logandstream_sd_data_file_calibration_warning_count(f),
+				i -> mLib.shimmer_logandstream_sd_data_file_calibration_warning_key(f, i),
+				i -> mLib.shimmer_logandstream_sd_data_file_calibration_warning(f, i));
+	}
+
+	/**
 	 * The columns of every sample, in the order of {@link Event#values}; known from the
 	 * INITIALISED event on. Empty before.
 	 */

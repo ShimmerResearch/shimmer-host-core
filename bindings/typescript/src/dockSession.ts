@@ -4,6 +4,10 @@
  * deadlines, and the port's loss reported. Each command resolves with its result, as
  * `ShimmerSession`'s do; the dock has no streaming, so there are no samples.
  *
+ * A configuration write sets the device's clock to this host's first, by default, as Consensys
+ * writes a docked device's configuration (C ABI 31): `writeConfiguration(data, { setClock: false })`
+ * leaves the clock alone for that write, and `setClockWithConfiguration(false)` for every write.
+ *
  *     const session = new DockSession(lib, new UsbSerialLink(await requestUsbSerialPort()));
  *     await session.start();                       // opens the port, then identifies the device
  *     const volts = (await session.readBattery()).volts;
@@ -110,6 +114,18 @@ export class DockSession {
     return this.protocol.editConfiguration();
   }
 
+  /** Whether `writeConfiguration` sets the device's clock first, unless told otherwise
+   * (`DockProtocol.clockWithConfiguration`). True unless turned off. */
+  get clockWithConfiguration(): boolean {
+    return this.protocol.clockWithConfiguration;
+  }
+
+  /** Turns the clock setting before every configuration write off (false) or back on
+   * (`DockProtocol.setClockWithConfiguration`). Sends nothing. */
+  setClockWithConfiguration(on: boolean): void {
+    this.protocol.setClockWithConfiguration(on);
+  }
+
   /** Opens the port, then identifies the device and reads its configuration: resolves once READY.
    * Rejects if the port does not open, the protocol fails, or not READY within 30 s. */
   async start(): Promise<void> {
@@ -175,10 +191,24 @@ export class DockSession {
     return (await this.complete(this.request(() => this.protocol.readBluetoothModuleVersion()))).message;
   }
 
-  /** Writes configuration bytes the host built: the changed chunks, then read back. A result that
-   * is not complete is a result: its message says why. */
-  async writeConfiguration(data: Uint8Array): Promise<ConfigurationResult> {
-    const r = await this.request(() => this.protocol.writeConfiguration(data));
+  /** Writes configuration bytes the host built: by default the device's clock set from this host's
+   * first, as Consensys does, then the changed chunks, then read back. If the clock is not set, no
+   * chunk is sent. A result that is not complete is a result: its message says why.
+   *
+   * `setClock` sets the clock first (true) or leaves it alone (false) for this write alone; not
+   * given, `clockWithConfiguration` decides. The setting is as it was afterwards. */
+  async writeConfiguration(data: Uint8Array, { setClock }: { setClock?: boolean } = {}): Promise<ConfigurationResult> {
+    const r = await this.request(() => {
+      if (setClock === undefined) return this.protocol.writeConfiguration(data);
+      // The core takes the setting when the write is called, so it can go back straight after.
+      const was = this.protocol.clockWithConfiguration;
+      this.protocol.setClockWithConfiguration(setClock);
+      try {
+        return this.protocol.writeConfiguration(data);
+      } finally {
+        this.protocol.setClockWithConfiguration(was);
+      }
+    });
     return { complete: r.complete, samplingRate: this.samplingRate, message: r.message };
   }
 

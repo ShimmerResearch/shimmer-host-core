@@ -97,10 +97,33 @@ public final class DockProtocol implements AutoCloseable {
 	 * the 128-byte chunks that differ from what it holds, then read back. Its result counts the
 	 * chunks written and the bytes the device stored otherwise. Bytes of another length fail the
 	 * protocol.
+	 * <p>
+	 * From C ABI 31, unless {@link #setClockWithConfiguration} turned it off, the device's clock is
+	 * set to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes a
+	 * docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk differs; if
+	 * the device does not acknowledge the clock, no chunk is sent. The result's message then starts
+	 * "the clock set to the wall clock, then " or "the clock not set, so ".
 	 */
 	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_dock_write_configuration(dock(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
+	}
+
+	/**
+	 * Whether {@link #writeConfiguration} sets the device's clock to the wall clock first (C ABI 31),
+	 * as Consensys does. True unless turned off.
+	 */
+	public boolean isClockWithConfiguration() {
+		return mLib.shimmer_logandstream_dock_clock_with_configuration(dock()) == 1;
+	}
+
+	/**
+	 * Turns off (false), or back on, the clock set that goes first in {@link #writeConfiguration}
+	 * (C ABI 31). Off, a configuration write leaves the device's clock alone. It sends nothing and can
+	 * change at any time; a write takes the setting as it is when called.
+	 */
+	public void setClockWithConfiguration(boolean on) {
+		check(mLib.shimmer_logandstream_dock_set_clock_with_configuration(dock(), on ? 1 : 0));
 	}
 
 	/**

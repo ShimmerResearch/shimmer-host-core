@@ -232,6 +232,80 @@ chooses the checksum mode the handshake turns on, 0 none, 1 (the default) or 2 b
 that wants its own mode without a second `set_crc_mode` once READY; anything else raises
 `ValueError`. `handshake_crc_mode` gives it, and `Session(link, handshake_crc_mode=2)` sets it.
 
+**What to tell a person about the calibrations** (C ABI 30): `LogAndStreamProtocol.calibration_warnings`
+is a list of `CalibrationWarning`s, each a stable `key` and the `message` to show, found afresh from
+what the handshake read (empty before it). Today there is one, `stale_ln_accel_default`: a Shimmer3
+whose own low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92,
+the Kionix alignment), which reads about 17 % high, as the Java driver warns of it. The record stays
+in force, so decoded values are unchanged; show the warning once a connection, and let the user
+recalibrate. `Session.calibration_warnings` gives the same, and `SdDataFile.calibration_warnings`
+checks a file's header the same way (empty until the header is read).
+
+**The clock with a configuration write over the dock** (C ABI 31): `DockProtocol.write_configuration`
+sets the device's clock to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys
+writes a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk differs.
+If the device does not acknowledge the clock, no chunk is sent and the configuration is read back.
+The result's count then follows "the clock set to the wall clock, then " or "the clock not set, so ".
+`set_clock_with_configuration(False)` leaves the clock alone and `clock_with_configuration` says
+which it does; it is on by default, sends nothing, and a write takes it as it is when called.
+LogAndStream Capture's write over USB leaves it on.
+
+**Each sample's time on the device's clock** (C ABI 32), as log-and-stream-common's
+`docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline:
+`LogAndStreamProtocol.set_sensor_clock_time(True)` gives a Bluetooth stream the `RealTime` channel
+(calibrated, milliseconds since the Unix epoch), last of the channels, and `sensor_clock_time` says
+whether it does. It is off by default, sends nothing, and takes effect when the channels are next
+listed, so set it before `connect`. The last clock read before the stream (`read_real_time_clock`)
+anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock; estimated
+on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over Bluetooth,
+taken from the read's midpoint with half its round trip the uncertainty; and with no read since the
+clock was set, or a status saying it was never set, the first packet's arrival on the host's clock,
+as System_Timestamp_Plot. Samples are spaced by the device's counter in every case, and a gap longer
+than half the counter's period has its hidden wraps added back from the host's clock (`Timestamp` is
+left as the Java driver computes it). `timeline` says how the stream was placed: a `Timeline` of its
+`source` (a `TimelineSource`: `HOST`, `ESTIMATED` or `EXACT`), `first_sample_ms`, `uncertainty_ms`
+(0 exact, NaN on the host's clock), `recovered_wraps` and `wrap_margin_ms` (exact only, else NaN), or
+None before the stream's first sample and when the channel is off. `Session(link,
+sensor_clock_time=True)` sets it, and `Session.sensor_clock_time` and `Session.timeline` give the same.
+
+**Reconnecting after a lost link** (C ABI 33). A device out of range or switched off ends the link;
+the host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
+port (Classic), each try a new link and a new `LogAndStreamProtocol`. `Reconnector(monotonic_ms,
+policy=None)`, made when the link is lost, says when: it is driven like a protocol, `tick()` when
+`next_deadline` is due (None when nothing is), and `attempt_succeeded(attempt)` or
+`attempt_failed(attempt)` for each try it started; `cancel()` stops it. Each call returns a list of
+`ReconnectAction`s to act on in order, each of a `ReconnectActionKind`: `START_ATTEMPT` (open try
+`attempt`); `ABANDON_ATTEMPT` (it overran, or was cancelled, as `reason`, an `AbandonReason`, says:
+release it, then report it failed once it has unwound); `ATTEMPT_FAILED` (`timed_out`, and
+`next_delay_ms` to the next try, None when giving up); `CLOSE_LATE_LINK` (an abandoned try connected
+anyway: close that link); and `FINISHED`, its `outcome` a `ReconnectOutcome`: `CONNECTED`,
+`CANCELLED` or `GAVE_UP`. With no policy it is the library's default, which `ReconnectPolicy()` also
+is: tries at 1 s, then 2, 4, 8 and every 15 s, each allowed 30 s, a 5 s settle after an abandoned try,
+until cancelled. A `ReconnectPolicy` sets each of those, and `max_attempts` and `max_duration_ms`
+(None for no limit). Times default to now; a reconnector is a context manager, like the protocol.
+Once back, `plan_stream_resume(streaming_before, sd_logging_before, streaming_after=None,
+sd_logging_after=None)` gives a `StreamResumeAction`: `NONE`, `START_STREAMING` or
+`START_STREAMING_AND_LOGGING`. The "after" values are the status read once reconnected
+(`DeviceStatus.streaming` and `.sd_logging`), None where unknown. The firmware stops the stream on a
+lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and log only
+when the status says the log ended too; with no status it never starts a second log. `Session` does
+not reconnect by itself yet.
+
+```python
+with Reconnector() as r:                             # when the link is lost
+    while r.next_deadline is not None:
+        time.sleep(max(0, r.next_deadline - monotonic_ms()) / 1000)
+        actions = r.tick()
+        while actions:
+            a = actions.pop(0)
+            if a.kind is ReconnectActionKind.START_ATTEMPT:
+                ok = open_link_and_handshake()       # the host's: a new link, a new protocol
+                actions += r.attempt_succeeded(a.attempt) if ok else r.attempt_failed(a.attempt)
+            elif a.kind is ReconnectActionKind.FINISHED and a.outcome is ReconnectOutcome.CONNECTED:
+                status = read_status()               # the host's, on the new link
+                send = plan_stream_resume(was_streaming, was_logging, status.streaming, status.sd_logging)
+```
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

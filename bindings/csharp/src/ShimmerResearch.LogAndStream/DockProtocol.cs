@@ -139,8 +139,30 @@ namespace ShimmerResearch.LogAndStream
         /// chunks written and the bytes the device stored otherwise. Bytes of another length fail the
         /// protocol.
         /// </summary>
+        /// <remarks>
+        /// From C ABI 31, while <see cref="ClockWithConfiguration"/> is on (the default), the device's
+        /// clock is set to <paramref name="wallMs"/> first (WRITE RTC_CFG_TIME, stamped when sent), as
+        /// Consensys writes a docked device's configuration (BasicDock.CallableWriteConfig), even when
+        /// no chunk differs. If the device does not acknowledge the clock, no chunk is sent and what it
+        /// holds is still read back. The result's message says which: what the chunks did follows
+        /// "the clock set to the wall clock, then ", or, after the clock's failure, "the clock not
+        /// set, so ".
+        /// </remarks>
         public Output WriteConfiguration(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
             Call((d, m, w) => Native.shimmer_logandstream_dock_write_configuration(d, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// Whether <see cref="WriteConfiguration"/> sets the device's clock to the wall clock first
+        /// (C ABI 31), as Consensys does (BasicDock.CallableWriteConfig): true unless turned off. Off,
+        /// a configuration write leaves the clock alone, and the clock is set only by
+        /// <see cref="SetRealTimeClock"/>. Setting it sends nothing; a write takes it as it is when
+        /// the write is called.
+        /// </summary>
+        public bool ClockWithConfiguration
+        {
+            get => Native.shimmer_logandstream_dock_clock_with_configuration(Handle) == 1;
+            set => Library.Check(Native.shimmer_logandstream_dock_set_clock_with_configuration(Handle, value ? 1 : 0), "dock");
+        }
 
         /// <summary>
         /// Reads <paramref name="length"/> bytes of the expansion board's memory from host

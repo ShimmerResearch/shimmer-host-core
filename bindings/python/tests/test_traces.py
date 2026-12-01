@@ -4,20 +4,23 @@ a module update's through If820Update, a dock's through DockProtocol, a base's t
 SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through SdSession,
 a factory report's through FactoryTestReport and a file records trace's through FileRecords, a
 Verisense session's through VerisenseSession (its operations among it) and
-VerisenseConnectRetry, a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, and a
-button mode trace's through split_button_mode and its kin, and what it produced
-written back in the trace's form, must be the trace's lines exactly. Values
-are compared as their IEEE bits."""
+VerisenseConnectRetry, a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, a
+button mode trace's through split_button_mode and its kin, and a reconnect trace's through
+Reconnector and plan_stream_resume, and what it produced written back in the trace's form, must be
+the trace's lines exactly. Values are compared as their IEEE bits."""
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import astuple
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
 from shimmer_logandstream import (
+    AbandonReason,
     ButtonLogging,
     ButtonMode,
     Configuration,
@@ -31,11 +34,18 @@ from shimmer_logandstream import (
     NameField,
     Names,
     Output,
+    ReconnectAction,
+    ReconnectActionKind,
+    ReconnectOutcome,
+    ReconnectPolicy,
+    Reconnector,
     SdDataFile,
     SdDataFileError,
     SlotAccess,
     SmartDockProtocol,
     SdSession,
+    StreamResumeAction,
+    Timeline,
     VerisenseCause,
     VerisenseConnectRetry,
     VerisenseDebugCommand,
@@ -48,6 +58,7 @@ from shimmer_logandstream import (
     button_logging_options,
     can_record_presses_with,
     join_button_mode,
+    plan_stream_resume,
     split_button_mode,
     with_press_recording,
 )
@@ -64,6 +75,7 @@ FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1"
 VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1"
 VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1"
 BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1"
+RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -177,6 +189,7 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
+    "sensorclocktime": lambda p, m, w, on: sensor_clock_time(p, on),
     "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
     "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
@@ -230,6 +243,8 @@ CALLS = {
     "calibdump": lambda p, m, w, arg: Output([], []),
     "inquiry": lambda p, m, w, arg: Output([], []),
     "statusbytes": lambda p, m, w, arg: Output([], []),
+    "calibrationwarnings": lambda p, m, w, arg: Output([], []),
+    "timeline": lambda p, m, w, arg: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -241,6 +256,30 @@ CALLS = {
 def answer(known) -> int:
     """A query's yes, no or not known yet, as the C ABI gives it: 1, 0 or -1."""
     return -1 if known is None else int(known)
+
+
+def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
+    """C ABI 32: the RealTime channel turned on or off, and read back as it was set. It sends
+    nothing."""
+    p.set_sensor_clock_time(on == "1")
+    assert p.sensor_clock_time is (on == "1")
+    return Output([], [])
+
+
+def timeline_line(t: Optional[Timeline]) -> str:
+    """A timeline call's answer: the C ABI's five values written back from the typed result, so
+    that its reading of them is checked too; None as the values of a stream not placed yet."""
+    if t is None:
+        values = (0.0, math.nan, math.nan, 0.0, math.nan)
+    else:
+        values = (float(t.source), t.first_sample_ms, t.uncertainty_ms, float(t.recovered_wraps), t.wrap_margin_ms)
+    return f"timeline\t{' '.join(bits(v) for v in values)}"
+
+
+def calibration_warning_lines(warnings: list) -> list[str]:
+    """A calibrationwarnings call's answer: a line per warning, its key then its message; nothing
+    when there are none."""
+    return [f"calibrationwarning\t{w.key}\t{w.message}" for w in warnings]
 
 
 def firmware_rules_line(p: LogAndStreamProtocol, data: bytes) -> str:
@@ -299,6 +338,9 @@ def test_replays_identically(trace: Path) -> None:
     if lines[0] == BUTTON_MODE_HEADER:
         replay_button_mode(lines)
         return
+    if lines[0] == RECONNECT_HEADER:
+        replay_reconnect(lines)
+        return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
         i = 1
@@ -353,6 +395,10 @@ def test_replays_identically(trace: Path) -> None:
                 got.append(firmware_rules_line(p, bytes.fromhex(args[0])))
             if fields[1] == "sdbackuppath":
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
+            if fields[1] == "calibrationwarnings":
+                got += calibration_warning_lines(p.calibration_warnings)
+            if fields[1] == "timeline":
+                got.append(timeline_line(p.timeline))
             if fields[1] == "calibrations":
                 for c in p.calibrations:
                     values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
@@ -429,21 +475,26 @@ def replay_if820_update(lines: list[str]) -> None:
 
 def replay_sd_data_file(lines: list[str]) -> None:
     """An SD trace through SdDataFile. An ERROR is raised as SdDataFileError, and written back as
-    the trace's error line."""
+    the trace's error line. A calibrationwarnings call is a query: its answer is the warnings
+    alone, with no events and no records line."""
     with SdDataFile() as f:
         i = 1
         while i < len(lines):
             fields = lines[i].split("\t")
             assert fields[0] == "call", f"line {i + 1}"
-            error = None
-            try:
-                events = f.receive(bytes.fromhex(fields[2])) if fields[1] == "receive" else f.finish()
-            except SdDataFileError as e:
-                events, error = e.events_before, str(e)
-            got = event_lines(events, f.channels)
-            if error is not None:
-                got.append(f"event\terror\t{error}")
-            got.append(f"records\t{f.records}\t{f.dropped_records}")
+            if fields[1] == "calibrationwarnings":
+                got = calibration_warning_lines(f.calibration_warnings)
+            else:
+                assert fields[1] in ("receive", "finish"), f"line {i + 1}: unknown call {fields[1]}"
+                error = None
+                try:
+                    events = f.receive(bytes.fromhex(fields[2])) if fields[1] == "receive" else f.finish()
+                except SdDataFileError as e:
+                    events, error = e.events_before, str(e)
+                got = event_lines(events, f.channels)
+                if error is not None:
+                    got.append(f"event\terror\t{error}")
+                got.append(f"records\t{f.records}\t{f.dropped_records}")
             end = i + 1
             while end < len(lines) and not lines[end].startswith("call\t"):
                 end += 1
@@ -796,6 +847,93 @@ def replay_verisense_dfu(lines: list[str]) -> None:
             a.close()
 
 
+# A reconnect trace's words for each typed value (C ABI 33), so that a wrong mapping in Reconnector or
+# plan_stream_resume fails rather than replaying the code it was given.
+ABANDON_REASONS = {AbandonReason.TIMEOUT: "timeout", AbandonReason.CANCELLED: "cancelled"}
+RECONNECT_OUTCOMES = {
+    ReconnectOutcome.CONNECTED: "connected",
+    ReconnectOutcome.CANCELLED: "cancelled",
+    ReconnectOutcome.GAVE_UP: "gaveup",
+}
+STREAM_RESUMES = {
+    StreamResumeAction.NONE: "none",
+    StreamResumeAction.START_STREAMING: "start",
+    StreamResumeAction.START_STREAMING_AND_LOGGING: "startandlog",
+}
+
+
+def reconnect_lines(actions: list[ReconnectAction], r: Reconnector) -> list[str]:
+    """A reconnector call's actions in the trace's form, from their typed fields, then the next
+    deadline."""
+    lines = []
+    for a in actions:
+        assert isinstance(a, ReconnectAction)
+        if a.kind is ReconnectActionKind.START_ATTEMPT:
+            lines.append(f"action\tstart\t{a.attempt}")
+        elif a.kind is ReconnectActionKind.ABANDON_ATTEMPT:
+            lines.append(f"action\tabandon\t{a.attempt}\t{ABANDON_REASONS[a.reason]}")
+        elif a.kind is ReconnectActionKind.ATTEMPT_FAILED:
+            delay = "none" if a.next_delay_ms is None else a.next_delay_ms
+            lines.append(f"action\tfailed\t{a.attempt}\t{int(a.timed_out)}\t{delay}")
+        elif a.kind is ReconnectActionKind.CLOSE_LATE_LINK:
+            lines.append(f"action\tcloselate\t{a.attempt}")
+        else:
+            assert a.kind is ReconnectActionKind.FINISHED
+            lines.append(f"action\tfinished\t{RECONNECT_OUTCOMES[a.outcome]}")
+    deadline = r.next_deadline
+    lines.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+    return lines
+
+
+def replay_reconnect(lines: list[str]) -> None:
+    """A reconnect trace through Reconnector, made with the trace's policy as a ReconnectPolicy, and
+    plan_stream_resume: each -1 the trace gives for no limit or for unknown is None here."""
+    p = lines[1].split("\t")
+    assert p[0] == "new", "line 2"
+
+    def limit(v: str) -> Optional[int]:
+        return None if int(v) < 0 else int(v)
+
+    policy = ReconnectPolicy(
+        initial_delay_ms=int(p[1]),
+        retry_delay_ms=int(p[2]),
+        backoff_factor=float(p[3]),
+        max_delay_ms=int(p[4]),
+        attempt_timeout_ms=int(p[5]),
+        settle_ms=int(p[6]),
+        max_attempts=limit(p[7]),
+        max_duration_ms=limit(p[8]),
+    )
+    known = {"1": True, "0": False, "-1": None}
+    with Reconnector(int(p[9]), policy) as r:
+        i = 2
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, args = fields[1], fields[2:]
+            if op == "resume":
+                action = plan_stream_resume(args[0] == "1", args[1] == "1", known[args[2]], known[args[3]])
+                assert isinstance(action, StreamResumeAction)
+                got = [f"resume\t{STREAM_RESUMES[action]}"]
+            else:
+                if op == "tick":
+                    actions = r.tick(int(args[0]))
+                elif op == "succeeded":
+                    actions = r.attempt_succeeded(int(args[0]), int(args[1]))
+                elif op == "failed":
+                    actions = r.attempt_failed(int(args[0]), int(args[1]))
+                elif op == "cancel":
+                    actions = r.cancel()
+                else:
+                    raise AssertionError(f"line {i + 1}: unknown call {op}")
+                got = reconnect_lines(actions, r)
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
     assert len(traces) >= 329
@@ -808,6 +946,8 @@ def test_there_are_traces() -> None:
     assert len([t for t in traces if t.name.startswith("verisense_session_")]) >= 19
     assert len([t for t in traces if t.name.startswith("verisense_dfu_")]) >= 6
     assert len([t for t in traces if t.name.startswith("button_mode_")]) >= 1
+    assert len([t for t in traces if t.name.startswith("reconnect_")]) >= 5
+    assert len([t for t in traces if t.name.startswith("timeline_")]) >= 3
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),
@@ -827,7 +967,15 @@ DOCK_CALLS = {
     "writeboardid": lambda d, m, w, args: d.write_expansion_board_id(int(args[0]), bytes.fromhex(args[1]), m, w),
     "enterbootloader": lambda d, m, w, args: d.enter_bootloader(int(args[0]), m, w),
     "writeboard": lambda d, m, w, args: d.write_expansion_board(int(args[0]), int(args[1]), int(args[2]), m, w),
+    "clockwithconfig": lambda d, m, w, args: clock_with_configuration(d, args[0]),
 }
+
+
+def clock_with_configuration(d: DockProtocol, arg: str) -> Output:
+    """C ABI 31: the setting changed, and read back as it was set. It sends nothing."""
+    d.set_clock_with_configuration(arg == "1")
+    assert d.clock_with_configuration is (arg == "1")
+    return Output([], [])
 
 
 def dock_answer(d: DockProtocol, op: str, args: list) -> list:

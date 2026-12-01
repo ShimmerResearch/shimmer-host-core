@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 29
+ABI_VERSION = 33
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -176,6 +176,24 @@ RECORDED_UPDATE_BYTE_DELAY_MS = 3  # each data byte takes this long to write
 RECORDED_UPDATE_LATE_RESTART = 4  # 1: the old version for one more link
 RECORDED_UPDATE_REFUSE_VERIFY = 5  # 1: every VERIFY refused
 
+# Reconnecting after a lost link (ABI 33): what reconnector_next_action returns, why a try was
+# abandoned and how the reconnect ended (an action's second value), and what plan_stream_resume
+# returns.
+RECONNECT_ACTION_NONE = 0
+RECONNECT_ACTION_START_ATTEMPT = 1  # [attempt, 0, -1]
+RECONNECT_ACTION_ABANDON_ATTEMPT = 2  # [attempt, RECONNECT_ABANDONED_*, -1]
+RECONNECT_ACTION_ATTEMPT_FAILED = 3  # [attempt, 1 timed out or 0, next try in ms or -1]
+RECONNECT_ACTION_CLOSE_LATE_LINK = 4  # [attempt, 0, -1]
+RECONNECT_ACTION_FINISHED = 5  # [0, RECONNECT_OUTCOME_*, -1]
+RECONNECT_ABANDONED_TIMEOUT = 1
+RECONNECT_ABANDONED_CANCELLED = 2
+RECONNECT_OUTCOME_CONNECTED = 1
+RECONNECT_OUTCOME_CANCELLED = 2
+RECONNECT_OUTCOME_GAVE_UP = 3
+STREAM_RESUME_NONE = 0
+STREAM_RESUME_START_STREAMING = 1
+STREAM_RESUME_START_STREAMING_AND_LOGGING = 2
+
 if sys.platform == "win32":
     LIBRARY = "shimmer_logandstream.dll"
 elif sys.platform == "darwin":
@@ -203,6 +221,7 @@ _ATTEMPTS = c_void_p  # the attempts at a Verisense's firmware update
 _CALIBRATION = c_void_p  # a Verisense's calibration blob
 _RECORDS = c_void_p  # a file written beside a data file, read
 _RECORDED = c_void_p  # the recorded sensor
+_RECONNECTOR = c_void_p  # a reconnect after a lost link
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -249,6 +268,10 @@ _SIGNATURES = {
     "shimmer_logandstream_set_real_time_clock_at": (c_int32, [_PROTOCOL, c_uint64, *_TIME]),
     "shimmer_logandstream_set_auto_clock": (c_int32, [_PROTOCOL, c_int32]),
     "shimmer_logandstream_auto_clock": (c_int32, [_PROTOCOL]),
+    # Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
+    "shimmer_logandstream_set_sensor_clock_time": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_logandstream_sensor_clock_time": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_timeline_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),
@@ -343,6 +366,10 @@ _SIGNATURES = {
     "shimmer_logandstream_calibration_sensor_key": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_calibration_range_label": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_logandstream_calibration_values": (POINTER(c_double), [_PROTOCOL, c_uint32, POINTER(c_uint32)]),
+    # What to tell a person about the device's calibrations (ABI 30)
+    "shimmer_logandstream_calibration_warning_count": (c_uint32, [_PROTOCOL]),
+    "shimmer_logandstream_calibration_warning_key": (c_char_p, [_PROTOCOL, c_uint32]),
+    "shimmer_logandstream_calibration_warning": (c_char_p, [_PROTOCOL, c_uint32]),
     # Editing a configuration (ABI 7)
     "shimmer_logandstream_config_new_from_device": (_CONFIG, [_PROTOCOL]),
     "shimmer_logandstream_config_new": (_CONFIG, [*[c_uint32] * 7, c_char_p, c_uint32]),
@@ -483,6 +510,9 @@ _SIGNATURES = {
     "shimmer_logandstream_sd_data_file_event_packet": (c_void_p, [_FILE, POINTER(c_uint32)]),
     "shimmer_logandstream_sd_data_file_button_log_mode": (c_int32, [_FILE]),  # ABI 22
     "shimmer_logandstream_sd_data_file_audio_mode": (c_int32, [_FILE]),
+    "shimmer_logandstream_sd_data_file_calibration_warning_count": (c_uint32, [_FILE]),  # ABI 30
+    "shimmer_logandstream_sd_data_file_calibration_warning_key": (c_char_p, [_FILE, c_uint32]),
+    "shimmer_logandstream_sd_data_file_calibration_warning": (c_char_p, [_FILE, c_uint32]),
     # SD sessions (ABI 19)
     "shimmer_logandstream_sd_session_new": (_SESSION, []),
     "shimmer_logandstream_sd_session_free": (None, [_SESSION]),
@@ -657,6 +687,8 @@ _SIGNATURES = {
     "shimmer_logandstream_dock_set_real_time_clock": (c_int32, [_DOCK, *_TIME]),
     "shimmer_logandstream_dock_read_configuration": (c_int32, [_DOCK, *_TIME]),
     "shimmer_logandstream_dock_write_configuration": (c_int32, [_DOCK, c_char_p, c_uint32, *_TIME]),
+    "shimmer_logandstream_dock_set_clock_with_configuration": (c_int32, [_DOCK, c_int32]),  # ABI 31
+    "shimmer_logandstream_dock_clock_with_configuration": (c_int32, [_DOCK]),
     "shimmer_logandstream_dock_read_expansion_board_memory": (c_int32, [_DOCK, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_dock_write_expansion_board_memory": (
         c_int32,
@@ -765,6 +797,21 @@ _SIGNATURES = {
     "shimmer_logandstream_recorded_action_bytes": (c_void_p, [_RECORDED, POINTER(c_uint32)]),
     "shimmer_logandstream_recorded_action_text": (c_char_p, [_RECORDED]),
     "shimmer_logandstream_recorded_action_status": (c_int32, [_RECORDED]),
+    # Reconnecting after a lost link (ABI 33)
+    "shimmer_logandstream_reconnector_new": (_RECONNECTOR, [c_uint64]),
+    "shimmer_logandstream_reconnector_new_with_policy": (
+        _RECONNECTOR,
+        [c_uint64, c_uint64, c_double, c_uint64, c_uint64, c_uint64, c_int64, c_int64, c_uint64],
+    ),
+    "shimmer_logandstream_reconnector_free": (None, [_RECONNECTOR]),
+    "shimmer_logandstream_reconnector_next_deadline": (c_int64, [_RECONNECTOR]),
+    "shimmer_logandstream_reconnector_tick": (c_int32, [_RECONNECTOR, c_uint64]),
+    "shimmer_logandstream_reconnector_attempt_succeeded": (c_int32, [_RECONNECTOR, c_uint32, c_uint64]),
+    "shimmer_logandstream_reconnector_attempt_failed": (c_int32, [_RECONNECTOR, c_uint32, c_uint64]),
+    "shimmer_logandstream_reconnector_cancel": (c_int32, [_RECONNECTOR]),
+    "shimmer_logandstream_reconnector_next_action": (c_int32, [_RECONNECTOR]),
+    "shimmer_logandstream_reconnector_action_values": (POINTER(c_double), [_RECONNECTOR, POINTER(c_uint32)]),
+    "shimmer_logandstream_plan_stream_resume": (c_int32, [c_int32, c_int32, c_int32, c_int32]),
 }
 
 

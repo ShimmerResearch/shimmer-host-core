@@ -66,7 +66,7 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use crate::audio::{self, AudioFingerprintFile, AudioWavHeader};
-use crate::calibration::CalibrationView;
+use crate::calibration::{CalibrationView, CalibrationWarning};
 use crate::configure::Configuration;
 use crate::dock::{DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest};
 use crate::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile, BUTTON_LOGGING_OPTIONS};
@@ -105,6 +105,8 @@ use crate::verisense::session::{
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
+pub mod reconnect;
+pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
 
@@ -171,7 +173,18 @@ pub use recorded::*;
 /// mode the handshake turns on, chosen by the host (set_handshake_crc_mode, handshake_crc_mode).
 /// 29: the Verisense Pulse+ algorithm hub's rules (verisense_config_ppg_needs_algorithm_hub,
 /// verisense_config_issue_count, verisense_config_issue_key, verisense_config_issue).
-pub const ABI_VERSION: u32 = 29;
+/// 30: what to tell a person about the device's calibrations, a Shimmer3 holding the pre-2025
+/// low-noise accel default among them, for a connection and for an SD data file
+/// (calibration_warning_count, calibration_warning_key, calibration_warning, and their
+/// sd_data_file_ forms). 31: the device's clock set before a configuration write over the dock,
+/// as Consensys does, on by default (dock_set_clock_with_configuration,
+/// dock_clock_with_configuration). 32: each streamed sample's time on the device's clock, the
+/// RealTime channel, anchored by a clock read (set_sensor_clock_time, sensor_clock_time,
+/// timeline_values). 33: reconnecting after a lost link, the tries and what to send once back
+/// (reconnector_new, reconnector_new_with_policy, reconnector_free, reconnector_next_deadline,
+/// reconnector_tick, reconnector_attempt_succeeded, reconnector_attempt_failed, reconnector_cancel,
+/// reconnector_next_action, reconnector_action_values, plan_stream_resume).
+pub const ABI_VERSION: u32 = 33;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -540,6 +553,10 @@ pub struct ShimmerLogAndStream {
     /// The calibrations as calibration_count last listed them, and the text and values last asked
     /// of one.
     calibrations: Vec<CalibrationView>,
+    /// The calibration warnings as calibration_warning_count last found them (ABI 30).
+    calibration_warnings: Vec<CalibrationWarning>,
+    /// The timeline's values as timeline_values last gave them (ABI 32).
+    current_timeline_values: [f64; 5],
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
@@ -569,6 +586,8 @@ pub struct ShimmerSdDataFile {
     file: SdDataFile,
     events: Events,
     poisoned: bool,
+    /// The calibration warnings as sd_data_file_calibration_warning_count last found them (ABI 30).
+    calibration_warnings: Vec<CalibrationWarning>,
 }
 
 /// What `with` needs of a handle.
@@ -780,6 +799,8 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
         current_configuration: Vec::new(),
         current_mac_address: CString::default(),
         calibrations: Vec::new(),
+        calibration_warnings: Vec::new(),
+        current_timeline_values: [0.0; 5],
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
@@ -1061,6 +1082,63 @@ pub extern "C" fn shimmer_logandstream_set_auto_clock(p: *mut ShimmerLogAndStrea
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_auto_clock(p: *mut ShimmerLogAndStream) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.auto_clock()))
+}
+
+/// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock
+/// in ms since 1970: `on` 0 no (the default), any other value yes. It takes effect when the
+/// channels are next listed (the handshake's INITIALISED, and after a configuration write or an
+/// inquiry), so a host sets it before `connect`. Sends nothing
+/// (`LogAndStreamProtocol::set_sensor_clock_time`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_set_sensor_clock_time(
+    p: *mut ShimmerLogAndStream,
+    on: i32,
+) -> i32 {
+    input(p, |p| {
+        p.set_sensor_clock_time(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 32: 1 if a stream gets the RealTime channel, 0 if not, -1 for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndStream) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.sensor_clock_time()))
+}
+
+/// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
+/// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
+/// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
+/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's),
+/// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
+/// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
+/// next call to this function; null for a null handle.
+///
+/// # Safety
+/// `count` must be null or point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_timeline_values(
+    p: *mut ShimmerLogAndStream,
+    count: *mut u32,
+) -> *const f64 {
+    let values = with(p, None, |p| {
+        let state = p.protocol.model().timeline_state();
+        p.current_timeline_values = match state {
+            None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+            Some(s) => [
+                f64::from(s.source as u8),
+                s.first_sample_ms,
+                s.uncertainty_ms,
+                f64::from(s.recovered_wraps),
+                s.wrap_margin_ms,
+            ],
+        };
+        Some(p.current_timeline_values.as_ptr())
+    });
+    if !count.is_null() {
+        *count = if values.is_some() { 5 } else { 0 };
+    }
+    values.unwrap_or(ptr::null())
 }
 
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a
@@ -2276,6 +2354,52 @@ pub extern "C" fn shimmer_logandstream_channel_format(p: *mut ShimmerLogAndStrea
     with(p, -1, |p| format_code(p.protocol.channels(), i))
 }
 
+// --- What to tell a person about the device's calibrations (ABI 30) ----------------------------
+
+/// How many warnings the device's calibrations call for (`DeviceModel::calibration_warnings`): a
+/// Shimmer3 whose own low-noise accel calibration is the pre-2025 default (offset 2253, sensitivity
+/// 92, the Kionix alignment), which reads about 17 % high. The record stays in force, so decoded
+/// values are unchanged; a host shows the warning, once a connection. Found afresh by this call
+/// from what the handshake read, so 0 before it; the other calibration_warning_ functions read
+/// that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning_count(
+    p: *mut ShimmerLogAndStream,
+) -> u32 {
+    with(p, 0, |p| {
+        p.calibration_warnings = p.protocol.model().calibration_warnings();
+        p.calibration_warnings.len() as u32
+    })
+}
+
+/// Warning `i`'s key, as calibration_warning_count last found them, stable for a host to tell them
+/// apart ("stale_ln_accel_default"); null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning_key(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::key))
+}
+
+/// Warning `i`'s message, what to tell a person; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_calibration_warning(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::message))
+}
+
+/// A warning's key or message, as a string that lasts as long as the library; null if out of range.
+fn warning_text(
+    warnings: &[CalibrationWarning],
+    i: u32,
+    part: fn(CalibrationWarning) -> &'static str,
+) -> *const c_char {
+    warnings.get(i as usize).map_or(ptr::null(), |w| leaked_c_str(part(*w)))
+}
+
 // --- Output -----------------------------------------------------------------------------------
 
 /// The next write to send to the device, as one write, or null if there is none; its length in
@@ -2839,6 +2963,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_new() -> *mut ShimmerSdDataF
         file: SdDataFile::new(),
         events: Events::default(),
         poisoned: false,
+        calibration_warnings: Vec::new(),
     }))
 }
 
@@ -5400,6 +5525,29 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_write_configuration(
     dock_input(d, |d| {
         d.write_configuration(bytes, Time::new(monotonic_ms, wall_ms))
     })
+}
+
+/// ABI 31: whether a configuration write sets the device's clock to the wall clock first, as
+/// Consensys does (BasicDock.CallableWriteConfig): `on` 0 leaves the clock alone, any other value
+/// sets it first (the default), and if the device does not acknowledge the clock no chunk is sent.
+/// A write takes the setting as it is when it is called. Sends nothing
+/// (`DockProtocol::set_clock_with_configuration`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_set_clock_with_configuration(
+    d: *mut ShimmerDock,
+    on: i32,
+) -> i32 {
+    dock_input(d, |d| {
+        d.set_clock_with_configuration(on != 0);
+        DockOutput::default()
+    })
+}
+
+/// ABI 31: 1 if a configuration write sets the device's clock first, 0 if not, -1 for a null
+/// handle (`DockProtocol::clock_with_configuration`).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_clock_with_configuration(d: *mut ShimmerDock) -> i32 {
+    with(d, -1, |d| i32::from(d.dock.clock_with_configuration()))
 }
 
 /// Reads `length` bytes of the expansion board's memory from host `offset`: an
@@ -8828,6 +8976,37 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_audio_mode(f: *mut ShimmerSd
     with(f, -1, |f| {
         f.file.model().sd_audio_mode().map_or(-1, i32::from)
     })
+}
+
+/// `calibration_warning_count`, of an SD data file: the warnings its header's calibrations call for
+/// (ABI 30). 0 until the header is read. Found afresh; the other sd_data_file_calibration_warning_
+/// functions read that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_count(
+    f: *mut ShimmerSdDataFile,
+) -> u32 {
+    with(f, 0, |f| {
+        f.calibration_warnings = f.file.model().calibration_warnings();
+        f.calibration_warnings.len() as u32
+    })
+}
+
+/// `calibration_warning_key`, of an SD data file; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_key(
+    f: *mut ShimmerSdDataFile,
+    i: u32,
+) -> *const c_char {
+    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::key))
+}
+
+/// `calibration_warning`, of an SD data file: warning `i`'s message; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning(
+    f: *mut ShimmerSdDataFile,
+    i: u32,
+) -> *const c_char {
+    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::message))
 }
 
 /// `sd_data_file_button_log_mode`, of the session's last file whose header was accepted; -1

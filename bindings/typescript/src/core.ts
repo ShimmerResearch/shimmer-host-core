@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 29;
+export const ABI_VERSION = 33;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -54,9 +54,29 @@ export const VERISENSE_RECEIVED_NONE = 0;
 export const VERISENSE_RECEIVED_MESSAGE = 1;
 export const VERISENSE_RECEIVED_DROPPED = 2;
 
+/** What `reconnectorNextAction` returns (ABI 33): SHIMMER_RECONNECT_ACTION_. */
+export const RECONNECT_ACTION_NONE = 0;
+export const RECONNECT_ACTION_START_ATTEMPT = 1;
+export const RECONNECT_ACTION_ABANDON_ATTEMPT = 2;
+export const RECONNECT_ACTION_ATTEMPT_FAILED = 3;
+export const RECONNECT_ACTION_CLOSE_LATE_LINK = 4;
+export const RECONNECT_ACTION_FINISHED = 5;
+/** An abandoned try's reason, its action's second value: SHIMMER_RECONNECT_ABANDONED_. */
+export const RECONNECT_ABANDONED_TIMEOUT = 1;
+export const RECONNECT_ABANDONED_CANCELLED = 2;
+/** How a reconnect ended, FINISHED's second value: SHIMMER_RECONNECT_OUTCOME_. */
+export const RECONNECT_OUTCOME_CONNECTED = 1;
+export const RECONNECT_OUTCOME_CANCELLED = 2;
+export const RECONNECT_OUTCOME_GAVE_UP = 3;
+/** What `planStreamResume` returns: SHIMMER_STREAM_RESUME_. */
+export const STREAM_RESUME_NONE = 0;
+export const STREAM_RESUME_START_STREAMING = 1;
+export const STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
+
 /** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
  * configuration, its data stream, its files, a data block of either, a module update, a dock, a base,
- * an SD session's reader, a factory test report or a file's records in the core; 0 is none. */
+ * an SD session's reader, a factory test report, a file's records or a reconnect in the core; 0 is
+ * none. */
 export type Handle = number;
 
 /**
@@ -66,7 +86,8 @@ export type Handle = number;
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
  * are `sdSession*`, a factory test report's `factory_test_report_*` are `factoryTestReport*`, a
- * file's records' `file_records_*` are `fileRecords*`), and
+ * file's records' `file_records_*` are `fileRecords*`, a reconnect's `reconnector_*` are
+ * `reconnector*`), and
  * returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
@@ -112,6 +133,15 @@ export interface Core {
   setAutoClock(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   autoClock(p: Handle): number;
+  /** ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock. */
+  setSensorClockTime(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  sensorClockTime(p: Handle): number;
+  /** ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+   * 1 the host's clock, 2 estimated, 3 exact), the first sample's ms since 1970, its uncertainty in
+   * ms (NaN the host's), the wraps added back, the exact anchor's wrap margin in ms (NaN otherwise).
+   * Empty for a null handle. */
+  timelineValues(p: Handle): Float64Array;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */
@@ -212,6 +242,11 @@ export interface Core {
   calibrationRangeLabel(p: Handle, i: number): string | null;
   /** Its 33 values; empty out of range. */
   calibrationValues(p: Handle, i: number): Float64Array;
+  /** ABI 30: what to tell a person about the device's calibrations, found afresh (0 before the
+   * handshake); the other calibration warning calls read that list. Null out of range. */
+  calibrationWarningCount(p: Handle): number;
+  calibrationWarningKey(p: Handle, i: number): string | null;
+  calibrationWarning(p: Handle, i: number): string | null;
   /** The current SD_RESULT's entries. */
   sdEntryCount(p: Handle): number;
   sdEntryName(p: Handle, i: number): string | null;
@@ -419,6 +454,11 @@ export interface Core {
   /** ABI 22: the header's bytes 225 and 226, raw; -1 until the header is read. */
   sdDataFileButtonLogMode(f: Handle): number;
   sdDataFileAudioMode(f: Handle): number;
+  /** ABI 30: the header's calibration warnings, as `calibrationWarningCount` and the rest; 0 until
+   * the header is read. */
+  sdDataFileCalibrationWarningCount(f: Handle): number;
+  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null;
+  sdDataFileCalibrationWarning(f: Handle, i: number): string | null;
 
   /** The Bluetooth module's update (ABI 16): 0 for a null image, which a Uint8Array never is. */
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle;
@@ -442,6 +482,35 @@ export interface Core {
   /** 1 or 0. */
   if820UpdateAvailable(banner: string, latest: string): number;
 
+  /** Reconnecting after a lost link (ABI 33): the default policy, the link lost at `nowMs`. */
+  reconnectorNew(nowMs: number): Handle;
+  /** The host's policy, the waits in whole milliseconds; `maxAttempts` and `maxDurationMs` -1 (any
+   * negative whole number) for no limit. */
+  reconnectorNewWithPolicy(
+    initialDelayMs: number,
+    retryDelayMs: number,
+    backoffFactor: number,
+    maxDelayMs: number,
+    attemptTimeoutMs: number,
+    settleMs: number,
+    maxAttempts: number,
+    maxDurationMs: number,
+    nowMs: number,
+  ): Handle;
+  reconnectorFree(r: Handle): void;
+  /** -1 if nothing is due. */
+  reconnectorNextDeadline(r: Handle): number;
+  reconnectorTick(r: Handle, nowMs: number): number;
+  reconnectorAttemptSucceeded(r: Handle, attempt: number, nowMs: number): number;
+  reconnectorAttemptFailed(r: Handle, attempt: number, nowMs: number): number;
+  reconnectorCancel(r: Handle): number;
+  /** RECONNECT_ACTION_*; NONE when there are no more. */
+  reconnectorNextAction(r: Handle): number;
+  /** The current action's 3 values: the attempt, the detail, the next try's wait or -1. */
+  reconnectorActionValues(r: Handle): Float64Array;
+  /** STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 for unknown (both -1: no status). */
+  planStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number;
+
   /** The dock protocol (ABI 17): a handle per serial port, fed and drained as a protocol is. */
   dockNew(): Handle;
   dockFree(d: Handle): void;
@@ -454,6 +523,11 @@ export interface Core {
   dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
   dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number;
   dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  /** ABI 31: whether a configuration write sets the device's clock first (on by default). Sends
+   * nothing. */
+  dockSetClockWithConfiguration(d: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  dockClockWithConfiguration(d: Handle): number;
   dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
   dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;

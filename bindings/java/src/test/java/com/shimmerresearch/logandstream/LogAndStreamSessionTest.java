@@ -348,6 +348,60 @@ public class LogAndStreamSessionTest {
 	}
 
 	/**
+	 * The recorded Shimmer3R of the conformance trace timeline_shimmer3r_exact, with the RealTime
+	 * channel turned on before connect (C ABI 32): the channel comes last, nothing is placed before the
+	 * stream, and after a clock read the stream is placed exactly, kept for any thread.
+	 */
+	@Test
+	public void theHostPlacesAStreamOnTheDevicesClock() throws Exception {
+		File file = new File(TRACE.getParentFile(), "timeline_shimmer3r_exact.trace");
+		mDevice = new RecordedDevice(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
+		Recorder recorder = new Recorder();
+		mHost = new LogAndStreamSession(mDevice, recorder);
+		mDevice.host = mHost;
+		mHost.setSensorClockTime(true);
+		mHost.connect();
+		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+		List<Channel> channels = mHost.getChannels();
+		assertEquals("RealTime", channels.get(channels.size() - 1).name);
+		assertTrue(mHost.query(LogAndStreamProtocol::isSensorClockTime));
+		assertNull(mHost.getTimeline());
+
+		mHost.readRealTimeClock();
+		waitUntil(() -> !recorder.ofType(Event.Type.REAL_TIME_CLOCK).isEmpty());
+		mHost.startStreaming();
+		waitUntil(() -> mHost.getTimeline() != null);
+
+		Timeline t = mHost.getTimeline();
+		assertEquals(TimelineSource.EXACT, t.source);
+		assertEquals(0, t.uncertaintyMs, 0);
+		assertEquals(0, t.recoveredWraps);
+		assertEquals(Collections.emptyList(), recorder.ofType(Event.Type.ERROR));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	/**
+	 * The recorded Shimmer3 whose low-noise accel calibration is the pre-2025 default (its conformance
+	 * trace calibration_warning_stale_ln_accel_default): the session keeps the warning (C ABI 30) from
+	 * the handshake on, for any thread; and a unit with its own calibration (calibration_warning_none)
+	 * has none.
+	 */
+	@Test
+	public void theHostKeepsTheCalibrationWarningsFromTheHandshake() throws Exception {
+		startOn("calibration_warning_stale_ln_accel_default");
+		List<CalibrationWarning> warnings = mHost.getCalibrationWarnings();
+		assertEquals(1, warnings.size());
+		assertEquals(CalibrationWarning.STALE_LN_ACCEL_DEFAULT, warnings.get(0).key);
+		assertTrue(warnings.get(0).message, warnings.get(0).message.contains("pre-2025 default calibration"));
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+		stop();
+
+		startOn("calibration_warning_none");
+		assertEquals(Collections.emptyList(), mHost.getCalibrationWarnings());
+		assertEquals(Collections.emptyList(), mDevice.unanswered);
+	}
+
+	/**
 	 * The recorded Shimmer3R answering the event channel's probe and status read as it did (its
 	 * conformance trace event_channel_status_read): each as its event, the answer kept for any thread,
 	 * and the configuration taken again after the probe with byte 232's settings.

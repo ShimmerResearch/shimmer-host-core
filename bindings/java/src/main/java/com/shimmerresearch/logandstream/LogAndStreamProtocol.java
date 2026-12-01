@@ -211,6 +211,47 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Whether a Bluetooth stream gets the RealTime channel (C ABI 32), as {@link #setSensorClockTime}
+	 * left it. False unless turned on.
+	 */
+	public boolean isSensorClockTime() {
+		return mLib.shimmer_logandstream_sensor_clock_time(protocol()) == 1;
+	}
+
+	/**
+	 * Gives a Bluetooth stream the RealTime channel (true), or not (false, the default) (C ABI 32):
+	 * each sample's time on the device's clock, calibrated, in ms since 1970, the last of the
+	 * {@link #getChannels() channels}, as log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md
+	 * (section 7.1) places a stream on an absolute timeline. It sends nothing, and takes effect when
+	 * the channels are next listed (the handshake's INITIALISED, and after a configuration write or an
+	 * inquiry): set it before {@link #connect}.
+	 * <p>
+	 * The last clock read before the stream ({@link #readRealTimeClock}) anchors it: exactly on a
+	 * Shimmer3R, whose packet timestamp is the low 24 bits of that clock; estimated on a Shimmer3, from
+	 * the read's midpoint; and, with no read since the clock was last set or a status saying it was
+	 * never set, on the first packet's arrival on the host's clock. Samples are spaced by the device's
+	 * counter in every case, and a gap longer than half the counter's period has its hidden wraps added
+	 * back from the host's clock. {@link #getTimeline()} says how the stream was placed. The Timestamp
+	 * channel is left as the Java driver computes it.
+	 */
+	public void setSensorClockTime(boolean on) {
+		check(mLib.shimmer_logandstream_set_sensor_clock_time(protocol(), on ? 1 : 0));
+	}
+
+	/**
+	 * How the stream's RealTime values were placed (C ABI 32; see {@link #setSensorClockTime}), afresh
+	 * each call: its source, its first sample's time, the uncertainty, the wraps added back and, exact
+	 * only, the wrap margin. Null before a stream, for a stream without the RealTime channel, and from
+	 * each stream's start until its first sample is placed; a stream's is kept after it stops, until
+	 * the next starts.
+	 */
+	public Timeline getTimeline() {
+		IntByReference count = new IntByReference();
+		Pointer values = mLib.shimmer_logandstream_timeline_values(protocol(), count);
+		return values == null ? null : Timeline.of(values.getDoubleArray(0, count.getValue()));
+	}
+
+	/**
 	 * Starts logging to the device's SD card, from {@link State#READY} or while streaming, as the
 	 * Java driver's startSDLogging: from READY, the device's clock set first, unless the device is
 	 * known to be logging, then START_LOGGING_ONLY; while streaming, START_LOGGING_ONLY alone, its
@@ -963,6 +1004,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 					rangeLabel == null ? "" : rangeLabel, v));
 		}
 		return out;
+	}
+
+	/**
+	 * What to tell a person about the device's calibrations (C ABI 30), found afresh from what the
+	 * handshake or the last write read: empty before the handshake, and when there is nothing to say.
+	 * Today there is one, {@link CalibrationWarning#STALE_LN_ACCEL_DEFAULT}: a Shimmer3 whose own
+	 * low-noise accel calibration is the pre-2025 default record. The record stays in force, so
+	 * decoded values are unchanged: show the warning once a connection, and let the user recalibrate.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		Pointer p = protocol();
+		return CalibrationWarning.list(mLib.shimmer_logandstream_calibration_warning_count(p),
+				i -> mLib.shimmer_logandstream_calibration_warning_key(p, i),
+				i -> mLib.shimmer_logandstream_calibration_warning(p, i));
 	}
 
 	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */

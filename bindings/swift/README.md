@@ -165,6 +165,47 @@ C ABI 28's: `setHandshakeCrcMode(_:)`, the checksum mode the handshake turns on,
 mode outside 0 to 2 throws `LogAndStreamError.invalidArgument`, as a refused setting throws
 elsewhere in this binding. Written on Windows, not yet compiled.
 
+C ABI 30's: what to tell a person about a device's calibrations, `calibrationWarnings` on
+`LogAndStreamProtocol` (empty before the handshake) and on `SdDataFile` (empty until the header is
+read), each a `CalibrationWarning` with a stable `key` and a `message` for the user. Today there is
+one, `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel calibration is the pre-2025
+default record (offset 2253, sensitivity 92, the Kionix alignment), which reads about 17 % high, as
+the Java driver warns of it. The record stays in force, so decoded values are unchanged: show the
+warning once a connection. `SdSession` does not have it yet. Written on Windows, not yet compiled.
+
+C ABI 31's: `DockProtocol.writeConfiguration(_:)` sets the device's clock to the wall clock first
+(WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration, even
+when no chunk differs; a clock the device does not acknowledge ends the write with no chunk sent.
+`DockProtocol.clockWithConfiguration` (true by default) turns that off, and a write takes it as it
+is when called; setting it sends nothing. Written by hand on Windows, not compiled or run.
+
+C ABI 32's: each streamed sample's time on the device's clock, as log-and-stream-common's
+`docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline.
+`LogAndStreamProtocol.sensorClockTime` (false by default; set it before `connect`, since it takes
+effect when the channels are next listed) gives a Bluetooth stream the `RealTime` channel, last of
+the channels: calibrated, in milliseconds since the Unix epoch. The last clock read before the
+stream (`readRealTimeClock`) anchors it, exact on a Shimmer3R, estimated on a Shimmer3, and on the
+first packet's arrival without one; samples are spaced by the device's counter, and wraps a gap hid
+are added back from the host's clock. `timeline`, nil until a stream's first sample is placed, says
+how: a `Timeline` with its `TimelineSource` (`.host`, `.estimated`, `.exact`), `firstSampleMs`,
+`uncertaintyMs`, `recoveredWraps` and `wrapMarginMs`. Written by hand on Windows, not compiled or
+run.
+
+C ABI 33's: reconnecting after a lost link. A `Reconnector`, made when the link is lost
+(`Reconnector(_:)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every 15 s after
+that, each allowed 30 s, until cancelled; or `Reconnector(policy:_:)` with a `Reconnector.Policy`),
+is driven like the protocol: the host's monotonic time to every call, `tick(_:)` at `nextDeadline`,
+and `attemptSucceeded(attempt:_:)` or `attemptFailed(attempt:_:)` for each try it started;
+`cancel()` stops it. Each returns the `Reconnector.Action`s to do in order: `.startAttempt` (a new
+link and a new protocol to the same device), `.abandonAttempt` (it overran, or was cancelled:
+release it, then report it failed once it has unwound), `.attemptFailed` (with the wait to the next
+try, nil when giving up), `.closeLateLink` (an abandoned try that connected anyway) and
+`.finished` (`.connected`, `.cancelled` or `.gaveUp`). Once back, `planStreamResume(streamingBefore:
+sdLoggingBefore:streamingAfter:sdLoggingAfter:)` says what to send (a `StreamResumeAction`): the
+firmware stops the stream on a lost link and leaves an SD log running, so a stream comes back as a
+stream, and as stream and log only when the status read after the reconnect says the log ended too;
+with no status it never starts a second log. Written by hand on Windows, not compiled or run.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
@@ -291,7 +332,8 @@ view yet.
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
 (`conformance/`) through the binding, each a case of its own, the file records traces through
-`FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
+`FileRecords`, the button mode trace through `Configuration`'s button mode calls and the reconnect
+traces through `Reconnector` and `planStreamResume`, and must
 reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
 the host utilities' through `VerisenseUtilities`;
 `APITests.swift` checks what the traces do not, as the Python binding's tests do, and

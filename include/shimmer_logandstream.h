@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 27).
+ * (ABI version 33).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -161,6 +161,22 @@
  * stops both, and the clock is then set only when the host asks; any other value restores them,
  * the default. It sends nothing, can be called at any time (before connect, for the handshake),
  * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null or failed handle.
+ *
+ * Each streamed sample's time on the device's clock (ABI 32), as log-and-stream-common's
+ * docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline. set_sensor_clock_time
+ * with on not 0 gives a stream the RealTime channel (calibrated, ms since 1970), last of the
+ * channels; off by default. It takes effect when the channels are next listed, so a host sets it
+ * before connect. The last clock read before the stream (read_real_time_clock) anchors it:
+ *   - a Shimmer3R, exact: its packet timestamp is the low 24 bits of the clock GET_RWC reads, so the
+ *     first packet is the value congruent to it nearest the read plus the host's elapsed time;
+ *   - a Shimmer3, estimated: the clock is the counter plus an offset the firmware never sends over
+ *     Bluetooth, taken from the read's midpoint against the first packet's arrival, half the read's
+ *     round trip its uncertainty;
+ *   - no read since the clock was last set (SET_RWC), or a status saying the clock was never set:
+ *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
+ * Samples are spaced by the device's counter in every case, and a gap longer than half the
+ * counter's period has its hidden wraps added back from the host's clock (Timestamp is left as
+ * the Java driver computes it). timeline_values says how the stream was placed.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -543,6 +559,17 @@
  * three parts falls back to its default on its own, as in the Java; "own" means all three are the
  * device's.
  *
+ * What to tell a person about those calibrations (ABI 30). calibration_warning_count finds, from what
+ * the handshake read, each calibration the device holds that a host should warn about, and
+ * calibration_warning_key and calibration_warning read each: its key, stable for a host to tell them
+ * apart, and what to tell a person. Today there is one: "stale_ln_accel_default", a Shimmer3 whose
+ * own low-noise accel calibration is the pre-2025 default record (offset 2253 and sensitivity 92 on
+ * every axis, with the Kionix alignment), which LogAndStream wrote before DEV-4 (February 2025;
+ * ShimCalib_setDefaultKionixCalib) and which reads about 17 % high, as the Java driver warns of it
+ * (SensorKionixAccel). The record stays in force, so decoded values are unchanged: a host shows the
+ * warning once a connection, and the user recalibrates. An SD data file's header is checked the same
+ * way (sd_data_file_calibration_warning_count, _key and the message).
+ *
  * The SD card over Bluetooth (ABI 14): a Shimmer3R's card listed, read and deleted without docking
  * it, as log-and-stream-common's docs/SHIMMER3R_SD_FILE_TRANSFER.md specifies. Only a Shimmer3R on
  * LogAndStream v1.01.011 or later (v1.01.009 and .010 corrupt every block; a Shimmer3 ignores the
@@ -658,6 +685,26 @@
  * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
  * version is an update for that module (only for an older IF820).
  *
+ * Reconnecting after a lost link (ABI 33). A device out of range or switched off ends the link; a
+ * host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
+ * port (Classic), each try a new link and a new protocol handle. A ShimmerReconnector, made when
+ * the link is lost (reconnector_new for the default policy: tries at 1 s, then 2, 4, 8 and every
+ * 15 s after that, each allowed 30 s, until cancelled; or reconnector_new_with_policy), is driven
+ * like the protocol: the host's monotonic time to every call, reconnector_tick when
+ * reconnector_next_deadline is due, and reconnector_attempt_succeeded or _attempt_failed for each
+ * try it started; reconnector_cancel stops it. Each call queues actions, read in order with
+ * reconnector_next_action and reconnector_action_values (SHIMMER_RECONNECT_ACTION_*): start try n;
+ * abandon try n (it overran, or was cancelled) and release what it holds, then report it failed
+ * once it has unwound; try n failed, with the wait to the next or -1 when giving up; close try n's
+ * link, which connected after it was abandoned; and the reconnect over, connected, cancelled or
+ * given up. No I/O and no clock, as everywhere in the core.
+ *
+ * Once back, plan_stream_resume says what to send: the firmware stops the stream on a lost link and
+ * leaves an SD log running (log-and-stream-common Comms/shimmer_bt_uart.c, Sensing/shimmer_sensing.c),
+ * so a stream comes back as a stream, and as stream and log only when the status read after the
+ * reconnect says the log ended too; with no status it never starts a second log
+ * (SHIMMER_STREAM_RESUME_*).
+ *
  * The dock protocol (ABI 17). A Shimmer3R's USB-C port, and a Shimmer3's dock through its UART,
  * speak a different protocol from the Bluetooth one, as log-and-stream-common's
  * docs/SHIMMER3_DOCK_PROTOCOL.md specifies and the Java driver's CommsProtocolWiredShimmerViaDock
@@ -690,7 +737,12 @@
  *         it (bytes of another length fail the protocol): the 128-byte chunks that differ from what
  *         the device holds, each acknowledged before the next, then read back. Its text counts the
  *         chunks written and the bytes the device stored otherwise; a chunk refused ends the
- *         writes, and what the device holds is still read back.
+ *         writes, and what the device holds is still read back. From ABI 31 the device's clock is
+ *         set to the wall clock first (WRITE RTC_CFG_TIME, stamped when sent), as Consensys writes
+ *         a docked device's configuration (BasicDock.CallableWriteConfig), even when no chunk
+ *         differs; if the device does not acknowledge the clock, no chunk is sent, and the text
+ *         says so. dock_set_clock_with_configuration turns that off (on by default; a write takes
+ *         the setting as it is when called), and dock_clock_with_configuration reads it.
  *       dock_read_expansion_board_memory / dock_write_expansion_board_memory: the expansion board's
  *         EEPROM past its identity page, host offsets 0 to 2031, in chunks of 128; a read gives an
  *         EXPANSION_BOARD_MEMORY first (event_values its offset, dock_event_bytes the bytes). A
@@ -923,6 +975,22 @@
  * verisense_config_issue read each, its key and what it means. Nothing is changed: a host shows
  * them and the user decides. Firmware that runs the hub's algorithm for every PPG start, once
  * released, needs none of this for the PPG.
+ *   From firmware v2.02.000 the setting "ppg_fw_control" (GEN_CFG_3's bit 7) has the firmware run
+ *     the PPG itself, the hub only a bridge, where "algo_hub" is off and one of green, IR and red
+ *     is on: no algorithm runs, the PPG runs at "ppg_sample_rate"'s rate over
+ *     "ppg_sample_average"'s samples (1.5625 to 200 Hz: a rate the AFE cannot keep up with steps
+ *     "ppg_sample_rate" down a code at a time, as the firmware does, so 200 Hz at most), which is
+ *     how a stream's blocks are timed and a logged payload's from its header, and the PPG needs
+ *     no "algo_hub", so no "ppg_without_algorithm_hub" is found. "ppg_led_default_current", the two
+ *     "ppg_led_max_current_" settings, "ppg_agc_target_percent", "ppg_led_pilot_current" and
+ *     "ppg_proximity_detection_mode" then set how the firmware drives the LEDs. With "algo_hub" on
+ *     the algorithm runs and the setting is ignored; earlier firmware ignores it, and has no such
+ *     setting here.
+ *   From firmware v2.02.000 the setting "ppg_both_pds" (GEN_CFG_3's bit 6) has the PPG block hold
+ *     both photodiodes of each of green, IR and red that is on, whoever runs the PPG and at either
+ *     rate: each channel is followed by its second photodiode's, PPG_Green_PD3, PPG_IR_PD1 and
+ *     PPG_Red_PD1, which nothing regulates and which can read full scale. Earlier firmware ignores
+ *     it, and has no such setting here.
  *
  * A Verisense's data (ABI 12). Its sensors' data blocks, decoded into samples as the Java driver
  * decodes them, each value calibrated with its sensor's default calibration. A block is a
@@ -952,7 +1020,10 @@
  *     verisense_files_count - 1: into its payloads (verisense_files_payload_count), each a record of
  *     fields (verisense_files_payload_field_count, _key, _number, _text: its offset in the file, its
  *     header, its footer, its times, and restart, CONFIGURATION_CHANGED, RESET or
- *     MIDDAY_OR_MIDNIGHT, where the parser starts afresh) with its blocks
+ *     MIDDAY_OR_MIDNIGHT, where the parser starts afresh; on a Pulse+ from revision 9 from firmware
+ *     v2.02.000 its header's ppg_fw_control, 1 where the firmware ran the PPG itself, and then its
+ *     LEDs' drive, ppg_led_green_ma, ppg_led_ir_ma and ppg_led_red_ma; and ppg_both_pds, 1 where
+ *     its PPG blocks hold both photodiodes of each colour) with its blocks
  *     (verisense_files_block_count, verisense_files_block), timed on the real-world clock, whose
  *     fields add index (its place in the payload), uc_end_time_ms (from payload design v10), run
  *     (START, GAP or MIDDAY_OR_MIDNIGHT, where a new run of the sensor's samples starts) and
@@ -1237,7 +1308,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 29
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 33
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1448,6 +1519,15 @@ int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protoco
 int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol);
+/* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
+int32_t shimmer_logandstream_set_sensor_clock_time(ShimmerLogAndStream *protocol, int32_t on);
+/* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
+int32_t shimmer_logandstream_sensor_clock_time(ShimmerLogAndStream *protocol);
+/* ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+   1 the host's clock, 2 estimated, 3 exact), the first sample's time (ms since 1970), its
+   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, and the exact anchor's wrap
+   margin (ms; NaN otherwise). count gets 5. Valid until the next call; NULL for a null handle. */
+const double *shimmer_logandstream_timeline_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* ABI 8 */
 int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);
@@ -1597,6 +1677,12 @@ const char *shimmer_logandstream_calibration_range_label(ShimmerLogAndStream *pr
    undated). NULL if out of range. Valid until the next call to this function. */
 const double *shimmer_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                       uint32_t *count);
+/* ABI 30: what to tell a person about the device's calibrations (above): how many warnings, found
+   afresh (0 before the handshake), then each one's key and its message; NULL if out of range. The
+   strings last as long as the library. */
+uint32_t shimmer_logandstream_calibration_warning_count(ShimmerLogAndStream *protocol);
+const char *shimmer_logandstream_calibration_warning_key(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_logandstream_calibration_warning(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 14. The current SD_RESULT's entries (0 for another event): each one's name (a listing's) or
    path (a file's details'), and its 4 values (see above); NULL if out of range. Valid while the
    event is current. */
@@ -1984,6 +2070,48 @@ const char *shimmer_logandstream_if820_module_version(ShimmerLogAndStream *proto
 /* 1 or 0 */
 int32_t shimmer_logandstream_if820_update_available(const char *banner, const char *latest);
 
+/* ABI 33: reconnecting after a lost link (above) */
+typedef struct ShimmerReconnector ShimmerReconnector;
+#define SHIMMER_RECONNECT_ACTION_NONE 0
+#define SHIMMER_RECONNECT_ACTION_START_ATTEMPT 1   /* [attempt, 0, -1] */
+#define SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT 2 /* [attempt, SHIMMER_RECONNECT_ABANDONED_*, -1] */
+#define SHIMMER_RECONNECT_ACTION_ATTEMPT_FAILED 3  /* [attempt, 1 timed out or 0, next try in ms or -1] */
+#define SHIMMER_RECONNECT_ACTION_CLOSE_LATE_LINK 4 /* [attempt, 0, -1] */
+#define SHIMMER_RECONNECT_ACTION_FINISHED 5        /* [0, SHIMMER_RECONNECT_OUTCOME_*, -1] */
+#define SHIMMER_RECONNECT_ABANDONED_TIMEOUT 1
+#define SHIMMER_RECONNECT_ABANDONED_CANCELLED 2
+#define SHIMMER_RECONNECT_OUTCOME_CONNECTED 1
+#define SHIMMER_RECONNECT_OUTCOME_CANCELLED 2
+#define SHIMMER_RECONNECT_OUTCOME_GAVE_UP 3
+#define SHIMMER_STREAM_RESUME_NONE 0
+#define SHIMMER_STREAM_RESUME_START_STREAMING 1
+#define SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING 2
+
+/* The default policy, the link lost at now_ms (monotonic) */
+ShimmerReconnector *shimmer_logandstream_reconnector_new(uint64_t now_ms);
+/* The host's policy; max_attempts and max_duration_ms negative for no limit */
+ShimmerReconnector *shimmer_logandstream_reconnector_new_with_policy(
+    uint64_t initial_delay_ms, uint64_t retry_delay_ms, double backoff_factor, uint64_t max_delay_ms,
+    uint64_t attempt_timeout_ms, uint64_t settle_ms, int64_t max_attempts, int64_t max_duration_ms,
+    uint64_t now_ms);
+void shimmer_logandstream_reconnector_free(ShimmerReconnector *reconnector);
+/* -1 if nothing is due */
+int64_t shimmer_logandstream_reconnector_next_deadline(ShimmerReconnector *reconnector);
+int32_t shimmer_logandstream_reconnector_tick(ShimmerReconnector *reconnector, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_attempt_succeeded(ShimmerReconnector *reconnector,
+                                                           uint32_t attempt, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_attempt_failed(ShimmerReconnector *reconnector,
+                                                        uint32_t attempt, uint64_t now_ms);
+int32_t shimmer_logandstream_reconnector_cancel(ShimmerReconnector *reconnector);
+/* SHIMMER_RECONNECT_ACTION_*, NONE when there are no more */
+int32_t shimmer_logandstream_reconnector_next_action(ShimmerReconnector *reconnector);
+/* The current action's 3 values (above); count gets 3. Valid until the next next_action. */
+const double *shimmer_logandstream_reconnector_action_values(ShimmerReconnector *reconnector,
+                                                             uint32_t *count);
+/* SHIMMER_STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status) */
+int32_t shimmer_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before,
+                                                int32_t streaming_after, int32_t sd_logging_after);
+
 /* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
 uint32_t shimmer_logandstream_verisense_block_field_count(ShimmerVerisenseBlock *block);
 const char *shimmer_logandstream_verisense_block_field_key(ShimmerVerisenseBlock *block, uint32_t i);
@@ -2059,6 +2187,11 @@ int32_t shimmer_logandstream_dock_read_configuration(ShimmerDock *dock, uint64_t
 int32_t shimmer_logandstream_dock_write_configuration(ShimmerDock *dock, const uint8_t *data,
                                                       uint32_t len, uint64_t monotonic_ms,
                                                       uint64_t wall_ms);
+/* ABI 31: whether a configuration write sets the device's clock first: on 0 leaves it alone, any
+   other value sets it first (the default). Sends nothing. */
+int32_t shimmer_logandstream_dock_set_clock_with_configuration(ShimmerDock *dock, int32_t on);
+/* ABI 31: 1 if a configuration write sets the clock first, 0 if not, -1 for a null handle */
+int32_t shimmer_logandstream_dock_clock_with_configuration(ShimmerDock *dock);
 /* offset: 0 to 2031, host offsets (SHIMMER_ERROR_ARGUMENT past 65535) */
 int32_t shimmer_logandstream_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
                                                               uint32_t length, uint64_t monotonic_ms,
@@ -2542,6 +2675,12 @@ int32_t shimmer_logandstream_sd_data_file_button_log_mode(ShimmerSdDataFile *fil
 /* ABI 22: a Shimmer3R SD header's byte 226, configuration byte 233 likewise; -1 until the header
    is read, and for a Shimmer3 */
 int32_t shimmer_logandstream_sd_data_file_audio_mode(ShimmerSdDataFile *file);
+/* ABI 30: what to tell a person about the file header's calibrations, as calibration_warning_count
+   and the rest for a connection; 0 until the header is read */
+uint32_t shimmer_logandstream_sd_data_file_calibration_warning_count(ShimmerSdDataFile *file);
+const char *shimmer_logandstream_sd_data_file_calibration_warning_key(ShimmerSdDataFile *file,
+                                                                      uint32_t i);
+const char *shimmer_logandstream_sd_data_file_calibration_warning(ShimmerSdDataFile *file, uint32_t i);
 /* ABI 22: the same of the session's last file whose header was accepted */
 int32_t shimmer_logandstream_sd_session_button_log_mode(ShimmerSdSession *session);
 int32_t shimmer_logandstream_sd_session_audio_mode(ShimmerSdSession *session);

@@ -212,6 +212,17 @@ final class LogAndStreamProtocol implements Finalizable {
 
   set autoClock(bool on) => check(shimmer_logandstream_set_auto_clock(_handle, on ? 1 : 0));
 
+  /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
+  /// device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels, as
+  /// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
+  /// timeline. False unless turned on. Setting it sends nothing, and takes effect when the channels
+  /// are next listed (the handshake's INITIALISED, and after a configuration write or an inquiry):
+  /// set it before [connect]. The last clock read before the stream ([readRealTimeClock]) anchors
+  /// it; [timeline] says how.
+  bool get sensorClockTime => shimmer_logandstream_sensor_clock_time(_handle) == 1;
+
+  set sensorClockTime(bool on) => check(shimmer_logandstream_set_sensor_clock_time(_handle, on ? 1 : 0));
+
   /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
   /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends with
   /// one LOGGING_RESULT; an acknowledged start does not say the device logs, so read its status
@@ -670,6 +681,29 @@ final class LogAndStreamProtocol implements Finalizable {
       final values = doublesOf(shimmer_logandstream_calibration_values(_handle, i, count), count.value);
       return Calibration.fromC(sensorId, range, sensor, label, values);
     });
+  });
+
+  /// What to tell a person about the device's calibrations (C ABI 30): each calibration the handshake
+  /// read that a host should warn about, as the Java driver warns of it; empty before the handshake.
+  /// Found afresh each time. The calibrations stay in force, so decoded values are unchanged: show
+  /// each once a connection. See [CalibrationWarning].
+  List<CalibrationWarning> get calibrationWarnings => List.generate(
+    shimmer_logandstream_calibration_warning_count(_handle),
+    (i) => CalibrationWarning(
+      key: string(shimmer_logandstream_calibration_warning_key(_handle, i)) ?? '',
+      message: string(shimmer_logandstream_calibration_warning(_handle, i)) ?? '',
+    ),
+  );
+
+  /// How the stream's RealTime values were placed (C ABI 32; [sensorClockTime]): exact on a
+  /// Shimmer3R, estimated on a Shimmer3, or on the host's clock without a clock read since the clock
+  /// was last set. Null until a stream's first sample is placed (each stream start clears it), and
+  /// for a stream without the channel. A gap in the stream longer than half the counter's period has
+  /// its hidden wraps added back from the host's clock ([Timeline.recoveredWraps]); Timestamp is
+  /// left as the Java driver computes it.
+  Timeline? get timeline => using((a) {
+    final count = a<Uint32>();
+    return Timeline.fromC(doublesOf(shimmer_logandstream_timeline_values(_handle, count), count.value));
   });
 
   /// The device's hardware, firmware and expansion board; null before the handshake has read them.

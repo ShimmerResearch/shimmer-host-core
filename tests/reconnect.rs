@@ -543,3 +543,89 @@ fn the_policy_is_sanitized_on_the_way_in() {
     );
     assert_eq!(r.policy().attempt_timeout_ms, 30000);
 }
+
+// ---- conformance traces (C ABI 33) -----------------------------------------------------------
+//
+// The same cases, through a traced reconnector, for every binding to replay: each call and the
+// actions it gave, then the deadline; and every row of the stream-resume table.
+
+#[path = "common/mod.rs"]
+mod common;
+use common::TracedReconnector;
+
+#[test]
+fn a_reconnect_that_fails_twice_then_connects_is_traced() {
+    let mut r = TracedReconnector::new("reconnect_fails_twice_then_connects", policy(), 0);
+    assert_eq!(r.tick(1000), [StartAttempt { attempt: 1 }]);
+    r.failed(1, 1500);
+    assert_eq!(r.tick(3500), [StartAttempt { attempt: 2 }]);
+    r.failed(2, 4000);
+    assert_eq!(r.tick(8000), [StartAttempt { attempt: 3 }]);
+    assert_eq!(r.succeeded(3, 9000), [Finished(ReconnectOutcome::Connected)]);
+}
+
+#[test]
+fn a_try_that_overruns_then_connects_late_is_traced() {
+    let mut r = TracedReconnector::new("reconnect_try_overruns_then_connects_late", policy(), 0);
+    r.tick(1000);
+    assert_eq!(
+        r.tick(31000),
+        [AbandonAttempt { attempt: 1, reason: AbandonReason::Timeout }]
+    );
+    // The abandoned try connects anyway while the reconnect settles: close that link.
+    let late = r.succeeded(1, 32000);
+    assert!(late.contains(&CloseLateLink { attempt: 1 }), "{:?}", late);
+    while let Some(next) = r.next_deadline() {
+        let actions = r.tick(next);
+        if let Some(StartAttempt { attempt }) = actions.first().copied() {
+            r.succeeded(attempt, next + 500);
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_reconnect_cancelled_during_a_try_is_traced() {
+    let mut r = TracedReconnector::new("reconnect_cancelled_during_a_try", policy(), 0);
+    r.tick(1000);
+    let cancelled = r.cancel();
+    assert!(cancelled.contains(&Finished(ReconnectOutcome::Cancelled)), "{:?}", cancelled);
+    // A report about the abandoned try after the end changes nothing.
+    r.failed(1, 2000);
+}
+
+#[test]
+fn a_reconnect_that_gives_up_after_its_tries_is_traced() {
+    let limited = ReconnectPolicy {
+        max_attempts: Some(2),
+        ..policy()
+    };
+    let mut r = TracedReconnector::new("reconnect_gives_up_after_two_tries", limited, 0);
+    r.tick(1000);
+    r.failed(1, 1500);
+    r.tick(3500);
+    let last = r.failed(2, 4000);
+    assert!(last.contains(&Finished(ReconnectOutcome::GaveUp)), "{:?}", last);
+}
+
+#[test]
+fn every_row_of_the_stream_resume_table_is_traced() {
+    let mut r = TracedReconnector::new("reconnect_stream_resume", policy(), 0);
+    let s = StreamResumeAction::StartStreaming;
+    let both = StreamResumeAction::StartStreamingAndLogging;
+    let none = StreamResumeAction::None;
+    for (streaming, sd_logging, after, expected) in [
+        (false, false, None, none),
+        (false, true, Some((Some(false), Some(true))), none),
+        (true, false, Some((Some(true), Some(false))), none),
+        (true, false, Some((Some(false), Some(false))), s),
+        (true, true, Some((Some(false), Some(true))), s),
+        (true, true, Some((Some(false), Some(false))), both),
+        (true, true, None, s),
+        (true, true, Some((None, None)), s),
+        (true, true, Some((Some(false), None)), s),
+    ] {
+        let got = r.resume(streaming, sd_logging, after);
+        assert_eq!(got, expected, "{} {} {:?}", streaming, sd_logging, after);
+    }
+}

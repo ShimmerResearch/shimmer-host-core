@@ -512,6 +512,10 @@ struct Call {
     /// The configuration chunks a write sends, and how many the device acknowledged.
     chunks: Vec<Range<usize>>,
     acknowledged: usize,
+    /// Whether a configuration write sets the clock first (`clock_with_configuration` when it was
+    /// queued), and whether the device acknowledged the clock.
+    set_clock: bool,
+    clock_set: bool,
     /// The first failure, which ends it (or, for a configuration write, its writes).
     failure: Option<(DockOutcome, String)>,
     /// What a complete call reports.
@@ -530,6 +534,8 @@ impl Call {
             read: Vec::new(),
             chunks: Vec::new(),
             acknowledged: 0,
+            set_clock: false,
+            clock_set: false,
             failure: None,
             text: String::new(),
         }
@@ -553,6 +559,9 @@ pub struct DockProtocol {
     link_lost: bool,
     /// When the device's clock was last set, as `read_clock_set_time` last read it.
     clock_set_time: Option<i64>,
+    /// Whether a configuration write sets the device's clock first
+    /// (`set_clock_with_configuration`).
+    clock_with_configuration: bool,
 }
 
 impl Default for DockProtocol {
@@ -575,6 +584,7 @@ impl DockProtocol {
             factory_test: None,
             link_lost: false,
             clock_set_time: None,
+            clock_with_configuration: true,
         }
     }
 
@@ -599,6 +609,24 @@ impl DockProtocol {
     /// `read_clock_set_time` last read it; None before.
     pub fn clock_set_time(&self) -> Option<i64> {
         self.clock_set_time
+    }
+
+    /// Whether a configuration write sets the device's clock first
+    /// (`set_clock_with_configuration`); true unless a host turned it off.
+    pub fn clock_with_configuration(&self) -> bool {
+        self.clock_with_configuration
+    }
+
+    /// Whether a configuration write sets the device's clock to the wall clock first (C ABI 31),
+    /// as Consensys writes a docked device's configuration (BasicDock.CallableWriteConfig: the
+    /// clock from the PC's time, writeRealWorldClockFromPcTime, then the configuration). On by
+    /// default. The clock goes first, stamped when sent as `set_real_time_clock`'s is, and even
+    /// when no chunk differs; if the device does not acknowledge it, no chunk is sent, as
+    /// Consensys does not write the configuration once the clock fails, and the result says so.
+    /// Off, a configuration write leaves the clock alone. A write takes the setting as it is when
+    /// the write is called; it can be changed at any time, and sends nothing.
+    pub fn set_clock_with_configuration(&mut self, on: bool) {
+        self.clock_with_configuration = on;
     }
 
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
@@ -837,7 +865,9 @@ impl DockProtocol {
     /// file's flag (byte 230, bit 0). The result counts the other bytes it stored otherwise. If a
     /// chunk fails, the chunks after it are not sent, and what the device holds is still read
     /// back. Bytes of another length than the device's configuration fail the protocol, as a
-    /// call in the wrong state does.
+    /// call in the wrong state does. Unless a host turned it off
+    /// (`set_clock_with_configuration`), the device's clock is set to the wall clock first, as
+    /// Consensys does, and if it is not, no chunk is sent.
     pub fn write_configuration(&mut self, bytes: &[u8], now: Time) -> DockOutput {
         let mut out = DockOutput::default();
         if !self.accepts("write_configuration", &mut out) {
@@ -855,6 +885,7 @@ impl DockProtocol {
         }
         let mut call = Call::new(Job::Request(DockRequest::WriteConfiguration));
         call.bytes = bytes.to_vec();
+        call.set_clock = self.clock_with_configuration;
         self.queue(call, now, out)
     }
 
@@ -1122,6 +1153,15 @@ impl DockProtocol {
                 call.exchanges.extend(self.configuration_reads())
             }
             Job::Request(DockRequest::WriteConfiguration) => {
+                if call.set_clock {
+                    // The clock first, stamped when sent (`send_next`), as Consensys sets it
+                    // before it writes the configuration.
+                    call.exchanges.push_back(Exchange::write(
+                        COMPONENT_MAIN_PROCESSOR,
+                        PROPERTY_RTC_CFG_TIME,
+                        Vec::new(),
+                    ));
+                }
                 let held = &self.model.config;
                 let start = self.model.config_byte_start_address();
                 for at in (0..call.bytes.len()).step_by(MEMORY_CHUNK) {
@@ -1288,7 +1328,11 @@ impl DockProtocol {
             }
         };
         if exchange.command == WRITE {
-            call.acknowledged += 1;
+            if exchange.property == PROPERTY_RTC_CFG_TIME {
+                call.clock_set = true;
+            } else {
+                call.acknowledged += 1;
+            }
             return Ok(());
         }
         if let Some((_, length)) = exchange.memory_range() {
@@ -1525,11 +1569,17 @@ impl DockProtocol {
     /// whether the device stored any byte other than written, leaving out those the firmware
     /// owns, the MAC (224-229) and its configuration file's flag (byte 230, bit 0).
     fn configuration_written(&self, call: &Call, read_back: bool) -> String {
+        let clock = match (call.set_clock, call.clock_set) {
+            (false, _) => "",
+            (true, true) => "the clock set to the wall clock, then ",
+            (true, false) => "the clock not set, so ",
+        };
         if call.chunks.is_empty() {
-            return "already the device's; nothing written".to_string();
+            return format!("{}already the device's; nothing written", clock);
         }
         let mut text = format!(
-            "{} of {} configuration chunk(s) written",
+            "{}{} of {} configuration chunk(s) written",
+            clock,
             call.acknowledged,
             call.chunks.len()
         );

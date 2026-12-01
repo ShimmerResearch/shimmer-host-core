@@ -40,7 +40,20 @@ void main() {
     test('the library is the version this binding was built for', () {
       expect(libraryVersion(), '0.1.0');
       // The ABI this binding covers: a new one needs the binding brought up to it.
-      expect(libraryAbiVersion(), 29);
+      expect(libraryAbiVersion(), 33);
+    });
+
+    test('the sensor clock time is off until turned on, and nothing is placed before a stream', () {
+      // C ABI 32: off by default; setting it sends nothing.
+      final p = LogAndStreamProtocol();
+      expect(p.sensorClockTime, isFalse);
+      expect(p.timeline, isNull);
+      p.sensorClockTime = true;
+      expect(p.sensorClockTime, isTrue);
+      expect(p.nextDeadline, isNull, reason: 'setting it sends nothing');
+      expect(p.timeline, isNull);
+      p.sensorClockTime = false;
+      expect(p.sensorClockTime, isFalse);
     });
 
     test('a new protocol is disconnected with nothing pending', () {
@@ -266,6 +279,33 @@ void main() {
       );
       expect(f.receive(data), isEmpty, reason: 'nothing more is read after the error');
       expect(f.channels, isEmpty);
+    });
+  });
+
+  group('reconnecting after a lost link (C ABI 33)', () {
+    test('the default policy tries 1 s after the loss, allows a try 30 s, and waits 2 s after it', () {
+      // The traces make every reconnect with a policy; this is the core's default one.
+      final r = Reconnector(0);
+      expect(r.nextDeadline, 1000);
+      expect(r.tick(999), isEmpty);
+      final start = r.tick(1000);
+      expect(start, hasLength(1));
+      expect((start.single as ReconnectStartAttempt).attempt, 1);
+      expect(r.nextDeadline, 31000);
+      final failed = r.attemptFailed(1, 1500).single as ReconnectAttemptFailed;
+      expect([failed.attempt, failed.timedOut, failed.nextDelayMs], [1, false, 2000]);
+      expect(r.nextDeadline, 3500);
+      final cancelled = r.cancel().single as ReconnectFinished;
+      expect(cancelled.outcome, ReconnectOutcome.cancelled);
+      expect(r.nextDeadline, isNull);
+      expect(r.cancel(), isEmpty, reason: 'it is over');
+      r.dispose();
+      expect(() => r.tick(5000), throwsStateError);
+    });
+
+    test('with no status read after the reconnect, a stream comes back without a second log', () {
+      expect(planStreamResume(streamingBefore: true, sdLoggingBefore: true), StreamResumeAction.startStreaming);
+      expect(planStreamResume(streamingBefore: false, sdLoggingBefore: true), StreamResumeAction.none);
     });
   });
 }

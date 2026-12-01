@@ -3,9 +3,9 @@
 The Shimmer LogAndStream protocol and device model, the dock protocol, a multi-slot dock's own
 protocol, SD data files and sessions, the files written beside a data file (the event file and the
 audio files), the factory test's report and the Shimmer3R's Bluetooth
-module update, and a Verisense's session, firmware update, calibration blob, factory test report and
-a host's utilities around it, from the shimmer-logandstream core through its C ABI
-(`include/shimmer_logandstream.h`, ABI 24), by
+module update, a Verisense's session, firmware update, calibration blob, factory test report and
+a host's utilities around it, and the policy for reconnecting after a lost link, from the
+shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 33), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -20,8 +20,8 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 
 | Class | The C ABI's |
 |---|---|
-| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations, names, the module's update support, whether the firmware has the event channel and records audio), each call's writes and events as an `Output` |
-| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
+| `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations and what to warn of them, names, the module's update support, whether the firmware has the event channel and records audio, how a stream's RealTime values were placed), each call's writes and events as an `Output` |
+| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`, written after the clock is set unless turned off), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `BaseResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks, the button mode in its two parts; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
@@ -33,13 +33,14 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
+| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when each try is due, when one has overrun, and when to give up, as actions for the host to take; and, once back, what to send to put back what was running (`PlanStreamResume`) |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 29 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 33 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
@@ -125,6 +126,62 @@ completing with the bytes read, or failing with the result's message), and
 C ABI 28 adds `HandshakeCrcMode`, on the protocol and the session: the checksum mode the handshake
 turns on, 0 none, 1 (the default) or 2 bytes, set before connecting, for a host that wants its own
 mode without a second `SetCrcMode` once READY. Anything else throws `ArgumentOutOfRangeException`.
+
+C ABI 30 adds `CalibrationWarnings`, what to tell a person about the device's calibrations, on
+`LogAndStreamProtocol` and `ShimmerSession` (found afresh from what the handshake read; empty before
+it) and on `SdDataFile` (from the header; empty until it is read). Each is a `CalibrationWarning`:
+a `Key`, stable for a host to tell them apart, and the `Message`. Today there is one,
+`CalibrationWarning.StaleLowNoiseAccelDefault` (`"stale_ln_accel_default"`): a Shimmer3 whose own
+low-noise accel calibration is the pre-2025 default record (offset 2253, sensitivity 92, the Kionix
+alignment), which reads about 17 % high, as the Java driver warns of it. The record stays in force,
+so decoded values are unchanged: show the warning once a connection, and the user recalibrates.
+
+C ABI 31 sets the device's clock before a configuration write over the dock, as Consensys does
+(BasicDock.CallableWriteConfig): `DockProtocol.WriteConfiguration` first sets the clock to the wall
+clock (WRITE RTC_CFG_TIME, stamped when sent), even when no chunk differs, and sends no chunk if the
+device does not acknowledge it; what the device holds is still read back. The result's message says
+which, the chunks' account following "the clock set to the wall clock, then " or, after the clock's
+failure, "the clock not set, so ". `DockProtocol.ClockWithConfiguration`, true by default, turns it
+off; setting it sends nothing, and a write takes it as it is when the write is called. Over
+Bluetooth nothing changes: the protocol's own clock setting is `AutoClock` (C ABI 27).
+
+C ABI 32 adds each streamed sample's time on the device's clock, as log-and-stream-common's
+`docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline. `SensorClockTime`, on
+`LogAndStreamProtocol` and `ShimmerSession`, false by default, gives a Bluetooth stream the
+`RealTime` channel (calibrated, ms since the Unix epoch), last of the channels. Setting it sends
+nothing, and it takes effect when the channels are next listed, so set it before connecting. The
+last clock read before the stream (`ReadRealTimeClock`, or the session's `ReadRealTimeClockAsync`),
+since the clock was last set, anchors it: exactly on a Shimmer3R, whose packet timestamp is the low
+24 bits of the clock; estimated on a Shimmer3, from the read's midpoint, half its round trip the
+uncertainty; and with no such read, or a status saying the clock was never set, the first packet's
+arrival on the host's clock, as System_Timestamp_Plot. Samples are spaced by the device's counter
+in every case, and wraps a gap in the stream hid are added back from the host's clock. `Timeline`,
+on both, says how the stream was placed: a `Timeline` record (`Source`, a `TimelineSource` of
+`Host`, `Estimated` or `Exact`; `FirstSampleMs`; `UncertaintyMs`, NaN for the host's; `RecoveredWraps`;
+`WrapMarginMs`, NaN unless exact), or null before a stream's first sample and for a stream without
+the channel.
+
+C ABI 33 adds reconnecting after a lost link, as the core decides it (`bindings/HOST.md`). A
+`Reconnector`, made when the link is lost (`new Reconnector(nowMs)` for the library's policy: tries
+at 1 s, then 2, 4, 8 and every 15 s after that, each allowed 30 s, until cancelled; or
+`new Reconnector(policy, nowMs)` with a `ReconnectPolicy`, whose defaults are the same), has no I/O
+and no timers of its own: the host passes its monotonic time to every call, calls `Tick` at
+`NextDeadline`, reports each try it started with `AttemptSucceeded` or `AttemptFailed`, and `Cancel`
+stops it. Each call returns the actions to take, in order, as `ReconnectAction` records, their
+`Kind` saying which: `StartAttempt` (a new link to the same device, by the platform's id over BLE or
+the same serial port over Classic, and a new protocol or session on it); `AbandonAttempt` (release
+the try, `Reason` `Timeout` or `Cancelled`, then report it failed once it has unwound);
+`AttemptFailed` (`TimedOut`, and `NextDelayMs`, null when giving up); `CloseLateLink` (an abandoned
+try connected anyway); and `Finished` (`Outcome` `Connected`, `Cancelled` or `GaveUp`). The policy's
+limits (`MaxAttempts`, `MaxDurationMs`) are null for none; a negative time or limit throws
+`ArgumentOutOfRangeException`, and what the library cannot use (a factor below 1, a try timeout of 0)
+takes the default's, as in the core. Once back, `Reconnector.PlanStreamResume(streamingBefore,
+sdLoggingBefore, streamingAfter, sdLoggingAfter)` gives a `StreamResumeAction` (`None`,
+`StartStreaming` or `StartStreamingAndLogging`): the firmware stops the stream on a lost link and
+leaves an SD log running, so a stream comes back as a stream, and as stream and log only when the
+status read after the reconnect says the log ended too; the "after" values are null where unknown,
+and an overload takes the `DeviceStatus` read, null for none, when a second log is never started
+on a guess. `ShimmerSession` does not reconnect on its own yet.
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the
@@ -279,7 +336,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 28.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 32.
 
 ## Build and test
 

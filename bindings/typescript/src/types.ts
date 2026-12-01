@@ -471,6 +471,58 @@ export interface Calibration {
   readonly calibratedAtMs: number;
 }
 
+/** Something to tell a person about the device's calibrations (C ABI 30):
+ * `LogAndStreamProtocol.calibrationWarnings`, `SdDataFile.calibrationWarnings`. */
+export interface CalibrationWarning {
+  /** Stable, for a host to tell them apart: "stale_ln_accel_default", a Shimmer3 whose own low-noise
+   * accel calibration is the pre-2025 default record. */
+  readonly key: string;
+  /** What to tell the person. */
+  readonly message: string;
+}
+
+/** Where a stream's RealTime values come from (C ABI 32): `Timeline.source`. log-and-stream-common's
+ * docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline this way. */
+export const TimelineSource = {
+  /** No clock read since the clock was last set, or a status saying it was never set: the first
+   * packet's arrival on the host's clock, as the Java driver's System_Timestamp_Plot. */
+  HOST: 1,
+  /** A Shimmer3: the clock is the counter plus an offset the firmware never sends over Bluetooth,
+   * taken from the clock read's midpoint against the first packet's arrival. */
+  ESTIMATED: 2,
+  /** A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read returned. */
+  EXACT: 3,
+} as const;
+export type TimelineSource = (typeof TimelineSource)[keyof typeof TimelineSource];
+
+/** How a stream's RealTime values were placed (C ABI 32): `LogAndStreamProtocol.timeline`. */
+export interface Timeline {
+  readonly source: TimelineSource;
+  /** The stream's first sample, in milliseconds since the Unix epoch on the device's clock. */
+  readonly firstSampleMs: number;
+  /** How far that may be off, in ms: 0 exact, half the clock read's round trip estimated, NaN the
+   * host's. */
+  readonly uncertaintyMs: number;
+  /** The counter's wraps that a gap in the stream hid and the host's clock showed, added back. */
+  readonly recoveredWraps: number;
+  /** Exact only: how far the estimate was, in ms, from the nearest value another wrap would have
+   * given (the anchor holds while it is above 0); NaN otherwise. */
+  readonly wrapMarginMs: number;
+}
+
+/** `timeline_values`' 5 values as a `Timeline`; null when the stream is not placed yet (source 0)
+ * or there are no values. */
+export function timelineFrom(v: ArrayLike<number>): Timeline | null {
+  if (v.length < 5 || v[0] === 0) return null;
+  return {
+    source: v[0] as TimelineSource,
+    firstSampleMs: v[1]!,
+    uncertaintyMs: v[2]!,
+    recoveredWraps: v[3]!,
+    wrapMarginMs: v[4]!,
+  };
+}
+
 /** A calibration's 15 values, write_calibration's order, as `CalibrationValues`. */
 export function calibrationValuesFrom(v: ArrayLike<number>, at = 0): CalibrationValues {
   const a = (from: number, n: number) => Array.from({ length: n }, (_, k) => v[at + from + k]!);

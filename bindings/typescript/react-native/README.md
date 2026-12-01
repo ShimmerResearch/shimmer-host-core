@@ -122,7 +122,19 @@ clock set to a given time and left alone, and the inquiry and the calibration du
 Kind): 472 functions; C ABI 28 the checksum mode the handshake turns on (`set_handshake_crc_mode`,
 `handshake_crc_mode`, no new Kind): 474 functions; C ABI 29 the Verisense algorithm hub's rules
 (`verisense_config_ppg_needs_algorithm_hub`, `verisense_config_issue_count`, `verisense_config_issue_key`,
-`verisense_config_issue`, no new Kind): 478 functions, likewise called on the WebAssembly core only, not yet on a device.
+`verisense_config_issue`, no new Kind): 478 functions; C ABI 30 the calibration warnings of a
+connection and of an SD data file (`calibration_warning_count`, `calibration_warning_key`,
+`calibration_warning` and the same three of `sd_data_file_`, no new Kind): 484 functions; C ABI 31
+the clock set before a configuration written over the dock, as Consensys does, on by default
+(`dock_set_clock_with_configuration`, `dock_clock_with_configuration`, no new Kind): 486 functions;
+C ABI 32 each streamed sample's time on the device's clock, the RealTime channel, anchored by a
+clock read, and how the stream was placed (`set_sensor_clock_time`, `sensor_clock_time`,
+`timeline_values`, no new Kind; the session's `sensorClockTime` option and `timeline`): 489
+functions; C ABI 33 reconnecting after a lost link (`reconnector_*` and `plan_stream_resume`,
+Kind::Reconnector; the binding's `Reconnector` and `ReconnectingSession`, the reconnect traces among
+the files): 500 functions, likewise called on the WebAssembly core only, not yet on a device. On
+React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
+once `whenModuleUpdateIdle(device)` has resolved.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.

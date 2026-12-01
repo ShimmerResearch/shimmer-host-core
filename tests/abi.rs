@@ -12,8 +12,9 @@ use std::fs;
 
 use common::{
     bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
-    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER,
-    TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
+    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER,
+    SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER,
+    VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_logandstream::configure::Configuration;
 use shimmer_logandstream::ffi::*;
@@ -303,6 +304,12 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
                 shimmer_logandstream_set_real_time_clock_at(p, call[4].parse().unwrap(), mono, wall)
             }
             "autoclock" => shimmer_logandstream_set_auto_clock(p, call[4].parse().unwrap()),
+            "sensorclocktime" => {
+                let on: i32 = call[4].parse().unwrap();
+                let rc = shimmer_logandstream_set_sensor_clock_time(p, on);
+                assert_eq!(shimmer_logandstream_sensor_clock_time(p), on);
+                rc
+            }
             "handshakecrc" => {
                 shimmer_logandstream_set_handshake_crc_mode(p, call[4].parse().unwrap())
             }
@@ -423,7 +430,8 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             // A query: its answer is the line `replay` reads first.
             "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
             | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes" => SHIMMER_OK,
+            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes"
+            | "calibrationwarnings" | "timeline" => SHIMMER_OK,
             "readbattery" => shimmer_logandstream_read_battery(p, mono, wall),
             "readstatus" => shimmer_logandstream_read_status(p, mono, wall),
             "linklost" => {
@@ -599,6 +607,26 @@ fn replay(name: &str, trace: &str) {
             let path = if path.is_null() { String::new() } else { text(path) };
             got.push(format!("sdbackuppath\t{}", path));
         }
+        if call[1] == "timeline" {
+            let mut count = 0;
+            let values = unsafe { shimmer_logandstream_timeline_values(p, &mut count) };
+            assert_eq!(count, 5);
+            let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
+            got.push(format!("timeline\t{}", bits(values)));
+        }
+        if call[1] == "calibrationwarnings" {
+            for i in 0..shimmer_logandstream_calibration_warning_count(p) {
+                got.push(format!(
+                    "calibrationwarning\t{}\t{}",
+                    text(shimmer_logandstream_calibration_warning_key(p, i)),
+                    text(shimmer_logandstream_calibration_warning(p, i))
+                ));
+            }
+            // Out of range: null.
+            let n = shimmer_logandstream_calibration_warning_count(p);
+            assert!(shimmer_logandstream_calibration_warning_key(p, n).is_null());
+            assert!(shimmer_logandstream_calibration_warning(p, n).is_null());
+        }
         if call[1] == "calibrations" {
             for i in 0..shimmer_logandstream_calibration_count(p) {
                 let mut count = 0;
@@ -696,6 +724,8 @@ fn sd_replay(name: &str, trace: &str) {
                     shimmer_logandstream_sd_data_file_receive(f, data.as_ptr(), data.len() as u32)
                 }
                 "finish" => shimmer_logandstream_sd_data_file_finish(f),
+                // A query: its answer is the warnings, not the reader's events.
+                "calibrationwarnings" => SHIMMER_OK,
                 other => panic!("{} line {}: unknown call {}", name, i + 1, other),
             }
         };
@@ -704,8 +734,23 @@ fn sd_replay(name: &str, trace: &str) {
             .find(|&j| lines[j].starts_with("call\t"))
             .unwrap_or(lines.len());
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        let got = if call[1] == "calibrationwarnings" {
+            let n = shimmer_logandstream_sd_data_file_calibration_warning_count(f);
+            assert!(shimmer_logandstream_sd_data_file_calibration_warning_key(f, n).is_null());
+            (0..n)
+                .map(|i| {
+                    format!(
+                        "calibrationwarning\t{}\t{}",
+                        text(shimmer_logandstream_sd_data_file_calibration_warning_key(f, i)),
+                        text(shimmer_logandstream_sd_data_file_calibration_warning(f, i))
+                    )
+                })
+                .collect()
+        } else {
+            sd_drain(f)
+        };
         assert_eq!(
-            sd_drain(f),
+            got,
             expected,
             "{}: the output of the call on line {}",
             name,
@@ -758,6 +803,145 @@ fn if820_drain(u: *mut ShimmerIf820Update) -> Vec<String> {
     let deadline = shimmer_logandstream_if820_update_next_deadline(u);
     lines.push(if deadline < 0 { "deadline\tnone".to_string() } else { format!("deadline\t{}", deadline) });
     lines
+}
+
+/// Drains a reconnector's actions as trace lines, then its deadline.
+fn reconnect_drain(r: *mut ShimmerReconnector) -> Vec<String> {
+    let mut lines = Vec::new();
+    loop {
+        let kind = shimmer_logandstream_reconnector_next_action(r);
+        if kind == SHIMMER_RECONNECT_ACTION_NONE {
+            break;
+        }
+        let mut count = 0;
+        let v = unsafe {
+            let p = shimmer_logandstream_reconnector_action_values(r, &mut count);
+            std::slice::from_raw_parts(p, count as usize).to_vec()
+        };
+        assert_eq!(v.len(), 3);
+        let attempt = v[0] as u32;
+        lines.push(match kind {
+            SHIMMER_RECONNECT_ACTION_START_ATTEMPT => format!("action\tstart\t{}", attempt),
+            SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT => format!(
+                "action\tabandon\t{}\t{}",
+                attempt,
+                match v[1] as i32 {
+                    SHIMMER_RECONNECT_ABANDONED_TIMEOUT => "timeout",
+                    SHIMMER_RECONNECT_ABANDONED_CANCELLED => "cancelled",
+                    other => panic!("no reason {}", other),
+                }
+            ),
+            SHIMMER_RECONNECT_ACTION_ATTEMPT_FAILED => format!(
+                "action\tfailed\t{}\t{}\t{}",
+                attempt,
+                v[1] as i32,
+                if v[2] < 0.0 { "none".to_string() } else { (v[2] as u64).to_string() }
+            ),
+            SHIMMER_RECONNECT_ACTION_CLOSE_LATE_LINK => format!("action\tcloselate\t{}", attempt),
+            SHIMMER_RECONNECT_ACTION_FINISHED => format!(
+                "action\tfinished\t{}",
+                match v[1] as i32 {
+                    SHIMMER_RECONNECT_OUTCOME_CONNECTED => "connected",
+                    SHIMMER_RECONNECT_OUTCOME_CANCELLED => "cancelled",
+                    SHIMMER_RECONNECT_OUTCOME_GAVE_UP => "gaveup",
+                    other => panic!("no outcome {}", other),
+                }
+            ),
+            other => panic!("no action {}", other),
+        });
+    }
+    let deadline = shimmer_logandstream_reconnector_next_deadline(r);
+    lines.push(format!(
+        "deadline\t{}",
+        if deadline < 0 { "none".to_string() } else { deadline.to_string() }
+    ));
+    lines
+}
+
+/// ABI 33: the default policy's reconnector (`reconnector_new`), which no trace makes: the first
+/// try 1 s after the loss and allowed 30 s, a failure followed by a 2 s wait, and a cancel ending
+/// it.
+#[test]
+fn the_default_reconnector_tries_at_one_second() {
+    let r = shimmer_logandstream_reconnector_new(0);
+    assert_eq!(shimmer_logandstream_reconnector_next_deadline(r), 1000);
+    assert_eq!(shimmer_logandstream_reconnector_tick(r, 1000), SHIMMER_OK);
+    assert_eq!(reconnect_drain(r), ["action	start	1", "deadline	31000"]);
+    assert_eq!(shimmer_logandstream_reconnector_attempt_failed(r, 1, 1500), SHIMMER_OK);
+    assert_eq!(reconnect_drain(r), ["action	failed	1	0	2000", "deadline	3500"]);
+    assert_eq!(shimmer_logandstream_reconnector_cancel(r), SHIMMER_OK);
+    assert_eq!(reconnect_drain(r), ["action	finished	cancelled", "deadline	none"]);
+    // A null handle: no deadline, an argument error, no action, no values.
+    let none = std::ptr::null_mut();
+    assert_eq!(shimmer_logandstream_reconnector_next_deadline(none), -1);
+    assert_eq!(shimmer_logandstream_reconnector_tick(none, 0), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_logandstream_reconnector_next_action(none), SHIMMER_RECONNECT_ACTION_NONE);
+    let mut count = 9;
+    assert!(unsafe { shimmer_logandstream_reconnector_action_values(none, &mut count) }.is_null());
+    assert_eq!(count, 0);
+    unsafe { shimmer_logandstream_reconnector_free(r) };
+}
+
+/// Replays one reconnect trace through a reconnector (ABI 33).
+fn reconnect_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], RECONNECT_TRACE_HEADER, "{}", name);
+    let p: Vec<&str> = lines[1].split('\t').collect();
+    assert_eq!(p[0], "new", "{}", name);
+    let r = shimmer_logandstream_reconnector_new_with_policy(
+        p[1].parse().unwrap(),
+        p[2].parse().unwrap(),
+        p[3].parse().unwrap(),
+        p[4].parse().unwrap(),
+        p[5].parse().unwrap(),
+        p[6].parse().unwrap(),
+        p[7].parse().unwrap(),
+        p[8].parse().unwrap(),
+        p[9].parse().unwrap(),
+    );
+    let mut i = 2;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        let got = if call[1] == "resume" {
+            let n: Vec<i32> = call[2..6].iter().map(|v| v.parse().unwrap()).collect();
+            let action = shimmer_logandstream_plan_stream_resume(n[0], n[1], n[2], n[3]);
+            vec![format!(
+                "resume\t{}",
+                match action {
+                    SHIMMER_STREAM_RESUME_NONE => "none",
+                    SHIMMER_STREAM_RESUME_START_STREAMING => "start",
+                    SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING => "startandlog",
+                    other => panic!("no resume {}", other),
+                }
+            )]
+        } else {
+            let rc = match call[1] {
+                "tick" => shimmer_logandstream_reconnector_tick(r, call[2].parse().unwrap()),
+                "succeeded" => shimmer_logandstream_reconnector_attempt_succeeded(
+                    r,
+                    call[2].parse().unwrap(),
+                    call[3].parse().unwrap(),
+                ),
+                "failed" => shimmer_logandstream_reconnector_attempt_failed(
+                    r,
+                    call[2].parse().unwrap(),
+                    call[3].parse().unwrap(),
+                ),
+                "cancel" => shimmer_logandstream_reconnector_cancel(r),
+                other => panic!("{} line {}: unknown call {}", name, i + 1, other),
+            };
+            assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+            reconnect_drain(r)
+        };
+        assert_eq!(got, expected, "{}: the output of the call on line {}", name, i + 1);
+        i = end;
+    }
+    unsafe { shimmer_logandstream_reconnector_free(r) };
 }
 
 /// Replays one update's trace through the update's handle.
@@ -848,6 +1032,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let (mut verisense_sessions, mut dfus) = (0, 0);
     let (mut files, mut events, mut audio) = (0, 0, 0);
     let mut button_modes = 0;
+    let mut reconnects = 0;
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -859,6 +1044,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(IF820_TRACE_HEADER) {
                 if820_replay(name, &trace);
                 if820 += 1;
+            } else if trace.starts_with(RECONNECT_TRACE_HEADER) {
+                reconnect_replay(name, &trace);
+                reconnects += 1;
             } else if trace.starts_with(DOCK_TRACE_HEADER) {
                 dock_replay(name, &trace);
                 docks += 1;
@@ -902,6 +1090,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(dfus >= 6, "only {} Verisense DFU traces", dfus);
     assert!(files >= 3, "only {} file records traces", files);
     assert_eq!(button_modes, 1, "button mode traces");
+    assert!(reconnects >= 5, "only {} reconnect traces", reconnects);
     assert!(events >= 12, "only {} event channel traces", events);
     assert!(audio >= 9, "only {} audio traces", audio);
 }
@@ -940,7 +1129,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 29);
+    assert_eq!(shimmer_logandstream_abi_version(), 33);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -1109,9 +1298,28 @@ fn null_pointers_are_refused_not_dereferenced() {
             "no channels before the handshake"
         );
         assert_eq!(shimmer_logandstream_channel_format(p, 0), -1);
+        // ABI 32: the RealTime channel off by default, and nothing placed before a stream.
+        assert_eq!(shimmer_logandstream_sensor_clock_time(p), 0);
+        assert_eq!(shimmer_logandstream_sensor_clock_time(std::ptr::null_mut()), -1);
+        let mut count = 9;
+        let none = shimmer_logandstream_timeline_values(std::ptr::null_mut(), &mut count);
+        assert!(none.is_null());
+        assert_eq!(count, 0);
+        let values = shimmer_logandstream_timeline_values(p, &mut count);
+        assert_eq!(count, 5);
+        assert_eq!(*values, 0.0);
+        // ABI 30: no calibration warnings before the handshake, and none for a null handle.
+        assert_eq!(shimmer_logandstream_calibration_warning_count(p), 0);
+        assert!(shimmer_logandstream_calibration_warning_key(p, 0).is_null());
+        assert!(shimmer_logandstream_calibration_warning(p, 0).is_null());
+        assert_eq!(shimmer_logandstream_calibration_warning_count(std::ptr::null_mut()), 0);
+        assert!(shimmer_logandstream_calibration_warning(std::ptr::null_mut(), 0).is_null());
         shimmer_logandstream_free(p);
 
         let no_file = std::ptr::null_mut();
+        assert_eq!(shimmer_logandstream_sd_data_file_calibration_warning_count(no_file), 0);
+        assert!(shimmer_logandstream_sd_data_file_calibration_warning_key(no_file, 0).is_null());
+        assert!(shimmer_logandstream_sd_data_file_calibration_warning(no_file, 0).is_null());
         assert_eq!(
             shimmer_logandstream_sd_data_file_receive(no_file, std::ptr::null(), 0),
             SHIMMER_ERROR_ARGUMENT
@@ -3581,8 +3789,20 @@ fn the_sr_number_writes_refuse_what_is_not_a_byte() {
         shimmer_logandstream_dock_write_expansion_board(std::ptr::null_mut(), 47, 8, 1, 1000, 2000),
         SHIMMER_ERROR_ARGUMENT
     );
+    // ABI 31: the clock with a configuration write, on by default; -1 and an argument error for a
+    // null handle.
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(std::ptr::null_mut()), -1);
+    assert_eq!(
+        shimmer_logandstream_dock_set_clock_with_configuration(std::ptr::null_mut(), 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
     let p = shimmer_logandstream_new();
     let d = shimmer_logandstream_dock_new();
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 1);
+    assert_eq!(shimmer_logandstream_dock_set_clock_with_configuration(d, 0), SHIMMER_OK);
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 0);
+    assert_eq!(shimmer_logandstream_dock_set_clock_with_configuration(d, 7), SHIMMER_OK);
+    assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), 1);
     for (id, rev, special) in [(256, 8, 1), (47, 256, 1), (47, 8, 256)] {
         assert_eq!(
             shimmer_logandstream_write_expansion_board(p, id, rev, special, 1000, 2000),
@@ -3922,6 +4142,12 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
         "readclock" => shimmer_logandstream_dock_read_real_time_clock(d, mono, wall),
         "setclock" => shimmer_logandstream_dock_set_real_time_clock(d, mono, wall),
         "readconfig" => shimmer_logandstream_dock_read_configuration(d, mono, wall),
+        "clockwithconfig" => {
+            let on: i32 = call[4].parse().unwrap();
+            let rc = shimmer_logandstream_dock_set_clock_with_configuration(d, on);
+            assert_eq!(shimmer_logandstream_dock_clock_with_configuration(d), on);
+            rc
+        }
         "writeconfig" => {
             let data = unhex(call[4]);
             let len = data.len() as u32;

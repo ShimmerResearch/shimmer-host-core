@@ -13,6 +13,7 @@ from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 from shimmer_logandstream import (
     AudioSupport,
     Battery,
+    CalibrationWarning,
     CommandResult,
     ConfigurationResult,
     DeviceStatus,
@@ -25,6 +26,7 @@ from shimmer_logandstream import (
     Session,
     SessionError,
     State,
+    TimelineSource,
 )
 
 SHIMMER3R = "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, 51.2 Hz, packet size 23"
@@ -109,6 +111,18 @@ def test_the_bluetooth_module_version_and_the_mac_address_are_the_devices() -> N
         version = s.read_bluetooth_module_version()
         assert version == "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1"
         assert s.state is State.READY
+
+
+def test_the_calibration_warnings_are_the_devices() -> None:
+    # C ABI 30: a Shimmer3 holding the pre-2025 low-noise accel default is warned of; one whose
+    # calibration is its own is not.
+    with Session(TraceLink("calibration_warning_stale_ln_accel_default", pace=FAST)) as s:
+        warnings = s.calibration_warnings
+        assert [w.key for w in warnings] == ["stale_ln_accel_default"]
+        assert isinstance(warnings[0], CalibrationWarning)
+        assert "2253" in warnings[0].message
+    with Session(TraceLink("calibration_warning_none", pace=FAST)) as s:
+        assert s.calibration_warnings == []
 
 
 def test_the_red_led_is_toggled_and_the_status_says_it_is_on() -> None:
@@ -350,6 +364,27 @@ def test_the_handshake_turns_on_the_checksum_mode_chosen() -> None:
 def test_a_handshake_checksum_mode_above_2_is_refused() -> None:
     with pytest.raises(ValueError):
         Session(TraceLink("handshake_crc_off", pace=FAST), handshake_crc_mode=3)
+
+
+def test_with_the_sensor_clock_time_on_a_stream_is_placed_on_the_devices_clock() -> None:
+    # C ABI 32: the RealTime channel, last of the channels, its stream placed exactly on the
+    # Shimmer3R's clock read before it and spaced by the device's counter; off by default.
+    with Session(TraceLink("timeline_shimmer3r_exact", pace=FAST), sensor_clock_time=True) as s:
+        assert s.sensor_clock_time is True
+        last = s.channels[-1]
+        assert (last.name, last.format, last.units) == ("RealTime", Format.CALIBRATED, "ms")
+        assert s.timeline is None
+        s.read_real_time_clock()
+        samples = s.stream(0.5)
+        t = s.timeline
+        assert t is not None and t.source is TimelineSource.EXACT
+        assert t.uncertainty_ms == 0.0 and t.recovered_wraps == 0 and t.wrap_margin_ms > 0
+        assert samples[0][-1] == t.first_sample_ms
+        assert samples[1][-1] - samples[0][-1] == pytest.approx(1000 / 51.2)
+    with Session(TraceLink("shimmer3r_session", pace=FAST)) as s:
+        assert s.sensor_clock_time is False
+        assert "RealTime" not in [c.name for c in s.channels]
+        assert s.timeline is None
 
 
 def test_the_inquiry_and_the_calibration_dump_are_read_again() -> None:

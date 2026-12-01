@@ -80,6 +80,9 @@ export interface Exports {
   shimmer_logandstream_set_real_time_clock_at(p: Handle, atMs: bigint, mono: Time, wall: Time): number;
   shimmer_logandstream_set_auto_clock(p: Handle, on: number): number;
   shimmer_logandstream_auto_clock(p: Handle): number;
+  shimmer_logandstream_set_sensor_clock_time(p: Handle, on: number): number;
+  shimmer_logandstream_sensor_clock_time(p: Handle): number;
+  shimmer_logandstream_timeline_values(p: Handle, count: Ptr): Ptr;
   shimmer_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
@@ -126,6 +129,9 @@ export interface Exports {
   shimmer_logandstream_calibration_sensor_key(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_range_label(p: Handle, i: number): Ptr;
   shimmer_logandstream_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_calibration_warning_count(p: Handle): number;
+  shimmer_logandstream_calibration_warning_key(p: Handle, i: number): Ptr;
+  shimmer_logandstream_calibration_warning(p: Handle, i: number): Ptr;
   shimmer_logandstream_sd_free_space(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_sd_list_directory(p: Handle, path: Ptr, start: number, mono: Time, wall: Time): number;
   shimmer_logandstream_sd_file_info(p: Handle, path: Ptr, mono: Time, wall: Time): number;
@@ -318,6 +324,9 @@ export interface Exports {
   shimmer_logandstream_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
   shimmer_logandstream_sd_data_file_button_log_mode(f: Handle): number;
   shimmer_logandstream_sd_data_file_audio_mode(f: Handle): number;
+  shimmer_logandstream_sd_data_file_calibration_warning_count(f: Handle): number;
+  shimmer_logandstream_sd_data_file_calibration_warning_key(f: Handle, i: number): Ptr;
+  shimmer_logandstream_sd_data_file_calibration_warning(f: Handle, i: number): Ptr;
 
   shimmer_logandstream_if820_update_new(image: Ptr, len: number, firstChunk: number): Handle;
   shimmer_logandstream_if820_update_free(u: Handle): void;
@@ -338,6 +347,33 @@ export interface Exports {
   shimmer_logandstream_if820_module_version(p: Handle, banner: Ptr): Ptr;
   shimmer_logandstream_if820_update_available(banner: Ptr, latest: Ptr): number;
 
+  shimmer_logandstream_reconnector_new(now: Time): Handle;
+  shimmer_logandstream_reconnector_new_with_policy(
+    initialDelayMs: Time,
+    retryDelayMs: Time,
+    backoffFactor: number,
+    maxDelayMs: Time,
+    attemptTimeoutMs: Time,
+    settleMs: Time,
+    maxAttempts: bigint,
+    maxDurationMs: bigint,
+    now: Time,
+  ): Handle;
+  shimmer_logandstream_reconnector_free(r: Handle): void;
+  shimmer_logandstream_reconnector_next_deadline(r: Handle): bigint;
+  shimmer_logandstream_reconnector_tick(r: Handle, now: Time): number;
+  shimmer_logandstream_reconnector_attempt_succeeded(r: Handle, attempt: number, now: Time): number;
+  shimmer_logandstream_reconnector_attempt_failed(r: Handle, attempt: number, now: Time): number;
+  shimmer_logandstream_reconnector_cancel(r: Handle): number;
+  shimmer_logandstream_reconnector_next_action(r: Handle): number;
+  shimmer_logandstream_reconnector_action_values(r: Handle, count: Ptr): Ptr;
+  shimmer_logandstream_plan_stream_resume(
+    streamingBefore: number,
+    sdLoggingBefore: number,
+    streamingAfter: number,
+    sdLoggingAfter: number,
+  ): number;
+
   shimmer_logandstream_dock_new(): Handle;
   shimmer_logandstream_dock_free(d: Handle): void;
   shimmer_logandstream_dock_connect(d: Handle, mono: Time, wall: Time): number;
@@ -349,6 +385,8 @@ export interface Exports {
   shimmer_logandstream_dock_set_real_time_clock(d: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_read_configuration(d: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_write_configuration(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_dock_set_clock_with_configuration(d: Handle, on: number): number;
+  shimmer_logandstream_dock_clock_with_configuration(d: Handle): number;
   shimmer_logandstream_dock_read_expansion_board_memory(d: Handle, offset: number, length: number, mono: Time, wall: Time): number;
   shimmer_logandstream_dock_write_expansion_board_memory(
     d: Handle,
@@ -802,6 +840,18 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_auto_clock(p);
   }
 
+  setSensorClockTime(p: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_set_sensor_clock_time(p, on ? 1 : 0);
+  }
+
+  sensorClockTime(p: Handle): number {
+    return this.x.shimmer_logandstream_sensor_clock_time(p);
+  }
+
+  timelineValues(p: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_timeline_values(p, this.scratch));
+  }
+
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_start_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
@@ -1098,6 +1148,18 @@ export class WasmCore implements Core {
 
   calibrationValues(p: Handle, i: number): Float64Array {
     return this.doublesOut(this.x.shimmer_logandstream_calibration_values(p, i, this.scratch));
+  }
+
+  calibrationWarningCount(p: Handle): number {
+    return this.x.shimmer_logandstream_calibration_warning_count(p);
+  }
+
+  calibrationWarningKey(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_warning_key(p, i));
+  }
+
+  calibrationWarning(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_calibration_warning(p, i));
   }
 
   sdEntryCount(p: Handle): number {
@@ -1794,6 +1856,18 @@ export class WasmCore implements Core {
     return this.x.shimmer_logandstream_sd_data_file_audio_mode(f);
   }
 
+  sdDataFileCalibrationWarningCount(f: Handle): number {
+    return this.x.shimmer_logandstream_sd_data_file_calibration_warning_count(f);
+  }
+
+  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_data_file_calibration_warning_key(f, i));
+  }
+
+  sdDataFileCalibrationWarning(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_sd_data_file_calibration_warning(f, i));
+  }
+
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle {
     return this.withBytes(image, (ptr, len) => this.x.shimmer_logandstream_if820_update_new(ptr, len, firstChunk));
   }
@@ -1871,6 +1945,73 @@ export class WasmCore implements Core {
     );
   }
 
+  // --- Reconnecting after a lost link (ABI 33) ---------------------------------------------------
+
+  reconnectorNew(nowMs: number): Handle {
+    return this.x.shimmer_logandstream_reconnector_new(BigInt(nowMs));
+  }
+
+  reconnectorNewWithPolicy(
+    initialDelayMs: number,
+    retryDelayMs: number,
+    backoffFactor: number,
+    maxDelayMs: number,
+    attemptTimeoutMs: number,
+    settleMs: number,
+    maxAttempts: number,
+    maxDurationMs: number,
+    nowMs: number,
+  ): Handle {
+    return this.x.shimmer_logandstream_reconnector_new_with_policy(
+      BigInt(initialDelayMs),
+      BigInt(retryDelayMs),
+      backoffFactor,
+      BigInt(maxDelayMs),
+      BigInt(attemptTimeoutMs),
+      BigInt(settleMs),
+      BigInt(maxAttempts),
+      BigInt(maxDurationMs),
+      BigInt(nowMs),
+    );
+  }
+
+  reconnectorFree(r: Handle): void {
+    this.x.shimmer_logandstream_reconnector_free(r);
+  }
+
+  reconnectorNextDeadline(r: Handle): number {
+    return Number(this.x.shimmer_logandstream_reconnector_next_deadline(r));
+  }
+
+  reconnectorTick(r: Handle, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_tick(r, BigInt(nowMs));
+  }
+
+  reconnectorAttemptSucceeded(r: Handle, attempt: number, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_attempt_succeeded(r, attempt, BigInt(nowMs));
+  }
+
+  reconnectorAttemptFailed(r: Handle, attempt: number, nowMs: number): number {
+    return this.x.shimmer_logandstream_reconnector_attempt_failed(r, attempt, BigInt(nowMs));
+  }
+
+  reconnectorCancel(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnector_cancel(r);
+  }
+
+  reconnectorNextAction(r: Handle): number {
+    return this.x.shimmer_logandstream_reconnector_next_action(r);
+  }
+
+  reconnectorActionValues(r: Handle): Float64Array {
+    const ptr = this.x.shimmer_logandstream_reconnector_action_values(r, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  planStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number {
+    return this.x.shimmer_logandstream_plan_stream_resume(streamingBefore, sdLoggingBefore, streamingAfter, sdLoggingAfter);
+  }
+
   // --- The dock protocol -----------------------------------------------------------------------
 
   dockNew(): Handle {
@@ -1921,6 +2062,14 @@ export class WasmCore implements Core {
     return this.withBytes(data, (ptr, len) =>
       this.x.shimmer_logandstream_dock_write_configuration(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
+  }
+
+  dockSetClockWithConfiguration(d: Handle, on: boolean): number {
+    return this.x.shimmer_logandstream_dock_set_clock_with_configuration(d, on ? 1 : 0);
+  }
+
+  dockClockWithConfiguration(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_clock_with_configuration(d);
   }
 
   dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {

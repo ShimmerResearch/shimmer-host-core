@@ -18,6 +18,7 @@ import {
   SdCommand,
   ShimmerSession,
   State,
+  TimelineSource,
   TraceSensor,
   type Link,
 } from "../src/index.ts";
@@ -815,6 +816,50 @@ test("handshakeCrcMode chooses the checksum mode the handshake turns on: SET_CRC
     assert.equal(s.protocol.handshakeCrcMode, 1);
   } finally {
     await s.close();
+  }
+});
+
+test("sensorClockTime gives the stream a RealTime channel, last, placed exactly on a Shimmer3R's clock after a read", async () => {
+  const firsts: number[] = [];
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("timeline_shimmer3r_exact")]), {
+    sensorClockTime: true,
+    onSample: (values) => {
+      if (firsts.length === 0) firsts.push(values[values.length - 1]!);
+    },
+  });
+  try {
+    assert.equal(s.protocol.sensorClockTime, true, "set before the handshake");
+    await s.start();
+    const last = s.channels.at(-1)!;
+    assert.deepEqual([last.name, last.units], ["RealTime", "ms"]);
+    const before = s.timeline;
+    assert.equal(before, null, "nothing placed before a stream");
+    const read = await s.readRealTimeClock();
+    await s.startStreaming();
+    await sleep(500);
+    await s.stopStreaming();
+    const t = s.timeline;
+    assert.ok(t !== null && firsts.length === 1, "the first sample placed");
+    assert.equal(t.source, TimelineSource.EXACT);
+    assert.equal(t.uncertaintyMs, 0);
+    assert.equal(t.recoveredWraps, 0);
+    assert.ok(t.wrapMarginMs > 0, `wrap margin ${t.wrapMarginMs} ms`);
+    assert.equal(firsts[0], t.firstSampleMs, "the first sample's RealTime is the timeline's");
+    // The recorded packets carry the recording's counter while the sensor's clock is this host's,
+    // so only the wrap's choice holds: the value nearest the read, within half the 24-bit
+    // counter's 512 s period.
+    assert.ok(Math.abs(t.firstSampleMs - read) <= 257000, `${t.firstSampleMs - read} ms after the read`);
+  } finally {
+    await s.close();
+  }
+  const off = new ShimmerSession(lib, await sensor());
+  try {
+    assert.equal(off.protocol.sensorClockTime, false, "off by default");
+    await off.start();
+    assert.ok(!off.channels.some((c) => c.name === "RealTime"));
+    assert.equal(off.timeline, null);
+  } finally {
+    await off.close();
   }
 });
 

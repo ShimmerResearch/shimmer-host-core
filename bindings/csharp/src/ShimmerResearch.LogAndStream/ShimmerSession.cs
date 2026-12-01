@@ -143,6 +143,13 @@ namespace ShimmerResearch.LogAndStream
         /// <summary>The device's calibrations: each sensor and range, the calibration in force and the defaults.</summary>
         public IReadOnlyList<Calibration> Calibrations { get { lock (_gate) return _protocol.Calibrations; } }
 
+        /// <summary>
+        /// What to tell a person about the device's calibrations, found afresh from what the handshake
+        /// read (<see cref="LogAndStreamProtocol.CalibrationWarnings"/>); empty before it. Show each once
+        /// a connection: the calibration stays in force.
+        /// </summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings { get { lock (_gate) return _protocol.CalibrationWarnings; } }
+
         /// <summary>The name record last read or read back; null before.</summary>
         public NameRecord? NameRecord { get { lock (_gate) return _protocol.NameRecord; } }
 
@@ -262,6 +269,25 @@ namespace ShimmerResearch.LogAndStream
             get { lock (_gate) return _protocol.AutoClock; }
             set { lock (_gate) _protocol.AutoClock = value; }
         }
+
+        /// <summary>
+        /// Whether a stream gets the RealTime channel, each sample's time on the device's clock in ms
+        /// since the Unix epoch (<see cref="LogAndStreamProtocol.SensorClockTime"/>, C ABI 32); false
+        /// unless turned on. Set it before <see cref="OpenAsync"/>, and read the device's clock
+        /// (<see cref="ReadRealTimeClockAsync"/>) after it and before a stream for that read to anchor
+        /// the stream; <see cref="Timeline"/> then says how it was placed.
+        /// </summary>
+        public bool SensorClockTime
+        {
+            get { lock (_gate) return _protocol.SensorClockTime; }
+            set { lock (_gate) _protocol.SensorClockTime = value; }
+        }
+
+        /// <summary>
+        /// How the stream's RealTime values were placed (<see cref="LogAndStreamProtocol.Timeline"/>,
+        /// C ABI 32); null before a stream's first sample, and for a stream without the channel.
+        /// </summary>
+        public Timeline? Timeline { get { lock (_gate) return _protocol.Timeline; } }
 
         /// <summary>
         /// The checksum mode the handshake turns on, 0, 1 (the default) or 2

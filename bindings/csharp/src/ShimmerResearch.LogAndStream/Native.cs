@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 29;
+        public const uint Version = 33;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -245,6 +245,31 @@ namespace ShimmerResearch.LogAndStream.Interop
         public const int RecordedUpdateLateRestart = 4;
         /// <summary>1: every VERIFY refused.</summary>
         public const int RecordedUpdateRefuseVerify = 5;
+
+        // Reconnecting after a lost link (ABI 33): reconnector_next_action, each with 3 values
+        public const int ReconnectActionNone = 0;
+        /// <summary>[attempt, 0, -1]</summary>
+        public const int ReconnectActionStartAttempt = 1;
+        /// <summary>[attempt, ReconnectAbandoned*, -1]</summary>
+        public const int ReconnectActionAbandonAttempt = 2;
+        /// <summary>[attempt, 1 timed out or 0, next try in ms or -1]</summary>
+        public const int ReconnectActionAttemptFailed = 3;
+        /// <summary>[attempt, 0, -1]</summary>
+        public const int ReconnectActionCloseLateLink = 4;
+        /// <summary>[0, ReconnectOutcome*, -1]</summary>
+        public const int ReconnectActionFinished = 5;
+
+        public const int ReconnectAbandonedTimeout = 1;
+        public const int ReconnectAbandonedCancelled = 2;
+
+        public const int ReconnectOutcomeConnected = 1;
+        public const int ReconnectOutcomeCancelled = 2;
+        public const int ReconnectOutcomeGaveUp = 3;
+
+        // plan_stream_resume
+        public const int StreamResumeNone = 0;
+        public const int StreamResumeStartStreaming = 1;
+        public const int StreamResumeStartStreamingAndLogging = 2;
     }
 
     /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_logandstream_free.</summary>
@@ -399,6 +424,14 @@ namespace ShimmerResearch.LogAndStream.Interop
         protected override bool ReleaseHandle() { Native.shimmer_logandstream_recorded_free(handle); return true; }
     }
 
+    /// <summary>A reconnect after a lost link (ShimmerReconnector *).</summary>
+    public sealed class ReconnectorHandle : SafeHandle
+    {
+        public ReconnectorHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_logandstream_reconnector_free(handle); return true; }
+    }
+
     /// <summary>
     /// The C ABI's functions. The library is <c>shimmer_logandstream</c>: shimmer_logandstream.dll,
     /// libshimmer_logandstream.dylib or libshimmer_logandstream.so, found as <see cref="Library"/> says.
@@ -433,6 +466,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_auto_clock(ProtocolHandle p, int on);
         [DllImport(Lib)] public static extern int shimmer_logandstream_auto_clock(ProtocolHandle p);
+        // Whether a stream gets the RealTime channel, each sample's time on the device's clock (ABI 32):
+        // on 0 no (the default), anything else yes; it sends nothing. The query gives 1, 0, or -1 for a null handle
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_sensor_clock_time(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sensor_clock_time(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
@@ -496,6 +533,15 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_sensor_key(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_range_label(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_calibration_values(ProtocolHandle p, uint i, out uint count);
+        // What to tell a person about the device's calibrations (ABI 30): the count found afresh, then
+        // each warning's key and message, null out of range; the strings last as long as the library
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_calibration_warning_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning_key(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning(ProtocolHandle p, uint i);
+        // How the stream's RealTime values were placed (ABI 32): 5 values (the source, 0 not placed yet;
+        // the first sample's ms since 1970; its uncertainty; the wraps added back; the wrap margin), valid
+        // until the next call; null for a null handle
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_timeline_values(ProtocolHandle p, out uint count);
         [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_entry_count(ProtocolHandle p);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_entry_name(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_entry_values(ProtocolHandle p, uint i, out uint count);
@@ -790,6 +836,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        // Whether a configuration write sets the device's clock first (ABI 31): on 0 leaves it alone,
+        // any other value sets it (the default), sending nothing; the getter 1 or 0, -1 for a null handle
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_set_clock_with_configuration(DockHandle d, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_clock_with_configuration(DockHandle d);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
@@ -878,6 +928,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_data_file_audio_mode(SdDataFileHandle f);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_button_log_mode(SdSessionHandle s);
         [DllImport(Lib)] public static extern int shimmer_logandstream_sd_session_audio_mode(SdSessionHandle s);
+        // What to tell a person about an SD data file header's calibrations (ABI 30), as for a
+        // connection; the count 0 until the header is read
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_data_file_calibration_warning_count(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_calibration_warning_key(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_data_file_calibration_warning(SdDataFileHandle f, uint i);
 
         // A Verisense session's operations (ABI 23)
         [DllImport(Lib)] public static extern int shimmer_logandstream_verisense_session_read_calibration(VerisenseSessionHandle s, ulong monotonicMs);
@@ -946,5 +1001,23 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern byte* shimmer_logandstream_recorded_action_bytes(RecordedSensorHandle r, out uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_recorded_action_text(RecordedSensorHandle r);
         [DllImport(Lib)] public static extern int shimmer_logandstream_recorded_action_status(RecordedSensorHandle r);
+
+        // Reconnecting after a lost link (ABI 33): the host's monotonic time to every call; after each
+        // input call, its actions (reconnector_next_action), each one's values read before the next
+        [DllImport(Lib)] public static extern ReconnectorHandle shimmer_logandstream_reconnector_new(ulong nowMs);
+        // max_attempts and max_duration_ms negative for no limit
+        [DllImport(Lib)] public static extern ReconnectorHandle shimmer_logandstream_reconnector_new_with_policy(ulong initialDelayMs, ulong retryDelayMs, double backoffFactor, ulong maxDelayMs, ulong attemptTimeoutMs, ulong settleMs, long maxAttempts, long maxDurationMs, ulong nowMs);
+        [DllImport(Lib)] public static extern void shimmer_logandstream_reconnector_free(IntPtr reconnector);
+        // -1 if nothing is due
+        [DllImport(Lib)] public static extern long shimmer_logandstream_reconnector_next_deadline(ReconnectorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_tick(ReconnectorHandle r, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_attempt_succeeded(ReconnectorHandle r, uint attempt, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_attempt_failed(ReconnectorHandle r, uint attempt, ulong nowMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_cancel(ReconnectorHandle r);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_reconnector_next_action(ReconnectorHandle r);
+        // The current action's 3 values; valid until the next next_action
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_reconnector_action_values(ReconnectorHandle r, out uint count);
+        // Before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status)
+        [DllImport(Lib)] public static extern int shimmer_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
     }
 }

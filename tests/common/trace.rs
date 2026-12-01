@@ -9,7 +9,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
-use shimmer_logandstream::calibration::{CalibrationView, Matrix};
+use shimmer_logandstream::calibration::{CalibrationView, CalibrationWarning, Matrix};
 use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
 use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
 use shimmer_logandstream::factory_test_report::FactoryTestReport;
@@ -87,6 +87,22 @@ fn format_name(format: Format) -> &'static str {
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
 /// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
+/// A stream's timeline as the C ABI gives it (`shimmer_logandstream_timeline_values`, ABI 32): the
+/// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
+/// since 1970, its uncertainty in ms, the wraps added back, and the wrap margin in ms.
+pub fn timeline_values(state: Option<shimmer_logandstream::model::TimelineState>) -> [f64; 5] {
+    match state {
+        None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+        Some(s) => [
+            f64::from(s.source as u8),
+            s.first_sample_ms,
+            s.uncertainty_ms,
+            f64::from(s.recovered_wraps),
+            s.wrap_margin_ms,
+        ],
+    }
+}
+
 pub fn calibration_line(c: &CalibrationView) -> String {
     let mut values = c.in_force.to_vec();
     values.extend(c.defaults);
@@ -599,6 +615,28 @@ impl Traced {
         self.record(call, out)
     }
 
+    /// `set_sensor_clock_time`, a call that sends nothing: `sensorclocktime  <1 or 0>` (C ABI 32).
+    pub fn set_sensor_clock_time(&mut self, on: bool, t: u64) -> Output {
+        self.p.set_sensor_clock_time(on);
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("sensorclocktime", time(t)),
+            u8::from(on)
+        );
+        self.record(call, Output::default())
+    }
+
+    /// How the stream's `RealTime` values were placed (C ABI 32), asked as a host asks it: a query
+    /// whose answer is `timeline  <values>`, the five values of `timeline_values`.
+    pub fn timeline(&mut self, t: u64) -> Option<shimmer_logandstream::model::TimelineState> {
+        let state = self.p.model().timeline_state();
+        self.lines.push(Self::call_line("timeline", time(t)));
+        self.lines.push(format!("timeline\t{}", bits(&timeline_values(state))));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        state
+    }
+
     /// `set_auto_clock`, a call that sends nothing: `autoclock  <1 or 0>`.
     pub fn set_auto_clock(&mut self, on: bool, t: u64) -> Output {
         self.p.set_auto_clock(on);
@@ -938,6 +976,18 @@ impl Traced {
         views
     }
 
+    /// What to tell a person about the device's calibrations (C ABI 30), asked as a host asks it;
+    /// the trace keeps the answer, a line per warning (none before the handshake), before the
+    /// deadline.
+    pub fn calibration_warnings(&mut self, t: u64) -> Vec<CalibrationWarning> {
+        let warnings = self.p.model().calibration_warnings();
+        self.lines.push(Self::call_line("calibrationwarnings", time(t)));
+        self.lines.extend(warnings.iter().map(|w| calibration_warning_line(*w)));
+        let lines = output_lines(&Output::default(), &self.p);
+        self.lines.extend(lines);
+        warnings
+    }
+
     pub fn read_battery(&mut self, t: u64) -> Output {
         let out = self.p.read_battery(time(t));
         self.record(Self::call_line("readbattery", time(t)), out)
@@ -1052,6 +1102,20 @@ impl TracedSdDataFile {
         self.lines.extend(sd_output_lines(&events, &self.file));
         events
     }
+
+    /// What to tell a person about the file header's calibrations (C ABI 30): a line per warning,
+    /// none before the header is read.
+    pub fn calibration_warnings(&mut self) -> Vec<CalibrationWarning> {
+        let warnings = self.file.model().calibration_warnings();
+        self.lines.push("call\tcalibrationwarnings".to_string());
+        self.lines.extend(warnings.iter().map(|w| calibration_warning_line(*w)));
+        warnings
+    }
+}
+
+/// A calibration warning as a trace writes it: `calibrationwarning  <key>  <message>`.
+pub fn calibration_warning_line(w: CalibrationWarning) -> String {
+    format!("calibrationwarning\t{}\t{}", w.key(), w.message())
 }
 
 impl Deref for TracedSdDataFile {
@@ -1608,6 +1672,14 @@ impl TracedDock {
     pub fn read_configuration(&mut self, t: u64) -> DockOutput {
         let out = self.p.read_configuration(time(t));
         self.record(Self::call_line("readconfig", t), out)
+    }
+
+    /// Whether a configuration write sets the clock first (C ABI 31): it sends nothing, so only
+    /// the deadline follows.
+    pub fn set_clock_with_configuration(&mut self, on: bool, t: u64) {
+        self.p.set_clock_with_configuration(on);
+        let call = format!("{}\t{}", Self::call_line("clockwithconfig", t), u8::from(on));
+        self.record(call, DockOutput::default());
     }
 
     pub fn write_configuration(&mut self, bytes: &[u8], t: u64) -> DockOutput {
@@ -2710,6 +2782,158 @@ impl Drop for TracedVerisenseDfu {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
             check_trace_with_header(VERISENSE_DFU_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}
+
+// --- Reconnect traces (C ABI 33) ----------------------------------------------------------------
+
+pub const RECONNECT_TRACE_HEADER: &str = "shimmer-logandstream-reconnect-trace\t1";
+
+use shimmer_logandstream::reconnect::{
+    plan_stream_resume, ActivityAtDrop, ReconnectAction, ReconnectPolicy, Reconnector, StatusAfter,
+    StreamResumeAction,
+};
+
+/// A reconnect's action as a trace writes it.
+pub fn reconnect_action_line(a: &ReconnectAction) -> String {
+    use shimmer_logandstream::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
+    match *a {
+        ReconnectAction::StartAttempt { attempt } => format!("action\tstart\t{}", attempt),
+        ReconnectAction::AbandonAttempt { attempt, reason } => format!(
+            "action\tabandon\t{}\t{}",
+            attempt,
+            match reason {
+                AbandonReason::Timeout => "timeout",
+                AbandonReason::Cancelled => "cancelled",
+            }
+        ),
+        ReconnectAction::AttemptFailed { attempt, timed_out, next_delay_ms } => format!(
+            "action\tfailed\t{}\t{}\t{}",
+            attempt,
+            u8::from(timed_out),
+            next_delay_ms.map_or("none".to_string(), |ms| ms.to_string())
+        ),
+        ReconnectAction::CloseLateLink { attempt } => format!("action\tcloselate\t{}", attempt),
+        ReconnectAction::Finished(outcome) => format!(
+            "action\tfinished\t{}",
+            match outcome {
+                ReconnectOutcome::Connected => "connected",
+                ReconnectOutcome::Cancelled => "cancelled",
+                ReconnectOutcome::GaveUp => "gaveup",
+            }
+        ),
+    }
+}
+
+/// A reconnect, recording every call and the actions it gave, then its deadline; and stream-resume
+/// plans. Checks the trace when dropped (unless the test already failed). The second line is the
+/// policy: `new  <initial>  <retry>  <factor>  <max delay>  <try timeout>  <settle>  <max tries or
+/// -1>  <max duration or -1>  <now>`, every time in monotonic milliseconds.
+pub struct TracedReconnector {
+    r: Reconnector,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedReconnector {
+    pub fn new(name: &str, policy: ReconnectPolicy, now: u64) -> Self {
+        let line = format!(
+            "new\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            policy.initial_delay_ms,
+            policy.retry_delay_ms,
+            policy.backoff_factor,
+            policy.max_delay_ms,
+            policy.attempt_timeout_ms,
+            policy.settle_ms,
+            policy.max_attempts.map_or(-1, i64::from),
+            policy.max_duration_ms.map_or(-1, |d| d as i64),
+            now
+        );
+        TracedReconnector {
+            r: Reconnector::new(policy, now),
+            name: name.to_string(),
+            lines: vec![line],
+        }
+    }
+
+    fn record(
+        &mut self,
+        call: String,
+        actions: Vec<ReconnectAction>,
+    ) -> Vec<ReconnectAction> {
+        self.lines.push(call);
+        self.lines.extend(actions.iter().map(reconnect_action_line));
+        let deadline = self.r.next_deadline().map_or("none".to_string(), |d| d.to_string());
+        self.lines.push(format!("deadline\t{}", deadline));
+        actions
+    }
+
+    pub fn tick(&mut self, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.tick(now);
+        self.record(format!("call\ttick\t{}", now), actions)
+    }
+
+    pub fn succeeded(&mut self, attempt: u32, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.attempt_succeeded(attempt, now);
+        self.record(format!("call\tsucceeded\t{}\t{}", attempt, now), actions)
+    }
+
+    pub fn failed(&mut self, attempt: u32, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.attempt_failed(attempt, now);
+        self.record(format!("call\tfailed\t{}\t{}", attempt, now), actions)
+    }
+
+    pub fn cancel(&mut self) -> Vec<ReconnectAction> {
+        let actions = self.r.cancel();
+        self.record("call\tcancel".to_string(), actions)
+    }
+
+    /// `plan_stream_resume`: before, whether streaming and logging; after, each Some(bool) or None
+    /// (both None: no status). Written `call  resume  <s>  <l>  <s after>  <l after>`, each after
+    /// 1, 0 or -1, then `resume  <none|start|startandlog>`.
+    pub fn resume(
+        &mut self,
+        streaming: bool,
+        sd_logging: bool,
+        after: Option<(Option<bool>, Option<bool>)>,
+    ) -> shimmer_logandstream::reconnect::StreamResumeAction {
+        let code = |v: Option<bool>| v.map_or(-1, i32::from);
+        let (sa, la) = after.unwrap_or((None, None));
+        let action = plan_stream_resume(
+            ActivityAtDrop { streaming, sd_logging },
+            after.map(|(streaming, sd_logging)| StatusAfter { streaming, sd_logging }),
+        );
+        self.lines.push(format!(
+            "call\tresume\t{}\t{}\t{}\t{}",
+            u8::from(streaming),
+            u8::from(sd_logging),
+            code(sa),
+            code(la)
+        ));
+        self.lines.push(format!(
+            "resume\t{}",
+            match action {
+                StreamResumeAction::None => "none",
+                StreamResumeAction::StartStreaming => "start",
+                StreamResumeAction::StartStreamingAndLogging => "startandlog",
+            }
+        ));
+        action
+    }
+}
+
+impl Deref for TracedReconnector {
+    type Target = Reconnector;
+    fn deref(&self) -> &Reconnector {
+        &self.r
+    }
+}
+
+impl Drop for TracedReconnector {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(RECONNECT_TRACE_HEADER, &self.name, &self.lines);
         }
     }
 }

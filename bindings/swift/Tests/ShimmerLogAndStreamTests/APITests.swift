@@ -32,6 +32,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
         "calibrations", "eventchannel", "audio", "firmwarerules", "calibdump", "inquiry", "statusbytes",
+        "calibrationwarnings", "timeline",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -48,7 +49,31 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 29)
+        #expect(libraryAbiVersion() == 33)
+    }
+
+    @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
+        // C ABI 33. The traces make every reconnect with a policy; this is the core's default one.
+        let r = Reconnector(0)
+        #expect(r.nextDeadline == 1000)
+        let early = try r.tick(999)
+        #expect(early.isEmpty)
+        let start = try r.tick(1000)
+        #expect(start == [.startAttempt(attempt: 1)])
+        #expect(r.nextDeadline == 31000)
+        let failed = try r.attemptFailed(attempt: 1, 1500)
+        #expect(failed == [.attemptFailed(attempt: 1, timedOut: false, nextDelayMs: 2000)])
+        #expect(r.nextDeadline == 3500)
+        let cancelled = try r.cancel()
+        #expect(cancelled == [.finished(.cancelled)])
+        #expect(r.nextDeadline == nil)
+        let again = try r.cancel()
+        #expect(again.isEmpty, "it is over")
+    }
+
+    @Test func withNoStatusAfterTheReconnectAStreamComesBackWithoutASecondLog() {
+        #expect(planStreamResume(streamingBefore: true, sdLoggingBefore: true) == .startStreaming)
+        #expect(planStreamResume(streamingBefore: false, sdLoggingBefore: true) == StreamResumeAction.none)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -197,6 +222,30 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             try DockProtocol().writeExpansionBoard(
                 boardId: 47, revision: 8, specialRevision: 256, monotonicMs: 1000, wallMs: 2000)
         }
+    }
+
+    @Test func aDockConfigurationWriteSetsTheClockUnlessTurnedOff() {
+        // C ABI 31: on by default; setting it sends nothing.
+        let d = DockProtocol()
+        #expect(d.clockWithConfiguration)
+        d.clockWithConfiguration = false
+        #expect(!d.clockWithConfiguration)
+        #expect(d.nextDeadline == nil)
+        d.clockWithConfiguration = true
+        #expect(d.clockWithConfiguration)
+    }
+
+    @Test func theSensorClockTimeIsOffUntilTurnedOnAndNothingIsPlacedBeforeAStream() {
+        // C ABI 32: off by default; setting it sends nothing.
+        let p = LogAndStreamProtocol()
+        #expect(!p.sensorClockTime)
+        #expect(p.timeline == nil)
+        p.sensorClockTime = true
+        #expect(p.sensorClockTime)
+        #expect(p.nextDeadline == nil)
+        #expect(p.timeline == nil)
+        p.sensorClockTime = false
+        #expect(!p.sensorClockTime)
     }
 
     @Test func theEventChannelAndAudioCallsAreFromReadyOnly() throws {
