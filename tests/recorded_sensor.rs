@@ -487,3 +487,14 @@ fn a_verisense_stream_is_cut_to_whole_messages() {
     assert_eq!(at, joined.len());
     assert!(sensor.add_trace(&trace("traces/shimmer3r_session")).is_err());
 }
+
+#[test]
+fn the_setting_commands_of_a_running_device_are_acknowledged_and_change_nothing_read() {
+    let mut h = Host::new(SESSION);
+    h.handshake();
+    let before = h.write("01");
+    for command in ["05 0040", "08 400000", "21 04", "5e 01"] {
+        assert_eq!(hex(&h.write(&command.replace(' ', ""))), "fff4", "{command}");
+    }
+    assert_eq!(h.write("01"), before, "the inquiry is as recorded");
+}
