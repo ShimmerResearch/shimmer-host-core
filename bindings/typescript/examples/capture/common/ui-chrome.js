@@ -445,6 +445,7 @@ export function showToast(message, kind = "info", opts = {}) {
  *                              one operation at a time and issuing a second
  *                              during a stream can lock it up
  *   data-requires="streaming"  only while streaming (e.g. Stop)
+ *   data-requires="streamingUnrecorded"  streaming, and not already recording (Start recording)
  *   data-requires="recording"  only while recording
  *
  * Optionally add `data-cap="<name>"`: the control also stays disabled unless
@@ -462,6 +463,7 @@ export function createGate(root = document) {
     connected: (s) => !!s.connected,
     idle: (s) => !!s.connected && !s.streaming && !s.busy,
     streaming: (s) => !!s.connected && !!s.streaming,
+    streamingUnrecorded: (s) => !!s.connected && !!s.streaming && !s.recording,
     recording: (s) => !!s.connected && !!s.recording,
   };
 

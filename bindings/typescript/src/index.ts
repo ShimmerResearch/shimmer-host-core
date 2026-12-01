@@ -92,6 +92,16 @@ export {
   type UpdateChannel,
 } from "./link.ts";
 export {
+  RawByteLines,
+  formatHexLine,
+  tapLink,
+  type LinkTapControl,
+  type LinkTapOptions,
+  type RawByteLinesOptions,
+  type TapChunk,
+  type TappedLink,
+} from "./linkTap.ts";
+export {
   GattLink,
   whenGattIdle,
   type GattCharacteristic,
@@ -211,6 +221,9 @@ export {
   type DataRate,
   type DeviceIdentity,
   type MemoryRead,
+  type RewrittenRange,
+  type ExgMode,
+  type RateRow,
   type DeviceStatus,
   type DockResult,
   type Event,

@@ -901,6 +901,11 @@ details.group > summary::-webkit-details-marker {
   font-weight: 600;
 }
 
+.hexview-byte.differs {
+  outline: 2px solid var(--warn, currentColor);
+  font-weight: 600;
+}
+
 .hexview-byte.sel {
   background: var(--accent-fill);
   color: var(--accent-ink);

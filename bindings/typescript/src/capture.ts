@@ -9,6 +9,7 @@
  */
 
 import type { Configuration } from "./configuration.ts";
+import type { DockSession } from "./dockSession.ts";
 import type { FileRecord } from "./fileRecords.ts";
 import type { LogAndStream } from "./library.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
@@ -19,13 +20,20 @@ import {
   FactoryTestVerdict,
   Format,
   State,
+  TimelineSource,
+  type Battery,
+  type Calibration,
+  type CalibrationValues,
   type Channel,
   type DataRate,
+  type DeviceStatus,
   type Event,
   type EventRecord,
   type FactoryTestResult,
   type SdEntry,
   type SdResult,
+  type RewrittenRange,
+  type Timeline,
 } from "./types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
@@ -198,7 +206,11 @@ export function recordingName(identity: string | null | undefined, macAddress: s
  * once per format. */
 export interface RecordingColumns {
   readonly ticks: number;
+  /** A column's `i` is its channel's place in a sample's values; -1 is `Timestamp_Unix_CAL`, which
+   * `recordingRow` is given instead. */
   readonly columns: readonly { readonly i: number; readonly header: string; readonly units: string }[];
+  /** Where the calibrated `Timestamp` is in a sample (its unwrapped milliseconds); -1 if none. */
+  readonly timestampCal?: number;
 }
 
 export function recordingColumns(channels: readonly Channel[]): RecordingColumns {
@@ -219,9 +231,193 @@ export function recordingHeader(r: RecordingColumns): string {
   return csvLine(["HostTime_ms", "TIMESTAMP", ...r.columns.map((c) => c.header)]) + csvLine(["ms", "ticks", ...r.columns.map((c) => c.units)]);
 }
 
-/** One sample's line, at this host's wall-clock time. */
-export function recordingRow(r: RecordingColumns, values: ArrayLike<number>, hostMs: number): string {
-  return csvLine([hostMs, r.ticks >= 0 ? values[r.ticks] : "", ...r.columns.map((c) => values[c.i])]);
+/** One sample's line, at this host's wall-clock time; `unixMs` fills the `Timestamp_Unix_CAL` column
+ * where the layout has one. */
+export function recordingRow(r: RecordingColumns, values: ArrayLike<number>, hostMs: number, unixMs?: number): string {
+  return csvLine([hostMs, r.ticks >= 0 ? values[r.ticks] : "", ...r.columns.map((c) => (c.i < 0 ? unixMs ?? "" : values[c.i]))]);
+}
+
+// --- The recording, in shimmer-capture-web's layout (DEV-1542, row 18) ----------------------------
+
+/** The recording's CSV layout: the library's channels as they come, or as shimmer-capture-web writes them. */
+export type CsvLayout = "library" | "capture-web";
+
+export const DEFAULT_CSV_LAYOUT: CsvLayout = "capture-web";
+
+export const parseCsvLayout = (value: unknown): CsvLayout => (value === "library" ? "library" : DEFAULT_CSV_LAYOUT);
+
+/** The platform a session's identity names, as the file name and the channel names need it. */
+export const platformOf = (identity: string | null | undefined): "Shimmer3" | "Shimmer3R" =>
+  identity?.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
+
+/** What shimmer-capture-web calls a channel, and where the sensor's channel list puts it: its channel
+ * ID. `cal` is how its calibrated column is ordered (see `recordingLayoutCaptureWeb`). */
+interface SdkChannel {
+  readonly name: string;
+  readonly id: number;
+  readonly cal: "scalar" | "gsr" | "pressure" | "inertial" | "none";
+  /** The calibrated order of a GSR's three, a pressure's two, or an inertial group's index. */
+  readonly rank?: number;
+  /** The channel has no raw column in shimmer-capture-web. */
+  readonly noRaw?: boolean;
+}
+
+const axes = (lib: string, sdk: string, id: number, group: number): [string, SdkChannel][] =>
+  ["X", "Y", "Z"].map((a, k) => [`${lib}_${a}`, { name: `${sdk}_${a}`, id: id + k, cal: "inertial", rank: group }]);
+
+// The inertial groups, in the order its calibration adds them: low-noise accel, wide-range accel, gyro,
+// magnetometer, then a Shimmer3R's high-g accel and second magnetometer.
+const INERTIAL_NAMES: [string, SdkChannel][] = [
+  ...axes("Accel_LN", "LN_ACCEL", 0x00, 0),
+  ...axes("Accel_WR", "WR_ACCEL", 0x04, 1),
+  // The live page lists a Shimmer3's raw gyro right after the low-noise accel, ahead of the wide-range accel
+  // and the magnetometer (recorded from a Shimmer3 GSR+ over Classic), so its sort position is not 0x0a's.
+  ...axes("Gyro", "GYRO", 0x0a, 2).map(([n, c], k): [string, SdkChannel] => [n, { ...c, id: 3.1 + k * 0.01 }]),
+  ...axes("Mag", "MAG", 0x07, 3),
+  ...axes("Accel_HighG", "HG_ACCEL", 0x14, 4),
+  ...axes("Mag_Alt", "ALT_MAG", 0x17, 5),
+  // A Shimmer3's MPU9x50 accel and mag on the same IDs: raw only, as the Java driver decodes them.
+  ...axes("Accel_MPU", "HG_ACCEL", 0x14, 4),
+  ...axes("Mag_MPU", "ALT_MAG", 0x17, 5),
+];
+
+const scalar = (name: string, id: number): SdkChannel => ({ name, id, cal: "scalar" });
+
+const COMMON_NAMES: [string, SdkChannel][] = [
+  ...INERTIAL_NAMES,
+  ["Battery", scalar("BATTERY", 0x03)],
+  ["Bridge_Amp_High", scalar("BRIDGE_AMP_HIGH", 0x27)],
+  ["Bridge_Amp_Low", scalar("BRIDGE_AMP_LOW", 0x28)],
+  ["PPG", scalar("PPG", 0x12)],
+  ["Sound_Level", scalar("SOUND_LEVEL", 0x38)],
+  ["GSR_Skin_Conductance", { name: "GSR", id: 0x1c, cal: "gsr", rank: 0, noRaw: true }],
+  ["GSR_Skin_Resistance", { name: "GSR_RESISTANCE", id: 0x1c, cal: "gsr", rank: 1, noRaw: true }],
+  ["GSR_Range", { name: "GSR_RANGE", id: 0x1c, cal: "gsr", rank: 2, noRaw: true }],
+];
+
+// The ADC block's IDs mean different lines on the two platforms; the library names them for the
+// line, shimmer-capture-web for the ID. ID 0x12 is its PPG on both.
+const ADC_SHIMMER3: [string, string, number][] = [
+  ["Ext_Exp_A7", "EXT_EXP_ADC_A7", 0x0d],
+  ["Ext_Exp_A6", "EXT_EXP_ADC_A6", 0x0e],
+  ["Ext_Exp_A15", "EXT_EXP_ADC_A15", 0x0f],
+  ["Int_Exp_A1", "INT_EXP_ADC_A1", 0x10],
+  ["Int_Exp_A12", "INT_EXP_ADC_A12", 0x11],
+  ["Int_Exp_A13", "PPG", 0x12],
+  ["Int_Exp_A14", "INT_EXP_ADC_A14", 0x13],
+];
+const ADC_SHIMMER3R: [string, string, number][] = [
+  ["Ext_Exp_A0", "EXT_ADC_0", 0x0d],
+  ["Ext_Exp_A1", "EXT_ADC_1", 0x0e],
+  ["Ext_Exp_A2", "EXT_ADC_2", 0x0f],
+  ["Int_Exp_A3", "INT_ADC_3", 0x10],
+  ["Int_Exp_A0", "INT_ADC_0", 0x11],
+  ["Int_Exp_A1", "PPG", 0x12],
+  ["Int_Exp_A2", "INT_ADC_2", 0x13],
+];
+
+/** The library's own channels that shimmer-capture-web has no column for. */
+const LIBRARY_ONLY =
+  /^(Clock 3_LSB|RealTime|Batt_Percentage|Packet_Reception_Rate_(Current|Trial)|System_Timestamp(_Plot(_Zeroed)?)?|Event_Marker|ECGtoHR_FW|ECG_LL-LA_(24|16)BIT)$/;
+
+function sdkChannelOf(platform: "Shimmer3" | "Shimmer3R", name: string): SdkChannel | undefined {
+  for (const [lib, c] of COMMON_NAMES) if (lib === name) return c;
+  for (const [lib, sdk, id] of platform === "Shimmer3R" ? ADC_SHIMMER3R : ADC_SHIMMER3) if (lib === name) return scalar(sdk, id);
+  if (/^Pressure_BMP\d+$/.test(name)) return { name: "PRESSURE", id: 0x1b, cal: "pressure", rank: 0 };
+  if (/^Temperature_BMP\d+$/.test(name)) return { name: "TEMPERATURE", id: 0x1a, cal: "pressure", rank: 1 };
+  return undefined;
+}
+
+/** shimmer-capture-web's ExG channels are named for the chip, the channel and the width, whatever the
+ * mode names them in the library: after a chip's status come its two channels, each as a calibrated
+ * and a raw column. */
+function exgNames(channels: readonly Channel[]): Map<number, SdkChannel> {
+  const found = new Map<number, SdkChannel>();
+  let chip = 0;
+  let names: string[] = [];
+  channels.forEach((c, i) => {
+    const status = /^ECG_EMG_Status([12])$/.exec(c.name);
+    if (status) {
+      chip = Number(status[1]);
+      names = [];
+      found.set(i, scalar(`Exg${chip}_Status`, chip === 1 ? 0x1d : 0x20));
+      return;
+    }
+    const width = /(24|16)BIT$/i.exec(c.name)?.[1];
+    if (chip === 0 || !width) {
+      chip = 0;
+      return;
+    }
+    if (!names.includes(c.name)) names.push(c.name);
+    const ch = names.indexOf(c.name) + 1;
+    if (ch > 2) return;
+    const base = chip === 1 ? (width === "16" ? 0x23 : 0x1e) : width === "16" ? 0x25 : 0x21;
+    found.set(i, scalar(`Exg${chip}_CH${ch}_${width}Bit`, base + ch - 1));
+  });
+  return found;
+}
+
+export interface CaptureWebLayout extends RecordingColumns {
+  /** The library's channels the layout has no name for, left under the library's. */
+  readonly unmapped: readonly string[];
+}
+
+/**
+ * The recording's columns as shimmer-capture-web writes them (its recorder over its SDK's frame):
+ * `HostTime_ms`, `TIMESTAMP` (the raw ticks), then, in the order the SDK adds them to a frame,
+ * `TIMESTAMP_CAL`, `Timestamp_Unix_CAL` where there is one, every channel's `_RAW` in the sensor's
+ * channel order (its IDs rise), then every `_CAL`: the single-value channels (battery, ADCs, bridge
+ * amplifier, ExG), GSR's three, pressure and temperature, then the inertial groups (low-noise accel,
+ * wide-range accel, gyro, magnetometer, high-g accel, second magnetometer). Names are the SDK's
+ * (`LN_ACCEL_X`, `GYRO_X`, `BATTERY`, `EXT_ADC_0`), upper case; units are the library's, which are
+ * the SDK's strings. Dropped, because the SDK's frame has no such field: the clock channel, the
+ * battery percentage, the packet reception rates, the system timestamps, the event marker, and the
+ * library's own ECG heart rate and derived lead (`LIBRARY_ONLY`). GSR has no `_RAW` column because
+ * the library's raw GSR is the conductance, not the counts the SDK's is. `withUnix` adds the
+ * `Timestamp_Unix_CAL` column, whose values are the library's plot time when the stream is placed
+ * on the sensor's clock (`RealTime` channel of `LogAndStreamProtocol.timeline`).
+ */
+export function recordingLayoutCaptureWeb(channels: readonly Channel[], platform: "Shimmer3" | "Shimmer3R", withUnix: boolean): CaptureWebLayout {
+  const isCal = (c: Channel) => c.format === Format.CALIBRATED;
+  const ticks = channels.findIndex((c) => c.name === "Timestamp" && !isCal(c));
+  const timestampCal = channels.findIndex((c) => c.name === "Timestamp" && isCal(c));
+  const exg = exgNames(channels);
+  const unmapped = new Set<string>();
+  type Entry = { i: number; header: string; units: string; group: number; id: number; rank: number };
+  const raws: Entry[] = [];
+  const cals: Entry[] = [];
+  const seen = new Set<string>();
+  const CAL_GROUP = { scalar: 0, gsr: 1, pressure: 2, inertial: 3, none: 4 } as const;
+  channels.forEach((c, i) => {
+    if (c.name === "Timestamp" || LIBRARY_ONLY.test(c.name)) return;
+    let sdk = exg.get(i) ?? sdkChannelOf(platform, c.name);
+    if (!sdk) {
+      unmapped.add(c.name);
+      sdk = { name: c.name, id: 0x100, cal: "none" };
+    }
+    if (!isCal(c) && sdk.noRaw) return;
+    const header = `${sdk.name}_${isCal(c) ? "CAL" : "RAW"}`;
+    if (seen.has(header)) return;
+    seen.add(header);
+    (isCal(c) ? cals : raws).push({ i, header, units: c.units, group: CAL_GROUP[sdk.cal], id: sdk.id, rank: sdk.rank ?? 0 });
+  });
+  // Sorts are stable, so channels that share an ID keep the library's order.
+  raws.sort((a, b) => a.id - b.id);
+  cals.sort((a, b) => a.group - b.group || (a.group === 0 || a.group === 4 ? a.id - b.id : a.rank - b.rank || a.id - b.id));
+  const head: { i: number; header: string; units: string }[] = [];
+  if (timestampCal >= 0) head.push({ i: timestampCal, header: "TIMESTAMP_CAL", units: channels[timestampCal]!.units });
+  if (withUnix) head.push({ i: -1, header: "Timestamp_Unix_CAL", units: "ms" });
+  return {
+    ticks,
+    timestampCal,
+    columns: [...head, ...raws, ...cals].map(({ i, header, units }) => ({ i, header, units })),
+    unmapped: [...unmapped],
+  };
+}
+
+/** The recording's columns in the layout asked for. */
+export function recordingLayout(layout: CsvLayout, channels: readonly Channel[], platform: "Shimmer3" | "Shimmer3R", withUnix: boolean): RecordingColumns {
+  return layout === "capture-web" ? recordingLayoutCaptureWeb(channels, platform, withUnix) : recordingColumns(channels);
 }
 
 // --- Tests and measurements ----------------------------------------------------------------------
@@ -324,6 +520,7 @@ export async function writeChecked(
   edit: Configuration,
   confirmSpeech: (question: string) => boolean | Promise<boolean>,
   onChecked?: (corrected: number) => void,
+  onExg?: (result: ConfigurationResult) => void,
 ): Promise<CheckedWrite> {
   const corrected = edit.applyFirmwareRules(session.protocol);
   onChecked?.(corrected);
@@ -343,6 +540,7 @@ export async function writeChecked(
   if (bytes.length >= 30 && held.length >= 30 && bytes.subarray(10, 30).some((b, i) => b !== held[10 + i])) {
     exg = await session.writeExgRegisters(bytes.slice(10, 30));
     if (!exg.complete) throw new Error(exg.message);
+    onExg?.(exg);
   }
   return { corrected, asked, exg, result: await session.writeConfiguration(bytes) };
 }
@@ -935,4 +1133,736 @@ export async function sdDeleteVerified(
 export function sdCompanionUnverified(lib: LogAndStream, path: string, bytes: Uint8Array, size: number): string | null {
   if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
   return readOpenedFile(lib, path, bytes).refusal;
+}
+
+// --- What the page tells the person, which rules decide (DEV-1542) -----------------------------
+
+/** Why controls that need the sensor stopped are held while a stop this page sent is finishing
+ * (DEV-1553), word for word on every one of them. */
+export const STOP_FINISHING_REASON =
+  "The sensor is still finishing the stop. This waits until the sensor says it has stopped sensing.";
+
+/**
+ * Why the device's clock is not set now, or null if it may be (DEV-1549). While the device senses,
+ * released firmware up to v1.01.027 steps the running session's timestamps, and newer firmware
+ * holds the set until sensing stops, so on every firmware the set waits: a clock meant for a
+ * session is set before the session starts. And not while a stop this page sent is still finishing.
+ * `streaming` is the session's state; `sdLogging` is the device's own word, from its status.
+ */
+export function clockSetHeldReason(streaming: boolean, sdLogging: boolean, stopping: boolean): string | null {
+  if (!(streaming || sdLogging)) return stopping ? STOP_FINISHING_REASON : null;
+  const what = streaming && sdLogging ? "the stream and SD logging" : streaming ? "the stream" : "SD logging";
+  return (
+    `Stop ${what} first, or set the clock before you start. While the sensor is sensing, released ` +
+    "firmware up to v1.01.027 steps the running session's timestamps, and newer firmware holds the " +
+    "set until sensing stops."
+  );
+}
+
+/**
+ * Why the device would not start a log, or null if nothing known stands in the way. The firmware
+ * starts a log only with logging allowed by the configuration (log triggers not None), a card in
+ * and without a file error, and the device neither docked nor on USB power; otherwise a start
+ * still gets its ACK and nothing says it did not log, so the device's own status is the word.
+ * `loggingDisabled` is the stored configuration's log triggers saying None, null if not known.
+ * What the status does not say (`usbPluggedIn` null) is never inferred.
+ */
+export function sdLogBlockedReason(status: DeviceStatus | null, loggingDisabled: boolean | null): string | null {
+  if (status?.docked === true) {
+    return "The sensor is docked, and it doesn't log to its SD card while docked. Undock it to log.";
+  }
+  if (status?.usbPluggedIn === true) {
+    return "The sensor is on USB power, and it doesn't log to its SD card while USB is plugged in. Unplug it to log.";
+  }
+  if (status?.sdPresent === false) return "There's no SD card in the sensor.";
+  if (status?.sdError === true) return "The sensor reports an SD file error, so it won't start a log.";
+  if (loggingDisabled === true) {
+    return "SD logging is turned off in the sensor's configuration (What Else Starts Logging: None).";
+  }
+  return null;
+}
+
+/** The offset and sensitivity the pre-2025 firmware seeded a Shimmer3's low-noise accelerometer
+ * with, for a KXTC9-2050, per axis (DEV-1528). */
+const STALE_KXTC9_OFFSET = 2253;
+const STALE_KXTC9_SENSITIVITY = 92;
+/** The Kionix low-noise accelerometer's default alignment, row by row. */
+const KIONIX_ALIGNMENT = [0, -1, 0, -1, 0, 0, 0, 0, -1];
+
+/** What a host says, once per connection, of a Shimmer3 whose low-noise accelerometer still has the
+ * pre-2025 default, which reads about 17 % high. The values are shown and used as stored. */
+export const STALE_LN_ACCEL_DEFAULT_WARNING =
+  "This sensor's low-noise accelerometer still has the pre-2025 default calibration " +
+  "(offset 2253, sensitivity 92), which reads about 17 % high on a Shimmer3. Raw data is " +
+  "unaffected. Recalibrate the low-noise accelerometer in Consensys to correct it.";
+
+/** Hardware version 3 is a Shimmer3 (`DeviceIdentity.hardwareVersion`). */
+const SHIMMER3_HARDWARE = 3;
+
+/**
+ * Whether a calibration is a Shimmer3's low-noise accelerometer on exactly the pre-2025 KXTC9-2050
+ * default: offset 2253 and sensitivity 92 on every axis, with the Kionix alignment. The values alone
+ * decide it, whoever wrote them; a Shimmer3R's accelerometer is another part. A warning only: the
+ * record stays in force.
+ */
+export function isStaleLnAccelDefault(c: Calibration, hardwareVersion: number): boolean {
+  if (c.sensor !== "accel_ln" || hardwareVersion !== SHIMMER3_HARDWARE) return false;
+  const v = c.inForce;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  return (
+    v.offset.every((x) => near(x, STALE_KXTC9_OFFSET)) &&
+    v.sensitivity.every((x) => near(x, STALE_KXTC9_SENSITIVITY)) &&
+    v.alignment.every((x, i) => near(x, KIONIX_ALIGNMENT[i]!))
+  );
+}
+
+/** The calibration groups a stream's numbers can come from: how each reads in the summary, and the
+ * channel that says the stream carries it. */
+const CALIBRATION_GROUPS: Record<string, { readonly label: string; readonly carried: (name: string) => boolean }> = {
+  accel_ln: { label: "low-noise accelerometer", carried: (n) => n.startsWith("Accel_LN_") },
+  gyro: { label: "gyroscope", carried: (n) => n.startsWith("Gyro_") },
+  accel_wr: { label: "wide-range accelerometer", carried: (n) => n.startsWith("Accel_WR_") },
+  mag: { label: "magnetometer", carried: (n) => /^Mag_[XYZ]$/.test(n) },
+  alt_accel: { label: "high-g accelerometer", carried: (n) => n.startsWith("Accel_HighG_") },
+  alt_mag: { label: "second magnetometer", carried: (n) => n.startsWith("Mag_Alt_") },
+};
+
+/**
+ * One line saying what a stream's numbers mean: for each inertial group the stream carries, its
+ * range in use and whether the calibration in force is the device's own or the part's defaults, marking a
+ * Shimmer3 still on the pre-2025 KXTC9-2050 default. Null if the stream carries none of them. It is
+ * the line to compare against Consensys.
+ */
+export function calibrationSummary(
+  calibrations: readonly Calibration[],
+  channelNames: readonly string[],
+  hardwareVersion: number | undefined,
+  rangeInUse: (sensor: string) => number | null = () => null,
+): string | null {
+  const parts: string[] = [];
+  const done = new Set<string>();
+  for (const c of calibrations) {
+    const group = CALIBRATION_GROUPS[c.sensor];
+    if (!group || done.has(c.sensor) || !channelNames.some(group.carried)) continue;
+    // One range per group: the one in use, else the first the device reports (a sensor with one range).
+    const inUse = rangeInUse(c.sensor);
+    if (inUse !== null && c.range !== inUse && calibrations.some((o) => o.sensor === c.sensor && o.range === inUse)) continue;
+    done.add(c.sensor);
+    const source = c.own ? "the device's own" : c.source === 0 ? "the part's defaults" : "the device's own for some parts, defaults for the rest";
+    const stale = hardwareVersion !== undefined && isStaleLnAccelDefault(c, hardwareVersion);
+    parts.push(`${group.label} ${c.rangeLabel} (${source}${stale ? ", pre-2025 default, reads about 17 % high" : ""})`);
+  }
+  return parts.length === 0 ? null : `calibration: ${parts.join(" · ")}`;
+}
+
+/** What a browser offers for reaching a sensor: `transportAdvice`'s input. */
+export interface PlatformSupport {
+  readonly isIOS: boolean;
+  readonly isAndroid: boolean;
+  readonly webBluetooth: boolean;
+  readonly webSerial: boolean;
+}
+
+/** The link a connection needs: Web Bluetooth (BLE), Web Serial over Bluetooth's serial profile
+ * (Classic), or Web Serial over a wired port (USB). */
+export type TransportNeed = "ble" | "classic" | "usb";
+
+/** Reads the platform from a user agent string and the APIs the browser has; iPadOS says Macintosh,
+ * with touch points. */
+export function platformSupport(
+  userAgent: string,
+  maxTouchPoints: number,
+  webBluetooth: boolean,
+  webSerial: boolean,
+): PlatformSupport {
+  return {
+    isIOS: /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1),
+    isAndroid: /Android/.test(userAgent),
+    webBluetooth,
+    webSerial,
+  };
+}
+
+/**
+ * What to tell a person whose browser cannot make a connection, or will make it only after a step
+ * that is easy to miss; null where nothing needs saying. The BLE alternative is offered only as
+ * "a sensor that also supports BLE": a Shimmer3 with only Classic Bluetooth cannot be reached from
+ * iOS by any route, and a wired-only sensor has no Bluetooth to pair.
+ */
+export function transportAdvice(p: PlatformSupport, need: TransportNeed): string | null {
+  if (need === "ble") {
+    if (p.webBluetooth) return null;
+    return p.isIOS
+      ? "Web Bluetooth is not available on iOS: every iOS browser uses WebKit, which does not implement it. " +
+          "Bluefy or WebBLE (App Store) bundle their own BLE stack and can run this page."
+      : "Web Bluetooth is not available in this browser. Use Chrome or Edge, on a desktop or Android, " +
+          "over HTTPS or on localhost.";
+  }
+  if (!p.webSerial) {
+    if (p.isIOS) {
+      const route = p.webBluetooth
+        ? "A sensor that also supports BLE can be reached that way instead."
+        : "A sensor that also supports BLE can be reached with Bluefy or WebBLE (App Store).";
+      return need === "classic"
+        ? `Classic Bluetooth cannot be reached from iOS at all: iOS gives apps no Classic Bluetooth serial access. ${route} A sensor with only Classic Bluetooth cannot be used from iOS.`
+        : `Web Serial is not available on iOS, so a wired port cannot be opened. ${route}`;
+    }
+    return need === "classic"
+      ? "Web Serial is not available in this browser, so Classic Bluetooth cannot be used. Use Chrome or Edge on a desktop, or Chrome 138 or later on Android, over HTTPS or on localhost."
+      : "Web Serial is not available in this browser, so a USB connection cannot be used. Use Chrome or Edge on a desktop, over HTTPS or on localhost.";
+  }
+  if (p.isAndroid) {
+    if (need === "usb") {
+      return (
+        "Android Chrome exposes Web Serial for paired Bluetooth devices only, so a wired USB connection will " +
+        "most likely find nothing. A sensor that supports Classic Bluetooth can be paired and reached that way instead."
+      );
+    }
+    return (
+      "Pair the sensor in Android Settings, Bluetooth, first: Android Chrome exposes Web Serial for paired " +
+      "Bluetooth devices only. If a sensor that also has a BLE radio is paired and still missing, Android has " +
+      "most likely bonded it over BLE rather than Classic Bluetooth. To fix it: disable the sensor's BLE radio, " +
+      "unpair it on the phone, pair again from Bluetooth settings, then enable BLE again; the Classic bond survives."
+    );
+  }
+  return null;
+}
+
+/** What to add to a failed Bluetooth Classic connection: the port picked may not be the sensor's. */
+export const WRONG_CLASSIC_PORT_HINT =
+  "The serial port picked did not answer as a Shimmer. The chooser lists every serial port that offers " +
+  "Bluetooth's serial profile, so with more than one sensor paired the right one can take a try: pick " +
+  "the port of this sensor's pairing, keep it awake and in range, and pair it first if it is not.";
+
+/** What to add to a USB connect that failed because the port was silent: a Shimmer3's dock lists two
+ * USB serial ports with the same name (one FTDI chip, two channels), and only one speaks the dock
+ * protocol. */
+export const SILENT_DOCK_PORT_HINT =
+  "That port did not answer the dock protocol. A Shimmer3's dock lists two USB serial ports with the same " +
+  "name; the unit is on the other one (the second of the two on the machine tested), so try the other.";
+
+/** Whether a failed USB connect was a silent port: the dock's first read went unanswered, as the library
+ * words it ("no reply to READ MAIN_PROCESSOR MAC within 500 ms"). */
+export function isSilentDockPort(message: string): boolean {
+  return /no reply to READ MAIN_PROCESSOR MAC/i.test(message);
+}
+
+/** A battery reading as the Device panel shows it: volts and percent, or why not a percent. */
+export function batteryText(b: Battery): string {
+  const percent = b.percent < 0 ? "not a battery" : `${b.percent.toFixed(0)} %`;
+  const charger =
+    b.chargerStatus === 0x80
+      ? ", charging"
+      : b.chargerStatus === 0x40
+        ? ", fully charged"
+        : b.chargerStatus === 0xc0
+          ? ", charger suspended"
+          : "";
+  return `${b.volts.toFixed(2)} V, ${percent}${charger}`;
+}
+
+/** What Apply says when it stopped part-way: the stored and the running configuration may now
+ * disagree. The session holds the configuration it last read or wrote, not a fresh read, so the
+ * person is told to connect again to read the sensor's own. `step` counts from 1. */
+export function applyStoppedText(step: number, steps: number, why: string): string {
+  return (
+    `Apply stopped at step ${step} of ${steps}: ${why}. The sensor's stored and running configuration may ` +
+    "disagree. Connect again to read the sensor's own; Revert shows what this page holds."
+  );
+}
+
+/** The toast for a recording whose file stopped taking writes: rows were lost. */
+export function recordingFailedText(name: string, why: string): string {
+  return `Recording stopped: ${name} is INCOMPLETE (a write failed: ${why}). The rows after the failure were lost.`;
+}
+
+/** True when an SD result's message says the link was lost (the library words it that way). */
+export const sdLinkLost = (message: string): boolean => /link (was lost|dropped)/i.test(message);
+
+/**
+ * What the app says when an SD download did not finish. The library's own message (which says the
+ * link was lost, or the person aborted) is logged once where the event arrives; this is the line
+ * that names the file and, for a lost link, the likely cause. The firmware drops the Bluetooth link
+ * when a read of the SD card stalls, so a damaged card or file looks like a dropped link here.
+ * `linkLost` is whether the session ended during the download.
+ */
+export function sdDownloadStoppedText(path: string, doneBytes: number, size: number, message: string, linkLost: boolean): string {
+  const got = `${fmtBytes(doneBytes)} of ${fmtBytes(size)} held`;
+  if (linkLost || sdLinkLost(message)) {
+    return (
+      `SD download stopped at ${path} (${got}): the link ended while reading it. If the unit dropped it, a damaged card or ` +
+      "file can be the cause, as the firmware drops the Bluetooth link when a card read stalls. After the sensor " +
+      "reconnects, Resume carries on from the bytes held; if it drops at the same place again, copy that file " +
+      "off the card with a card reader."
+    );
+  }
+  return `SD download stopped at ${path} (${got}): ${message}`;
+}
+
+/**
+ * Why this sensor cannot transfer SD files over Bluetooth, from its hardware and firmware version
+ * as it reported them, or null when it can. Each case has its own fix, so each its own sentence:
+ * telling a Shimmer3's owner to update to Shimmer3R firmware sends them after a release that cannot
+ * be installed on it. The wording is shimmer-capture-web's (its `sdTransferRefusal`); the rule is
+ * the library's (`Protocol::sd_refusal`, src/protocol.rs, which also refuses the commands itself:
+ * only a Shimmer3R on LogAndStream v1.01.011 or later serves them), and a test keeps the two in step.
+ * `fw` is null when the sensor did not report one.
+ */
+export function sdTransferRefusal(
+  hardwareVersion: number | null | undefined,
+  fw: { readonly major: number; readonly minor: number; readonly internal: number } | null | undefined,
+): string | null {
+  if (hardwareVersion === 3) {
+    return "Wireless transfer of SD-logged files is only supported on Shimmer3R. Dock this Shimmer3 and import the card with Consensys instead.";
+  }
+  if (hardwareVersion == null) {
+    return "The sensor did not report its hardware version, so this page cannot tell whether it serves SD file transfer. Only a Shimmer3R does, on LogAndStream v1.01.011 or later. Reconnect to ask again.";
+  }
+  if (hardwareVersion !== 10) {
+    return `This sensor reports hardware version ${hardwareVersion}, and only a Shimmer3R serves SD file transfer.`;
+  }
+  if (fw == null) {
+    return "The sensor did not report its firmware version, so this page cannot tell whether it transfers SD files intact. That needs LogAndStream v1.01.011 or later. Reconnect to ask again.";
+  }
+  const label = `LogAndStream v${fw.major}.${String(fw.minor).padStart(2, "0")}.${String(fw.internal).padStart(3, "0")}`;
+  const code = fw.major * 1_000_000 + fw.minor * 1_000 + fw.internal;
+  if (code < 1_001_009) return `${label} does not serve SD file transfer. It needs LogAndStream v1.01.011 or later.`;
+  if (code < 1_001_011) {
+    return `${label} cannot transfer SD files intact. It needs LogAndStream v1.01.011 or later: v1.01.009 and v1.01.010 corrupt every block they send.`;
+  }
+  return null;
+}
+
+// --- The configuration image (DEV-1542, row 23) -------------------------------------------------
+
+/** The bytes in a hex view's row. */
+export const HEX_COLUMNS = 16;
+
+export interface HexByte {
+  readonly at: number;
+  /** Two lowercase digits. */
+  readonly hex: string;
+  /** Differs from the sensor's own image. */
+  readonly changed: boolean;
+  /** 0x00 or 0xFF: an unset byte, shown dim. */
+  readonly blank: boolean;
+  /** What a read from the device gave differs from the page's copy here (set only with that read). */
+  readonly differs?: boolean;
+}
+
+export interface HexRow {
+  /** The row's first offset, four upper-case hex digits. */
+  readonly address: string;
+  /** `HEX_COLUMNS` entries at most; a short last row has fewer. */
+  readonly bytes: readonly HexByte[];
+}
+
+/** The configuration image as rows for a hex view, marking the bytes that differ from `device`'s. */
+export function hexRows(image: Uint8Array, device: Uint8Array | null = null, read: Uint8Array | null = null): HexRow[] {
+  const rows: HexRow[] = [];
+  for (let offset = 0; offset < image.length; offset += HEX_COLUMNS) {
+    const bytes: HexByte[] = [];
+    for (let at = offset; at < Math.min(offset + HEX_COLUMNS, image.length); at++) {
+      const b = image[at]!;
+      const byte: HexByte = { at, hex: b.toString(16).padStart(2, "0"), changed: device !== null && device[at] !== b, blank: b === 0x00 || b === 0xff };
+      bytes.push(read === null ? byte : { ...byte, differs: read[at] !== (device ?? image)[at] });
+    }
+    rows.push({ address: offset.toString(16).toUpperCase().padStart(4, "0"), bytes });
+  }
+  return rows;
+}
+
+/** `Shimmer3R_2F31_config_20261103_142501.bin`: as `recordingName`, for a configuration image. */
+export function configurationImageName(identity: string | null | undefined, macAddress: string | null | undefined, ms: number): string {
+  return recordingName(identity, macAddress, ms).replace(/_(\d{8}_\d{6})\.csv$/, "_config_$1.bin");
+}
+
+/** Why a file cannot be the working configuration image, or null if it can: a configuration is
+ * the device's own length, and a file of another length is not one for this sensor. */
+export function configurationImageProblem(fileBytes: number, deviceBytes: number): string | null {
+  if (fileBytes === deviceBytes) return null;
+  return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
+}
+
+/** The bytes a write over the dock leaves rewritten by the firmware: the library lists them for a
+ * LogAndStream session (`ShimmerSession.configRewrittenRanges`, C ABI 34) but has no such call for
+ * the dock, which writes the same Shimmer3 and Shimmer3R layouts, so a dock write uses these: the
+ * Bluetooth MAC at 224 (6 bytes) and the SD configuration-file flag's bit at 230. */
+export const DOCK_READ_BACK_REWRITTEN: readonly RewrittenRange[] = [
+  { start: 224, length: 6, mask: 0xff },
+  { start: 230, length: 1, mask: 0x01 },
+];
+
+export interface ReadBackVerdict {
+  readonly tone: "ok" | "warn" | "err";
+  readonly text: string;
+  /** Offsets that read back differently, outside what the firmware rewrites. */
+  readonly differing: readonly number[];
+}
+
+/** What a configuration write's read-back says: the bytes read back against the bytes written,
+ * apart from those the firmware rewrites on purpose, which the library says
+ * (`ShimmerSession.configRewrittenRanges`: the Bluetooth MAC and the SD configuration-file flag's
+ * bit, C ABI 34). A different length is a failure. Given no ranges, every byte must match. */
+export function readBackVerdict(
+  written: ArrayLike<number>,
+  readBack: ArrayLike<number>,
+  rewritten: readonly RewrittenRange[],
+): ReadBackVerdict {
+  if (written.length !== readBack.length) {
+    return { tone: "err", differing: [], text: `Not verified: the configuration read back is ${readBack.length} byte(s) and what was written is ${written.length}.` };
+  }
+  // The bits of byte `at` that must match: all, but the firmware's own.
+  const compared = (at: number): number => {
+    const run = rewritten.find((r) => at >= r.start && at < r.start + r.length);
+    return run ? ~run.mask & 0xff : 0xff;
+  };
+  const differing: number[] = [];
+  for (let i = 0; i < written.length; i++) if (((written[i]! ^ readBack[i]!) & compared(i)) !== 0) differing.push(i);
+  if (differing.length === 0) {
+    return {
+      tone: "ok",
+      differing,
+      text: "Verified: the configuration read back matches what was written, apart from the bytes the firmware rewrites (the MAC address and the configuration-file flag).",
+    };
+  }
+  const first = differing[0]!;
+  return {
+    tone: "err",
+    differing,
+    text:
+      `${differing.length} byte${differing.length === 1 ? "" : "s"} read back differently from what was written ` +
+      `(first at offset ${first}, 0x${first.toString(16).toUpperCase()}). The sensor may have corrected them, or the write may not have taken; read the configuration again to see its own.`,
+  };
+}
+
+// --- A calibration file (DEV-1542, row 26) ------------------------------------------------------
+//
+// shimmer-capture-web saves the calibration dump's raw bytes as a `.bin`; the library hands those out
+// since C ABI 34 (`ShimmerSession.calibrationDump`, `writeCalibrationDump`), and the page saves and
+// loads that `.bin` too (below). This JSON file holds each calibration's offset, sensitivity and
+// alignment, per sensor and range, as the card shows them. Loading it fills the card; only Write,
+// which asks, reaches the sensor.
+
+export const CALIBRATION_FILE_FORMAT = "shimmer-capture-calibration";
+
+export interface CalibrationFileEntry {
+  readonly sensorId: number;
+  readonly range: number;
+  /** As `Configuration.sensors` names it ("gyro"), for a person reading the file. */
+  readonly sensor: string;
+  readonly offset: readonly number[];
+  readonly sensitivity: readonly number[];
+  readonly alignment: readonly number[];
+}
+
+/** `Shimmer3R_2F31_calibration_20261126_142501.json`. */
+export function calibrationFileName(identity: string | null | undefined, macAddress: string | null | undefined, ms: number): string {
+  return recordingName(identity, macAddress, ms).replace(/_([0-9]{8}_[0-9]{6})[.]csv$/, "_calibration_$1.json");
+}
+
+/** The calibration file's text: the entries, with the sensor they came from and when. */
+export function calibrationFileText(entries: readonly CalibrationFileEntry[], identity: string | null | undefined, savedMs: number): string {
+  return (
+    JSON.stringify(
+      { format: CALIBRATION_FILE_FORMAT, version: 1, from: identity ?? null, savedAt: new Date(savedMs).toISOString(), calibrations: entries },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
+/** What a calibration file holds, or why it is not one. Every number is finite and every list the
+ * length the library writes (3, 3 and 9); nothing else is checked here: the library refuses what it
+ * cannot store when the person writes. */
+export function parseCalibrationFile(text: string): { entries: CalibrationFileEntry[]; problem: string | null } {
+  const bad = (problem: string) => ({ entries: [], problem });
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return bad("it is not a calibration file (not JSON; a calibration dump .bin is loaded as a dump)");
+  }
+  const d = doc as { format?: unknown; version?: unknown; calibrations?: unknown };
+  if (d === null || typeof d !== "object" || d.format !== CALIBRATION_FILE_FORMAT) return bad("it is not a calibration file saved by this page");
+  if (d.version !== 1) return bad(`it is version ${String(d.version)} of the calibration file, and this page reads version 1`);
+  if (!Array.isArray(d.calibrations)) return bad("it holds no list of calibrations");
+  const entries: CalibrationFileEntry[] = [];
+  for (const [i, raw] of d.calibrations.entries()) {
+    const e = raw as Record<string, unknown>;
+    const numbers = (key: string, n: number): readonly number[] | null => {
+      const v = e?.[key];
+      return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? (v as number[]) : null;
+    };
+    const offset = numbers("offset", 3);
+    const sensitivity = numbers("sensitivity", 3);
+    const alignment = numbers("alignment", 9);
+    if (!Number.isInteger(e?.sensorId) || !Number.isInteger(e?.range) || !offset || !sensitivity || !alignment) {
+      return bad(`calibration ${i + 1} is not a sensor, a range, 3 offsets, 3 sensitivities and 9 alignment values`);
+    }
+    entries.push({ sensorId: e.sensorId as number, range: e.range as number, sensor: typeof e.sensor === "string" ? e.sensor : "", offset, sensitivity, alignment });
+  }
+  return { entries, problem: null };
+}
+
+// --- The calibration dump as a `.bin` (DEV-1542, C ABI 34) --------------------------------------
+//
+// The raw bytes of the sensor's calibration dump, as shimmer-capture-web saves them: what
+// `calibrationDump` hands out, written back whole by `writeCalibrationDump`. Loading one only holds
+// its bytes on the page; Write dump, which asks as a write does, is the only way they reach the
+// sensor.
+
+/** The shortest and longest calibration dumps the library writes (`MIN_CALIB_DUMP_WRITE`..=`MAX_CALIB_DUMP_WRITE`). */
+export const CALIBRATION_DUMP_MIN_BYTES = 10;
+export const CALIBRATION_DUMP_MAX_BYTES = 1024;
+
+/** `Shimmer3R_2F31_calibration_dump_20261126_142501.bin`: as `recordingName`, for a dump. */
+export function calibrationDumpName(identity: string | null | undefined, macAddress: string | null | undefined, ms: number): string {
+  return recordingName(identity, macAddress, ms).replace(/_(\d{8}_\d{6})\.csv$/, "_calibration_dump_$1.bin");
+}
+
+/** What a file chosen for Load is: by its name's extension (`.bin` a dump, `.json` the page's
+ * calibration file), and by its first byte that is not white space (a brace) when the name says
+ * neither. */
+export function calibrationFileKind(name: string, bytes: Uint8Array): "json" | "dump" {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".bin")) return "dump";
+  if (lower.endsWith(".json")) return "json";
+  for (const b of bytes) {
+    if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) continue;
+    return b === 0x7b ? "json" : "dump";
+  }
+  return "dump";
+}
+
+/** Why bytes cannot be a calibration dump, or null if they can: a dump holds its own length in its
+ * first two bytes (not counting those two), and is between `CALIBRATION_DUMP_MIN_BYTES` and
+ * `CALIBRATION_DUMP_MAX_BYTES` bytes. */
+export function calibrationDumpProblem(bytes: Uint8Array): string | null {
+  if (bytes.length === 0) return "it is empty";
+  if (bytes.length < CALIBRATION_DUMP_MIN_BYTES) {
+    return `it holds ${bytes.length} byte(s), too few for a calibration dump (minimum ${CALIBRATION_DUMP_MIN_BYTES})`;
+  }
+  if (bytes.length > CALIBRATION_DUMP_MAX_BYTES) {
+    return `it holds ${bytes.length} byte(s), and a calibration dump is at most ${CALIBRATION_DUMP_MAX_BYTES}`;
+  }
+  const declared = bytes[0]! | (bytes[1]! << 8);
+  if (declared + 2 !== bytes.length) {
+    return `its first two bytes say ${declared + 2} byte(s) and it holds ${bytes.length}: it is not a calibration dump as the sensor holds one`;
+  }
+  return null;
+}
+
+// --- The stream clock line (DEV-1542, row 28's other half) --------------------------------------
+
+/**
+ * The line logged about a stream's time axis, from what the library says placed it
+ * (`LogAndStreamProtocol.timeline`, with the session's `sensorClockTime` on): the sensor's own
+ * real-time clock, read before the stream (exact to the tick on a Shimmer3R, to half the read's round
+ * trip on a Shimmer3), or the host's clock at the first packet when no read was made. `timeline` is
+ * null until the stream's first sample, or when the stream carries no RealTime channel (`hasClock`
+ * false).
+ */
+export function streamClockText(timeline: Timeline | null, hasClock: boolean): string {
+  if (!hasClock || timeline === null) return "stream clock: not anchored on the sensor's clock: the axis shows this host's clock";
+  switch (timeline.source) {
+    case TimelineSource.EXACT:
+      return "stream clock: the sensor's own real-time clock, read before the stream and aligned to its packet counter (exact to the tick)";
+    case TimelineSource.ESTIMATED:
+      return `stream clock: the sensor's own real-time clock, read before the stream and taken forward (within ±${Math.round(timeline.uncertaintyMs)} ms)`;
+    default:
+      return "stream clock: this host's clock, set from the first packet received; each sample's own time is added to it, so it drifts from the host's by the sensor's clock error. The sensor's own real-world clock has not been read (Read the clock on the General tab)";
+  }
+}
+
+// --- The configuration form (DEV-1542, row 21) --------------------------------------------------
+//
+// The rules are the library's (`Configuration.setSensorEnabled`'s conflicts, notes and defaults,
+// `problems`, `applyFirmwareRules`); nothing here decides what may be turned on. This is layout:
+// which sensors sit together, and which ExG mode is on.
+
+export interface SensorGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly keys: readonly string[];
+}
+
+const SENSOR_GROUP_DEFS: readonly { id: string; title: string; keys: readonly string[] }[] = [
+  { id: "inertial", title: "Inertial", keys: ["accel_ln", "accel_wr", "alt_accel", "gyro", "mag", "alt_mag"] },
+  { id: "environment", title: "Environment and power", keys: ["pressure", "battery"] },
+  { id: "bio", title: "Biophysical", keys: ["gsr", "ppg", "bridge_amp", "resistance_amp", "skin_temperature_probe"] },
+  { id: "exg", title: "ExG", keys: ["ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar", "exg_custom"] },
+  { id: "external", title: "External ADC (expansion connector)", keys: ["ext_exp_adc_a7", "ext_exp_adc_a6", "ext_exp_adc_a15"] },
+  { id: "internal", title: "Internal ADC", keys: ["int_exp_adc_a1", "int_exp_adc_a12", "int_exp_adc_a13", "int_exp_adc_a14"] },
+];
+
+/** The sensors each group lays out that this device does not offer (`Configuration.sensors` has not
+ * got them), by group, for the form to show held with the library's reason
+ * (`Configuration.sensorUnavailable`). A group none of whose sensors the device offers is still named,
+ * so that a board without ExG shows its ExG sensors held. */
+export function heldSensors(keys: readonly string[]): SensorGroup[] {
+  const have = new Set(keys);
+  return SENSOR_GROUP_DEFS.map((g) => ({ id: g.id, title: g.title, keys: g.keys.filter((k) => !have.has(k)) })).filter((g) => g.keys.length);
+}
+
+/** The settings a form shows as held, when the library says why (`Configuration.settingGate`), with the
+ * names they would have. The event channel's, the audio ones and the TCXO. */
+export const GATED_SETTINGS: readonly { readonly key: string; readonly name: string }[] = [
+  { key: "button_mode", name: "Button mode" },
+  { key: "log_triggers", name: "What else starts logging" },
+  { key: "ttl_input", name: "Record TTL input" },
+  { key: "audio_mode", name: "Audio recording" },
+  { key: "sound_level", name: "Sound level" },
+  { key: "tcxo", name: "TCXO" },
+];
+
+/** The device's sensors (`Configuration.sensors`) in groups, in the groups' order and each group's;
+ * a sensor named in none lands in "Other sensors", so that none is ever left without a checkbox. A
+ * group with none of the device's sensors is left out. */
+export function sensorGroups(keys: readonly string[]): SensorGroup[] {
+  const have = new Set(keys);
+  const placed = new Set<string>();
+  const groups: SensorGroup[] = [];
+  for (const g of SENSOR_GROUP_DEFS) {
+    const mine = g.keys.filter((k) => have.has(k));
+    mine.forEach((k) => placed.add(k));
+    if (mine.length) groups.push({ id: g.id, title: g.title, keys: mine });
+  }
+  const rest = keys.filter((k) => !placed.has(k));
+  if (rest.length) groups.push({ id: "other", title: "Other sensors", keys: rest });
+  return groups;
+}
+
+// --- The unit's identity over USB, its calibration from the configuration image, the read of it ---
+
+/** What Capture shows of a unit connected over USB (the dock protocol), each part read on its own. */
+export interface UsbIdentity {
+  /** The Shimmer's name, from its configuration ("Shimmer_5A9A"); null if it holds none. */
+  readonly name: string | null;
+  /** The Bluetooth module's version text; null if it was not read. */
+  readonly bluetooth: string | null;
+  /** The battery as the Device panel shows it (`batteryText`); null if it was not read. */
+  readonly battery: string | null;
+  /** What did not read, each as "what: why". Never a failed connection. */
+  readonly problems: string[];
+}
+
+/** Reads, over USB, what the Bluetooth connection gives the Device panel: the module's version and
+ * the battery, and the name the configuration holds. Each read is its own: one that fails is one
+ * of `problems`. Writes nothing to the unit. */
+export async function readUsbIdentity(s: DockSession): Promise<UsbIdentity> {
+  const problems: string[] = [];
+  const attempt = async <T>(what: string, read: () => Promise<T> | T): Promise<T | null> => {
+    try {
+      return await read();
+    } catch (e) {
+      problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+  const name = await attempt("name", () => {
+    const c = s.editConfiguration();
+    if (!c) return null;
+    try {
+      return c.getText("device_name").trim() || null;
+    } finally {
+      c.close();
+    }
+  });
+  const bluetooth = await attempt("Bluetooth module", async () => (await s.readBluetoothModuleVersion()).trim() || "not reported");
+  const battery = await attempt("battery", async () => batteryText(await s.readBattery()));
+  return { name, bluetooth, battery, problems };
+}
+
+/** What the Calibration tab says over USB, where the dock protocol has no calibration dump. */
+export const INFOMEM_CALIBRATION_NOTE =
+  "This link has no calibration-dump commands, so the values below come from the CONFIGURATION IMAGE (InfoMem) instead - one block per sensor, for the range configured right now, with no calibration date. They are shown read-only: the configuration image belongs to the Configure tab, which holds its own unsaved edits, and two writers on one image would silently drop whichever change lost. Connect over Bluetooth to change calibration.";
+
+/** A calibration block of the configuration image, shaped as the Calibration tab takes one. */
+export interface InfoMemCalibration {
+  /** The block's offset in the image, which identifies it. */
+  readonly sensorId: number;
+  readonly range: number;
+  readonly sensor: string;
+  readonly rangeLabel: string;
+  /** The values; null for a blank block (all 0x00 or all 0xFF), which holds no calibration. */
+  readonly inForce: CalibrationValues | null;
+  readonly own: boolean;
+  /** The configuration (`CalibrationSource.INFOMEM`). */
+  readonly source: 3;
+  /** The image carries no date. */
+  readonly calibratedAtMs: 0;
+}
+
+/** The calibration blocks of the configuration image: each 21 bytes, at these offsets, for the range
+ * the setting names (the Shimmer3 and Shimmer3R layouts, as the library's `calibration_blocks` read
+ * them). Gyro sensitivities are stored times 100. */
+const INFOMEM_BLOCKS = [
+  { sensor: "accel_ln", at: 34, range: "accel_ln_range", scale: 1 },
+  { sensor: "gyro", at: 55, range: "gyro_range", scale: 100 },
+  { sensor: "mag", at: 76, range: "mag_range", scale: 1 },
+  { sensor: "accel_wr", at: 97, range: "wr_accel_range", scale: 1 },
+  { sensor: "alt_accel", at: 133, range: "alt_accel_range", scale: 1 },
+  { sensor: "alt_mag", at: 154, range: "alt_mag_range", scale: 1 },
+] as const;
+const INFOMEM_BLOCK_LENGTH = 21;
+
+/** Each inertial sensor's calibration as the configuration `bytes` hold it, for the range `config`
+ * (the same bytes, edited as is) has configured: what CalibDetailsKinematic.parseCalParamByteArray
+ * reads, offsets and sensitivities as big-endian i16, the alignment as nine i8 / 100. A board has
+ * the high-g accelerometer's and the second magnetometer's blocks only where it has their range
+ * settings. Nothing is written anywhere. */
+export function infoMemCalibrations(
+  bytes: Uint8Array,
+  config: {
+    readonly settings: readonly { readonly key: string; readonly options: readonly { readonly value: number; readonly label: string }[] }[];
+    get(key: string): number;
+  },
+): InfoMemCalibration[] {
+  const out: InfoMemCalibration[] = [];
+  for (const b of INFOMEM_BLOCKS) {
+    if (bytes.length < b.at + INFOMEM_BLOCK_LENGTH) continue;
+    const setting = config.settings.find((x) => x.key === b.range);
+    if (!setting && b.sensor !== "accel_ln") continue; // the board has no such sensor
+    const range = setting ? config.get(b.range) : 0;
+    // A Shimmer3's analog accelerometer has no range setting: its one range, as the library labels it.
+    const rangeLabel = setting ? (setting.options.find((o) => o.value === range)?.label ?? String(range)) : "± 2g";
+    const r = bytes.subarray(b.at, b.at + INFOMEM_BLOCK_LENGTH);
+    const blank = r.every((x) => x === 0xff) || r.every((x) => x === 0);
+    const i16 = (i: number) => (((r[i]! << 8) | r[i + 1]!) << 16) >> 16;
+    const inForce = blank
+      ? null
+      : ({
+          offset: [i16(0), i16(2), i16(4)],
+          sensitivity: [i16(6) / b.scale, i16(8) / b.scale, i16(10) / b.scale],
+          alignment: Array.from({ length: 9 }, (_, k) => ((r[12 + k]! << 24) >> 24) / 100),
+        } as unknown as CalibrationValues);
+    out.push({ sensorId: b.at, range, sensor: b.sensor, rangeLabel, inForce, own: !blank, source: 3, calibratedAtMs: 0 });
+  }
+  return out;
+}
+
+/** What a read of the configuration from the device found, against the copy the page holds. */
+export interface ConfigurationReadVerdict {
+  readonly tone: "ok" | "warn" | "err";
+  /** The offsets of the bytes that differ. */
+  readonly differ: number[];
+  readonly text: string;
+}
+
+/** Compares `read`, the configuration read from the device now, with `held`, the copy the page held
+ * before the read (the library has replaced it, and the page takes its edit from the new one), and
+ * says which bytes differ. */
+export function configurationReadVerdict(held: Uint8Array, read: Uint8Array): ConfigurationReadVerdict {
+  const head = "Read from the device:";
+  if (read.length !== held.length) {
+    return { tone: "err", differ: [], text: `${head} read ${read.length} bytes, this page held ${held.length}; not compared.` };
+  }
+  const differ: number[] = [];
+  for (let i = 0; i < held.length; i++) if (held[i] !== read[i]) differ.push(i);
+  if (differ.length === 0) return { tone: "ok", differ, text: `${head} all ${held.length} bytes are what this page held.` };
+  const shown = differ.slice(0, 8).join(", ");
+  const more = differ.length > 8 ? ` and ${differ.length - 8} more` : "";
+  const n = differ.length === 1 ? "1 byte differs" : `${differ.length} bytes differ`;
+  return { tone: "warn", differ, text: `${head} ${n} from what this page held (at ${shown}${more}); the page now holds the device's.` };
 }
