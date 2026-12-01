@@ -17,6 +17,7 @@ void main() {
     final calls = <String, Output Function(LogAndStreamProtocol)>{
       'set_crc_mode': (p) => p.setCrcMode(0, monotonicMs: 1010, wallMs: 2010),
       'update_calibration_dump': (p) => p.updateCalibrationDump(monotonicMs: 1010, wallMs: 2010),
+      'read_configuration': (p) => p.readConfiguration(monotonicMs: 1010, wallMs: 2010),
       'set_real_time_clock_at': (p) => p.setRealTimeClockAt(1767225600000, monotonicMs: 1010, wallMs: 2010),
       'inquire': (p) => p.inquire(monotonicMs: 1010, wallMs: 2010),
       'read_calibration_dump': (p) => p.readCalibrationDump(monotonicMs: 1010, wallMs: 2010),

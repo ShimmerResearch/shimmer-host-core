@@ -543,6 +543,34 @@ export interface MemoryRead {
   readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
+/** An ExG mode a configuration offers (C ABI 34): `Configuration.exgModes`. */
+export interface ExgMode {
+  /** What a picker shows: "ECG", "EMG", "Test signal"... */
+  readonly label: string;
+  /** The sensor key `Configuration.setSensorEnabled` takes for the same mode. */
+  readonly sensor: string;
+}
+
+/** One enabled sensor's own rate against the sampling rate (C ABI 34): `Configuration.rateRows`. */
+export interface RateRow {
+  /** The sensor's key: "gyro", "accel_wr" or "mag". */
+  readonly sensor: string;
+  readonly hz: number;
+  /** The sensor takes a sample at least as often as the stream's. */
+  readonly covers: boolean;
+}
+
+/** A run of configuration bytes the firmware rewrites itself on a write (C ABI 34):
+ * `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written
+ * only there is no fault. */
+export interface RewrittenRange {
+  /** The first byte's offset in the configuration. */
+  readonly start: number;
+  readonly length: number;
+  /** The bits of each byte that are the firmware's: 0xFF the whole byte. */
+  readonly mask: number;
+}
+
 export interface DeviceIdentity {
   /** The Java driver's HW_ID: 3 Shimmer3, 10 Shimmer3R. */
   readonly hardwareVersion: number;

@@ -143,6 +143,25 @@ def button_logging_options() -> tuple[ButtonLoggingOption, ...]:
 
 
 @dataclass(frozen=True)
+class ExgMode:
+    """One ExG mode a device has, as a picker lists it (``Configuration.exg_modes``)."""
+
+    label: str
+    sensor: str
+    """The sensor key ``set_sensor_enabled`` takes for it."""
+
+
+@dataclass(frozen=True)
+class RateRow:
+    """One enabled sensor's own rate against the sampling rate (``Configuration.rate_rows``)."""
+
+    sensor: str
+    hz: float
+    covers: bool
+    """The sensor takes a sample at least as often as the stream's."""
+
+
+@dataclass(frozen=True)
 class SettingOption:
     """One value a setting takes, with the Java driver's label for it."""
 
@@ -350,6 +369,63 @@ class Configuration:
             lib.shimmer_logandstream_config_problem(c, i).decode("utf-8")
             for i in range(lib.shimmer_logandstream_config_problem_count(c))
         )
+
+    def sensor_unavailable(self, key: str) -> Optional[str]:
+        """Why a sensor cannot be turned on (the board lacks it, with the boards that have it and
+        this one named; the hardware has no such part; this firmware cannot write it), or None when
+        it can. A sensor that conflicts with one that is on can be turned on."""
+        why = self._lib.shimmer_logandstream_config_sensor_unavailable(self._config(), key.encode("utf-8"))
+        return why.decode("utf-8") if why is not None else None
+
+    @property
+    def exg_modes(self) -> tuple[ExgMode, ...]:
+        """The ExG modes this device has, in a picker's order; none without ExG."""
+        lib, c = self._lib, self._config()
+        return tuple(
+            ExgMode(
+                lib.shimmer_logandstream_config_exg_mode_label(c, i).decode("utf-8"),
+                lib.shimmer_logandstream_config_exg_mode_sensor(c, i).decode("utf-8"),
+            )
+            for i in range(lib.shimmer_logandstream_config_exg_mode_count(c))
+        )
+
+    @property
+    def exg_mode(self) -> int:
+        """The index in ``exg_modes`` of the mode the chips are in; -1 for none."""
+        return self._lib.shimmer_logandstream_config_exg_mode(self._config())
+
+    def set_exg_mode(self, index: int) -> list[str]:
+        """Puts the ExG chips in mode ``index`` of ``exg_modes``, or off for -1: the mode's registers
+        as the Java driver sets them, the other modes off with it. What else that changed, one note
+        each. Raises ValueError with why for an index the device does not have."""
+        lib, c = self._lib, self._config()
+        self._check(lib.shimmer_logandstream_config_set_exg_mode(c, index))
+        return [
+            lib.shimmer_logandstream_config_note(c, i).decode("utf-8")
+            for i in range(lib.shimmer_logandstream_config_note_count(c))
+        ]
+
+    @property
+    def rate_rows(self) -> tuple[RateRow, ...]:
+        """Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range
+        accelerometer and the magnetometer, as their settings hold them."""
+        lib, c = self._lib, self._config()
+        rows = []
+        for i in range(lib.shimmer_logandstream_config_rate_row_count(c)):
+            sensor, hz, covers = ctypes.c_char_p(), ctypes.c_double(), ctypes.c_int32()
+            self._check(
+                lib.shimmer_logandstream_config_rate_row(
+                    c, i, ctypes.byref(sensor), ctypes.byref(hz), ctypes.byref(covers)
+                )
+            )
+            rows.append(RateRow((sensor.value or b"").decode("utf-8"), hz.value, covers.value == 1))
+        return tuple(rows)
+
+    def setting_gate(self, key: str) -> Optional[str]:
+        """Why a setting is held or hidden (no event channel or audio yet, no microphone on a
+        Shimmer3, the TCXO cleared by the firmware), or None when it is free."""
+        why = self._lib.shimmer_logandstream_config_setting_gate(self._config(), key.encode("utf-8"))
+        return why.decode("utf-8") if why is not None else None
 
     def set_event_channel(self, on: bool) -> None:
         """Says whether the firmware these bytes are for has the event channel, which brings

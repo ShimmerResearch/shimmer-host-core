@@ -2,7 +2,7 @@
 
 import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
-import type { Setting, SettingOption } from "./types.ts";
+import type { ExgMode, RateRow, Setting, SettingOption } from "./types.ts";
 
 /**
  * A device's configuration bytes under edit, changed as the Java driver changes them: a connected
@@ -139,6 +139,68 @@ export class Configuration {
     const notes: string[] = [];
     for (let i = 0, n = this.core.configNoteCount(c); i < n; i++) notes.push(this.core.configNote(c, i) ?? "");
     return notes;
+  }
+
+  /** Why a sensor cannot be turned on (C ABI 34), or null when it can: the board does not carry it
+   * (the boards that do, and this one, are named), the hardware has no such part, or this firmware
+   * release has no command that writes it. A sensor that conflicts with one that is on can be turned
+   * on, which turns the other off, and is not held here. A name the library has no sensor of gets
+   * its own reason. */
+  sensorUnavailable(key: string): string | null {
+    return this.core.configSensorUnavailable(this.handle(), key);
+  }
+
+  /** The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration, three
+   * unipolar inputs, custom); none for a device without ExG (C ABI 34). */
+  get exgModes(): ExgMode[] {
+    const c = this.handle();
+    const modes: ExgMode[] = [];
+    for (let i = 0, n = this.core.configExgModeCount(c); i < n; i++) {
+      modes.push({ label: this.core.configExgModeLabel(c, i) ?? "", sensor: this.core.configExgModeSensor(c, i) ?? "" });
+    }
+    return modes;
+  }
+
+  /** The index in `exgModes` of the mode the chips are in; -1 for none. */
+  get exgMode(): number {
+    return this.core.configExgMode(this.handle());
+  }
+
+  /** Puts the ExG chips in mode `i` of `exgModes`, or off for -1: the mode's preset registers and the
+   * resolution's enable bits as the Java driver sets them when its sensor is turned on, the other
+   * modes off with it, so two are never on together. What else it changed, one note each. Throws a
+   * RangeError with why for an index the device does not have. */
+  setExgMode(i: number): string[] {
+    if (!Number.isInteger(i) || i < -1 || i > 0x7fffffff) {
+      throw new RangeError(`this device has no ExG mode ${i}`);
+    }
+    const c = this.handle();
+    this.check(this.core.configSetExgMode(c, i));
+    const notes: string[] = [];
+    for (let j = 0, n = this.core.configNoteCount(c); j < n; j++) notes.push(this.core.configNote(c, j) ?? "");
+    return notes;
+  }
+
+  /** Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
+   * wide-range accelerometer and the magnetometer, in that order; a sensor that is off or powered
+   * down has no row. Whether a slower sensor is a fault is `problems`'s. */
+  get rateRows(): RateRow[] {
+    const c = this.handle();
+    const rows: RateRow[] = [];
+    for (let i = 0, n = this.core.configRateRowCount(c); i < n; i++) {
+      const [code, sensor, hz, covers] = this.core.configRateRow(c, i);
+      this.check(code);
+      rows.push({ sensor: sensor ?? "", hz, covers: covers === 1 });
+    }
+    return rows;
+  }
+
+  /** Why a setting is held or hidden on this configuration (C ABI 34), or null when it is free: the
+   * event channel's settings until the device has said it has the channel, the audio ones on a
+   * Shimmer3 (no microphone) and on a Shimmer3R until the device has said it records audio, and
+   * "tcxo", which is no setting here, always: the firmware clears it on every write. */
+  settingGate(key: string): string | null {
+    return this.core.configSettingGate(this.handle(), key);
   }
 
   /** What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an

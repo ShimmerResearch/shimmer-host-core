@@ -167,6 +167,63 @@ public final class Configuration {
         }
     }
 
+    /// Why a sensor cannot be turned on, or nil when it can (C ABI 34): the board does not carry it
+    /// (the boards that do, and this one, are named), the hardware has no such part, or this release
+    /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
+    public func sensorUnavailable(_ key: String) -> String? {
+        string(shimmer_logandstream_config_sensor_unavailable(c, key))
+    }
+
+    /// The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.
+    public var exgModes: [ExgMode] {
+        (0..<shimmer_logandstream_config_exg_mode_count(c)).map {
+            ExgMode(
+                label: string(shimmer_logandstream_config_exg_mode_label(c, $0)) ?? "",
+                sensor: string(shimmer_logandstream_config_exg_mode_sensor(c, $0)) ?? "")
+        }
+    }
+
+    /// The index in `exgModes` of the mode the chips are in; -1 for none.
+    public var exgMode: Int {
+        Int(shimmer_logandstream_config_exg_mode(c))
+    }
+
+    /// Puts the ExG chips in mode `i` of `exgModes`, or off for -1, as the Java driver sets them when
+    /// the mode's sensor is turned on; two modes are never on together. What else that changed, one
+    /// note each. Throws `LogAndStreamError.refused` for a mode this device does not have.
+    @discardableResult
+    public func setExgMode(_ i: Int) throws -> [String] {
+        guard let mode = Int32(exactly: i) else {
+            throw i < -1
+                ? LogAndStreamError.refusedCall(SHIMMER_ERROR_ARGUMENT)
+                : LogAndStreamError.refused("no ExG mode \(i)")
+        }
+        try check(shimmer_logandstream_config_set_exg_mode(c, mode))
+        return (0..<shimmer_logandstream_config_note_count(c)).map {
+            string(shimmer_logandstream_config_note(c, $0)) ?? ""
+        }
+    }
+
+    /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
+    /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
+    /// has no row.
+    public var rateRows: [RateRow] {
+        (0..<shimmer_logandstream_config_rate_row_count(c)).map { i in
+            var sensor: UnsafePointer<CChar>?
+            var hz = 0.0
+            var covers: Int32 = 0
+            let rc = shimmer_logandstream_config_rate_row(c, i, &sensor, &hz, &covers)
+            precondition(rc == SHIMMER_OK, "shimmer_logandstream_config_rate_row failed: \(rc)")
+            return RateRow(sensor: string(sensor) ?? "", hz: hz, covers: covers != 0)
+        }
+    }
+
+    /// Why a setting is held or hidden on this configuration, or nil when it is free (C ABI 34): the
+    /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
+    public func settingGate(_ key: String) -> String? {
+        string(shimmer_logandstream_config_setting_gate(c, key))
+    }
+
     /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
     /// IMU slower than the sampling rate. Empty if nothing.
     public var problems: [String] {

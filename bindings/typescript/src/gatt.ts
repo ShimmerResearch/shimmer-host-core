@@ -65,6 +65,9 @@ export interface OpenOptions {
   attempts?: number;
   /** Between attempts. */
   retryMs?: number;
+  /** How long one attempt may take before it is abandoned and the next begins. Default 20 s: Windows can
+   * leave a connect pending for far longer than the device needs, and a pending connect never retries. */
+  openTimeoutMs?: number;
   /** Each failed attempt, for a log. */
   onRetry?: (error: unknown, attempt: number) => void;
   /** Subscribes to the Shimmer3R's RX flow characteristic as well, best effort (bindings/HOST.md). */
@@ -97,6 +100,10 @@ export class GattLink implements Link {
   private opened = false;
   private isOpen = false;
   private closed = false;
+  /** Counts attempts: one abandoned for time must not finish later and attach to the link. */
+  private attemptNo = 0;
+  /** Set once open() has given up: no later attempt will use the device, so one that connects late must let it go. */
+  private gaveUp = false;
 
   constructor(gatt: GattDevice, options: OpenOptions = {}) {
     this.gatt = gatt;
@@ -113,22 +120,44 @@ export class GattLink implements Link {
     this.opened = true;
     const attempts = this.options.attempts ?? 3;
     const retryMs = this.options.retryMs ?? 3000;
+    const openTimeoutMs = this.options.openTimeoutMs ?? 20000;
     for (let attempt = 1; ; attempt++) {
       if (this.closed) throw new Error("the link was closed while it opened");
       try {
-        await this.openOnce(onBytes, onLost);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timedOut = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`the link did not open within ${openTimeoutMs / 1000} s`)),
+            openTimeoutMs,
+          );
+        });
+        try {
+          await Promise.race([this.openOnce(onBytes, onLost, ++this.attemptNo), timedOut]);
+        } finally {
+          clearTimeout(timer);
+        }
       } catch (e) {
+        this.attemptNo++;
         this.teardown?.();
         this.teardown = null;
         if (this.gatt.connected) this.gatt.disconnect();
-        if (attempt >= attempts || this.closed) throw e;
-        this.options.onRetry?.(e, attempt);
+        if (attempt >= attempts || this.closed) {
+          this.gaveUp = true;
+          throw e;
+        }
+        try {
+          this.options.onRetry?.(e, attempt);
+        } catch (retryError) {
+          this.gaveUp = true;
+          throw retryError;
+        }
         await sleep(retryMs);
         continue;
       }
-      if (this.closed) {
+      if (this.closed || !this.gatt.connected) {
         this.teardown?.();
-        throw new Error("the link was closed while it opened");
+        this.teardown = null;
+        throw new Error(this.closed ? "the link was closed while it opened" : "the device disconnected while opening");
       }
       this.isOpen = true;
       return;
@@ -152,10 +181,13 @@ export class GattLink implements Link {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this.isOpen) this.teardown?.();
+    this.attemptNo++;
+    if (this.isOpen || this.teardown) {
+      this.teardown?.();
+      this.teardown = null;
     // Still opening: the attempt sees `closed` and undoes itself, and a connect still pending is
     // ended, which a platform can otherwise hold forever (a reconnect's try, abandoned).
-    else if (this.opened) this.gatt.disconnect();
+    } else if (this.opened) this.gatt.disconnect();
   }
 
   /** The Bluetooth module's update channel on this device. */
@@ -163,16 +195,31 @@ export class GattLink implements Link {
     return new GattUpdateChannel(this.gatt);
   }
 
-  private async openOnce(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+  private async openOnce(
+    onBytes: (bytes: Uint8Array) => void,
+    onLost: (reason: string) => void,
+    attemptNo: number,
+  ): Promise<void> {
+    const stale = (): void => {
+      if (attemptNo !== this.attemptNo) throw new Error("this attempt was abandoned");
+    };
     const gatt = this.gatt;
     if (gatt.unavailable) throw new Error(gatt.unavailable);
     await gatt.connect();
+    try {
+      stale();
+    } catch (e) {
+      // Connected after it was abandoned: with no later attempt to use the connection, let it go.
+      if ((this.closed || this.gaveUp) && gatt.connected) gatt.disconnect();
+      throw e;
+    }
     let profile: GattProfile | null = null;
     let service: GattService | null = null;
     // Not this device's service: try the other. Anything else (a link still settling) is the
     // attempt's failure, and open() retries it.
     for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
       service = await gatt.service(p.service);
+      stale();
       if (service) {
         profile = p;
         break;
@@ -184,6 +231,7 @@ export class GattLink implements Link {
     const writeChar = await service.characteristic(profile.write);
     const notifyChar = profile.notify === profile.write ? writeChar : await service.characteristic(profile.notify);
 
+    stale();
     let removeDisconnected = (): void => {};
     const removeValue = notifyChar.onValue((bytes) => {
       if (!this.closed) onBytes(bytes);
@@ -204,12 +252,21 @@ export class GattLink implements Link {
       if (gatt.connected) gatt.disconnect();
     };
     await notifyChar.startNotifications();
+    stale();
     if (this.options.rxFlow && profile.rxFlow) {
       try {
         await (await service.characteristic(profile.rxFlow)).startNotifications();
       } catch {
         // Best effort: a module that does not offer it carries bytes without it.
       }
+    }
+    try {
+      stale();
+    } catch (e) {
+      // Abandoned while it awaited the RX-flow characteristic: undo this attempt's listeners only, and
+      // leave `writeChar` to the attempt that has taken over.
+      detach();
+      throw e;
     }
     this.writeChar = writeChar;
   }

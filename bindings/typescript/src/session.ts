@@ -14,6 +14,7 @@
  * `TraceSensor` answers from a recorded session, for an app with no hardware.
  */
 
+import { boardValues } from "./core.ts";
 import type { Configuration } from "./configuration.ts";
 import type { ModuleUpdateResult, UpdateStep } from "./if820Update.ts";
 import type { LogAndStream } from "./library.ts";
@@ -35,6 +36,7 @@ import {
   type EventChannelStatus,
   type EventStreamResult,
   type Calibration,
+  type RewrittenRange,
   type CalibrationWarning,
   type FactoryTestResult,
   type Names,
@@ -42,6 +44,7 @@ import {
   type Output,
   type SdEntry,
   type SdResult,
+  type SrBoard,
   type Timeline,
 } from "./types.ts";
 
@@ -345,6 +348,12 @@ export class ShimmerSession {
     return this.configurationWrite(() => this.protocol.writeCalibrationDump(bytes));
   }
 
+  /** The configuration bytes the firmware rewrites on a write
+   * (`LogAndStreamProtocol.configRewrittenRanges`). */
+  get configRewrittenRanges(): RewrittenRange[] {
+    return this.protocol.configRewrittenRanges;
+  }
+
   /** The configuration bytes the device holds (`LogAndStreamProtocol.configuration`). */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.protocol.configuration;
@@ -516,6 +525,23 @@ export class ShimmerSession {
     return this.command(() => this.protocol.toggleLed(), "the red LED toggle");
   }
 
+  /** The boards to offer when programming this device's SR number, for its hardware
+   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+  srBoards(): SrBoard[] {
+    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+  }
+
+  /** The link's checksum mode in force (`LogAndStreamProtocol.crcMode`): 0 off, or the bytes each
+   * frame from the device carries. */
+  get crcMode(): number {
+    return this.protocol.crcMode;
+  }
+
+  /** Frames the link's checksum has failed since the mode was set (`LogAndStreamProtocol.crcFailures`). */
+  get crcFailures(): number {
+    return this.protocol.crcFailures;
+  }
+
   /** Has the device rewrite its SD configuration file (`LogAndStreamProtocol.updateSdLogConfig`);
    * resolves with its result. */
   updateSdLogConfig(): Promise<CommandResult> {
@@ -591,6 +617,15 @@ export class ShimmerSession {
     return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names read", (e) => e.names), () =>
       this.protocol.readNames(),
     );
+  }
+
+  /** Reads the device's whole configuration memory again and replaces the held copy
+   * (`LogAndStreamProtocol.readConfiguration`, C ABI 34): `configuration` is then what the device
+   * holds. Resolves with the library's result, whose message says how many bytes differ from what
+   * was held; it is not complete if the device refuses (a Shimmer3 before LogAndStream v0.5.4).
+   * Nothing is written. */
+  readConfiguration(): Promise<CommandResult> {
+    return this.command(() => this.protocol.readConfiguration(), "the configuration read");
   }
 
   /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */

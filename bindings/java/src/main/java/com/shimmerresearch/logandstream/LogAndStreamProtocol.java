@@ -534,6 +534,17 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Reads the device's whole configuration memory again and replaces the held configuration with
+	 * it (C ABI 34): CONFIGURING, INITIALISED, one {@link Event.Type#COMMAND_RESULT} (0x8E, saying
+	 * how many bytes differ from what was held) and READY. Nothing is written. READY only; refused
+	 * unsent on a Shimmer3 before LogAndStream v0.5.4.
+	 */
+	public Output readConfiguration(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_logandstream_read_configuration(protocol(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
 	 * Reads {@code length} bytes of the configuration memory from {@code offset} (0 its first byte),
 	 * in chunks of 128 (GET_INFOMEM), leaving {@link #getConfiguration()} as it is: one
 	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
@@ -973,6 +984,22 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		IntByReference len = new IntByReference();
 		Pointer bytes = mLib.shimmer_logandstream_configuration(protocol(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
+	 * The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and the
+	 * SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+	 */
+	public List<RewrittenRange> getConfigRewrittenRanges() {
+		Pointer p = protocol();
+		int n = mLib.shimmer_logandstream_config_rewritten_range_count(p);
+		List<RewrittenRange> out = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			out.add(new RewrittenRange(mLib.shimmer_logandstream_config_rewritten_range_start(p, i),
+					mLib.shimmer_logandstream_config_rewritten_range_length(p, i),
+					mLib.shimmer_logandstream_config_rewritten_range_mask(p, i)));
+		}
+		return Collections.unmodifiableList(out);
 	}
 
 	/**

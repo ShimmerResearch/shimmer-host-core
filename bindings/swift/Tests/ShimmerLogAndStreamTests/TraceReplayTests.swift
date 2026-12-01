@@ -102,6 +102,14 @@ func replaysIdentically(_ trace: String) throws {
                 "macaddress\t\(p.macAddress ?? "none")",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if fields[1] == "rewrittenbytes" {
+            let ranges = p.configRewrittenRanges.map { r in
+                "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
+            }.joined(separator: " ")
+            got = [
+                "rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)",
+                p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
+            ]
         } else if fields[1] == "if820unsupported" {
             got = [
                 "if820unsupported\t\(p.if820Unsupported ?? "none")",
@@ -168,6 +176,9 @@ func replaysIdentically(_ trace: String) throws {
                 "audio\t\(probeAnswer(p.audio))",
                 p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone",
             ]
+        } else if ["sensorunavailable", "exgmodes", "raterows", "settinggate"].contains(fields[1]) {
+            let line = try configViewLine(p, fields[1], args)
+            got = ["\(fields[1])\t\(line)", p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "firmwarerules" {
             let line = try firmwareRulesLine(p, bytes(hex: args[0]))
             got = [line, p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
@@ -256,6 +267,7 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatesdlogconfig": return try p.updateSdLogConfig(monotonicMs: m, wallMs: w)
     case "crcmode": return try p.setCrcMode(UInt32(arg)!, monotonicMs: m, wallMs: w)
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
+    case "readconfig": return try p.readConfiguration(monotonicMs: m, wallMs: w)
     case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
@@ -302,6 +314,43 @@ enum TraceError: Error {
 func probeAnswer(_ answer: Bool?) -> Int {
     guard let answer else { return -1 }
     return answer ? 1 : 0
+}
+
+/// A configuration of the connected device with a trace's edits made, and the view `op` asks of it:
+/// the answer line without its op.
+func configViewLine(_ p: LogAndStreamProtocol, _ op: String, _ args: [String]) throws -> String {
+    guard let c = p.editConfiguration() else { throw LogAndStreamError.refused("no configuration after the handshake") }
+    if args[0] != "-" {
+        for edit in args[0].split(separator: ",") {
+            let parts = edit.split(separator: "=", maxSplits: 1).map(String.init)
+            let (name, value) = (parts[0], parts[1])
+            if name.hasPrefix("sensor:") {
+                try c.setSensorEnabled(String(name.dropFirst(7)), value != "0")
+            } else if name == "exgmode" {
+                try c.setExgMode(Int(value)!)
+            } else if name == "eventchannel" {
+                try c.setEventChannel(value != "0")
+            } else if name == "audio" {
+                try c.setAudio(value != "0")
+            } else if name == "sampling" {
+                try c.setSamplingRate(Double(value)!)
+            } else {
+                try c.set(name, to: Int64(value)!)
+            }
+        }
+    }
+    func join(_ parts: [String], _ separator: String) -> String {
+        parts.isEmpty ? "none" : parts.joined(separator: separator)
+    }
+    switch op {
+    case "sensorunavailable": return "\(args[1])\t\(c.sensorUnavailable(args[1]) ?? "none")"
+    case "settinggate": return "\(args[1])\t\(c.settingGate(args[1]) ?? "none")"
+    case "exgmodes":
+        return "\(c.exgMode)\t\(join(c.exgModes.map(\.label), "|"))\t\(hex(c.bytes))"
+    default:
+        let rows = c.rateRows.map { "\($0.sensor):\(bits($0.hz)):\($0.covers ? 1 : 0)" }
+        return "\(join(rows, " "))\t\(join(c.problems, "|"))"
+    }
 }
 
 /// A `firmwarerules` call's answer: a configuration of the bytes for the connected device, the

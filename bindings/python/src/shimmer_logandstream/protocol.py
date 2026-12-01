@@ -645,6 +645,18 @@ class Timeline(NamedTuple):
 
 
 @dataclass(frozen=True)
+class RewrittenRange:
+    """A run of configuration bytes the firmware rewrites itself on a write
+    (``LogAndStreamProtocol.config_rewritten_ranges``)."""
+
+    start: int
+    """The first byte's offset in the configuration."""
+    length: int
+    mask: int
+    """The bits of each byte that are the firmware's: 0xFF the whole byte."""
+
+
+@dataclass(frozen=True)
 class MemoryRead:
     """What the last read by address read (``LogAndStreamProtocol.memory_read``)."""
 
@@ -1336,6 +1348,15 @@ class LogAndStreamProtocol:
         on a Shimmer3 before LogAndStream v0.6.7."""
         return self._call(self._lib.shimmer_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
 
+    def read_configuration(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the device's whole configuration memory again and replaces the held configuration
+        with it (C ABI 34): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x8E; its text says how
+        many bytes differ from what was held) and READY. Nothing is written. READY only; refused
+        unsent on a Shimmer3 before LogAndStream v0.5.4."""
+        return self._call(self._lib.shimmer_logandstream_read_configuration, monotonic_ms, wall_ms)
+
     def inquire(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
         configuration write's read-back ends, taken in as the handshake takes it
@@ -1879,6 +1900,22 @@ class LogAndStreamProtocol:
         n = ctypes.c_uint32()
         ptr = self._lib.shimmer_logandstream_configuration(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
+
+    @property
+    def config_rewritten_ranges(self) -> tuple[RewrittenRange, ...]:
+        """The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC
+        address and the SD configuration-file flag's bit), for this device's layout: a read-back
+        that differs from what was written only there is no fault. Empty before the handshake."""
+        p = self._protocol()
+        lib = self._lib
+        return tuple(
+            RewrittenRange(
+                lib.shimmer_logandstream_config_rewritten_range_start(p, i),
+                lib.shimmer_logandstream_config_rewritten_range_length(p, i),
+                lib.shimmer_logandstream_config_rewritten_range_mask(p, i),
+            )
+            for i in range(lib.shimmer_logandstream_config_rewritten_range_count(p))
+        )
 
     @property
     def mac_address(self) -> Optional[str]:

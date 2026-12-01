@@ -142,5 +142,37 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
         c.close();
       },
     ],
+    [
+      "what a host shows beside the configuration: why a sensor is held, the ExG modes, the rate rows, a setting's gate (ABI 34)",
+      () =>
+        edited((c) => {
+          // A GSR+ board has no ExG: ecg is held, naming both boards; gsr is free.
+          const why = c.sensorUnavailable("ecg")!;
+          assert.ok(why.includes("GSR+ (SR48)") && why.includes("ECG/EMG/Resp (SR47)"), why);
+          assert.equal(c.sensorUnavailable("gsr"), null);
+          assert.equal(c.sensorUnavailable("nonesuch"), "this library has no sensor nonesuch");
+          assert.deepEqual(c.exgModes, []);
+          assert.equal(c.exgMode, -1);
+          assert.throws(() => c.setExgMode(0), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => c.setExgMode(-2), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => c.setExgMode(Number.NaN), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => c.setExgMode(0xffffffff), (e: unknown) => e instanceof RangeError);
+          assert.deepEqual(c.setExgMode(-1), [], "off is always allowed");
+          // The gyroscope at 60 Hz keeps up with 51.2 Hz and not with 102.4 Hz.
+          const gyro = c.rateRows.find((r) => r.sensor === "gyro")!;
+          assert.deepEqual([gyro.hz, gyro.covers], [60, true]);
+          c.setSamplingRate(102.4);
+          c.set("imu_rate", 5);
+          assert.equal(c.rateRows.find((r) => r.sensor === "gyro")!.covers, false);
+          assert.ok(c.problems.some((p) => p.includes("gyro")), c.problems.join("; "));
+          // Settings held until the device says so.
+          assert.match(c.settingGate("button_mode")!, /no event channel/);
+          assert.match(c.settingGate("audio_mode")!, /does not record audio/);
+          assert.match(c.settingGate("tcxo")!, /firmware clears/);
+          assert.equal(c.settingGate("gyro_range"), null);
+          c.setEventChannel(true);
+          assert.equal(c.settingGate("button_mode"), null);
+        }),
+    ],
   ];
 }

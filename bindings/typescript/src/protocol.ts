@@ -28,6 +28,7 @@ import {
   type DeviceIdentity,
   type Event,
   type MemoryRead,
+  type RewrittenRange,
   type NameField,
   type NameRecord,
   type Names,
@@ -348,6 +349,13 @@ export class LogAndStreamProtocol {
    * unsent on a Shimmer3 before LogAndStream v0.6.7. */
   updateCalibrationDump(...t: Times): Output {
     return this.call((p, m, w) => this.core.updateCalibrationDump(p, m, w), t);
+  }
+
+  /** Reads the device's whole configuration memory again and replaces the held configuration with
+   * it (C ABI 34): one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held.
+   * Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4. */
+  readConfiguration(...t: Times): Output {
+    return this.call((p, m, w) => this.core.readConfiguration(p, m, w), t);
   }
 
   /** Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
@@ -760,6 +768,22 @@ export class LogAndStreamProtocol {
   get statusPushed(): boolean | null {
     const pushed = this.core.statusPushed(this.handle());
     return pushed < 0 ? null : pushed === 1;
+  }
+
+  /** The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address
+   * and the SD configuration-file flag's bit), for this device's layout: a read-back that differs
+   * from what was written only there is no fault. Empty before the handshake. */
+  get configRewrittenRanges(): RewrittenRange[] {
+    const p = this.handle();
+    const ranges: RewrittenRange[] = [];
+    for (let i = 0; i < this.core.configRewrittenRangeCount(p); i++) {
+      ranges.push({
+        start: this.core.configRewrittenRangeStart(p, i),
+        length: this.core.configRewrittenRangeLength(p, i),
+        mask: this.core.configRewrittenRangeMask(p, i),
+      });
+    }
+    return ranges;
   }
 
   /** The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

@@ -9,8 +9,10 @@ import java.util.Map;
 import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.ptr.DoubleByReference;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.LongByReference;
+import com.sun.jna.ptr.PointerByReference;
 
 /**
  * The C ABI, as declared in include/shimmer_logandstream.h, mapped one to one. uint32_t is int,
@@ -87,6 +89,37 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_device(Pointer protocol, int item);
 
+	// The bytes the firmware rewrites on a write (ABI 34)
+
+	int shimmer_logandstream_config_rewritten_range_count(Pointer protocol);
+
+	int shimmer_logandstream_config_rewritten_range_start(Pointer protocol, int i);
+
+	int shimmer_logandstream_config_rewritten_range_length(Pointer protocol, int i);
+
+	int shimmer_logandstream_config_rewritten_range_mask(Pointer protocol, int i);
+
+	// What a host shows beside a configuration (ABI 34)
+
+	Pointer shimmer_logandstream_config_sensor_unavailable(Pointer config, String key);
+
+	int shimmer_logandstream_config_exg_mode_count(Pointer config);
+
+	Pointer shimmer_logandstream_config_exg_mode_label(Pointer config, int i);
+
+	Pointer shimmer_logandstream_config_exg_mode_sensor(Pointer config, int i);
+
+	int shimmer_logandstream_config_exg_mode(Pointer config);
+
+	int shimmer_logandstream_config_set_exg_mode(Pointer config, int i);
+
+	int shimmer_logandstream_config_rate_row_count(Pointer config);
+
+	int shimmer_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
+			DoubleByReference hz, IntByReference covers);
+
+	Pointer shimmer_logandstream_config_setting_gate(Pointer config, String key);
+
 	// The ExG registers, a calibration and the device's clock (ABI 7)
 
 	int shimmer_logandstream_write_exg_registers(Pointer protocol, byte[] data, int len, long monotonicMs,
@@ -154,6 +187,8 @@ interface NativeLibrary extends Library {
 	int shimmer_logandstream_handshake_crc_mode(Pointer protocol);
 
 	int shimmer_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+
+	int shimmer_logandstream_read_configuration(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The inquiry and the calibration dump read again (ABI 27)
 
@@ -1157,7 +1192,7 @@ interface NativeLibrary extends Library {
 	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
 	// Reconnecting after a lost link, and what to send once back (ABI 33).
-	int ABI_VERSION = 33;
+	int ABI_VERSION = 34;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

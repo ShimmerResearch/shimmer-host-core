@@ -60,6 +60,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 	private volatile double mSamplingRate = Double.NaN;
 	private volatile List<Channel> mChannels = Collections.emptyList();
 	private volatile byte[] mConfiguration = new byte[0];
+	private volatile byte[] mCalibrationDump = null;
+	private volatile List<RewrittenRange> mConfigRewrittenRanges = Collections.emptyList();
 	private volatile DeviceIdentity mDeviceIdentity = null;
 	private volatile String mMacAddress = null;
 	private volatile List<Calibration> mCalibrations = Collections.emptyList();
@@ -135,6 +137,12 @@ public final class LogAndStreamSession implements AutoCloseable {
 		post(() -> apply(mProtocol.writeExgRegisters(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
+	/** See {@link LogAndStreamProtocol#writeCalibrationDump}. */
+	public void writeCalibrationDump(byte[] dump) {
+		final byte[] copy = dump.clone();
+		post(() -> apply(mProtocol.writeCalibrationDump(copy, mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
 	/** See {@link LogAndStreamProtocol#writeCalibration}; the arrays are checked here, and copied. */
 	public void writeCalibration(int sensorId, int range, double[] offset, double[] sensitivity, double[] alignment) {
 		LogAndStreamProtocol.checkCalibration(offset, sensitivity, alignment);
@@ -201,6 +209,11 @@ public final class LogAndStreamSession implements AutoCloseable {
 	/** See {@link LogAndStreamProtocol#inquire} (C ABI 27). */
 	public void inquire() {
 		post(() -> apply(mProtocol.inquire(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
+	}
+
+	/** See {@link LogAndStreamProtocol#readConfiguration} (C ABI 34). */
+	public void readConfiguration() {
+		post(() -> apply(mProtocol.readConfiguration(mMonotonicMs.getAsLong(), mWallMs.getAsLong())));
 	}
 
 	/** See {@link LogAndStreamProtocol#readCalibrationDump} (C ABI 27). */
@@ -424,6 +437,17 @@ public final class LogAndStreamSession implements AutoCloseable {
 		return mConfiguration.clone();
 	}
 
+	/** See {@link LogAndStreamProtocol#getCalibrationDump()}; a copy, null until a whole dump is held. */
+	public byte[] getCalibrationDump() {
+		byte[] dump = mCalibrationDump;
+		return dump == null ? null : dump.clone();
+	}
+
+	/** See {@link LogAndStreamProtocol#getConfigRewrittenRanges()}. */
+	public List<RewrittenRange> getConfigRewrittenRanges() {
+		return mConfigRewrittenRanges;
+	}
+
 	/** See {@link LogAndStreamProtocol#getDeviceIdentity()}. */
 	public DeviceIdentity getDeviceIdentity() {
 		return mDeviceIdentity;
@@ -488,6 +512,8 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mSamplingRate = mProtocol.getSamplingRate();
 		mChannels = mProtocol.getChannels();
 		mConfiguration = mProtocol.getConfiguration();
+		mCalibrationDump = mProtocol.getCalibrationDump();
+		mConfigRewrittenRanges = mProtocol.getConfigRewrittenRanges();
 		mDeviceIdentity = mProtocol.getDeviceIdentity();
 		mMacAddress = mProtocol.getMacAddress();
 		mEventChannel = mProtocol.getEventChannel();

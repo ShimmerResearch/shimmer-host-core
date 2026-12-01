@@ -202,6 +202,55 @@ final class Configuration implements Finalizable {
     );
   }
 
+  /// Why a sensor cannot be turned on, or null when it can (C ABI 34): the board does not carry it
+  /// (the boards that do, and this one, are named), the hardware has no such part, or this release
+  /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
+  String? sensorUnavailable(String key) =>
+      using((a) => string(shimmer_logandstream_config_sensor_unavailable(_handle, stringIn(a, key))));
+
+  /// The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.
+  List<ExgMode> get exgModes => List.generate(
+    shimmer_logandstream_config_exg_mode_count(_handle),
+    (i) => ExgMode(
+      label: string(shimmer_logandstream_config_exg_mode_label(_handle, i)) ?? '',
+      sensor: string(shimmer_logandstream_config_exg_mode_sensor(_handle, i)) ?? '',
+    ),
+  );
+
+  /// The index in [exgModes] of the mode the chips are in; -1 for none.
+  int get exgMode => shimmer_logandstream_config_exg_mode(_handle);
+
+  /// Puts the ExG chips in mode [i] of [exgModes], or off for -1, as the Java driver sets them when
+  /// the mode's sensor is turned on; two modes are never on together. What else that changed, one
+  /// note each. Throws [Refused] for a mode this device does not have.
+  List<String> setExgMode(int i) {
+    if (i < -0x80000000 || i > 0x7fffffff) {
+      throw Refused('no ExG mode $i');
+    }
+    _check(shimmer_logandstream_config_set_exg_mode(_handle, i));
+    return List.generate(
+      shimmer_logandstream_config_note_count(_handle),
+      (n) => string(shimmer_logandstream_config_note(_handle, n)) ?? '',
+    );
+  }
+
+  /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
+  /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
+  /// has no row.
+  List<RateRow> get rateRows => List.generate(shimmer_logandstream_config_rate_row_count(_handle), (i) {
+    return using((a) {
+      final sensor = a<Pointer<Char>>(), hz = a<Double>(), covers = a<Int32>();
+      final rc = shimmer_logandstream_config_rate_row(_handle, i, sensor, hz, covers);
+      if (rc != SHIMMER_OK) throw StateError('config_rate_row failed: $rc');
+      return RateRow(sensor: string(sensor.value) ?? '', hz: hz.value, covers: covers.value != 0);
+    });
+  });
+
+  /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 34): the
+  /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
+  String? settingGate(String key) =>
+      using((a) => string(shimmer_logandstream_config_setting_gate(_handle, stringIn(a, key))));
+
   /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
   /// IMU slower than the sampling rate. Empty if nothing.
   List<String> get problems => List.generate(

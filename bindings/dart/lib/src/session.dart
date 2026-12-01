@@ -140,6 +140,12 @@ final class ShimmerSession {
   Uint8List get configuration => protocol.configuration;
   DeviceIdentity? get deviceIdentity => protocol.deviceIdentity;
   String? get macAddress => protocol.macAddress;
+
+  /// The calibration dump the device holds ([LogAndStreamProtocol.calibrationDump]).
+  Uint8List? get calibrationDump => protocol.calibrationDump;
+
+  /// The configuration bytes the firmware rewrites on a write ([LogAndStreamProtocol.configRewrittenRanges]).
+  List<RewrittenRange> get configRewrittenRanges => protocol.configRewrittenRanges;
   List<Calibration> get calibrations => protocol.calibrations;
 
   /// What to tell a person about the device's calibrations ([LogAndStreamProtocol.calibrationWarnings],
@@ -215,6 +221,10 @@ final class ShimmerSession {
   Future<ConfigurationResult> writeExgRegisters(List<int> registers) =>
       _configurationWrite(() => protocol.writeExgRegisters(registers));
 
+  /// Writes a whole calibration dump; completes with what was written.
+  Future<ConfigurationResult> writeCalibrationDump(List<int> dump) =>
+      _configurationWrite(() => protocol.writeCalibrationDump(dump));
+
   /// Writes one sensor's calibration at one range; completes with what was written.
   Future<ConfigurationResult> writeCalibration({
     required int sensorId,
@@ -256,6 +266,11 @@ final class ShimmerSession {
   /// [channels] as it gives them. Fails with the result's message if it did not finish.
   Future<Uint8List> inquire() =>
       _readAgain(protocol.inquire, 0x01, _step, 'the inquiry', () => protocol.inquiryResponse);
+
+  /// Reads the device's whole configuration memory again ([LogAndStreamProtocol.readConfiguration],
+  /// C ABI 34) and replaces the held copy. Completes with the library's result.
+  Future<CommandResult> readConfiguration() =>
+      _resultOf(EventType.commandResult, protocol.readConfiguration, 'the configuration read');
 
   /// Reads the device's calibration dump again ([LogAndStreamProtocol.readCalibrationDump], C ABI
   /// 27): completes with it once READY again, the calibrations in use taken from it. Fails with the

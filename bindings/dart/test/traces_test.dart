@@ -92,6 +92,13 @@ void replay(List<String> lines) {
       // Queries: the answer first, then the deadline.
       case 'macaddress':
         got = ['macaddress\t${p.macAddress ?? 'none'}', deadline()];
+      case 'rewrittenbytes':
+        final ranges = p.configRewrittenRanges
+            .map((r) => '${r.start}+${r.length}/${r.mask.toRadixString(16).padLeft(2, '0')}')
+            .join(' ');
+        got = ['rewrittenbytes\t${ranges.isEmpty ? 'none' : ranges}', deadline()];
+      case 'sensorunavailable' || 'exgmodes' || 'raterows' || 'settinggate':
+        got = ['${fields[1]}\t${configView(p, fields[1], args)}', deadline()];
       case 'if820unsupported':
         got = ['if820unsupported\t${p.if820Unsupported ?? 'none'}', deadline()];
       case 'sdbackuppath':
@@ -256,6 +263,7 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'rebootondisconnect' => p.setRebootOnDisconnect(arg == '1', monotonicMs: m, wallMs: w),
     'crcmode' => p.setCrcMode(int.parse(arg), monotonicMs: m, wallMs: w),
     'updatecalibdump' => p.updateCalibrationDump(monotonicMs: m, wallMs: w),
+    'readconfig' => p.readConfiguration(monotonicMs: m, wallMs: w),
     'writecalibdump' => p.writeCalibrationDump(bytes(arg), monotonicMs: m, wallMs: w),
     'readinfomem' => p.readConfigurationMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writeinfomem' => p.writeConfigurationMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
@@ -1199,4 +1207,46 @@ void replayVerisenseDfu(List<String> lines) {
   }
   attempts?.dispose();
   d?.dispose();
+}
+
+/// A configuration of the connected device with a trace's edits made, and the view [op] asks of it:
+/// the answer line without its op.
+String configView(LogAndStreamProtocol p, String op, List<String> args) {
+  final c = p.editConfiguration()!;
+  try {
+    final edits = args[0];
+    if (edits != '-') {
+      for (final edit in edits.split(',')) {
+        final eq = edit.indexOf('=');
+        final name = edit.substring(0, eq), value = edit.substring(eq + 1);
+        if (name.startsWith('sensor:')) {
+          c.setSensorEnabled(name.substring(7), value != '0');
+        } else if (name == 'exgmode') {
+          c.setExgMode(int.parse(value));
+        } else if (name == 'eventchannel') {
+          c.setEventChannel(value != '0');
+        } else if (name == 'audio') {
+          c.setAudio(value != '0');
+        } else if (name == 'sampling') {
+          c.setSamplingRate(double.parse(value));
+        } else {
+          c.set(name, int.parse(value));
+        }
+      }
+    }
+    String join(Iterable<String> parts, String sep) {
+      final j = parts.join(sep);
+      return j.isEmpty ? 'none' : j;
+    }
+
+    return switch (op) {
+      'sensorunavailable' => '${args[1]}\t${c.sensorUnavailable(args[1]) ?? 'none'}',
+      'settinggate' => '${args[1]}\t${c.settingGate(args[1]) ?? 'none'}',
+      'exgmodes' => '${c.exgMode}\t${join(c.exgModes.map((m) => m.label), '|')}\t${hex(c.bytes)}',
+      _ =>
+        '${join(c.rateRows.map((r) => '${r.sensor}:${bits(r.hz)}:${r.covers ? 1 : 0}'), ' ')}\t${join(c.problems, '|')}',
+    };
+  } finally {
+    c.dispose();
+  }
 }

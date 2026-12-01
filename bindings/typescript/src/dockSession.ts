@@ -13,6 +13,7 @@
  *     const volts = (await session.readBattery()).volts;
  */
 
+import { boardValues } from "./core.ts";
 import type { Configuration } from "./configuration.ts";
 import type { DockProtocol } from "./dock.ts";
 import { NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
@@ -31,6 +32,7 @@ import {
   type Names,
   type NamesResult,
   type Output,
+  type SrBoard,
 } from "./types.ts";
 import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
 
@@ -58,6 +60,7 @@ interface Pending {
 export class DockSession {
   readonly link: Link;
   readonly protocol: DockProtocol;
+  private readonly lib: LogAndStream;
   /** What connecting said of the device, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016,
    * MAC E747AA7D2F31". */
   identity: string | null = null;
@@ -79,6 +82,7 @@ export class DockSession {
 
   /** A session over `link`, which `start()` opens. */
   constructor(lib: LogAndStream, link: Link, handlers: DockSessionHandlers = {}) {
+    this.lib = lib;
     this.link = link;
     this.handlers = handlers;
     this.protocol = lib.dock();
@@ -145,6 +149,8 @@ export class DockSession {
       this.ended = `the port did not open: ${e instanceof Error ? e.message : String(e)}`;
       throw new Error(this.ended, { cause: e });
     }
+    if (this.ended !== null) throw new Error(this.ended);
+    if (this.closed) throw new Error("the session is closed");
     const ready = new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.connected = null;
@@ -169,6 +175,22 @@ export class DockSession {
   async readRealTimeClock(): Promise<number> {
     await this.complete(this.request(() => this.protocol.readRealTimeClock()));
     return this.clockMs!;
+  }
+
+  /** The boards to offer when programming this device's SR number, for its hardware
+   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+  srBoards(): SrBoard[] {
+    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+  }
+
+  /** Programs the board's SR number, its identity page, then reads it back
+   * (`DockProtocol.writeExpansionBoard`); resolves with its result, complete only if the board read
+   * back is the one written. Factory work: the device keeps what it decided from its old board
+   * until it restarts. */
+  async writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
+    boardValues(boardId, revision, specialRevision); // a RangeError before the request is queued
+    const r = await this.request(() => this.protocol.writeExpansionBoard(boardId, revision, specialRevision));
+    return { complete: r.complete, message: r.message };
   }
 
   /** Sets the device's clock to now, or to `atMs`, milliseconds since the Unix epoch, as
@@ -210,6 +232,14 @@ export class DockSession {
       }
     });
     return { complete: r.complete, samplingRate: this.samplingRate, message: r.message };
+  }
+
+  /** Reads the configuration again over the dock, as `start()` read it, replacing `configuration`
+   * (`DockProtocol.readConfiguration`); resolves with the bytes now held. Rejects, saying why, if
+   * the read did not complete. */
+  async readConfiguration(): Promise<Uint8Array<ArrayBuffer>> {
+    await this.complete(this.request(() => this.protocol.readConfiguration()));
+    return this.protocol.configuration;
   }
 
   /** Reads `length` bytes of the configuration memory from `address` (0 its first byte), as
@@ -285,14 +315,6 @@ export class DockSession {
    * Nothing is read back. */
   async writeExpansionBoardMemory(offset: number, data: Uint8Array): Promise<CommandResult> {
     const r = await this.request(() => this.protocol.writeExpansionBoardMemory(offset, data));
-    return { complete: r.complete, message: r.message };
-  }
-
-  /** Programs the board's identity, its SR number (`DockProtocol.writeExpansionBoard`), as
-   * `ShimmerSession.writeExpansionBoard` does; resolves with its result, complete only if the board
-   * read back is the one written. Throws for a value that is not a byte. */
-  async writeExpansionBoard(boardId: number, revision: number, specialRevision: number): Promise<CommandResult> {
-    const r = await this.request(() => this.protocol.writeExpansionBoard(boardId, revision, specialRevision));
     return { complete: r.complete, message: r.message };
   }
 

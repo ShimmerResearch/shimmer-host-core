@@ -132,7 +132,10 @@ clock read, and how the stream was placed (`set_sensor_clock_time`, `sensor_cloc
 `timeline_values`, no new Kind; the session's `sensorClockTime` option and `timeline`): 489
 functions; C ABI 33 reconnecting after a lost link (`reconnector_*` and `plan_stream_resume`,
 Kind::Reconnector; the binding's `Reconnector` and `ReconnectingSession`, the reconnect traces among
-the files): 500 functions, likewise called on the WebAssembly core only, not yet on a device. On
+the files): 500 functions; C ABI 34 the Capture app's calls (`config_rewritten_range_*`,
+`config_sensor_unavailable`, the ExG modes, rate rows and setting gate, `read_configuration`, no new
+Kind): 514 functions, regenerated with `node scripts/generate-core.mjs` and checked by `npm test`
+against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,

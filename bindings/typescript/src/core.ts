@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 33;
+export const ABI_VERSION = 34;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -161,6 +161,8 @@ export interface Core {
   /** A whole number, as the times are. */
   crcFailures(p: Handle): number;
   updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 34: the configuration read again from the unit. */
+  readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 26: a whole calibration dump, in `calibrationDump`'s form. */
   writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** ABI 27: the inquiry and the calibration dump read again. */
@@ -230,6 +232,12 @@ export interface Core {
   statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null;
   /** 1 pushed, 0 a reply, -1 before a status. */
   statusPushed(p: Handle): number;
+  /** ABI 34: the configuration bytes the firmware rewrites on a write, as runs; each of start,
+   * length and mask is -1 past the count. */
+  configRewrittenRangeCount(p: Handle): number;
+  configRewrittenRangeStart(p: Handle, i: number): number;
+  configRewrittenRangeLength(p: Handle, i: number): number;
+  configRewrittenRangeMask(p: Handle, i: number): number;
   device(p: Handle, item: number): number;
   /** Null when there is none. */
   macAddress(p: Handle): string | null;
@@ -319,6 +327,20 @@ export interface Core {
   configProblem(c: Handle, i: number): string | null;
   configMessage(c: Handle): string | null;
   /** ABI 22: configuration bytes 232 and 233. */
+  /** ABI 34: why a sensor cannot be turned on; null when it can. */
+  configSensorUnavailable(c: Handle, key: string): string | null;
+  configExgModeCount(c: Handle): number;
+  configExgModeLabel(c: Handle, i: number): string | null;
+  configExgModeSensor(c: Handle, i: number): string | null;
+  /** The ExG mode the chips are in: its index, -1 for none. */
+  configExgMode(c: Handle): number;
+  /** Puts the chips in mode `i`, or off for -1. */
+  configSetExgMode(c: Handle, i: number): number;
+  configRateRowCount(c: Handle): number;
+  /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
+  configRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
+  /** Why a setting is held or hidden; null when it is free. */
+  configSettingGate(c: Handle, key: string): string | null;
   configSetEventChannel(c: Handle, on: boolean): number;
   configSetAudio(c: Handle, on: boolean): number;
   /** How many bytes the connected device's firmware's checks changed. */

@@ -1,5 +1,49 @@
 import Foundation
 
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 34):
+/// `LogAndStreamProtocol.configRewrittenRanges`. A read-back that differs from what was written only
+/// there is no fault.
+public struct RewrittenRange: Equatable, Sendable {
+    /// The first byte's offset in the configuration.
+    public var start: Int
+    public var length: Int
+    /// The bits of each byte that are the firmware's: 0xFF the whole byte.
+    public var mask: Int
+
+    public init(start: Int, length: Int, mask: Int) {
+        self.start = start
+        self.length = length
+        self.mask = mask
+    }
+}
+
+/// One ExG mode a device has (C ABI 34): `Configuration.exgModes`.
+public struct ExgMode: Equatable, Sendable {
+    /// What a picker shows.
+    public var label: String
+    /// The sensor key that turns the mode on.
+    public var sensor: String
+
+    public init(label: String, sensor: String) {
+        self.label = label
+        self.sensor = sensor
+    }
+}
+
+/// One enabled sensor's own rate against the sampling rate (C ABI 34): `Configuration.rateRows`.
+public struct RateRow: Equatable, Sendable {
+    public var sensor: String
+    public var hz: Double
+    /// The sensor takes a sample at least as often as the stream's.
+    public var covers: Bool
+
+    public init(sensor: String, hz: Double, covers: Bool) {
+        self.sensor = sensor
+        self.hz = hz
+        self.covers = covers
+    }
+}
+
 /// What a read by address read (C ABI 21): `LogAndStreamProtocol.memoryRead`.
 public struct MemoryRead: Equatable, Sendable {
     /// GET_INFOMEM (0x8E) for the configuration memory, GET_DAUGHTER_CARD_MEM (0x69) for the

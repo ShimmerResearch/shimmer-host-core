@@ -32,7 +32,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
         "calibrations", "eventchannel", "audio", "firmwarerules", "calibdump", "inquiry", "statusbytes",
-        "calibrationwarnings", "timeline",
+        "calibrationwarnings", "timeline", "rewrittenbytes",
+        "sensorunavailable", "exgmodes", "raterows", "settinggate",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -49,7 +50,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 33)
+        #expect(libraryAbiVersion() == 34)
     }
 
     @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
@@ -175,6 +176,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         let calls: [(String, (LogAndStreamProtocol) throws -> Output)] = [
             ("set_crc_mode", { try $0.setCrcMode(0, monotonicMs: 1010, wallMs: 2010) }),
             ("update_calibration_dump", { try $0.updateCalibrationDump(monotonicMs: 1010, wallMs: 2010) }),
+            ("read_configuration", { try $0.readConfiguration(monotonicMs: 1010, wallMs: 2010) }),
             ("set_real_time_clock_at", { try $0.setRealTimeClockAt(1767225600000, monotonicMs: 1010, wallMs: 2010) }),
             ("inquire", { try $0.inquire(monotonicMs: 1010, wallMs: 2010) }),
             ("read_calibration_dump", { try $0.readCalibrationDump(monotonicMs: 1010, wallMs: 2010) }),
@@ -294,6 +296,24 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(p.samplingRate == 51.2)
         #expect(p.channelIndex("Timestamp", format: .raw) != nil)
         #expect(p.channelIndex("No such channel") == nil)
+    }
+}
+
+/// The calls of C ABI 34: the host views of a configuration.
+@Suite struct HostViewTests {
+    @Test func theHostViewsAnswerForTheGsrBoard() throws {
+        let p = LogAndStreamProtocol()
+        try handshake(p, from: "config_host_views_gsr.trace", until: "sensorunavailable")
+        let c = try #require(p.editConfiguration())
+        #expect(c.sensorUnavailable("ecg")?.contains("GSR+ (SR48)") == true)
+        #expect(c.sensorUnavailable("gsr") == nil)
+        #expect(c.exgModes.isEmpty && c.exgMode == -1)
+        #expect(throws: LogAndStreamError.self) { try c.setExgMode(0) }
+        #expect(try c.setExgMode(-1).isEmpty)
+        let gyro = try #require(c.rateRows.first { $0.sensor == "gyro" })
+        #expect(gyro.hz == 60.0 && gyro.covers)
+        #expect(c.settingGate("tcxo")?.contains("firmware clears") == true)
+        #expect(c.settingGate("gyro_range") == nil)
     }
 }
 
