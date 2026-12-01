@@ -74,7 +74,7 @@ namespace ShimmerResearch.LogAndStream.Ble
         /// <summary>The serial service in use, once open.</summary>
         public GattProfile? Profile { get; private set; }
 
-        /// <summary>What one write without response carries, once open: longer writes go in pieces.</summary>
+        /// <summary>What one write without response carries, once open, and the module takes: longer writes go in pieces.</summary>
         public int WriteSize { get; private set; } = MinWrite;
 
         /// <summary>Values on CYSPP's RX flow characteristic.</summary>
@@ -133,7 +133,8 @@ namespace ShimmerResearch.LogAndStream.Ble
                             {
                                 _connection = c;
                                 Profile = profile;
-                                WriteSize = Math.Max(MinWrite, size > 0 ? size : c.Mtu - AttHeader);
+                                var carried = Math.Max(MinWrite, size > 0 ? size : c.Mtu - AttHeader);
+                                WriteSize = profile.MaxWrite is int most ? Math.Min(carried, most) : carried;
                             }
                         }
                         if (closed)

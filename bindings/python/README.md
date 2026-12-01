@@ -397,7 +397,9 @@ comes, on the session's own thread. A `Session` runs any link with `BleLink`'s c
 `BleLink` finds the device's serial service among the services it offers, not from its name: the
 Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as the module
 expects) or the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
-write without response carries (the ATT payload of the link's MTU). While Windows still holds a link
+write without response carries (the ATT payload of the link's MTU), and no longer than 20 bytes to
+a Shimmer3R, whose IF820 on module firmware v1.4.16.16 never answers a write of 64 bytes or more
+(`SHIMMER3R_MAX_WRITE`, bindings/HOST.md). While Windows still holds a link
 for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
 it asks for a short connection interval, as LogAndStream Capture does (below).
 

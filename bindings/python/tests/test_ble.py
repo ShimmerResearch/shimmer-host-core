@@ -101,15 +101,33 @@ def test_rx_flow_refused_is_logged_and_the_link_still_opens() -> None:
 
 @pytest.mark.parametrize("mtu, max_write, size", [(247, None, 244), (160, None, 157), (247, 182, 182), (23, None, 20)])
 def test_a_write_goes_in_pieces_no_longer_than_one_write_without_response_carries(mtu, max_write, size) -> None:
-    client_class = fake_client(offered={SHIMMER3R_GATT.service}, mtu=mtu, max_write=max_write)
+    client_class = fake_client(offered={SHIMMER3_GATT.service}, mtu=mtu, max_write=max_write)
     link, _, _ = open_link(client_class)
+    assert link.profile is SHIMMER3_GATT
     assert link.write_size == size
     data = bytes(i % 256 for i in range(400))  # longer than any of them carries
 
     asyncio.run(link.write(data))
     writes = client_class.made[-1].writes
-    assert all(uuid == SHIMMER3R_GATT.write for uuid, _ in writes)
+    assert all(uuid == SHIMMER3_GATT.write for uuid, _ in writes)
     assert [len(d) for _, d in writes] == [min(size, 400 - i) for i in range(0, 400, size)]
+    assert b"".join(d for _, d in writes) == data
+
+
+@pytest.mark.parametrize("mtu, max_write", [(517, None), (247, None), (247, 182), (23, None)])
+def test_a_shimmer3r_write_goes_in_pieces_its_module_takes(mtu, max_write) -> None:
+    # The IF820's module firmware v1.4.16.16 never answers a write of 64 bytes or more, whatever the
+    # MTU: a 132-byte SET_INFOMEM goes in pieces of 20.
+    assert ble.SHIMMER3R_MAX_WRITE < 64
+    client_class = fake_client(offered={SHIMMER3R_GATT.service}, mtu=mtu, max_write=max_write)
+    link, _, _ = open_link(client_class)
+    assert link.write_size == ble.SHIMMER3R_MAX_WRITE
+    data = bytes([0x8C, 128, 0, 0]) + bytes(i % 256 for i in range(128))
+
+    asyncio.run(link.write(data))
+    writes = client_class.made[-1].writes
+    assert all(uuid == SHIMMER3R_GATT.write for uuid, _ in writes)
+    assert [len(d) for _, d in writes] == [20, 20, 20, 20, 20, 20, 12]
     assert b"".join(d for _, d in writes) == data
 
 

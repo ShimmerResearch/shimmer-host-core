@@ -91,6 +91,8 @@ namespace ShimmerResearch.LogAndStream
         public static readonly Guid Shimmer3RData = new Guid("65333333-a115-11e2-9e9a-0800200ca102");
         /// <summary>Shimmer3R's RX flow characteristic, subscribed to as well, best effort.</summary>
         public static readonly Guid Shimmer3RRxFlow = new Guid("65333333-a115-11e2-9e9a-0800200ca103");
+        /// <summary>The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the command goes unacknowledged and that connection answers nothing more. 20 is what every link carries.</summary>
+        public const int Shimmer3RMaxWrite = 20;
 
         /// <summary>Shimmer3, the RN4678's transparent UART.</summary>
         public static readonly Guid Shimmer3Service = new Guid("49535343-fe7d-4ae5-8fa9-9fafd205e455");

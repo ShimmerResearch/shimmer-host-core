@@ -76,16 +76,26 @@ export interface GattProfile {
   readonly notify: string;
   /** The module's RX flow characteristic, notified: subscribed to as well, best effort. */
   readonly rxFlow?: string;
+  /** The most bytes the module takes in one write, where that is less than the link carries: a
+   * longer write goes in pieces no longer than this. */
+  readonly maxWrite?: number;
 }
+
+/** The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module
+ * firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the
+ * command goes unacknowledged and that connection answers nothing more. 20 is what one write
+ * carries at the smallest MTU, so every link takes it. */
+export const SHIMMER3R_MAX_WRITE = 20;
 
 const CA102 = "65333333-a115-11e2-9e9a-0800200ca102";
 /** Shimmer3R: CA102 offers notify and write without response, and carries both directions; CA103 is
- * the IF820 CYSPP's RX flow. */
+ * the IF820 CYSPP's RX flow. Writes go in pieces of at most `SHIMMER3R_MAX_WRITE` bytes. */
 export const SHIMMER3R_GATT: GattProfile = {
   service: "65333333-a115-11e2-9e9a-0800200ca100",
   write: CA102,
   notify: CA102,
   rxFlow: "65333333-a115-11e2-9e9a-0800200ca103",
+  maxWrite: SHIMMER3R_MAX_WRITE,
 };
 /** Shimmer3 (RN4678): its data characteristic offers notifications and indications. */
 export const SHIMMER3_GATT: GattProfile = {

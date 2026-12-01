@@ -21,17 +21,28 @@ use uuid::Uuid;
 
 const TICK: Duration = Duration::from_millis(20);
 
-/// (service, write, notify) for the device's BLE serial service, by its advertised name.
-fn profile(name: &str) -> Option<(Uuid, Uuid, Uuid)> {
+/// The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module
+/// firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more.
+const SHIMMER3R_MAX_WRITE: usize = 20;
+
+/// (service, write, notify, the most bytes the module takes in one write) for the device's BLE
+/// serial service, by its advertised name.
+fn profile(name: &str) -> Option<(Uuid, Uuid, Uuid, Option<usize>)> {
     let u = |s: &str| Uuid::parse_str(s).unwrap();
     if name.contains("Shimmer3R") {
         let ca102 = u("65333333-a115-11e2-9e9a-0800200ca102");
-        Some((u("65333333-a115-11e2-9e9a-0800200ca100"), ca102, ca102))
+        Some((
+            u("65333333-a115-11e2-9e9a-0800200ca100"),
+            ca102,
+            ca102,
+            Some(SHIMMER3R_MAX_WRITE),
+        ))
     } else if name.contains("Shimmer") {
         Some((
             u("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
             u("49535343-8841-43f4-a8d4-ecbe34729bb3"),
             u("49535343-1e4d-4bd9-ba61-23c647249616"),
+            None,
         ))
     } else {
         None
@@ -48,6 +59,9 @@ fn now() -> Time {
 
 #[derive(Default)]
 struct Run {
+    /// The most bytes the device's module takes in one write: a longer write goes in pieces, which
+    /// the firmware reads as one stream. `shimmerble` cuts each piece to the MTU as well.
+    max_write: Option<usize>,
     timestamps: Vec<u32>,
     discards: usize,
     error: Option<String>,
@@ -71,8 +85,12 @@ fn apply(core: &BleCore, handle: i64, out: Output, run: &mut Run, channels: &[Ch
         if w == [SET_DATA_RATE_TEST, 0] {
             run.rate_stop_sent = Some(Instant::now());
         }
-        if let Err(e) = core.write(handle, &w) {
-            run.error = Some(format!("write failed: {}", e));
+        let piece = run.max_write.unwrap_or(w.len()).max(1);
+        for part in w.chunks(piece) {
+            if let Err(e) = core.write(handle, part) {
+                run.error = Some(format!("write failed: {}", e));
+                break;
+            }
         }
     }
     for e in out.events {
@@ -147,7 +165,7 @@ fn main() {
             found
         }
     };
-    let (service, write, notify) = profile(&full_name).expect("a Shimmer");
+    let (service, write, notify, max_write) = profile(&full_name).expect("a Shimmer");
     let started = Instant::now();
     let handle = core
         .connect(&id, service, write, notify, Duration::from_secs(20))
@@ -160,7 +178,10 @@ fn main() {
     );
 
     let mut protocol = LogAndStreamProtocol::new();
-    let mut run = Run::default();
+    let mut run = Run {
+        max_write,
+        ..Run::default()
+    };
     let handshake_started = Instant::now();
     let out = protocol.connect(now());
     apply(&core, handle, out, &mut run, protocol.channels());

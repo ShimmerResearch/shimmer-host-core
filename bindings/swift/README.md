@@ -289,7 +289,8 @@ The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python
 (`ShimmerNames`, `bindings/HOST.md`: a Shimmer3 advertises `S3BLE-XXXX` while its device name is
 `Shimmer3-XXXX`), finds its serial
 service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN4678 transparent
-UART), subscribes to it, and writes each protocol write in pieces the link carries.
+UART), subscribes to it, and writes each protocol write in pieces the link carries: to a Shimmer3R,
+at most 20 bytes (`GattProfile.shimmer3RMaxWrite`, bindings/HOST.md).
 
 ```swift
 import ShimmerLogAndStreamBLE

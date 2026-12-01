@@ -12,7 +12,7 @@ Each device's Bluetooth module has its own serial service, found among the servi
 offers rather than from its name, which a host is not always given: the Shimmer3R's IF820 offers
 Infineon's CYSPP, and the Shimmer3's RN4678 Microchip's transparent UART. Both carry the
 LogAndStream bytes as Bluetooth Classic does. Data arrives as notifications, and goes out as writes
-without response, each no longer than the link carries.
+without response, each no longer than the link carries and the module takes (20 bytes on a Shimmer3R).
 """
 
 from __future__ import annotations
@@ -26,6 +26,10 @@ ATT_HEADER = 3
 """The opcode and handle in each ATT packet, out of the MTU."""
 MIN_WRITE = 20
 """What one write without response carries on the smallest MTU (23)."""
+SHIMMER3R_MAX_WRITE = 20
+"""The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module firmware
+v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the command goes
+unacknowledged and that connection answers nothing more. 20 is what every link carries."""
 RETRY_S = 5.0
 """Between attempts to open a link."""
 WINDOWS = sys.platform == "win32"
@@ -43,6 +47,8 @@ class GattProfile:
     """Host to device, written without response."""
     flow: Optional[str] = None
     """Flow control the host subscribes to, where the module has it."""
+    max_write: Optional[int] = None
+    """The most bytes the module takes in one write, where that is less than the link carries."""
 
 
 _CA102 = "65333333-a115-11e2-9e9a-0800200ca102"
@@ -53,10 +59,11 @@ SHIMMER3R_GATT = GattProfile(
     notify=_CA102,
     write=_CA102,
     flow="65333333-a115-11e2-9e9a-0800200ca103",
+    max_write=SHIMMER3R_MAX_WRITE,
 )
 """Shimmer3R: CYSPP's Unacknowledged Data characteristic (CA102) carries both directions. Its RX flow
 characteristic (CA103) is subscribed to as well: that tells the module the host honours its flow
-control."""
+control. Writes go in pieces of at most ``SHIMMER3R_MAX_WRITE`` bytes."""
 
 SHIMMER3_GATT = GattProfile(
     "RN4678 transparent UART",
@@ -164,7 +171,8 @@ class BleLink:
         self.mtu: Optional[int] = None
         """As negotiated when the link opened."""
         self.write_size = MIN_WRITE
-        """What one write without response carries, once open: longer writes go in pieces."""
+        """What one write without response carries, once open, and the module takes: longer writes
+        go in pieces."""
         self.interval_ms: Optional[float] = None
         """Windows 11: the connection interval in use."""
         self.flow_indications = 0
@@ -282,10 +290,11 @@ class BleLink:
 
 def _write_size(client: Any, profile: GattProfile) -> int:
     """What one write without response may carry: the characteristic's own figure where the
-    platform gives it, else the ATT payload of the MTU."""
+    platform gives it, else the ATT payload of the MTU; and no more than the module takes."""
     characteristic = client.services.get_characteristic(profile.write)
     size = getattr(characteristic, "max_write_without_response_size", 0) if characteristic is not None else 0
-    return max(MIN_WRITE, size or client.mtu_size - ATT_HEADER)
+    carried = max(MIN_WRITE, size or client.mtu_size - ATT_HEADER)
+    return carried if profile.max_write is None else min(carried, profile.max_write)
 
 
 class BleUpdateChannel:

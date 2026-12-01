@@ -163,7 +163,8 @@ final class BleLink implements Link {
     if (_closed) return Future.error(StateError('the link is closed'));
     final profile = _profile;
     if (!_isOpen || profile == null) return Future.error(StateError('the link is not open'));
-    final piece = _mtu - 3 > 20 ? _mtu - 3 : 20;
+    // What one write carries on this MTU, and no more than the device's module takes.
+    final piece = gattWritePiece(_mtu, profile);
     // The pieces of two writes never interleave: each write waits for the one before it.
     final done = _writing.then((_) async {
       for (var at = 0; at < bytes.length; at += piece) {

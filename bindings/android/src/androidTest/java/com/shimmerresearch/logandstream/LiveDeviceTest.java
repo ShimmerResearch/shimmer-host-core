@@ -8,6 +8,7 @@ import static org.junit.Assume.assumeTrue;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -103,21 +104,27 @@ public class LiveDeviceTest {
 		final UUID service;
 		final UUID write;
 		final UUID notify;
+		/**
+		 * The most bytes the module takes in one write. A Shimmer3R's IF820 on module firmware
+		 * v1.4.16.16 never answers a write of 64 bytes or more (bindings/HOST.md): 20 there.
+		 */
+		final int maxWrite;
 
-		Profile(String service, String write, String notify) {
+		Profile(String service, String write, String notify, int maxWrite) {
 			this.service = UUID.fromString(service);
 			this.write = UUID.fromString(write);
 			this.notify = UUID.fromString(notify);
+			this.maxWrite = maxWrite;
 		}
 
 		static Profile of(String name) {
 			if (name.contains("Shimmer3R")) {
 				String ca102 = "65333333-a115-11e2-9e9a-0800200ca102";
-				return new Profile("65333333-a115-11e2-9e9a-0800200ca100", ca102, ca102);
+				return new Profile("65333333-a115-11e2-9e9a-0800200ca100", ca102, ca102, 20);
 			}
 			// The Shimmer3's RN4678. Its data characteristic offers notifications and indications.
 			return new Profile("49535343-fe7d-4ae5-8fa9-9fafd205e455", "49535343-8841-43f4-a8d4-ecbe34729bb3",
-					"49535343-1e4d-4bd9-ba61-23c647249616");
+					"49535343-1e4d-4bd9-ba61-23c647249616", Integer.MAX_VALUE);
 		}
 	}
 
@@ -132,6 +139,7 @@ public class LiveDeviceTest {
 		volatile String phy = "not reported";
 		BluetoothGatt gatt;
 		BluetoothGattCharacteristic writeChar;
+		volatile int maxWrite = Integer.MAX_VALUE;
 
 		@Override
 		public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
@@ -202,8 +210,17 @@ public class LiveDeviceTest {
 		@Override
 		@SuppressWarnings("deprecation")
 		public void write(byte[] bytes) throws Exception {
+			// In pieces no longer than the ATT payload or what the module takes, in order.
+			int most = Math.min(Math.max(1, mtu - 3), maxWrite);
+			for (int from = 0; from < bytes.length; from += most) {
+				writePiece(Arrays.copyOfRange(bytes, from, Math.min(bytes.length, from + most)));
+			}
+		}
+
+		@SuppressWarnings("deprecation")
+		private void writePiece(byte[] piece) throws Exception {
 			writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
-			writeChar.setValue(bytes);
+			writeChar.setValue(piece);
 			if (!gatt.writeCharacteristic(writeChar)) {
 				throw new IllegalStateException("writeCharacteristic refused");
 			}
@@ -296,6 +313,7 @@ public class LiveDeviceTest {
 			BluetoothGattService service = link.gatt.getService(profile.service);
 			assertNotNull("no serial service on " + device.getName(), service);
 			link.writeChar = service.getCharacteristic(profile.write);
+			link.maxWrite = profile.maxWrite;
 			BluetoothGattCharacteristic notifyChar = service.getCharacteristic(profile.notify);
 			assertTrue(link.gatt.setCharacteristicNotification(notifyChar, true));
 			BluetoothGattDescriptor cccd = notifyChar.getDescriptor(CCCD);

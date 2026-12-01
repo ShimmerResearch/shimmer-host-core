@@ -55,10 +55,11 @@ namespace ShimmerResearch.LogAndStream.Ble
     /// <param name="Notify">Device to host, as notifications.</param>
     /// <param name="Write">Host to device, written without response.</param>
     /// <param name="Flow">Flow control the host subscribes to, where the module has it.</param>
-    public sealed record GattProfile(string Name, Guid Service, Guid Notify, Guid Write, Guid? Flow)
+    /// <param name="MaxWrite">The most bytes the module takes in one write, where that is less than the link carries; null for no limit of its own.</param>
+    public sealed record GattProfile(string Name, Guid Service, Guid Notify, Guid Write, Guid? Flow, int? MaxWrite = null)
     {
-        /// <summary>Shimmer3R: CYSPP's Unacknowledged Data characteristic (CA102) carries both directions; its RX flow characteristic (CA103) is subscribed to as well, best effort.</summary>
-        public static readonly GattProfile Shimmer3R = new GattProfile("IF820 CYSPP", ShimmerGatt.Shimmer3RService, ShimmerGatt.Shimmer3RData, ShimmerGatt.Shimmer3RData, ShimmerGatt.Shimmer3RRxFlow);
+        /// <summary>Shimmer3R: CYSPP's Unacknowledged Data characteristic (CA102) carries both directions; its RX flow characteristic (CA103) is subscribed to as well, best effort. Writes go in pieces of at most <see cref="ShimmerGatt.Shimmer3RMaxWrite"/> bytes.</summary>
+        public static readonly GattProfile Shimmer3R = new GattProfile("IF820 CYSPP", ShimmerGatt.Shimmer3RService, ShimmerGatt.Shimmer3RData, ShimmerGatt.Shimmer3RData, ShimmerGatt.Shimmer3RRxFlow, ShimmerGatt.Shimmer3RMaxWrite);
 
         /// <summary>Shimmer3 (RN4678): data comes on the transparent UART's TX characteristic and goes out on its RX one.</summary>
         public static readonly GattProfile Shimmer3 = new GattProfile("RN4678 transparent UART", ShimmerGatt.Shimmer3Service, ShimmerGatt.Shimmer3Notify, ShimmerGatt.Shimmer3Write, null);

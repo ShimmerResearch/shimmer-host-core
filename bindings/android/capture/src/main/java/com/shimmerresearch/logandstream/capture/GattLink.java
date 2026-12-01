@@ -53,27 +53,45 @@ final class GattLink extends BluetoothGattCallback implements CaptureLink {
 	private static final UUID OTA_CONTROL_POINT = UUID.fromString("a3dd50bf-f7a7-4e99-838e-570a086c661b");
 	private static final UUID OTA_DATA = UUID.fromString("a2e86c7a-d961-4091-b74f-2409e72efe26");
 
+	/**
+	 * The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module
+	 * firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the
+	 * command goes unacknowledged and that connection answers nothing more. 20 is what every link
+	 * carries.
+	 */
+	static final int SHIMMER3R_MAX_WRITE = 20;
+
 	/** The device's serial service over BLE, by its advertised name. */
-	private static final class Profile {
+	static final class Profile {
 		final UUID service;
 		final UUID write;
 		final UUID notify;
+		/** The most bytes the module takes in one write; MAX_VALUE for no limit of its own. */
+		final int maxWrite;
 
-		Profile(String service, String write, String notify) {
+		Profile(String service, String write, String notify, int maxWrite) {
 			this.service = UUID.fromString(service);
 			this.write = UUID.fromString(write);
 			this.notify = UUID.fromString(notify);
+			this.maxWrite = maxWrite;
 		}
 
 		static Profile of(String name) {
 			if (name.contains("Shimmer3R")) {
 				String ca102 = "65333333-a115-11e2-9e9a-0800200ca102";
-				return new Profile("65333333-a115-11e2-9e9a-0800200ca100", ca102, ca102);
+				return new Profile("65333333-a115-11e2-9e9a-0800200ca100", ca102, ca102, SHIMMER3R_MAX_WRITE);
 			}
 			// The Shimmer3's RN4678. Its data characteristic offers notifications and indications.
 			return new Profile("49535343-fe7d-4ae5-8fa9-9fafd205e455", "49535343-8841-43f4-a8d4-ecbe34729bb3",
-					"49535343-1e4d-4bd9-ba61-23c647249616");
+					"49535343-1e4d-4bd9-ba61-23c647249616", Integer.MAX_VALUE);
 		}
+	}
+
+	/**
+	 * The most bytes one write carries: the ATT payload of the MTU, and no more than the module takes.
+	 */
+	static int pieceSize(int mtu, Profile profile) {
+		return Math.min(Math.max(1, mtu - 3), profile.maxWrite);
 	}
 
 	private final Listener mListener;
@@ -84,6 +102,8 @@ final class GattLink extends BluetoothGattCallback implements CaptureLink {
 	private volatile LogAndStreamSession mSession;
 	private volatile boolean mClosed;
 	private volatile int mMtu = 23;
+	/** The device's serial service, once open. */
+	private volatile Profile mProfile;
 	private volatile String mInterval = "interval not reported";
 	private volatile String mPhy = "PHY not reported";
 	private volatile BluetoothGatt mGatt;
@@ -108,6 +128,7 @@ final class GattLink extends BluetoothGattCallback implements CaptureLink {
 		mName = name;
 		connectAndDiscover();
 		Profile profile = Profile.of(name);
+		mProfile = profile;
 		BluetoothGattService service = mGatt.getService(profile.service);
 		if (service == null) {
 			throw new IOException("no serial service on " + name);
@@ -198,9 +219,10 @@ final class GattLink extends BluetoothGattCallback implements CaptureLink {
 		if (mClosed) {
 			throw new IOException("link closed");
 		}
-		// A write without response longer than the ATT payload is cut short by the stack: the write is
-		// sent in pieces no longer than it, in order, which the firmware reads as one stream.
-		int most = Math.max(1, mMtu - 3);
+		// A write without response longer than the ATT payload is cut short by the stack, and a
+		// Shimmer3R's module takes less than that: the write is sent in pieces no longer than either,
+		// in order, which the firmware reads as one stream.
+		int most = pieceSize(mMtu, mProfile);
 		for (int from = 0; from < bytes.length; from += most) {
 			writePiece(Arrays.copyOfRange(bytes, from, Math.min(bytes.length, from + most)));
 		}

@@ -43,7 +43,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             await Within(session.OpenAsync().ContinueWith(t => { t.GetAwaiter().GetResult(); return true; }));
             Assert.Equal(GattProfile.Shimmer3R, link.Profile);
             Assert.Equal("BLE, MTU 247", link.Description);
-            Assert.Equal(244, link.WriteSize);
+            Assert.Equal(ShimmerGatt.Shimmer3RMaxWrite, link.WriteSize);
             Assert.Equal(1, shimmer.FlowSubscriptions);
             await session.StartStreamingAsync();
             await Task.Delay(1000);
@@ -70,15 +70,54 @@ namespace ShimmerResearch.LogAndStream.Tests
         public async Task AWriteIsCutToWhatTheLinkCarriesInOrder()
         {
             using var shimmer = Shimmer3R();
+            shimmer.Shimmer3 = true;
             shimmer.Mtu = 23;
-            var link = new BleLink(shimmer, "E7:47:AA:7D:2F:31");
+            var link = new BleLink(shimmer, "00:06:66:00:3E:36");
             await link.OpenAsync(_ => { }, _ => { });
+            Assert.Equal(GattProfile.Shimmer3, link.Profile);
             Assert.Equal(20, link.WriteSize);
             var bytes = Enumerable.Range(0, 50).Select(i => (byte)i).ToArray();
             await link.WriteAsync(bytes);
             Assert.Equal(new[] { 20, 20, 10 }, shimmer.SerialWrites.Select(w => w.Bytes.Length));
             Assert.Equal(bytes, shimmer.SerialWrites.SelectMany(w => w.Bytes));
             Assert.All(shimmer.SerialWrites, w => Assert.False(w.WithResponse));
+            await link.CloseAsync();
+        }
+
+        [Theory]
+        [InlineData(517)]
+        [InlineData(247)]
+        [InlineData(23)]
+        public async Task AShimmer3RWriteGoesInPiecesItsModuleTakesWhateverTheMtu(int mtu)
+        {
+            // The IF820's module firmware v1.4.16.16 never answers a write of 64 bytes or more.
+            Assert.True(ShimmerGatt.Shimmer3RMaxWrite < 64);
+            using var shimmer = Shimmer3R();
+            shimmer.Mtu = mtu;
+            var link = new BleLink(shimmer, "E7:47:AA:7D:2F:31");
+            await link.OpenAsync(_ => { }, _ => { });
+            Assert.Equal(GattProfile.Shimmer3R, link.Profile);
+            Assert.Equal(ShimmerGatt.Shimmer3RMaxWrite, link.WriteSize);
+            var setInfomem = new byte[132];
+            setInfomem[0] = 0x8C;
+            setInfomem[1] = 128;
+            for (var i = 4; i < setInfomem.Length; i++) setInfomem[i] = (byte)i;
+            await link.WriteAsync(setInfomem);
+            Assert.Equal(new[] { 20, 20, 20, 20, 20, 20, 12 }, shimmer.SerialWrites.Select(w => w.Bytes.Length));
+            Assert.Equal(setInfomem, shimmer.SerialWrites.SelectMany(w => w.Bytes));
+            await link.CloseAsync();
+        }
+
+        [Fact]
+        public async Task AShimmer3WriteGoesWholeWhereTheLinkCarriesIt()
+        {
+            using var shimmer = Shimmer3R();
+            shimmer.Shimmer3 = true;
+            var link = new BleLink(shimmer, "00:06:66:00:3E:36");
+            await link.OpenAsync(_ => { }, _ => { });
+            Assert.Equal(244, link.WriteSize);
+            await link.WriteAsync(new byte[132]);
+            Assert.Equal(new[] { 132 }, shimmer.SerialWrites.Select(w => w.Bytes.Length));
             await link.CloseAsync();
         }
 

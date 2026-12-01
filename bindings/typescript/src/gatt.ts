@@ -2,9 +2,10 @@
  * A Shimmer's BLE link and its Bluetooth module's update channel, as bindings/HOST.md defines them,
  * over any platform's Bluetooth API. The rules are here once: the serial service found by its UUID,
  * an attempt to open that fails undone and tried again, `onLost` once and never after `close()`, a
- * write cut to what the radio carries and the pieces of two writes never interleaved, the update's
- * statuses in order with none from a dropped connection reaching a later one, and one update at a
- * time per device, including any reconnect still settling that it gave up on.
+ * write cut to what the radio carries and the module takes and the pieces of two writes never
+ * interleaved, the update's statuses in order with none from a dropped connection reaching a later
+ * one, and one update at a time per device, including any reconnect still settling that it gave up
+ * on.
  *
  * Each platform gives a `GattDevice`: Web Bluetooth's is `BleLink`'s (the package's /web), React
  * Native's is react-native-ble-plx's (@shimmerresearch/logandstream-react-native).
@@ -90,6 +91,8 @@ export class GattLink implements Link {
   private readonly gatt: GattDevice;
   private readonly options: OpenOptions;
   private writeChar: GattCharacteristic | null = null;
+  /** The most the device's module takes in one write, from its profile; null for no limit of its own. */
+  private moduleMaxWrite: number | null = null;
   /** The writes, one after another: the pieces of two never interleave. */
   private writing: Promise<unknown> = Promise.resolve();
   /** Undoes an attempt to open: the listeners removed, the link disconnected. */
@@ -139,7 +142,9 @@ export class GattLink implements Link {
     if (this.closed) return Promise.reject(new Error("the link is closed"));
     const c = this.writeChar;
     if (!c) return Promise.reject(new Error("the link is not open"));
-    const max = this.gatt.maxWriteWithoutResponse;
+    // The least of what the platform carries in one write and what the module takes in one.
+    const limits = [this.gatt.maxWriteWithoutResponse, this.moduleMaxWrite].filter((n): n is number => n !== null);
+    const max = limits.length ? Math.min(...limits) : null;
     const send = async (): Promise<void> => {
       if (max === null || bytes.length <= max) return c.writeWithoutResponse(bytes);
       for (let at = 0; at < bytes.length; at += max) await c.writeWithoutResponse(bytes.slice(at, at + max));
@@ -211,6 +216,7 @@ export class GattLink implements Link {
         // Best effort: a module that does not offer it carries bytes without it.
       }
     }
+    this.moduleMaxWrite = profile.maxWrite ?? null;
     this.writeChar = writeChar;
   }
 }

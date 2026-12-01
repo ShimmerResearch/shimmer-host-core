@@ -11,7 +11,8 @@ the recorded sensor.
   a Shimmer3.
 - `BleLink` connects to one and finds its serial service among those it offers: the Shimmer3R's
   IF820 CYSPP (and its RX flow characteristic, best effort) or the Shimmer3's RN4678 transparent
-  UART. It asks for an MTU of 515 and cuts each write to the ATT payload of the MTU it gets, written
+  UART. It asks for an MTU of 515 and cuts each write to the ATT payload of the MTU it gets, and to a
+  Shimmer3R to 20 bytes (`shimmer3rMaxWrite`, bindings/HOST.md), written
   without response, the pieces of two writes never interleaved. A connection that fails while it
   settles is tried again, three times in all.
 - On a Shimmer3R, `moduleUpdate()` reaches the Bluetooth module's update service (Infineon's OTA

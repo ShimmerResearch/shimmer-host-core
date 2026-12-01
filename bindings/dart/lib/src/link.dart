@@ -71,7 +71,7 @@ final class UpdateChannelException implements Exception {
 
 /// The device's serial service over BLE.
 final class GattProfile {
-  const GattProfile({required this.service, required this.write, required this.notify, this.flow});
+  const GattProfile({required this.service, required this.write, required this.notify, this.flow, this.maxWrite});
   final String service;
 
   /// Host to device, write without response.
@@ -82,16 +82,35 @@ final class GattProfile {
 
   /// The Shimmer3R's RX flow characteristic, subscribed to as well, best effort.
   final String? flow;
+
+  /// The most bytes the module takes in one write, where that is less than the link carries; null
+  /// for no limit of its own.
+  final int? maxWrite;
 }
 
+/// The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module
+/// firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the
+/// command goes unacknowledged and that connection answers nothing more. 20 is what every link
+/// carries.
+const shimmer3rMaxWrite = 20;
+
 /// Shimmer3R, IF820 CYSPP: CA102 offers notify and write without response, and carries both
-/// directions.
+/// directions. Writes go in pieces of at most [shimmer3rMaxWrite] bytes.
 const shimmer3rGatt = GattProfile(
   service: '65333333-a115-11e2-9e9a-0800200ca100',
   write: '65333333-a115-11e2-9e9a-0800200ca102',
   notify: '65333333-a115-11e2-9e9a-0800200ca102',
   flow: '65333333-a115-11e2-9e9a-0800200ca103',
+  maxWrite: shimmer3rMaxWrite,
 );
+
+/// The most bytes one write without response carries on a link of [mtu] to a device with
+/// [profile]: the ATT payload of the MTU, at least 20, and no more than the module takes.
+int gattWritePiece(int mtu, GattProfile profile) {
+  final carried = mtu - 3 > 20 ? mtu - 3 : 20;
+  final most = profile.maxWrite;
+  return most != null && most < carried ? most : carried;
+}
 
 /// Shimmer3, RN4678 transparent UART.
 const shimmer3Gatt = GattProfile(

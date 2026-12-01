@@ -20,14 +20,23 @@ public struct GattProfile: Equatable, Sendable {
     public var write: String
     /// Flow control the host subscribes to, where the module has it.
     public var flow: String?
+    /// The most bytes the module takes in one write, where that is less than the link carries; nil
+    /// for no limit of its own.
+    public var maxWrite: Int? = nil
+
+    /// The most bytes a host writes to a Shimmer3R's IF820 at once (bindings/HOST.md). Its module
+    /// firmware v1.4.16.16, on every Shimmer3R shipped, never answers a write of 64 bytes or more: the
+    /// command goes unacknowledged and that connection answers nothing more. 20 is what every link
+    /// carries.
+    public static let shimmer3RMaxWrite = 20
 
     /// Shimmer3R: CYSPP's Unacknowledged Data characteristic (CA102) carries both directions. Its RX
     /// flow characteristic (CA103) is subscribed to as well: that tells the module the host honours
-    /// its flow control.
+    /// its flow control. Writes go in pieces of at most `shimmer3RMaxWrite` bytes.
     public static let shimmer3R = GattProfile(
         name: "IF820 CYSPP", service: "65333333-A115-11E2-9E9A-0800200CA100",
         notify: "65333333-A115-11E2-9E9A-0800200CA102", write: "65333333-A115-11E2-9E9A-0800200CA102",
-        flow: "65333333-A115-11E2-9E9A-0800200CA103")
+        flow: "65333333-A115-11E2-9E9A-0800200CA103", maxWrite: shimmer3RMaxWrite)
 
     /// Shimmer3 (RN4678): data comes on the transparent UART's TX characteristic and goes out on its
     /// RX one.
@@ -36,6 +45,13 @@ public struct GattProfile: Equatable, Sendable {
         notify: "49535343-1E4D-4BD9-BA61-23C647249616", write: "49535343-8841-43F4-A8D4-ECBE34729BB3")
 
     public static let all = [shimmer3R, shimmer3]
+
+    /// The most bytes one write carries, given what the platform says one write without response
+    /// carries: at least 20, and no more than the module takes.
+    public func writePiece(carried: Int) -> Int {
+        let size = max(20, carried)
+        return maxWrite.map { min(size, $0) } ?? size
+    }
 }
 
 /// A Shimmer3R's Bluetooth module update service (Infineon's OTA firmware upgrade), and the same for
@@ -151,6 +167,8 @@ public final class BleLink: NSObject, @unchecked Sendable {
     private var closed: CheckedContinuation<Void, Never>?
     private var _profile: GattProfile?
     private var _writeSize = 20
+    /// What one write without response carries, as the platform says, once open.
+    private var _carried = 20
     private var _flowIndications = 0
     private var _advertisedName: String?
     /// The module update's channel, while one is open (bindings/HOST.md).
@@ -175,7 +193,8 @@ public final class BleLink: NSObject, @unchecked Sendable {
 
     /// The serial service in use, once open.
     public var profile: GattProfile? { queue.sync { _profile } }
-    /// What one write without response carries, once open: longer writes go in pieces.
+    /// What one write without response carries, once open, and the module takes: longer writes go in
+    /// pieces.
     public var writeSize: Int { queue.sync { _writeSize } }
     /// Indications on CYSPP's RX flow characteristic.
     public var flowIndications: Int { queue.sync { _flowIndications } }
@@ -183,7 +202,7 @@ public final class BleLink: NSObject, @unchecked Sendable {
     public var advertisedName: String? { queue.sync { _advertisedName } }
 
     override public var description: String {
-        queue.sync { _profile == nil ? "BLE" : "BLE, MTU \(_writeSize + 3)" }
+        queue.sync { _profile == nil ? "BLE" : "BLE, MTU \(_carried + 3)" }
     }
 
     /// Finds the device whose advertised name starts with `name` (a link this Mac or iPhone already
@@ -609,7 +628,8 @@ extension BleLink: CBPeripheralDelegate {
         if let flow = profile.flow, let characteristic = found.first(where: { $0.uuid == CBUUID(string: flow) }) {
             peripheral.setNotifyValue(true, for: characteristic)
         }
-        _writeSize = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
+        _carried = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
+        _writeSize = profile.writePiece(carried: _carried)
         finish(.success(()))
     }
 

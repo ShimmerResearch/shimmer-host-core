@@ -33,7 +33,15 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 2. **Writes out, one at a time, in order.** A link may cut one write into pieces no longer than the
    radio carries (on BLE, a write without response: the characteristic's own maximum where the
    platform gives it, else the ATT payload of the MTU); the firmware reads them as one stream. The
-   pieces of two writes never interleave.
+   pieces of two writes never interleave. **A Shimmer3R's BLE link must** cut every write into pieces
+   of at most 20 bytes, whatever the MTU (each binding's `SHIMMER3R_MAX_WRITE`, or its name for
+   it): the IF820's module firmware v1.4.16.16, which every Shimmer3R shipped runs, never answers a
+   write of 64 bytes or more. The command goes unacknowledged, that connection answers nothing more,
+   and a browser drops the link. A new connection recovers. Measured with a 132-byte `SET_INFOMEM`
+   on two such units: one write, and pieces of 128, 100 or 64 bytes, failed every time; pieces of
+   20 to 63 bytes were acknowledged every time, on the acknowledged data characteristic (CA101,
+   written with response) as on CA102. Units on module firmware v1.4.18.18 test builds took every
+   size. 20 is what one write carries at the smallest MTU, so every link takes it.
 3. **`onLost` once,** for a link that ended without `close()`: the device out of range, the radio
    off, the port gone. Never after `close()`. A write that fails is a lost link.
 4. **Any thread, in order.** The callbacks may arrive on whatever thread or queue the platform uses,
@@ -142,7 +150,7 @@ The serial services, the same in every binding:
 
 | Module | Service | Device to host (notify) | Host to device (write without response) |
 |---|---|---|---|
-| Shimmer3R, IF820 CYSPP | `65333333-A115-11E2-9E9A-0800200CA100` | `…0800200CA102`; and `…0800200CA103`, RX flow, subscribed to as well, best effort | `…0800200CA102` |
+| Shimmer3R, IF820 CYSPP | `65333333-A115-11E2-9E9A-0800200CA100` | `…0800200CA102`; and `…0800200CA103`, RX flow, subscribed to as well, best effort | `…0800200CA102`, in pieces of at most 20 bytes (rule 2) |
 | Shimmer3, RN4678 transparent UART | `49535343-FE7D-4AE5-8FA9-9FAFD205E455` | `49535343-1E4D-4BD9-BA61-23C647249616` | `49535343-8841-43F4-A8D4-ECBE34729BB3` |
 
 Over Classic, both are the standard serial port profile (SPP).
