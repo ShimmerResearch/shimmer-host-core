@@ -191,6 +191,21 @@ how: a `Timeline` with its `TimelineSource` (`.host`, `.estimated`, `.exact`), `
 `uncertaintyMs`, `recoveredWraps` and `wrapMarginMs`. Written by hand on Windows, not compiled or
 run.
 
+C ABI 33's: reconnecting after a lost link. A `Reconnector`, made when the link is lost
+(`Reconnector(_:)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every 15 s after
+that, each allowed 30 s, until cancelled; or `Reconnector(policy:_:)` with a `Reconnector.Policy`),
+is driven like the protocol: the host's monotonic time to every call, `tick(_:)` at `nextDeadline`,
+and `attemptSucceeded(attempt:_:)` or `attemptFailed(attempt:_:)` for each try it started;
+`cancel()` stops it. Each returns the `Reconnector.Action`s to do in order: `.startAttempt` (a new
+link and a new protocol to the same device), `.abandonAttempt` (it overran, or was cancelled:
+release it, then report it failed once it has unwound), `.attemptFailed` (with the wait to the next
+try, nil when giving up), `.closeLateLink` (an abandoned try that connected anyway) and
+`.finished` (`.connected`, `.cancelled` or `.gaveUp`). Once back, `planStreamResume(streamingBefore:
+sdLoggingBefore:streamingAfter:sdLoggingAfter:)` says what to send (a `StreamResumeAction`): the
+firmware stops the stream on a lost link and leaves an SD log running, so a stream comes back as a
+stream, and as stream and log only when the status read after the reconnect says the log ended too;
+with no status it never starts a second log. Written by hand on Windows, not compiled or run.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
@@ -317,7 +332,8 @@ view yet.
 
 `Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
 (`conformance/`) through the binding, each a case of its own, the file records traces through
-`FileRecords` and the button mode trace through `Configuration`'s button mode calls, and must
+`FileRecords`, the button mode trace through `Configuration`'s button mode calls and the reconnect
+traces through `Reconnector` and `planStreamResume`, and must
 reproduce every line; `VerisenseVectorTests.swift` does the same for every Verisense vector file,
 the host utilities' through `VerisenseUtilities`;
 `APITests.swift` checks what the traces do not, as the Python binding's tests do, and

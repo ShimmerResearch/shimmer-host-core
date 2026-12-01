@@ -9,13 +9,15 @@
  * warnings of a connection and of an SD file, before, after and once closed; the button mode's
  * calls given what they cannot take; and a Verisense's session (its operations given numbers out
  * of range), connection retries, firmware update, attempts, calibration blob, factory test report
- * and a host's utilities where the traces and vectors do not reach. Shared: test/api.test.ts runs these on the
+ * and a host's utilities where the traces and vectors do not reach; and a reconnect on the library's
+ * default policy, which the reconnect traces do not use. Shared: test/api.test.ts runs these on the
  * WebAssembly core, and the React Native example app on the native one.
  */
 
 import {
   ButtonLogging,
   ButtonMode,
+  DEFAULT_RECONNECT_POLICY,
   EventType,
   Format,
   State,
@@ -32,6 +34,7 @@ import {
   verisenseDebugCommandName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
+  planStreamResume,
   type LogAndStream,
 } from "../../src/index.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
@@ -796,6 +799,32 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         }
         assert.equal(f.samplingRate, 51.2);
         f.close();
+      },
+    ],
+    [
+      "a reconnect on the library's default policy times its tries as DEFAULT_RECONNECT_POLICY says (C ABI 33)",
+      () => {
+        // The traces give a policy; this is reconnector_new's, and the same written out.
+        const own = lib.reconnector(500);
+        const written = lib.reconnector(500, { ...DEFAULT_RECONNECT_POLICY });
+        try {
+          for (const r of [own, written]) {
+            assert.equal(r.nextDeadline, 1500);
+            assert.deepEqual(r.tick(1500), [{ kind: "start", attempt: 1 }]);
+            assert.equal(r.nextDeadline, 31500, "30 s for the try");
+            assert.deepEqual(r.tick(31500), [{ kind: "abandon", attempt: 1, reason: "timeout" }]);
+            assert.equal(r.nextDeadline, 36500, "5 s to unwind");
+            assert.deepEqual(r.attemptFailed(1, 32000), [{ kind: "failed", attempt: 1, timedOut: true, nextDelayMs: 2000 }]);
+          }
+        } finally {
+          own.close();
+          written.close();
+        }
+        assert.equal(
+          planStreamResume(lib.core, { streaming: true, sdLogging: true }, { streaming: false }),
+          "startStreaming",
+          "the log's state after unknown: no second log",
+        );
       },
     ],
   ];

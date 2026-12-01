@@ -11,6 +11,7 @@ export 'src/core.dart' show bindingAbiVersion, libraryAbiVersion, libraryVersion
 export 'src/errors.dart';
 export 'src/if820_update.dart';
 export 'src/protocol.dart' hide protocolHandle;
+export 'src/reconnector.dart';
 export 'src/sd_data_file.dart';
 export 'src/sd_session.dart';
 export 'src/session.dart';

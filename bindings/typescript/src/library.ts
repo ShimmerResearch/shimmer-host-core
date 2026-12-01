@@ -7,6 +7,14 @@ import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
+import {
+  Reconnector,
+  planStreamResume,
+  type ActivityAtDrop,
+  type ReconnectPolicy,
+  type StatusAfter,
+  type StreamResume,
+} from "./reconnect.ts";
 import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { readFileRecords, type FileRecords } from "./fileRecords.ts";
 import { SdDataFile } from "./sdDataFile.ts";
@@ -105,6 +113,19 @@ export class LogAndStream {
    * (`ShimmerSession.readBluetoothModuleVersion()`): only for an IF820 on an older version. */
   if820UpdateAvailable(banner: string, latest: string): boolean {
     return this.core.if820UpdateAvailable(banner, latest) === 1;
+  }
+
+  /** A reconnect after a link lost at `nowMs`, on the monotonic clock (C ABI 33): the library's
+   * policy, or `policy` with the default's in what it leaves out. `ReconnectingSession` runs one over
+   * a session. Close it when done. */
+  reconnector(nowMs: number, policy?: ReconnectPolicy): Reconnector {
+    return new Reconnector(this.core, nowMs, policy);
+  }
+
+  /** What to send once reconnected, to put back what was running when the link was lost
+   * (`planStreamResume`, C ABI 33). */
+  planStreamResume(before: ActivityAtDrop, after: StatusAfter | null): StreamResume {
+    return planStreamResume(this.core, before, after);
   }
 
   sdDataFile(): SdDataFile {

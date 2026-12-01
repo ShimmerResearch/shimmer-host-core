@@ -2785,3 +2785,155 @@ impl Drop for TracedVerisenseDfu {
         }
     }
 }
+
+// --- Reconnect traces (C ABI 33) ----------------------------------------------------------------
+
+pub const RECONNECT_TRACE_HEADER: &str = "shimmer-logandstream-reconnect-trace\t1";
+
+use shimmer_logandstream::reconnect::{
+    plan_stream_resume, ActivityAtDrop, ReconnectAction, ReconnectPolicy, Reconnector, StatusAfter,
+    StreamResumeAction,
+};
+
+/// A reconnect's action as a trace writes it.
+pub fn reconnect_action_line(a: &ReconnectAction) -> String {
+    use shimmer_logandstream::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
+    match *a {
+        ReconnectAction::StartAttempt { attempt } => format!("action\tstart\t{}", attempt),
+        ReconnectAction::AbandonAttempt { attempt, reason } => format!(
+            "action\tabandon\t{}\t{}",
+            attempt,
+            match reason {
+                AbandonReason::Timeout => "timeout",
+                AbandonReason::Cancelled => "cancelled",
+            }
+        ),
+        ReconnectAction::AttemptFailed { attempt, timed_out, next_delay_ms } => format!(
+            "action\tfailed\t{}\t{}\t{}",
+            attempt,
+            u8::from(timed_out),
+            next_delay_ms.map_or("none".to_string(), |ms| ms.to_string())
+        ),
+        ReconnectAction::CloseLateLink { attempt } => format!("action\tcloselate\t{}", attempt),
+        ReconnectAction::Finished(outcome) => format!(
+            "action\tfinished\t{}",
+            match outcome {
+                ReconnectOutcome::Connected => "connected",
+                ReconnectOutcome::Cancelled => "cancelled",
+                ReconnectOutcome::GaveUp => "gaveup",
+            }
+        ),
+    }
+}
+
+/// A reconnect, recording every call and the actions it gave, then its deadline; and stream-resume
+/// plans. Checks the trace when dropped (unless the test already failed). The second line is the
+/// policy: `new  <initial>  <retry>  <factor>  <max delay>  <try timeout>  <settle>  <max tries or
+/// -1>  <max duration or -1>  <now>`, every time in monotonic milliseconds.
+pub struct TracedReconnector {
+    r: Reconnector,
+    name: String,
+    lines: Vec<String>,
+}
+
+impl TracedReconnector {
+    pub fn new(name: &str, policy: ReconnectPolicy, now: u64) -> Self {
+        let line = format!(
+            "new\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            policy.initial_delay_ms,
+            policy.retry_delay_ms,
+            policy.backoff_factor,
+            policy.max_delay_ms,
+            policy.attempt_timeout_ms,
+            policy.settle_ms,
+            policy.max_attempts.map_or(-1, i64::from),
+            policy.max_duration_ms.map_or(-1, |d| d as i64),
+            now
+        );
+        TracedReconnector {
+            r: Reconnector::new(policy, now),
+            name: name.to_string(),
+            lines: vec![line],
+        }
+    }
+
+    fn record(
+        &mut self,
+        call: String,
+        actions: Vec<ReconnectAction>,
+    ) -> Vec<ReconnectAction> {
+        self.lines.push(call);
+        self.lines.extend(actions.iter().map(reconnect_action_line));
+        let deadline = self.r.next_deadline().map_or("none".to_string(), |d| d.to_string());
+        self.lines.push(format!("deadline\t{}", deadline));
+        actions
+    }
+
+    pub fn tick(&mut self, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.tick(now);
+        self.record(format!("call\ttick\t{}", now), actions)
+    }
+
+    pub fn succeeded(&mut self, attempt: u32, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.attempt_succeeded(attempt, now);
+        self.record(format!("call\tsucceeded\t{}\t{}", attempt, now), actions)
+    }
+
+    pub fn failed(&mut self, attempt: u32, now: u64) -> Vec<ReconnectAction> {
+        let actions = self.r.attempt_failed(attempt, now);
+        self.record(format!("call\tfailed\t{}\t{}", attempt, now), actions)
+    }
+
+    pub fn cancel(&mut self) -> Vec<ReconnectAction> {
+        let actions = self.r.cancel();
+        self.record("call\tcancel".to_string(), actions)
+    }
+
+    /// `plan_stream_resume`: before, whether streaming and logging; after, each Some(bool) or None
+    /// (both None: no status). Written `call  resume  <s>  <l>  <s after>  <l after>`, each after
+    /// 1, 0 or -1, then `resume  <none|start|startandlog>`.
+    pub fn resume(
+        &mut self,
+        streaming: bool,
+        sd_logging: bool,
+        after: Option<(Option<bool>, Option<bool>)>,
+    ) -> shimmer_logandstream::reconnect::StreamResumeAction {
+        let code = |v: Option<bool>| v.map_or(-1, i32::from);
+        let (sa, la) = after.unwrap_or((None, None));
+        let action = plan_stream_resume(
+            ActivityAtDrop { streaming, sd_logging },
+            after.map(|(streaming, sd_logging)| StatusAfter { streaming, sd_logging }),
+        );
+        self.lines.push(format!(
+            "call\tresume\t{}\t{}\t{}\t{}",
+            u8::from(streaming),
+            u8::from(sd_logging),
+            code(sa),
+            code(la)
+        ));
+        self.lines.push(format!(
+            "resume\t{}",
+            match action {
+                StreamResumeAction::None => "none",
+                StreamResumeAction::StartStreaming => "start",
+                StreamResumeAction::StartStreamingAndLogging => "startandlog",
+            }
+        ));
+        action
+    }
+}
+
+impl Deref for TracedReconnector {
+    type Target = Reconnector;
+    fn deref(&self) -> &Reconnector {
+        &self.r
+    }
+}
+
+impl Drop for TracedReconnector {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            check_trace_with_header(RECONNECT_TRACE_HEADER, &self.name, &self.lines);
+        }
+    }
+}

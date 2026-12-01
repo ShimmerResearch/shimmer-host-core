@@ -105,6 +105,8 @@ use crate::verisense::session::{
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
+pub mod reconnect;
+pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
 
@@ -178,8 +180,11 @@ pub use recorded::*;
 /// as Consensys does, on by default (dock_set_clock_with_configuration,
 /// dock_clock_with_configuration). 32: each streamed sample's time on the device's clock, the
 /// RealTime channel, anchored by a clock read (set_sensor_clock_time, sensor_clock_time,
-/// timeline_values).
-pub const ABI_VERSION: u32 = 32;
+/// timeline_values). 33: reconnecting after a lost link, the tries and what to send once back
+/// (reconnector_new, reconnector_new_with_policy, reconnector_free, reconnector_next_deadline,
+/// reconnector_tick, reconnector_attempt_succeeded, reconnector_attempt_failed, reconnector_cancel,
+/// reconnector_next_action, reconnector_action_values, plan_stream_resume).
+pub const ABI_VERSION: u32 = 33;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

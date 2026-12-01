@@ -24,8 +24,9 @@ import org.junit.runners.Parameterized.Parameters;
  * {@link DockProtocol}, a base's through {@link SmartDockProtocol}, an SD session's through
  * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a file records trace's
  * through {@link FileRecords}, a Verisense session's
- * through {@link VerisenseSession}, a Verisense DFU's through {@link VerisenseDfu} and a button mode
- * trace's through {@link Configuration}'s button mode calls, and what it
+ * through {@link VerisenseSession}, a Verisense DFU's through {@link VerisenseDfu}, a button mode
+ * trace's through {@link Configuration}'s button mode calls and a reconnect trace's through
+ * {@link Reconnector}, and what it
  * produced
  * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
@@ -44,6 +45,7 @@ public class TraceReplayTest {
 	static final String VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 	static final String VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
 	static final String BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
+	static final String RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
@@ -83,6 +85,10 @@ public class TraceReplayTest {
 		}
 		if (lines.get(0).equals(IF820_HEADER)) {
 			replayIf820Update(name, lines);
+			return;
+		}
+		if (lines.get(0).equals(RECONNECT_HEADER)) {
+			replayReconnect(name, lines);
 			return;
 		}
 		if (lines.get(0).equals(DOCK_HEADER)) {
@@ -524,6 +530,115 @@ public class TraceReplayTest {
 				List<String> got = stepLines(steps);
 				long deadline = u.getNextDeadline();
 				got.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
+	/** A reconnect's actions, as trace lines. */
+	static List<String> reconnectActionLines(List<ReconnectAction> actions) {
+		List<String> out = new ArrayList<String>();
+		for (ReconnectAction a : actions) {
+			switch (a.kind) {
+			case START_ATTEMPT:
+				out.add("action\tstart\t" + a.attempt);
+				break;
+			case ABANDON_ATTEMPT:
+				out.add("action\tabandon\t" + a.attempt + "\t" + (a.reason == ReconnectAction.Reason.TIMEOUT ? "timeout"
+						: a.reason == ReconnectAction.Reason.CANCELLED ? "cancelled" : String.valueOf(a.reason)));
+				break;
+			case ATTEMPT_FAILED:
+				out.add("action\tfailed\t" + a.attempt + "\t" + (a.timedOut ? 1 : 0) + "\t"
+						+ (a.nextDelayMs < 0 ? "none" : Long.toString(a.nextDelayMs)));
+				break;
+			case CLOSE_LATE_LINK:
+				out.add("action\tcloselate\t" + a.attempt);
+				break;
+			case FINISHED:
+				switch (a.outcome) {
+				case CONNECTED:
+					out.add("action\tfinished\tconnected");
+					break;
+				case CANCELLED:
+					out.add("action\tfinished\tcancelled");
+					break;
+				case GAVE_UP:
+					out.add("action\tfinished\tgaveup");
+					break;
+				}
+				break;
+			}
+		}
+		return out;
+	}
+
+	/** A trace's "after" field as {@link Reconnector#planStreamResume} takes it: -1 unknown (null). */
+	private static Boolean resumeAfter(String field) {
+		int v = Integer.parseInt(field);
+		return v < 0 ? null : v != 0;
+	}
+
+	/**
+	 * Replays a reconnect trace (C ABI 33) through {@link Reconnector}, its policy a
+	 * {@link ReconnectPolicy} (-1 limits as null), and its resume calls through
+	 * {@link Reconnector#planStreamResume}, the trace's -1 as null.
+	 */
+	static void replayReconnect(String name, List<String> lines) {
+		String[] p = lines.get(1).split("\t", -1);
+		assertEquals(name + " line 2", "new", p[0]);
+		int maxAttempts = Integer.parseInt(p[7]);
+		long maxDuration = Long.parseLong(p[8]);
+		ReconnectPolicy policy = new ReconnectPolicy(Long.parseLong(p[1]), Long.parseLong(p[2]), Double.parseDouble(p[3]),
+				Long.parseLong(p[4]), Long.parseLong(p[5]), Long.parseLong(p[6]), maxAttempts < 0 ? null : maxAttempts,
+				maxDuration < 0 ? null : maxDuration);
+		try (Reconnector r = new Reconnector(policy, Long.parseLong(p[9]))) {
+			int i = 2;
+			while (i < lines.size()) {
+				String[] c = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", c[0]);
+				List<String> got;
+				if (c[1].equals("resume")) {
+					StreamResumeAction action = Reconnector.planStreamResume(c[2].equals("1"), c[3].equals("1"),
+							resumeAfter(c[4]), resumeAfter(c[5]));
+					got = new ArrayList<String>();
+					switch (action) {
+					case NONE:
+						got.add("resume\tnone");
+						break;
+					case START_STREAMING:
+						got.add("resume\tstart");
+						break;
+					case START_STREAMING_AND_LOGGING:
+						got.add("resume\tstartandlog");
+						break;
+					}
+				} else {
+					List<ReconnectAction> actions;
+					switch (c[1]) {
+					case "tick":
+						actions = r.tick(Long.parseLong(c[2]));
+						break;
+					case "succeeded":
+						actions = r.attemptSucceeded(Integer.parseInt(c[2]), Long.parseLong(c[3]));
+						break;
+					case "failed":
+						actions = r.attemptFailed(Integer.parseInt(c[2]), Long.parseLong(c[3]));
+						break;
+					case "cancel":
+						actions = r.cancel();
+						break;
+					default:
+						throw new AssertionError(name + " line " + (i + 1) + ": unknown call " + c[1]);
+					}
+					got = reconnectActionLines(actions);
+					long deadline = r.getNextDeadline();
+					got.add("deadline\t" + (deadline < 0 ? "none" : Long.toString(deadline)));
+				}
 				int end = i + 1;
 				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
 					end++;

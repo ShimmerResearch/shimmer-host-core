@@ -3,7 +3,8 @@
 // files' and sessions' through a reader, the Bluetooth module's updates through an update, the
 // dock's through a dock, a multi-slot dock's through a base (and a dock on its Shimmer's UART), the
 // factory test reports' through a report, the files written beside a data file through a file's
-// records, the button mode in two parts through its calls, and a Verisense's sessions and firmware
+// records, the button mode in two parts through its calls, a reconnect through a reconnector (and
+// what to send once back through plan_stream_resume), and a Verisense's sessions and firmware
 // updates through theirs; then every Verisense vector, through a Verisense's messages (and a host's
 // utilities on them), its operational configuration, a stream of its data, the files it logs and
 // its calibration blob. Build first:
@@ -32,6 +33,7 @@ const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -1930,6 +1932,80 @@ function buttonModeReplay(name, trace) {
   }
 }
 
+// --- Reconnecting after a lost link (ABI 33) -----------------------------------------------------
+
+const RECONNECT_ACTION = { NONE: 0, START: 1, ABANDON: 2, FAILED: 3, CLOSE_LATE: 4, FINISHED: 5 };
+const ABANDONED = { 1: "timeout", 2: "cancelled" };
+const OUTCOMES = { 1: "connected", 2: "cancelled", 3: "gaveup" };
+const RESUMES = { 0: "none", 1: "start", 2: "startandlog" };
+
+/** A reconnector's actions as trace lines, then its deadline. */
+function reconnectDrain(r) {
+  const lines = [];
+  for (;;) {
+    const kind = x.shimmer_logandstream_reconnector_next_action(r);
+    if (kind === RECONNECT_ACTION.NONE) break;
+    const at = x.shimmer_logandstream_reconnector_action_values(r, scratch);
+    const count = lengthOut();
+    if (count !== 3) throw new Error(`an action with ${count} values, not 3`);
+    const [attempt, detail, delay] = Array.from({ length: count }, (_, i) => view().getFloat64(at + 8 * i, true));
+    const named = (table, value) => {
+      const name = table[value];
+      if (name === undefined) throw new Error(`action ${kind}: no name for ${value}`);
+      return name;
+    };
+    if (kind === RECONNECT_ACTION.START) lines.push(`action\tstart\t${attempt}`);
+    else if (kind === RECONNECT_ACTION.ABANDON) lines.push(`action\tabandon\t${attempt}\t${named(ABANDONED, detail)}`);
+    else if (kind === RECONNECT_ACTION.FAILED) {
+      lines.push(`action\tfailed\t${attempt}\t${detail}\t${delay < 0 ? "none" : delay}`);
+    } else if (kind === RECONNECT_ACTION.CLOSE_LATE) lines.push(`action\tcloselate\t${attempt}`);
+    else if (kind === RECONNECT_ACTION.FINISHED) lines.push(`action\tfinished\t${named(OUTCOMES, detail)}`);
+    else throw new Error(`unknown action ${kind}`);
+  }
+  const deadline = x.shimmer_logandstream_reconnector_next_deadline(r);
+  lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
+  return lines;
+}
+
+function reconnectReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== RECONNECT_HEADER) throw new Error(`${name}: not a version 1 reconnect trace`);
+  const [kind, ...p] = lines[1].split("\t");
+  if (kind !== "new") throw new Error(`${name} line 2: expected the policy`);
+  // The waits, the factor (a double), the try timeout and the settle as uint64_t; the limits as
+  // int64_t, -1 for none; then the time of the loss.
+  const t = (k) => BigInt(p[k]);
+  const r = x.shimmer_logandstream_reconnector_new_with_policy(t(0), t(1), Number(p[2]), t(3), t(4), t(5), t(6), t(7), t(8));
+  if (!r) throw new Error(`${name}: no reconnector`);
+  try {
+    for (let i = 2; i < lines.length; ) {
+      const [kind, op, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const n = (k) => Number(args[k]);
+      const input = (rc) => {
+        if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+        return reconnectDrain(r);
+      };
+      let got;
+      if (op === "tick") got = input(x.shimmer_logandstream_reconnector_tick(r, BigInt(args[0])));
+      else if (op === "succeeded") got = input(x.shimmer_logandstream_reconnector_attempt_succeeded(r, n(0), BigInt(args[1])));
+      else if (op === "failed") got = input(x.shimmer_logandstream_reconnector_attempt_failed(r, n(0), BigInt(args[1])));
+      else if (op === "cancel") got = input(x.shimmer_logandstream_reconnector_cancel(r));
+      else if (op === "resume") {
+        const resume = x.shimmer_logandstream_plan_stream_resume(n(0), n(1), n(2), n(3));
+        if (RESUMES[resume] === undefined) throw new Error(`${name} line ${i + 1}: no resume ${resume}`);
+        got = [`resume\t${RESUMES[resume]}`];
+      } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_logandstream_reconnector_free(r);
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
@@ -1956,7 +2032,9 @@ for (const name of names) {
                       ? fileRecordsReplay
                       : trace.startsWith(BUTTON_MODE_HEADER)
                         ? buttonModeReplay
-                        : replay;
+                        : trace.startsWith(RECONNECT_HEADER)
+                          ? reconnectReplay
+                          : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;

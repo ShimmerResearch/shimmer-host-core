@@ -4,8 +4,9 @@
 // dock trace through SmartDockProtocol (and a DockProtocol for its Shimmer's UART), for an SD
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
-// calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
-// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts (a calibrationwarnings query
+// calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, for a
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, or for a reconnect trace
+// through Reconnector (its policy a ReconnectPolicy) and PlanStreamResume (a calibrationwarnings query
 // through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
 // ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
 // back, and a timeline query through Timeline's values), and what it produced written
@@ -14,6 +15,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -35,6 +37,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string ButtonModeHeader = "shimmer-logandstream-button-mode-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
         private const string VerisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1";
+        private const string ReconnectHeader = "shimmer-logandstream-reconnect-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -72,6 +75,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("calibration_warning_", StringComparison.Ordinal)) >= 2);
             Assert.True(names.Count(n => n.StartsWith("sd_calibration_warning_", StringComparison.Ordinal)) >= 1);
             Assert.True(names.Count(n => n.StartsWith("timeline_", StringComparison.Ordinal)) >= 3);
+            Assert.True(names.Count(n => n.StartsWith("reconnect_", StringComparison.Ordinal)) >= 5);
         }
 
         [Theory]
@@ -93,6 +97,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case ButtonModeHeader: ReplayButtonMode(lines); return;
                 case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
                 case VerisenseDfuHeader: ReplayVerisenseDfu(lines); return;
+                case ReconnectHeader: ReplayReconnect(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
         }
@@ -1250,6 +1255,93 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 d?.Dispose();
                 a?.Dispose();
+            }
+        }
+
+        // --- Reconnect traces -----------------------------------------------------------------------
+
+        private static List<string> ReconnectLines(Reconnector r, IEnumerable<ReconnectAction> actions)
+        {
+            var lines = new List<string>();
+            foreach (var a in actions)
+            {
+                switch (a.Kind)
+                {
+                    case ReconnectActionKind.StartAttempt: lines.Add($"action\tstart\t{a.Attempt}"); break;
+                    case ReconnectActionKind.AbandonAttempt:
+                        lines.Add($"action\tabandon\t{a.Attempt}\t" + a.Reason switch
+                        {
+                            AbandonReason.Timeout => "timeout",
+                            AbandonReason.Cancelled => "cancelled",
+                            var other => throw new InvalidOperationException($"no reason {other}"),
+                        });
+                        break;
+                    case ReconnectActionKind.AttemptFailed:
+                        lines.Add($"action\tfailed\t{a.Attempt}\t{(a.TimedOut ? 1 : 0)}\t{(a.NextDelayMs is long ms ? ms.ToString(CultureInfo.InvariantCulture) : "none")}");
+                        break;
+                    case ReconnectActionKind.CloseLateLink: lines.Add($"action\tcloselate\t{a.Attempt}"); break;
+                    case ReconnectActionKind.Finished:
+                        lines.Add("action\tfinished\t" + a.Outcome switch
+                        {
+                            ReconnectOutcome.Connected => "connected",
+                            ReconnectOutcome.Cancelled => "cancelled",
+                            ReconnectOutcome.GaveUp => "gaveup",
+                            var other => throw new InvalidOperationException($"no outcome {other}"),
+                        });
+                        break;
+                }
+            }
+            var deadline = r.NextDeadline;
+            lines.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline.Value.ToString(CultureInfo.InvariantCulture)}");
+            return lines;
+        }
+
+        private static void ReplayReconnect(string[] lines)
+        {
+            var p = lines[1].Split('\t');
+            Assert.Equal("new", p[0]);
+            long L(string s) => long.Parse(s, CultureInfo.InvariantCulture);
+            var maxAttempts = L(p[7]);
+            var maxDuration = L(p[8]);
+            var policy = new ReconnectPolicy
+            {
+                InitialDelayMs = L(p[1]),
+                RetryDelayMs = L(p[2]),
+                BackoffFactor = double.Parse(p[3], CultureInfo.InvariantCulture),
+                MaxDelayMs = L(p[4]),
+                AttemptTimeoutMs = L(p[5]),
+                SettleMs = L(p[6]),
+                MaxAttempts = maxAttempts < 0 ? (int?)null : (int)maxAttempts,
+                MaxDurationMs = maxDuration < 0 ? (long?)null : maxDuration,
+            };
+            using var r = new Reconnector(policy, L(p[9]));
+            var i = 2;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                bool? After(string s) => s == "-1" ? (bool?)null : s == "1";
+                var got = f[1] switch
+                {
+                    "resume" => new List<string>
+                    {
+                        "resume\t" + Reconnector.PlanStreamResume(f[2] == "1", f[3] == "1", After(f[4]), After(f[5])) switch
+                        {
+                            StreamResumeAction.None => "none",
+                            StreamResumeAction.StartStreaming => "start",
+                            StreamResumeAction.StartStreamingAndLogging => "startandlog",
+                            var other => throw new InvalidOperationException($"no resume {other}"),
+                        },
+                    },
+                    "tick" => ReconnectLines(r, r.Tick(L(f[2]))),
+                    "succeeded" => ReconnectLines(r, r.AttemptSucceeded(int.Parse(f[2], CultureInfo.InvariantCulture), L(f[3]))),
+                    "failed" => ReconnectLines(r, r.AttemptFailed(int.Parse(f[2], CultureInfo.InvariantCulture), L(f[3]))),
+                    "cancel" => ReconnectLines(r, r.Cancel()),
+                    _ => throw new InvalidOperationException($"line {i + 1}: unknown call {f[1]}"),
+                };
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
             }
         }
 

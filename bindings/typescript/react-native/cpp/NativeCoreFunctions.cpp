@@ -1894,6 +1894,85 @@ jsi::Value if820UpdateAvailable(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_logandstream_if820_update_available(banner_.c_str(), latest_.c_str()));
 }
 
+// ShimmerReconnector *shimmer_logandstream_reconnector_new(uint64_t now_ms)
+jsi::Value reconnectorNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorNew", a, n, 1);
+  return h.own(Kind::Reconnector, shimmer_logandstream_reconnector_new(args.u64(0)));
+}
+
+// ShimmerReconnector *shimmer_logandstream_reconnector_new_with_policy( uint64_t initial_delay_ms, uint64_t retry_delay_ms, double backoff_factor, uint64_t max_delay_ms, uint64_t attempt_timeout_ms, uint64_t settle_ms, int64_t max_attempts, int64_t max_duration_ms, uint64_t now_ms)
+jsi::Value reconnectorNewWithPolicy(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorNewWithPolicy", a, n, 9);
+  return h.own(Kind::Reconnector, shimmer_logandstream_reconnector_new_with_policy(args.u64(0), args.u64(1), args.f64(2), args.u64(3), args.u64(4), args.u64(5), args.i64(6), args.i64(7), args.u64(8)));
+}
+
+// void shimmer_logandstream_reconnector_free(ShimmerReconnector *reconnector)
+jsi::Value reconnectorFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorFree", a, n, 1);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  shimmer_logandstream_reconnector_free(reconnector_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int64_t shimmer_logandstream_reconnector_next_deadline(ShimmerReconnector *reconnector)
+jsi::Value reconnectorNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorNextDeadline", a, n, 1);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_next_deadline(reconnector_));
+}
+
+// int32_t shimmer_logandstream_reconnector_tick(ShimmerReconnector *reconnector, uint64_t now_ms)
+jsi::Value reconnectorTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorTick", a, n, 2);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_tick(reconnector_, args.u64(1)));
+}
+
+// int32_t shimmer_logandstream_reconnector_attempt_succeeded(ShimmerReconnector *reconnector, uint32_t attempt, uint64_t now_ms)
+jsi::Value reconnectorAttemptSucceeded(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorAttemptSucceeded", a, n, 3);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_attempt_succeeded(reconnector_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_reconnector_attempt_failed(ShimmerReconnector *reconnector, uint32_t attempt, uint64_t now_ms)
+jsi::Value reconnectorAttemptFailed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorAttemptFailed", a, n, 3);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_attempt_failed(reconnector_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_logandstream_reconnector_cancel(ShimmerReconnector *reconnector)
+jsi::Value reconnectorCancel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorCancel", a, n, 1);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_cancel(reconnector_));
+}
+
+// int32_t shimmer_logandstream_reconnector_next_action(ShimmerReconnector *reconnector)
+jsi::Value reconnectorNextAction(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorNextAction", a, n, 1);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  return number(shimmer_logandstream_reconnector_next_action(reconnector_));
+}
+
+// const double *shimmer_logandstream_reconnector_action_values(ShimmerReconnector *reconnector, uint32_t *count)
+jsi::Value reconnectorActionValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "reconnectorActionValues", a, n, 1);
+  auto* reconnector_ = static_cast<ShimmerReconnector*>(h.get(args, 0, Kind::Reconnector));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_reconnector_action_values(reconnector_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// int32_t shimmer_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before, int32_t streaming_after, int32_t sd_logging_after)
+jsi::Value planStreamResume(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "planStreamResume", a, n, 4);
+  (void)h;
+  return number(shimmer_logandstream_plan_stream_resume(args.i32(0), args.i32(1), args.i32(2), args.i32(3)));
+}
+
 // uint32_t shimmer_logandstream_verisense_block_field_count(ShimmerVerisenseBlock *block)
 jsi::Value verisenseBlockFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisenseBlockFieldCount", a, n, 1);
@@ -3906,6 +3985,17 @@ const CoreFunction kCoreFunctions[] = {
     {"if820Unsupported", 1, if820Unsupported},
     {"if820ModuleVersion", 2, if820ModuleVersion},
     {"if820UpdateAvailable", 2, if820UpdateAvailable},
+    {"reconnectorNew", 1, reconnectorNew},
+    {"reconnectorNewWithPolicy", 9, reconnectorNewWithPolicy},
+    {"reconnectorFree", 1, reconnectorFree},
+    {"reconnectorNextDeadline", 1, reconnectorNextDeadline},
+    {"reconnectorTick", 2, reconnectorTick},
+    {"reconnectorAttemptSucceeded", 3, reconnectorAttemptSucceeded},
+    {"reconnectorAttemptFailed", 3, reconnectorAttemptFailed},
+    {"reconnectorCancel", 1, reconnectorCancel},
+    {"reconnectorNextAction", 1, reconnectorNextAction},
+    {"reconnectorActionValues", 1, reconnectorActionValues},
+    {"planStreamResume", 4, planStreamResume},
     {"verisenseBlockFieldCount", 1, verisenseBlockFieldCount},
     {"verisenseBlockFieldKey", 2, verisenseBlockFieldKey},
     {"verisenseBlockFieldNumber", 2, verisenseBlockFieldNumber},
@@ -4144,7 +4234,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 489;
+const size_t kCoreFunctionCount = 500;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4206,6 +4296,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::RecordedSensor:
       shimmer_logandstream_recorded_free(static_cast<ShimmerRecordedSensor*>(ptr));
+      return;
+    case Kind::Reconnector:
+      shimmer_logandstream_reconnector_free(static_cast<ShimmerReconnector*>(ptr));
       return;
   }
 }

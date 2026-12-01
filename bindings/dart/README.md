@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 32 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 33 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -23,9 +23,9 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 `autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
 `EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`), and C ABI 30's
 (`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`), and C ABI 32's
-(`sensorClockTime` and `timeline`). It also has the link and session `bindings/HOST.md` defines:
-`Link`, `TraceSensor` (a link to the recorded sensor) and `ShimmerSession`, whose commands return
-futures. Beside it:
+(`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`). It also
+has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
+sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |
 |---|---|
@@ -181,7 +181,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 32 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 33 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -291,6 +291,21 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   null until a stream's first sample is placed, says how: a `Timeline` with its `TimelineSource`
   (`host`, `estimated`, `exact`), `firstSampleMs`, `uncertaintyMs`, `recoveredWraps` and
   `wrapMarginMs`. Written by hand on Windows without a Dart toolchain, `native.dart` as
+  `tool/ffigen.dart` would write it; not compiled, analyzed or run;
+- reconnecting after a lost link (C ABI 33): a `Reconnector`, made when the link is lost
+  (`Reconnector(monotonicMs)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every
+  15 s after that, each allowed 30 s, until cancelled; or `Reconnector.withPolicy` with a
+  `ReconnectPolicy`), is driven like the protocol: the host's monotonic time to every call, `tick`
+  at `nextDeadline`, and `attemptSucceeded` or `attemptFailed` for each try it started; `cancel`
+  stops it. Each returns the `ReconnectAction`s to do in order: `ReconnectStartAttempt` (a new link
+  and a new protocol to the same device), `ReconnectAbandonAttempt` (it overran, or was cancelled:
+  release it, then report it failed once it has unwound), `ReconnectAttemptFailed` (with the wait
+  to the next try, null when giving up), `ReconnectCloseLateLink` (an abandoned try that connected
+  anyway) and `ReconnectFinished` (`ReconnectOutcome.connected`, `cancelled` or `gaveUp`). Once
+  back, `planStreamResume` says what to send (a `StreamResumeAction`): the firmware stops the stream
+  on a lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and
+  log only when the status read after the reconnect says the log ended too; with no status it never
+  starts a second log. Written by hand on Windows without a Dart toolchain, `native.dart` as
   `tool/ffigen.dart` would write it; not compiled, analyzed or run;
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
