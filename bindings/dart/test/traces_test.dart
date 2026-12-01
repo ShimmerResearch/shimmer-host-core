@@ -118,6 +118,15 @@ void replay(List<String> lines) {
       case 'calibrationwarnings':
         // C ABI 30: a line per warning, none when there are none.
         got = [for (final c in p.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}', deadline()];
+      case 'timeline':
+        // C ABI 32: its five values as their IEEE bits. Null is the core's source 0, whose other
+        // values are NaN, NaN, 0 and NaN.
+        final t = p.timeline;
+        final nan = double_('7ff8000000000000');
+        final values = t == null
+            ? [0.0, nan, nan, 0.0, nan]
+            : [t.source.code.toDouble(), t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps.toDouble(), t.wrapMarginMs];
+        got = ['timeline\t${values.map(bits).join(' ')}', deadline()];
       case 'crc':
         got = ['crc\t${p.crcMode}\t${p.crcFailures}', deadline()];
       case 'memoryread':
@@ -204,6 +213,13 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'setclockat' => p.setRealTimeClockAt(int.parse(arg), monotonicMs: m, wallMs: w),
     'autoclock' => () {
       p.autoClock = arg == '1';
+      return Output(const [], const []);
+    }(),
+    // A setting that sends nothing (C ABI 32), and the setting read back.
+    'sensorclocktime' => () {
+      final on = int.parse(arg) != 0;
+      p.sensorClockTime = on;
+      expect(p.sensorClockTime, on, reason: 'the setting read back');
       return Output(const [], const []);
     }(),
     'handshakecrc' => () {

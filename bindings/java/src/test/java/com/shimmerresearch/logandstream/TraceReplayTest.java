@@ -183,6 +183,14 @@ public class TraceReplayTest {
 					p.setHandshakeCrcMode(Integer.parseInt(call[4]));
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
+				case "sensorclocktime": {
+					// The RealTime channel (C ABI 32): it sends nothing, and the setting reads back as given.
+					boolean on = !call[4].equals("0");
+					p.setSensorClockTime(on);
+					assertEquals(name + " line " + (i + 1) + ": the setting read back", on, p.isSensorClockTime());
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
+				}
 				case "inquire":
 					out = p.inquire(mono, wall);
 					break;
@@ -302,6 +310,7 @@ public class TraceReplayTest {
 				case "inquiry":
 				case "statusbytes":
 				case "calibrationwarnings":
+				case "timeline":
 					// A query: its answer comes first, then the deadline.
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
@@ -419,6 +428,14 @@ public class TraceReplayTest {
 				if (call[1].equals("calibrationwarnings")) {
 					// A line per warning, none when there is nothing to say.
 					got.addAll(warningLines(p.getCalibrationWarnings()));
+				}
+				if (call[1].equals("timeline")) {
+					// How the stream was placed (C ABI 32): the five values from the Timeline's fields, those
+					// of a stream not placed yet for none.
+					Timeline t = p.getTimeline();
+					got.add("timeline\t" + bits(t == null ? new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }
+							: new double[] { t.source.ordinal() + 1, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps,
+									t.wrapMarginMs }));
 				}
 				got.addAll(traceLines(out, p));
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);

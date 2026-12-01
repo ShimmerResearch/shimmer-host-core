@@ -1325,6 +1325,9 @@ external int shimmer_logandstream_sd_session_start_file(
   ffi.Pointer<ffi.Char> name,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_logandstream_sensor_clock_time(ffi.Pointer<ShimmerLogAndStream> protocol);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_logandstream_set_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
 
@@ -1377,6 +1380,9 @@ external int shimmer_logandstream_set_sampling_rate(
   int monotonic_ms,
   int wall_ms,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_logandstream_set_sensor_clock_time(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Int32)>()
 external int shimmer_logandstream_smart_dock_base(ffi.Pointer<ShimmerSmartDock> base, int item);
@@ -1559,6 +1565,12 @@ external int shimmer_logandstream_stop_streaming_and_logging(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_tick(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_timeline_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> count,
+);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_toggle_led(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
@@ -2716,7 +2728,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 31;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 32;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

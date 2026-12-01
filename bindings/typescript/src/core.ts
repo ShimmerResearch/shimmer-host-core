@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 31;
+export const ABI_VERSION = 32;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -112,6 +112,15 @@ export interface Core {
   setAutoClock(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   autoClock(p: Handle): number;
+  /** ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock. */
+  setSensorClockTime(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  sensorClockTime(p: Handle): number;
+  /** ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+   * 1 the host's clock, 2 estimated, 3 exact), the first sample's ms since 1970, its uncertainty in
+   * ms (NaN the host's), the wraps added back, the exact anchor's wrap margin in ms (NaN otherwise).
+   * Empty for a null handle. */
+  timelineValues(p: Handle): Float64Array;
   startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */

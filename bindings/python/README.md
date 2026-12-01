@@ -250,6 +250,24 @@ The result's count then follows "the clock set to the wall clock, then " or "the
 which it does; it is on by default, sends nothing, and a write takes it as it is when called.
 LogAndStream Capture's write over USB leaves it on.
 
+**Each sample's time on the device's clock** (C ABI 32), as log-and-stream-common's
+`docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline:
+`LogAndStreamProtocol.set_sensor_clock_time(True)` gives a Bluetooth stream the `RealTime` channel
+(calibrated, milliseconds since the Unix epoch), last of the channels, and `sensor_clock_time` says
+whether it does. It is off by default, sends nothing, and takes effect when the channels are next
+listed, so set it before `connect`. The last clock read before the stream (`read_real_time_clock`)
+anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock; estimated
+on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over Bluetooth,
+taken from the read's midpoint with half its round trip the uncertainty; and with no read since the
+clock was set, or a status saying it was never set, the first packet's arrival on the host's clock,
+as System_Timestamp_Plot. Samples are spaced by the device's counter in every case, and a gap longer
+than half the counter's period has its hidden wraps added back from the host's clock (`Timestamp` is
+left as the Java driver computes it). `timeline` says how the stream was placed: a `Timeline` of its
+`source` (a `TimelineSource`: `HOST`, `ESTIMATED` or `EXACT`), `first_sample_ms`, `uncertainty_ms`
+(0 exact, NaN on the host's clock), `recovered_wraps` and `wrap_margin_ms` (exact only, else NaN), or
+None before the stream's first sample and when the channel is off. `Session(link,
+sensor_clock_time=True)` sets it, and `Session.sensor_clock_time` and `Session.timeline` give the same.
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as

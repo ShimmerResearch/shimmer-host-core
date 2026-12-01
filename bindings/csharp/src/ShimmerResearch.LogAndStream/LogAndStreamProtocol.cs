@@ -143,6 +143,22 @@ namespace ShimmerResearch.LogAndStream
         }
 
         /// <summary>
+        /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
+        /// device's clock, calibrated, in ms since the Unix epoch, last of the channels. False unless
+        /// turned on. Setting it sends nothing; it takes effect when the channels are next listed (the
+        /// handshake's Initialised, and after a configuration write or an inquiry), so a host sets it
+        /// before <see cref="Connect"/>. The last <see cref="ReadRealTimeClock"/> before the stream, and
+        /// since the clock was last set, anchors it, as log-and-stream-common's
+        /// docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream; without one the first packet's arrival on
+        /// the host's clock does. <see cref="Timeline"/> says which.
+        /// </summary>
+        public bool SensorClockTime
+        {
+            get => Native.shimmer_logandstream_sensor_clock_time(Handle) == 1;
+            set => Library.Check(Native.shimmer_logandstream_set_sensor_clock_time(Handle, value ? 1 : 0), "protocol");
+        }
+
+        /// <summary>
         /// Starts logging to the device's SD card, from READY or while streaming (its ACK taken from
         /// between two packets, the stream going on), as the Java driver's startSDLogging. It ends
         /// with one LoggingResult; an acknowledged start does not say the device logs, so read its
@@ -765,6 +781,21 @@ namespace ShimmerResearch.LogAndStream
                 return CalibrationWarning.Read(Native.shimmer_logandstream_calibration_warning_count(p),
                     i => Native.shimmer_logandstream_calibration_warning_key(p, i),
                     i => Native.shimmer_logandstream_calibration_warning(p, i));
+            }
+        }
+
+        /// <summary>
+        /// How the stream's RealTime values were placed (C ABI 32; see <see cref="SensorClockTime"/>),
+        /// read afresh each time: null before a stream's first sample, and for a stream without the
+        /// RealTime channel. It lasts until the next stream starts.
+        /// </summary>
+        public unsafe Timeline? Timeline
+        {
+            get
+            {
+                var v = Utf8.Doubles(Native.shimmer_logandstream_timeline_values(Handle, out var n), n);
+                if (v.Length < 5 || v[0] == 0) return null;
+                return new Timeline((TimelineSource)(int)v[0], v[1], v[2], (int)v[3], v[4]);
             }
         }
 

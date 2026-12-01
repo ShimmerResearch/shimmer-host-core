@@ -11,9 +11,11 @@ are compared as their IEEE bits."""
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import astuple
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -36,6 +38,7 @@ from shimmer_logandstream import (
     SlotAccess,
     SmartDockProtocol,
     SdSession,
+    Timeline,
     VerisenseCause,
     VerisenseConnectRetry,
     VerisenseDebugCommand,
@@ -177,6 +180,7 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
+    "sensorclocktime": lambda p, m, w, on: sensor_clock_time(p, on),
     "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
     "readcalibdump": lambda p, m, w, arg: p.read_calibration_dump(m, w),
@@ -231,6 +235,7 @@ CALLS = {
     "inquiry": lambda p, m, w, arg: Output([], []),
     "statusbytes": lambda p, m, w, arg: Output([], []),
     "calibrationwarnings": lambda p, m, w, arg: Output([], []),
+    "timeline": lambda p, m, w, arg: Output([], []),
     "startstreamingandlogging": lambda p, m, w, arg: p.start_streaming_and_logging(m, w),
     "stopstreamingandlogging": lambda p, m, w, arg: p.stop_streaming_and_logging(m, w),
     "readbattery": lambda p, m, w, arg: p.read_battery(m, w),
@@ -242,6 +247,24 @@ CALLS = {
 def answer(known) -> int:
     """A query's yes, no or not known yet, as the C ABI gives it: 1, 0 or -1."""
     return -1 if known is None else int(known)
+
+
+def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
+    """C ABI 32: the RealTime channel turned on or off, and read back as it was set. It sends
+    nothing."""
+    p.set_sensor_clock_time(on == "1")
+    assert p.sensor_clock_time is (on == "1")
+    return Output([], [])
+
+
+def timeline_line(t: Optional[Timeline]) -> str:
+    """A timeline call's answer: the C ABI's five values written back from the typed result, so
+    that its reading of them is checked too; None as the values of a stream not placed yet."""
+    if t is None:
+        values = (0.0, math.nan, math.nan, 0.0, math.nan)
+    else:
+        values = (float(t.source), t.first_sample_ms, t.uncertainty_ms, float(t.recovered_wraps), t.wrap_margin_ms)
+    return f"timeline\t{' '.join(bits(v) for v in values)}"
 
 
 def calibration_warning_lines(warnings: list) -> list[str]:
@@ -362,6 +385,8 @@ def test_replays_identically(trace: Path) -> None:
                 got.append(f"sdbackuppath\t{p.sd_backup_path(args[1], args[0])}")
             if fields[1] == "calibrationwarnings":
                 got += calibration_warning_lines(p.calibration_warnings)
+            if fields[1] == "timeline":
+                got.append(timeline_line(p.timeline))
             if fields[1] == "calibrations":
                 for c in p.calibrations:
                     values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
@@ -822,6 +847,7 @@ def test_there_are_traces() -> None:
     assert len([t for t in traces if t.name.startswith("verisense_session_")]) >= 19
     assert len([t for t in traces if t.name.startswith("verisense_dfu_")]) >= 6
     assert len([t for t in traces if t.name.startswith("button_mode_")]) >= 1
+    assert len([t for t in traces if t.name.startswith("timeline_")]) >= 3
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),

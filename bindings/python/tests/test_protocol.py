@@ -16,6 +16,8 @@ from shimmer_logandstream import (
     LogAndStreamProtocol,
     SrBoard,
     State,
+    Timeline,
+    TimelineSource,
     library_version,
     monotonic_ms,
     sr_boards,
@@ -365,6 +367,43 @@ def test_the_clock_with_a_dock_configuration_write_is_on_by_default_and_sends_no
         d.set_clock_with_configuration(False)
     with pytest.raises(ValueError):
         d.clock_with_configuration
+
+
+def test_the_sensor_clock_time_is_off_by_default_and_sends_nothing() -> None:
+    """C ABI 32: the RealTime channel is off until turned on; the setting sends nothing and reads
+    back as set, and nothing is placed before a stream. A closed protocol refuses all three."""
+    p = LogAndStreamProtocol()
+    assert p.sensor_clock_time is False
+    assert p.timeline is None
+    p.set_sensor_clock_time(True)
+    assert p.sensor_clock_time is True
+    assert p.next_deadline is None
+    assert p.timeline is None
+    p.set_sensor_clock_time(False)
+    assert p.sensor_clock_time is False
+    p.close()
+    with pytest.raises(ValueError):
+        p.set_sensor_clock_time(True)
+    with pytest.raises(ValueError):
+        p.sensor_clock_time
+    with pytest.raises(ValueError):
+        p.timeline
+
+
+def test_a_timeline_is_read_from_the_abi_s_five_values() -> None:
+    """C ABI 32: source 0 is no timeline; otherwise the source, the first sample's time, its
+    uncertainty, the wraps added back (a count) and the wrap margin, in that order."""
+    assert Timeline.from_values([0.0, math.nan, math.nan, 0.0, math.nan]) is None
+    exact = Timeline.from_values([3.0, 1790960000123.5, 0.0, 2.0, 212778.5])
+    assert exact == Timeline(TimelineSource.EXACT, 1790960000123.5, 0.0, 2, 212778.5)
+    assert exact.source is TimelineSource.EXACT and type(exact.recovered_wraps) is int
+    estimated = Timeline.from_values([2.0, 1790960000000.0, 10.0, 0.0, math.nan])
+    assert estimated.source is TimelineSource.ESTIMATED and estimated.uncertainty_ms == 10.0
+    assert math.isnan(estimated.wrap_margin_ms)
+    host = Timeline.from_values([1.0, 1790960000000.0, math.nan, 1.0, math.nan])
+    assert host.source is TimelineSource.HOST and math.isnan(host.uncertainty_ms)
+    assert host.recovered_wraps == 1
+    assert [(s.name, s.value) for s in TimelineSource] == [("HOST", 1), ("ESTIMATED", 2), ("EXACT", 3)]
 
 
 def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:

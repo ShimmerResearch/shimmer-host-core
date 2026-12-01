@@ -32,7 +32,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let queries: Set<String> = [
         "macaddress", "if820unsupported", "crc", "memoryread", "olderconfig", "sdbackuppath", "names", "namecheck",
         "calibrations", "eventchannel", "audio", "firmwarerules", "calibdump", "inquiry", "statusbytes",
-        "calibrationwarnings",
+        "calibrationwarnings", "timeline",
     ]
     var events: [Event] = []
     for line in try lines(of: trace) {
@@ -49,7 +49,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 31)
+        #expect(libraryAbiVersion() == 32)
     }
 
     @Test func aNewProtocolIsDisconnectedWithNothingPending() throws {
@@ -209,6 +209,19 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(d.nextDeadline == nil)
         d.clockWithConfiguration = true
         #expect(d.clockWithConfiguration)
+    }
+
+    @Test func theSensorClockTimeIsOffUntilTurnedOnAndNothingIsPlacedBeforeAStream() {
+        // C ABI 32: off by default; setting it sends nothing.
+        let p = LogAndStreamProtocol()
+        #expect(!p.sensorClockTime)
+        #expect(p.timeline == nil)
+        p.sensorClockTime = true
+        #expect(p.sensorClockTime)
+        #expect(p.nextDeadline == nil)
+        #expect(p.timeline == nil)
+        p.sensorClockTime = false
+        #expect(!p.sensorClockTime)
     }
 
     @Test func theEventChannelAndAudioCallsAreFromReadyOnly() throws {

@@ -170,6 +170,7 @@ export {
   SdCommand,
   SlotAccess,
   State,
+  TimelineSource,
   monotonicMs,
   nameOf,
   wallMs,
@@ -205,4 +206,5 @@ export {
   type SdResult,
   type Setting,
   type SettingOption,
+  type Timeline,
 } from "./types.ts";

@@ -35,6 +35,7 @@ import {
   type NameField,
   type Output,
   type SmartDockProtocol,
+  type Timeline,
   type UpdateStep,
   type VerisenseConnectRetry,
   type VerisenseDfu,
@@ -277,6 +278,14 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  // Whether a stream gets the RealTime channel (C ABI 32): it sends nothing, and the setting must
+  // then read back as set.
+  sensorclocktime: (p, _m, _w, on) => {
+    const wanted = Number(on) !== 0;
+    p.setSensorClockTime(wanted);
+    if (p.sensorClockTime !== wanted) throw new Error(`sensorclocktime ${on}: the setting reads back as ${p.sensorClockTime}`);
+    return { writes: [], events: [] };
+  },
   handshakecrc: (p, _m, _w, mode) => {
     p.setHandshakeCrcMode(Number(mode));
     return { writes: [], events: [] };
@@ -334,6 +343,7 @@ const CALLS: Record<string, Call> = {
   calibdump: () => ({ writes: [], events: [] }),
   inquiry: () => ({ writes: [], events: [] }),
   statusbytes: () => ({ writes: [], events: [] }),
+  timeline: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -424,11 +434,22 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
         got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
       }
     }
+    if (op === "timeline") got.push(timelineLine(p.timeline));
     if (op === "calibrationwarnings") got.push(...calibrationWarningLines(p.calibrationWarnings));
     got.push(...traceLines(out, p));
     equal(got, expected, `the output of the call on line ${i + 1}`);
     i = end;
   }
+}
+
+/** A `timeline` query's answer (C ABI 32): timeline_values' 5 values, as a trace writes them. Null,
+ * not placed yet, is the C ABI's source 0, with NaN for the times and 0 wraps. */
+function timelineLine(t: Timeline | null): string {
+  const values =
+    t === null
+      ? [0, NaN, NaN, 0, NaN]
+      : [t.source, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps, t.wrapMarginMs];
+  return `timeline\t${values.map(bits).join(" ")}`;
 }
 
 /** Calibration warnings as a trace writes them, a line each (C ABI 30). */

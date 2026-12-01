@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 31;
+        public const uint Version = 32;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -433,6 +433,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_auto_clock(ProtocolHandle p, int on);
         [DllImport(Lib)] public static extern int shimmer_logandstream_auto_clock(ProtocolHandle p);
+        // Whether a stream gets the RealTime channel, each sample's time on the device's clock (ABI 32):
+        // on 0 no (the default), anything else yes; it sends nothing. The query gives 1, 0, or -1 for a null handle
+        [DllImport(Lib)] public static extern int shimmer_logandstream_set_sensor_clock_time(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_sensor_clock_time(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
@@ -501,6 +505,10 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_calibration_warning_count(ProtocolHandle p);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning_key(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_calibration_warning(ProtocolHandle p, uint i);
+        // How the stream's RealTime values were placed (ABI 32): 5 values (the source, 0 not placed yet;
+        // the first sample's ms since 1970; its uncertainty; the wraps added back; the wrap margin), valid
+        // until the next call; null for a null handle
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_timeline_values(ProtocolHandle p, out uint count);
         [DllImport(Lib)] public static extern uint shimmer_logandstream_sd_entry_count(ProtocolHandle p);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_sd_entry_name(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern double* shimmer_logandstream_sd_entry_values(ProtocolHandle p, uint i, out uint count);

@@ -272,6 +272,17 @@ to the Java driver's output to the bit; `tests/calibration_read.rs` holds them t
 `calibrations_read` trace to every binding.
 Not yet run on a device.
 
+**Each streamed sample's time on the device's clock** (DEV-1643, C ABI 32): with
+`set_sensor_clock_time` on (off by default, set before `connect`), a stream gets the `RealTime`
+channel, ms since 1970 on the device's clock, as log-and-stream-common's
+docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream. The last clock read before the stream
+(`read_real_time_clock`) anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24
+bits of that clock; estimated on a Shimmer3, from the read's midpoint, half its round trip the
+uncertainty; and, with no read or a clock never set, the first packet's arrival on the host's clock.
+A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
+and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
+computes it. `tests/timeline.rs` and three traces hold it; not yet run on a device.
+
 **What to tell a person about them** (DEV-1527, C ABI 30): `calibration_warning_count`, with each
 warning's key and message, for a connection and for an SD data file's header. Today there is one,
 `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel calibration is the pre-2025 default
@@ -851,11 +862,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 31 there are 361 traces (237 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 32 there are 364 traces (240 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 31. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 32. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1418,8 +1429,9 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
    alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
    handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
-   tell a person about the device's calibrations, DEV-1527) and C ABI 31 (the clock set before a
-   dock configuration write, DEV-1642).
+   tell a person about the device's calibrations, DEV-1527), C ABI 31 (the clock set before a
+   dock configuration write, DEV-1642) and C ABI 32 (each streamed sample's time on the device's
+   clock, DEV-1643).
    Still to come: a USB link and a dock session for Dart.
 6. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

@@ -808,6 +808,8 @@ pub struct LogAndStreamProtocol {
     /// The device's clock as GET_RWC last read it, in milliseconds; None until then, and while
     /// a read is on its way.
     real_time_clock: Option<i64>,
+    /// When the GET_RWC in flight was sent, on the host's wall clock (C ABI 32).
+    rwc_sent_ms: Option<f64>,
     /// Whether the device is logging to its SD card, as the Java driver's isSDLogging follows it:
     /// from every status, and from each logging start and stop once answered or given up.
     sd_logging: bool,
@@ -1021,6 +1023,7 @@ impl LogAndStreamProtocol {
             config_write: None,
             held_until: None,
             real_time_clock: None,
+            rwc_sent_ms: None,
             sd_logging: false,
             factory_test: None,
             sd_download: None,
@@ -1149,6 +1152,21 @@ impl LogAndStreamProtocol {
     /// turned it off.
     pub fn auto_clock(&self) -> bool {
         self.auto_clock
+    }
+
+    /// Whether a stream gets the `RealTime` channel, each sample's time on the device's clock in
+    /// ms since 1970 (C ABI 32; `DeviceModel::set_sensor_clock_time`). Off by default. It takes
+    /// effect when the channels are next listed, so a host turns it on before `connect`. The
+    /// stream is anchored by the last clock read (`read_real_time_clock`) before it starts: exact
+    /// on a Shimmer3R, estimated on a Shimmer3, and on the first packet's arrival without one
+    /// (`timeline_state` says which). It sends nothing.
+    pub fn set_sensor_clock_time(&mut self, on: bool) {
+        self.model.set_sensor_clock_time(on);
+    }
+
+    /// Whether a stream gets the `RealTime` channel (`set_sensor_clock_time`).
+    pub fn sensor_clock_time(&self) -> bool {
+        self.model.sensor_clock_time()
     }
 
     /// Whether the core sets the device's clock on its own, to the wall clock (SET_RWC, stamped
@@ -4126,6 +4144,12 @@ impl LogAndStreamProtocol {
             return;
         };
         let mut data = cmd.data.clone();
+        if data[0] == SET_RWC_COMMAND {
+            // The clock set: the last read no longer anchors a stream.
+            self.model.clear_timeline_anchor();
+        } else if data[0] == GET_RWC_COMMAND {
+            self.rwc_sent_ms = Some(now.wall_ms as f64);
+        }
         if data[0] == SET_RWC_COMMAND && data.len() == 1 {
             // Stamped when sent, not when queued; a time the host gave (`set_real_time_clock_at`)
             // goes as it is.
@@ -4167,6 +4191,11 @@ impl LogAndStreamProtocol {
         let done = self.in_flight.take().expect("a command in flight");
         self.deadline = None;
         self.late_reply = done.sent_again.then(|| done.clone());
+        if done.data[0] == SET_RWC_COMMAND {
+            // The clock is set now, whatever the last status said: a clock read after this
+            // anchors a stream (C ABI 32), with no status read needed to say so.
+            self.model.set_timeline_rtc_set(true);
+        }
         if done.data[0] == START_STREAMING_COMMAND || done.data[0] == START_SDBT_COMMAND {
             if done.data[0] == START_SDBT_COMMAND {
                 // As the Java driver's processAckFromSetCommand: the ACK taken for logging too.
@@ -4925,6 +4954,7 @@ impl LogAndStreamProtocol {
                 let status = DeviceStatus::from_bytes(payload);
                 // The Java driver's parseStatusByte
                 self.sd_logging = status.sd_logging;
+                self.model.set_timeline_rtc_set(status.rtc_set);
                 self.last_status = Some((payload.to_vec(), !asked));
                 out.events.push(Event::Status(status));
             }
@@ -5219,7 +5249,7 @@ impl LogAndStreamProtocol {
 
     // --- Handshake steps ------------------------------------------------------------------------
 
-    fn handle_reply(&mut self, reply: Reply, payload: &[u8], _now: Time, out: &mut Output) {
+    fn handle_reply(&mut self, reply: Reply, payload: &[u8], now: Time, out: &mut Output) {
         match reply {
             Reply::Ack => {}
             Reply::EventChannelStatus => {
@@ -5322,7 +5352,11 @@ impl LogAndStreamProtocol {
                 }
             }
             Reply::RealTimeClock => {
-                let ticks = payload.try_into().expect("8 bytes");
+                let ticks: [u8; 8] = payload.try_into().expect("8 bytes");
+                let reply_ms = now.wall_ms as f64;
+                let sent_ms = self.rwc_sent_ms.take().unwrap_or(reply_ms);
+                self.model
+                    .anchor_timeline(u64::from_le_bytes(ticks), sent_ms, reply_ms);
                 let ms = crate::calibration::rtc_ms_from_ticks(ticks);
                 self.real_time_clock = Some(ms);
                 out.events.push(Event::RealTimeClock(ms));

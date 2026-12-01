@@ -318,6 +318,62 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
+	 * The RealTime channel (C ABI 32) is off by default, turned on and off without sending anything, and
+	 * no stream is placed before one starts. For a null handle the C ABI's getter is -1, its setter
+	 * refuses the argument and timeline_values is null with a count of 0, which the binding never
+	 * reaches.
+	 */
+	@Test
+	public void theSensorClockTimeIsOffByDefaultAndSendsNothing() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			assertFalse(p.isSensorClockTime());
+			assertNull(p.getTimeline());
+			p.setSensorClockTime(true);
+			assertTrue(p.isSensorClockTime());
+			p.setSensorClockTime(false);
+			assertFalse(p.isSensorClockTime());
+			p.setSensorClockTime(true);
+			assertTrue(p.isSensorClockTime());
+			assertNull(p.getTimeline());
+			assertEquals(LogAndStreamProtocol.State.DISCONNECTED, p.getState());
+			assertEquals(Long.MAX_VALUE, p.nextDeadline());
+		}
+		NativeLibrary lib = NativeLibrary.Holder.LIB;
+		assertEquals(-1, lib.shimmer_logandstream_sensor_clock_time(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_logandstream_set_sensor_clock_time(null, 1));
+		com.sun.jna.ptr.IntByReference count = new com.sun.jna.ptr.IntByReference(9);
+		assertNull(lib.shimmer_logandstream_timeline_values(null, count));
+		assertEquals(0, count.getValue());
+	}
+
+	/**
+	 * A Timeline from the C ABI's five values: each source by its code (0 none), the fields in order,
+	 * and back; equal field by field, a NaN equal to a NaN.
+	 */
+	@Test
+	public void aTimelineIsTheCAbisFiveValues() {
+		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }));
+		TimelineSource[] sources = { TimelineSource.HOST, TimelineSource.ESTIMATED, TimelineSource.EXACT };
+		for (int code = 1; code <= 3; code++) {
+			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0 }).source);
+		}
+		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5 };
+		Timeline t = Timeline.of(exact);
+		assertEquals(TimelineSource.EXACT, t.source);
+		assertEquals(1790960002500.25, t.firstSampleMs, 0);
+		assertEquals(0, t.uncertaintyMs, 0);
+		assertEquals(2, t.recoveredWraps);
+		assertEquals(255000.5, t.wrapMarginMs, 0);
+		assertArrayEquals(exact, Timeline.values(t), 0);
+		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }, Timeline.values(null), 0);
+		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN });
+		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }));
+		assertEquals(host.hashCode(), Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }).hashCode());
+		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN })));
+		assertEquals("host, first sample at 1.7909600035E12 ms, 1 wrap added back", host.toString());
+	}
+
+	/**
 	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
 	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
 	 */
@@ -354,7 +410,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(31, NativeLibrary.ABI_VERSION);
+		assertEquals(32, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

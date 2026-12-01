@@ -142,6 +142,15 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(arg), mono, wall);
     case "autoclock":
       return x.shimmer_logandstream_set_auto_clock(p, Number(arg));
+    case "sensorclocktime": {
+      // Whether a stream gets the RealTime channel (ABI 32); it sends nothing, and the setting
+      // must then read back as set.
+      const on = Number(arg);
+      const rc = x.shimmer_logandstream_set_sensor_clock_time(p, on);
+      const now = x.shimmer_logandstream_sensor_clock_time(p);
+      if (now !== (on !== 0 ? 1 : 0)) throw new Error(`sensorclocktime ${on}: the setting reads back as ${now}`);
+      return rc;
+    }
     case "handshakecrc":
       return x.shimmer_logandstream_set_handshake_crc_mode(p, Number(arg));
     case "inquire":
@@ -242,6 +251,7 @@ function call(p, op, mono, wall, arg, more) {
     case "calibdump":
     case "inquiry":
     case "statusbytes":
+    case "timeline":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
       return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
@@ -444,6 +454,12 @@ function replay(name, trace) {
             ].join("\t"),
           );
         }
+      }
+      if (op === "timeline") {
+        // How the stream's RealTime values were placed (ABI 32): its 5 values, as their IEEE bits.
+        const values = valueBits(p, x.shimmer_logandstream_timeline_values);
+        if (lengthOut() !== 5) throw new Error(`${name} line ${i + 1}: timeline_values gave ${lengthOut()} values`);
+        got.push(`timeline\t${values}`);
       }
       if (op === "calibrationwarnings") {
         got.push(

@@ -7,7 +7,8 @@
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, or for a
 // Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts (a calibrationwarnings query
 // through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
-// ClockWithConfiguration, set and read back), and what it produced written
+// ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
+// back, and a timeline query through Timeline's values), and what it produced written
 // back in the trace's form, must be the trace's lines exactly. Values are compared as their IEEE
 // bits.
 
@@ -70,6 +71,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.True(names.Count(n => n.StartsWith("button_mode_", StringComparison.Ordinal)) >= 1);
             Assert.True(names.Count(n => n.StartsWith("calibration_warning_", StringComparison.Ordinal)) >= 2);
             Assert.True(names.Count(n => n.StartsWith("sd_calibration_warning_", StringComparison.Ordinal)) >= 1);
+            Assert.True(names.Count(n => n.StartsWith("timeline_", StringComparison.Ordinal)) >= 3);
         }
 
         [Theory]
@@ -271,6 +273,14 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "setclock": return p.SetRealTimeClock(m, w);
                 case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
                 case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "sensorclocktime":
+                {
+                    // A setting (C ABI 32): it sends nothing, so only the deadline follows; read back as set.
+                    var on = int.Parse(Arg(0)) != 0;
+                    p.SensorClockTime = on;
+                    Assert.Equal(on, p.SensorClockTime);
+                    return null!;
+                }
                 case "handshakecrc": p.HandshakeCrcMode = int.Parse(Arg(0)); return null!;
                 case "inquire": return p.Inquire(m, w);
                 case "readcalibdump": return p.ReadCalibrationDump(m, w);
@@ -326,6 +336,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "calibdump":
                 case "inquiry":
                 case "statusbytes":
+                case "timeline":
                     return null!;
                 default: throw new InvalidOperationException($"unknown call {op}");
             }
@@ -425,9 +436,23 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "calibrationwarnings":
                     got.AddRange(WarningLines(p.CalibrationWarnings));
                     break;
+                case "timeline":
+                    // From the typed timeline, so that its reading of the values is checked too.
+                    got.Add($"timeline\t{Bits(p.Timeline?.Values ?? NotPlaced)}");
+                    break;
             }
             return got;
         }
+
+        /// <summary>
+        /// The C ABI's timeline values before a stream is placed (C ABI 32), which the binding gives as
+        /// null: source 0, no wraps, and the core's quiet NaN (its bits 7ff8000000000000) for the rest.
+        /// </summary>
+        private static readonly double[] NotPlaced =
+        {
+            0, BitConverter.Int64BitsToDouble(0x7ff8000000000000), BitConverter.Int64BitsToDouble(0x7ff8000000000000), 0,
+            BitConverter.Int64BitsToDouble(0x7ff8000000000000),
+        };
 
         /// <summary>A calibrationwarnings call's answer: a line per warning, nothing when there are none.</summary>
         private static IEnumerable<string> WarningLines(IReadOnlyList<CalibrationWarning> warnings) =>

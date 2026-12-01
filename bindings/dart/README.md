@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 31 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 32 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -22,9 +22,10 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 `statusBytes` and `statusPushed`, each null until read), and C ABI 27's (`setRealTimeClockAt`,
 `autoClock`, `inquire`, `readCalibrationDump` and the factory test's report as it comes,
 `EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`), and C ABI 30's
-(`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`). It also has the
-link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded sensor)
-and `ShimmerSession`, whose commands return futures. Beside it:
+(`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`), and C ABI 32's
+(`sensorClockTime` and `timeline`). It also has the link and session `bindings/HOST.md` defines:
+`Link`, `TraceSensor` (a link to the recorded sensor) and `ShimmerSession`, whose commands return
+futures. Beside it:
 
 | Path | What it is |
 |---|---|
@@ -180,7 +181,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and with
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 31 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 32 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -279,6 +280,18 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   `DockProtocol.clockWithConfiguration` (true by default) turns that off, and a write takes it as it
   is when called; setting it sends nothing. Written by hand on Windows without a Dart toolchain,
   `native.dart` as `tool/ffigen.dart` would write it; not compiled, analyzed or run;
+- each streamed sample's time on the device's clock (C ABI 32), as log-and-stream-common's
+  `docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline: `sensorClockTime` on
+  `LogAndStreamProtocol` and `ShimmerSession` (false by default; set it before `connect` or
+  `start`, since it takes effect when the channels are next listed) gives a Bluetooth stream the
+  `RealTime` channel, last of the channels, calibrated, in milliseconds since the Unix epoch. The
+  last clock read before the stream (`readRealTimeClock`) anchors it, exact on a Shimmer3R,
+  estimated on a Shimmer3, and on the first packet's arrival without one; samples are spaced by the
+  device's counter, and wraps a gap hid are added back from the host's clock. `timeline` on both,
+  null until a stream's first sample is placed, says how: a `Timeline` with its `TimelineSource`
+  (`host`, `estimated`, `exact`), `firstSampleMs`, `uncertaintyMs`, `recoveredWraps` and
+  `wrapMarginMs`. Written by hand on Windows without a Dart toolchain, `native.dart` as
+  `tool/ffigen.dart` would write it; not compiled, analyzed or run;
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
   read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes

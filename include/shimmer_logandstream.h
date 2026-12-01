@@ -1,6 +1,6 @@
 /*
  * shimmer_logandstream.h: the C interface to shimmer-logandstream, the Shimmer LogAndStream library
- * (ABI version 31).
+ * (ABI version 32).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -161,6 +161,22 @@
  * stops both, and the clock is then set only when the host asks; any other value restores them,
  * the default. It sends nothing, can be called at any time (before connect, for the handshake),
  * and takes effect at the next of the two. auto_clock gives it: 1, 0, or -1 for a null or failed handle.
+ *
+ * Each streamed sample's time on the device's clock (ABI 32), as log-and-stream-common's
+ * docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute timeline. set_sensor_clock_time
+ * with on not 0 gives a stream the RealTime channel (calibrated, ms since 1970), last of the
+ * channels; off by default. It takes effect when the channels are next listed, so a host sets it
+ * before connect. The last clock read before the stream (read_real_time_clock) anchors it:
+ *   - a Shimmer3R, exact: its packet timestamp is the low 24 bits of the clock GET_RWC reads, so the
+ *     first packet is the value congruent to it nearest the read plus the host's elapsed time;
+ *   - a Shimmer3, estimated: the clock is the counter plus an offset the firmware never sends over
+ *     Bluetooth, taken from the read's midpoint against the first packet's arrival, half the read's
+ *     round trip its uncertainty;
+ *   - no read since the clock was last set (SET_RWC), or a status saying the clock was never set:
+ *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
+ * Samples are spaced by the device's counter in every case, and a gap longer than half the
+ * counter's period has its hidden wraps added back from the host's clock (Timestamp is left as
+ * the Java driver computes it). timeline_values says how the stream was placed.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -1272,7 +1288,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 31
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 32
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1483,6 +1499,15 @@ int32_t shimmer_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protoco
 int32_t shimmer_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_logandstream_auto_clock(ShimmerLogAndStream *protocol);
+/* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
+int32_t shimmer_logandstream_set_sensor_clock_time(ShimmerLogAndStream *protocol, int32_t on);
+/* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
+int32_t shimmer_logandstream_sensor_clock_time(ShimmerLogAndStream *protocol);
+/* ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+   1 the host's clock, 2 estimated, 3 exact), the first sample's time (ms since 1970), its
+   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, and the exact anchor's wrap
+   margin (ms; NaN otherwise). count gets 5. Valid until the next call; NULL for a null handle. */
+const double *shimmer_logandstream_timeline_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* ABI 8 */
 int32_t shimmer_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);

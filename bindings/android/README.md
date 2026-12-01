@@ -134,6 +134,22 @@ turns that off, and `isClockWithConfiguration()` reads it. It is on by default, 
 write takes the setting as it is when called. The instrumented tests replay its traces with the
 rest.
 
+And C ABI 32's, shared with the Java binding: each streamed sample's time on the device's clock, as
+log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md (section 7.1) places a stream on an absolute
+timeline. `LogAndStreamProtocol.setSensorClockTime(true)` gives a Bluetooth stream the `RealTime`
+channel (calibrated, ms since 1970), the last of the channels, and `isSensorClockTime()` reads it.
+It is off by default, sends nothing, and takes effect when the channels are next listed, so an app
+sets it before `connect`. The last clock read before the stream (`readRealTimeClock`) anchors it:
+exactly on a Shimmer3R, whose packet timestamp is the low 24 bits of that clock; estimated on a
+Shimmer3, from the read's midpoint, half its round trip the uncertainty; and, with no read since the
+clock was last set or a clock never set, on the first packet's arrival on the host's clock. A gap
+longer than half the counter's period has its hidden wraps added back from the host's clock, and
+`Timestamp` is left as the Java driver computes it. `getTimeline()` says how the stream was placed:
+a `Timeline` with its `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`,
+`uncertaintyMs` (NaN for the host's clock), `recoveredWraps` and `wrapMarginMs` (exact only, NaN
+otherwise), or null before a stream's first sample is placed. `LogAndStreamSession` has
+`setSensorClockTime` and `getTimeline()`. The instrumented tests replay its traces with the rest.
+
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
 the handshake or the read-back after a configuration or dump write read it (its two length bytes,

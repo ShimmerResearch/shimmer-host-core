@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 31
+ABI_VERSION = 32
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -249,6 +249,10 @@ _SIGNATURES = {
     "shimmer_logandstream_set_real_time_clock_at": (c_int32, [_PROTOCOL, c_uint64, *_TIME]),
     "shimmer_logandstream_set_auto_clock": (c_int32, [_PROTOCOL, c_int32]),
     "shimmer_logandstream_auto_clock": (c_int32, [_PROTOCOL]),
+    # Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
+    "shimmer_logandstream_set_sensor_clock_time": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_logandstream_sensor_clock_time": (c_int32, [_PROTOCOL]),
+    "shimmer_logandstream_timeline_values": (POINTER(c_double), [_PROTOCOL, POINTER(c_uint32)]),
     # SD logging (ABI 8)
     "shimmer_logandstream_start_logging": (c_int32, [_PROTOCOL, *_TIME]),
     "shimmer_logandstream_stop_logging": (c_int32, [_PROTOCOL, *_TIME]),

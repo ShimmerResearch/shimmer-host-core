@@ -171,6 +171,24 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public async Task TheSensorsClockTimeSetBeforeOpeningGivesTheRealTimeChannelAndAStreamWithNoClockReadIsPlacedByTheHost()
+        {
+            // C ABI 32: no clock read anchors the stream, so the first packet's arrival on the host's clock places it.
+            using var link = Sensor();
+            await using var s = new ShimmerSession(link);
+            Assert.False(s.SensorClockTime);
+            s.SensorClockTime = true;
+            Assert.True(s.SensorClockTime);
+            await Within(s.OpenAsync());
+            Assert.Equal(new Channel("RealTime", Format.Calibrated, "ms"), s.Channels[s.Channels.Count - 1]);
+            Assert.Null(s.Timeline);
+            await Within(s.StartStreamingAsync());
+            await Task.Delay(500);
+            await Within(s.StopStreamingAsync());
+            Assert.Equal(TimelineSource.Host, s.Timeline?.Source);
+        }
+
+        [Fact]
         public async Task ReadsTheSdCardsFreeSpaceListsADirectoryWholeAndDownloadsAFileInOrder()
         {
             using var link = Sensor("sd_free_space", "sd_list_directory_paged", "sd_download_two_windows");

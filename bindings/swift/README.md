@@ -179,6 +179,18 @@ when no chunk differs; a clock the device does not acknowledge ends the write wi
 `DockProtocol.clockWithConfiguration` (true by default) turns that off, and a write takes it as it
 is when called; setting it sends nothing. Written by hand on Windows, not compiled or run.
 
+C ABI 32's: each streamed sample's time on the device's clock, as log-and-stream-common's
+`docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline.
+`LogAndStreamProtocol.sensorClockTime` (false by default; set it before `connect`, since it takes
+effect when the channels are next listed) gives a Bluetooth stream the `RealTime` channel, last of
+the channels: calibrated, in milliseconds since the Unix epoch. The last clock read before the
+stream (`readRealTimeClock`) anchors it, exact on a Shimmer3R, estimated on a Shimmer3, and on the
+first packet's arrival without one; samples are spaced by the device's counter, and wraps a gap hid
+are added back from the host's clock. `timeline`, nil until a stream's first sample is placed, says
+how: a `Timeline` with its `TimelineSource` (`.host`, `.estimated`, `.exact`), `firstSampleMs`,
+`uncertaintyMs`, `recoveredWraps` and `wrapMarginMs`. Written by hand on Windows, not compiled or
+run.
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as

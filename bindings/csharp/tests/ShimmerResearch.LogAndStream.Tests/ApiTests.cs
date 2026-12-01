@@ -660,6 +660,61 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Throws<ObjectDisposedException>(() => d.ClockWithConfiguration = false);
         }
 
+        // --- ABI 32 ------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheSensorsClockTimeIsOffUntilTurnedOnTheSettingSendsNothingAndNothingIsPlacedBeforeAStream()
+        {
+            var p = new LogAndStreamProtocol();
+            Assert.False(p.SensorClockTime);
+            Assert.Null(p.Timeline);
+            p.SensorClockTime = true;
+            Assert.True(p.SensorClockTime);
+            Assert.Equal(State.Disconnected, p.State);
+            Assert.Null(p.NextDeadline);
+            Assert.Null(p.Timeline);
+            p.SensorClockTime = false;
+            Assert.False(p.SensorClockTime);
+            p.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => p.SensorClockTime);
+            Assert.Throws<ObjectDisposedException>(() => p.SensorClockTime = true);
+            Assert.Throws<ObjectDisposedException>(() => p.Timeline);
+        }
+
+        [Fact]
+        public void AShimmer3RsClockReadPlacesTheStreamExactlyAndTheFirstSampleCarriesItsTime()
+        {
+            var events = new List<Event>();
+            using var p = AfterTrace("timeline_shimmer3r_exact", events);
+            Assert.True(p.SensorClockTime);
+            var realTime = p.ChannelIndex("RealTime");
+            Assert.Equal(p.Channels.Count - 1, realTime);
+            Assert.Equal(new Channel("RealTime", Format.Calibrated, "ms"), p.Channels[realTime]);
+            var t = p.Timeline;
+            Assert.NotNull(t);
+            Assert.Equal(TimelineSource.Exact, t!.Source);
+            Assert.Equal((0.0, 0), (t.UncertaintyMs, t.RecoveredWraps));
+            Assert.True(t.WrapMarginMs > 0, $"a wrap margin of {t.WrapMarginMs} ms");
+            var first = events.First(e => e.Type == EventType.Sample);
+            Assert.Equal(t.FirstSampleMs, first.Values![realTime]);
+            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs }, t.Values);
+        }
+
+        [Fact]
+        public void AStreamWithNoClockReadIsPlacedByTheHostsClockWithAMissedWrapAddedBack()
+        {
+            using var p = AfterTrace("timeline_host_with_a_missed_wrap");
+            var t = p.Timeline;
+            Assert.NotNull(t);
+            Assert.Equal(TimelineSource.Host, t!.Source);
+            Assert.True(double.IsNaN(t.UncertaintyMs));
+            Assert.True(double.IsNaN(t.WrapMarginMs));
+            Assert.Equal(1, t.RecoveredWraps);
+            using var shimmer3 = AfterTrace("timeline_shimmer3_estimated");
+            Assert.Equal(TimelineSource.Estimated, shimmer3.Timeline!.Source);
+            Assert.Equal(10.0, shimmer3.Timeline.UncertaintyMs);
+        }
+
         // --- ABI 22 ------------------------------------------------------------------------------
 
         /// <summary>A protocol that has made every call of a protocol trace, and the events they produced.</summary>

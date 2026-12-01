@@ -107,6 +107,14 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_auto_clock(Pointer protocol);
 
+	// Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
+
+	int shimmer_logandstream_set_sensor_clock_time(Pointer protocol, int on);
+
+	int shimmer_logandstream_sensor_clock_time(Pointer protocol);
+
+	Pointer shimmer_logandstream_timeline_values(Pointer protocol, IntByReference count);
+
 	// SD logging (ABI 8)
 
 	int shimmer_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
@@ -1119,7 +1127,8 @@ interface NativeLibrary extends Library {
 	// The Verisense Pulse+ algorithm hub's rules (ABI 29).
 	// What to tell a person about the device's calibrations, for a connection and an SD data file (ABI 30).
 	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
-	int ABI_VERSION = 31;
+	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
+	int ABI_VERSION = 32;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
