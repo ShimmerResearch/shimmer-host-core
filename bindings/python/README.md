@@ -693,6 +693,58 @@ continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal
 Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 <address>`), as a user in the `dialout` group.
 
+## Lab Streaming Layer
+
+`shimmer_logandstream.lsl` streams Shimmer3 and Shimmer3R devices to
+[Lab Streaming Layer](https://labstreaminglayer.org) (LSL), one LSL stream per device, for
+LabRecorder, PsychoPy and any other LSL tool to record or read on the LSL clock. It is a `Session`'s
+samples pushed to a pylsl outlet; the library itself has no LSL in it (it does no I/O and keeps no
+clock), and needs nothing new for it.
+
+```
+pip install shimmer-logandstream[lsl]                       # pylsl, bleak and pyserial (a checkout: -e .[lsl])
+python -m shimmer_logandstream.lsl Shimmer3R-2F31           # a BLE name, or its start, or address
+python -m shimmer_logandstream.lsl COM8 Shimmer3R-2F31      # Bluetooth Classic (the paired port), and BLE
+python -m shimmer_logandstream.lsl COM8 --rate 128 --seconds 600
+```
+
+A BLE device is found by a name its scan shows that starts with the one given, or, for a Shimmer's
+name, by the last four digits of its MAC that the name ends with: a Shimmer3R on IF820 v1.4.16.16
+advertises no name a Windows scan sees, so `Shimmer3R-5307` finds it that way. It streams each device
+as it is configured (`--rate` sets the sampling rate first), until Ctrl+C or `--seconds`, with a
+line per device every 10 s. A stream that is lost ends the command; run it again
+and LabRecorder picks the stream up where it left off.
+
+**The stream** is named `Shimmer_XXXX` from the last four digits of the device's MAC, of type
+`Sensor_Data`, as Consensys names its LSL streams (`--name` and `--type` change them). Its
+`source_id` is the MAC. Its channels are the device's calibrated ones as `Session.channels` lists
+them, without the timing channels and those a host adds to every packet (`EXCLUDED_CHANNELS`), as
+float32. Each has its `label` (the Java driver's name, as Consensys labels it), `unit` and `type`
+(the name's first word: `Accel`, `Gyro`, `GSR`, `ExG`, `Battery`) under `desc/channels`, and
+`desc/acquisition` names the manufacturer, the model, the MAC, the firmware and how the samples were
+stamped.
+
+**The timestamps** are each sample's time on the device's own clock (its 32768 Hz counter, the
+`Timestamp` channel), mapped to the LSL clock by `SampleClock`: the lower envelope of the arrival
+delays, fitted each second over the last minute, which follows the device's crystal drifting
+against the computer's once the stream is 30 s old (before that, a drift of tens of ppm is under a
+millisecond). A Bluetooth link delivers samples late and in bursts; stamping each as it
+arrives, as Consensys does (`--timestamps arrival`), puts that jitter into every timestamp, while
+these keep each sample at its own time, with a gap where the link lost samples. Every stamp is late
+by the link's shortest delivery delay, which no host can measure. The first second of a stream is
+held back, then pushed at once with the offset the clock settled on (`--warmup`, 0 to push every
+sample as it arrives).
+
+On the bench (`bindings/test-runs/2026-12-01-windows11-laptop-lsl-outlet.md`), against a straight
+line through each stream's stamps, these stamps were within 0.6 ms over BLE (a Shimmer3R) and 2.5 ms
+over Bluetooth Classic (a Shimmer3R, and a Shimmer3's RN42) after the first 30 s, where stamps on
+arrival were up to 55 and 77 ms off. Over the RN42, whose deliveries vary by up to 100 ms, the
+first 20 s came out about 3 ms late, as the clock went on finding faster deliveries; `--warmup 20`
+holds them until it has.
+
+`Outlet` and `SampleClock` serve a host of its own: give `Outlet.on_sample` to a `Session`, and
+`attach` it once the session is open.
+
 ## Develop and test
 
 The package loads the library by its full path, never by name, so that the system's search (the
@@ -711,7 +763,10 @@ python -m pytest                       # every conformance trace, the API, BleLi
 `Session`'s tests run it over `tests/trace_link.py`, the package's recorded sensor given its traces
 by name; `tests/test_recorded_sensor.py` holds this binding's side of the recorded sensor (its hooks,
 the state it keeps across links, its module update channel), and `BleLink`'s tests run it against a
-stand-in for bleak's client. None needs a device.
+stand-in for bleak's client. `tests/test_lsl.py` runs `SampleClock` on simulated links (jitter,
+drift, bursts, stalls, lost samples) and the outlet over recorded devices through a stand-in for
+pylsl; with pylsl installed, it also reads a stream back through a real LSL inlet. None needs a
+device.
 
 A wheel is one platform's: copy that platform's library into `src/shimmer_logandstream/lib/`, then
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and

@@ -16,6 +16,7 @@ dependencies = []
 # The package itself needs nothing; BleLink and Session.ble need bleak.
 ble = ["bleak>=0.22"]
 capture = ["bleak>=0.22", "pyserial>=3.5", "PySide6>=6.5", "pyqtgraph>=0.13"]  # examples/capture
+lsl = ["pylsl>=1.16", "bleak>=0.22", "pyserial>=3.5"]  # python -m shimmer_logandstream.lsl
 test = ["pytest>=7"]
 
 [tool.setuptools.packages.find]
