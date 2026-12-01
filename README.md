@@ -1007,6 +1007,63 @@ names it and both follow the firmware's version. The hub's own data block (senso
 decoded, as the Java driver does not decode it either; when it is, its heart rate and SpO2 are in
 tenths of a bpm and of a percent, as the firmware writes them.
 
+**The LSM6DSV's operating modes** (DEV-1638). On a second-generation board, byte 18's bits 7-6
+select the accel's operating mode (`lsm6dsv_accel_op_mode`: high-performance, or low-power mode 1, 2
+or 3, which average 2, 4 or 8 samples) and byte 20's bit 2 the gyro's (`lsm6dsv_gyro_op_mode`:
+high-performance or low-power); 0, high-performance, is what every configuration held before the
+fields. Each rate option says which modes have it (LSM6DSV datasheet DS13476, Tables 51 and 54):
+the accel's 1.875 Hz is low-power only, its 7.5 Hz and everything above 240 Hz high-performance
+only, and the gyro has no 1.875 Hz, so its code 1, which the datasheet reserves, is no option and is
+refused. Firmware with the modes keeps the mode and runs a rate it lacks at another
+(`lsm6dsv_accel_rate_for_mode`, `lsm6dsv_gyro_rate_for_mode`, after the firmware's
+`lsm6dsv_op_mode.h`): the accel's 1.875 Hz in high-performance mode at 7.5 Hz, its 7.5 Hz in a
+low-power mode at 15 Hz, the gyro's code 1 at 7.5 Hz, and anything above 240 Hz in a low-power mode
+at 240 Hz. Firmware without them ignores both modes, runs both high-performance and hands the chip
+each rate code as it is, code 1 among them, which is then undefined. `OperationalConfig::lsm6dsv_run`
+gives the modes and rates the firmware runs, which `DataConfig::of` decodes a stream with, and
+`lsm6dsv_issues` what in a configuration runs otherwise than it says, for each of the accel and gyro
+that is on, for a host to show; nothing is changed. No release carries the modes yet, so
+`LSM6DSV_OP_MODES_MIN_FIRMWARE` is None and every firmware is taken as without them; once a release
+does, it names it. A payload header holds the modes in the same bits, beside the rates that ran, and
+the file reader gives them with the LSM6DSV's other settings (`data_block::Lsm6dsv`), each field read
+from its own bits. The C ABI reads and writes the two settings by key, as any other; `lsm6dsv_run`,
+`lsm6dsv_issues` and the decoded modes are in Rust only.
+
+**The firmware's own PPG** (`ppg_fw_control`). From firmware v2.02.000 a Pulse+ from revision 9
+can run its PPG without the hub's algorithm: GEN_CFG_3's bit 7 (`PPG_FW_CONTROL`), a setting there
+and only there, has the firmware set the MAX86176 up itself, regulate its LEDs and turn the visible
+ones off while the sensor is off skin, the hub only a bridge. It applies with one of green, IR and
+red on and `algo_hub` off (with `algo_hub` on the algorithm runs and the bit is ignored); earlier
+firmware ignores it (verisense-firmware's operational configuration doc, §3.4, and its sensor hub
+doc, §4.4). `OperationalConfig::ppg_fw_control_active` says whether a configuration has it on,
+and `data_block::ppg_fw_control_active` the same of the bytes alone. Then no algorithm runs, so
+there is no algorithm block; the PPG block is the counted layout as ever, up to 24 samples above
+25 Hz; its rate is the first generation's rule, PPG_SR's rate (bits 4-2 of byte 60, 50 to 3200 Hz)
+over SMP_AVE's samples (bits 7-5 of byte 59: 1, 2, 4, 8, 16, then 32 for codes 5-7), with one
+ceiling. The firmware runs the MAX86176 on its own 32.000 kHz frame clock, and a frame of its setup
+takes 133 of those clocks, so where the divider, 32000 × SMP_AVE ÷ PPG_SR, is 133 or less it steps
+PPG_SR down a code at a time, SMP_AVE kept, until it fits: 200 Hz at most, and 1.5625 Hz at least
+(`data_block::fw_ppg_sample_rate_code` and `fw_ppg_rate_hz`; the sensor hub doc, §4.4). A
+stream's blocks, which carry no header, are timed at the rate the configuration predicts, the step
+taken; a logged payload's at its header's bytes 21 and 22 divided, as byte 21 holds the PPG_SR the
+firmware ran (the storage format doc, §4.4). So 25 Hz is PPG_SR 50 Hz with SMP_AVE 2, 50 Hz with
+SMP_AVE 1 is 50 Hz, 400 Hz with SMP_AVE 1 runs at 200 Hz, and 1000 Hz with SMP_AVE 4 runs at 800 / 4,
+200 Hz. Outside the mode nothing changes. The PPG needs no
+`algo_hub`, so `algorithm_hub_issues` finds no `ppg_without_algorithm_hub`; and bytes 61-64, 66
+and 71 (`ppg_led_default_current`, the two `ppg_led_max_current_` settings,
+`ppg_agc_target_percent`, `ppg_led_pilot_current` and `ppg_proximity_detection_mode`) set the LEDs
+with the meaning they have on the MAX86916: the start or fixed current, the AGC's ceilings, its
+target, IR's current off skin, and in byte 71's bits 1-0 a fixed current (0), the AGC with green
+and red dark while off skin (1), or the AGC with the MAX86176's own proximity mode, which gives no
+frames off skin (2 or 3). A logged payload's header records it
+in its byte 29, a copy of GEN_CFG_3, read from v2.02.000 only, as earlier firmware copies a bit 7
+set without acting on it: on a Pulse+ from revision 9 from v2.02.000 the payload's fields have
+`ppg_fw_control`, 1 where the firmware ran the PPG, and then the LED drive its header's bytes 23-27
+hold, `ppg_led_green_ma`, `ppg_led_ir_ma` and `ppg_led_red_ma` (each LED's code × 0.125 mA ×
+(range + 1), 0 to 127.5 mA), as it was when the payload was packaged. Like the first generation's
+LED bytes, the drive changing as the AGC steps starts no new run. The C ABI is unchanged: the
+setting is a setting by its name and the fields are a payload's fields, as any other.
+
 **The data blocks** (`verisense::data_block`): each sensor's data block decoded into samples,
 timed back from the block's end and calibrated with the sensor's default calibration, as the Java
 driver decodes them: the LIS2DW12, the LSM6DS3, the LSM6DSV's tagged FIFO with its mag, the
@@ -1018,7 +1075,8 @@ and red channels the configuration has on (GEN_CFG_1, or a payload header's byte
 3, 6 or 9 bytes each, each value signed (24 bits, its sign in bit 23: -524288 to full scale's
 524287); before it, three channels with no count, each value unsigned as the firmware wrote it. It
 runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`; the
-firmware's storage format doc, §4.4). The counted, signed layout and the 200 Hz rate are keyed to
+firmware's storage format doc, §4.4), or where the firmware runs it itself at PPG_SR over SMP_AVE
+(the firmware's own PPG, above). The counted, signed layout and the 200 Hz rate are keyed to
 firmware v2.02.000, the release that is to carry them: a build that writes them but reports an
 older version is read with the older layout. Before v2.02.000 only green is what it is named: the
 "IR" is green on photodiode 3 and the "red" IR on photodiode 2, the MAX86176's FIFO tag in its top

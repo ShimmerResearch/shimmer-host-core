@@ -691,6 +691,8 @@ fn the_lsm6dsv_streams_each_take_their_own_block() {
         accel: Some((1, 60.0)),
         gyro: Some((4, 60.0)),
         mag_rate_hz: Some(30.0),
+        accel_op_mode: Some(0),
+        gyro_op_mode: Some(0),
     });
     let reflection = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
     let blob = blob_of(
@@ -777,6 +779,8 @@ fn a_seeded_blob_calibrates_as_the_defaults_do() {
             accel: Some((range.min(3), 60.0)),
             gyro: Some((range, 60.0)),
             mag_rate_hz: Some(30.0),
+            accel_op_mode: Some(0),
+            gyro_op_mode: Some(0),
         });
         check(&config, LSM6DSV, &fifo, &seed);
     }
