@@ -670,10 +670,11 @@ fn gen_cfg_3_holds_the_second_generation_sensors_and_the_led_mode() {
 
 #[test]
 fn the_lsm6dsv_and_the_mag_are_bytes_18_to_20() {
-    // LSM6DSV_CFG_0-2 (ASM_definitions.h, the doc §5b): the accel's rate in bits 3-0 and
-    // range 5-4, the gyro's rate 3-0 and range 7-4, the mag's output rate 1-0; the register's own
-    // codes. The source case's 0x24, 0x13 and 0x02: the accel at 30 Hz, ±8 g, the gyro at 15 Hz,
-    // 250 dps, the mag at 60 Hz.
+    // LSM6DSV_CFG_0-2 (ASM_definitions.h, the doc §5b): the accel's rate in bits 3-0, range 5-4
+    // and operating mode 7-6, the gyro's rate 3-0 and range 7-4, the mag's output rate 1-0 and the
+    // gyro's operating mode 2; the register's own codes but for the mag's and the modes (DEV-1638).
+    // The source case's 0x24, 0x13 and 0x02: the accel at 30 Hz, ±8 g, the gyro at 15 Hz, 250 dps,
+    // the mag at 60 Hz, both high-performance.
     let gen2_imu = hw(61, 5);
     let mut bytes = defaults();
     bytes[1] |= 0x60;
@@ -685,35 +686,64 @@ fn the_lsm6dsv_and_the_mag_are_bytes_18_to_20() {
     for (key, value, name) in [
         ("lsm6dsv_accel_rate", 4, "30 Hz"),
         ("lsm6dsv_accel_range", 2, "+-8g"),
+        ("lsm6dsv_accel_op_mode", 0, "High-performance"),
         ("lsm6dsv_gyro_rate", 3, "15 Hz"),
         ("lsm6dsv_gyro_range", 1, "250 dps"),
+        ("lsm6dsv_gyro_op_mode", 0, "High-performance"),
         ("mag_rate", 2, "60 Hz (LIS2MDL 100 Hz)"),
     ] {
         assert_eq!(c.get(key), Some(value), "{}", key);
         assert_eq!(label(&c, key, value), name, "{}", key);
     }
-    // Written to their bits; the spare bits as they were.
-    bytes[18] = 0xC0;
+    // The modes beside them: the accel in low-power mode 2 (0xA4) and the gyro in low-power mode
+    // (0x06), the rates and ranges as they were.
+    bytes[18] = 0xA4;
+    bytes[20] = 0x06;
+    let c = config(gen2_imu, fw(2, 0, 4), &bytes);
+    for (key, value, name) in [
+        ("lsm6dsv_accel_rate", 4, "30 Hz"),
+        ("lsm6dsv_accel_range", 2, "+-8g"),
+        (
+            "lsm6dsv_accel_op_mode",
+            2,
+            "Low-power mode 2 (4 samples averaged)",
+        ),
+        ("lsm6dsv_gyro_op_mode", 1, "Low-power"),
+        ("mag_rate", 2, "60 Hz (LIS2MDL 100 Hz)"),
+    ] {
+        assert_eq!(c.get(key), Some(value), "{}", key);
+        assert_eq!(label(&c, key, value), name, "{}", key);
+    }
+    // Written to their bits; byte 20's unused bits 7-3 as they were.
+    bytes[18] = 0x00;
     bytes[19] = 0x00;
-    bytes[20] = 0xFC;
+    bytes[20] = 0xF8;
     let mut c = config(gen2_imu, fw(2, 0, 4), &bytes);
     for (key, value) in [
         ("lsm6dsv_accel_rate", 12),
         ("lsm6dsv_accel_range", 3),
+        ("lsm6dsv_accel_op_mode", 3),
         ("lsm6dsv_gyro_rate", 10),
         ("lsm6dsv_gyro_range", 4),
+        ("lsm6dsv_gyro_op_mode", 1),
         ("mag_rate", 3),
     ] {
         c.set(key, value).unwrap();
     }
     assert_eq!(&c.bytes()[18..21], &[0xFC, 0x4A, 0xFF]);
+    // Each mode turned back to high-performance alone.
+    c.set("lsm6dsv_accel_op_mode", 0).unwrap();
+    c.set("lsm6dsv_gyro_op_mode", 0).unwrap();
+    assert_eq!(&c.bytes()[18..21], &[0x3C, 0x4A, 0xFB]);
     // Each whether or not its sensor is on, from the firmware that lays bytes 18-20 out,
     // v1.04.023.
     let all = [
         "lsm6dsv_accel_rate",
         "lsm6dsv_accel_range",
+        "lsm6dsv_accel_op_mode",
         "lsm6dsv_gyro_rate",
         "lsm6dsv_gyro_range",
+        "lsm6dsv_gyro_op_mode",
         "mag_rate",
     ];
     bytes[1] = 0x1B;
@@ -726,7 +756,9 @@ fn the_lsm6dsv_and_the_mag_are_bytes_18_to_20() {
     }
     // Not on a first-generation board, whose bytes 18-20 are reserved.
     let c = config(hw(61, 4), fw(2, 0, 4), &bytes);
-    assert!(!has(&c, "lsm6dsv_accel_rate"));
+    for key in all {
+        assert!(!has(&c, key), "{}", key);
+    }
     assert!(has(&c, "accel2_gyro_fifo_rate"));
 }
 
@@ -1070,7 +1102,7 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
             seen.insert(setting.key, ());
         }
     }
-    // Every one of the library's 108 settings, somewhere above: these among them.
+    // Every one of the library's 110 settings, somewhere above: these among them.
     let all: BTreeSet<&str> = [
         "bluetooth_enabled",
         "prioritise_long_term_flash",
@@ -1087,6 +1119,8 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
         "ppg_dac4_crosstalk",
         "led_mode",
         "lsm6dsv_gyro_range",
+        "lsm6dsv_accel_op_mode",
+        "lsm6dsv_gyro_op_mode",
         "mag_rate",
         "light_dark_channel",
         "skin_temperature_refresh_rate",
@@ -1099,5 +1133,5 @@ fn each_setting_changes_only_the_bits_it_lives_in() {
     for key in all {
         assert!(seen.contains_key(key), "{} not checked", key);
     }
-    assert_eq!(seen.len(), 108);
+    assert_eq!(seen.len(), 110);
 }

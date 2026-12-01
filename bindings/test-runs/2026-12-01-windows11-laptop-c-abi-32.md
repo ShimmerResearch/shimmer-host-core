@@ -71,3 +71,21 @@ passed.
 | Android, instrumented | Not run this time. The AAR replays the traces through the Java binding's replay, which passed |
 | Python's offline HIL | Not run this time |
 | Any unit | Not in this run. A Shimmer3R streaming over BLE after a clock read, its `RealTime` against the PC's clock, is the check owed. So is a Shimmer3's, whose uncertainty is the read's round trip |
+
+## The review's fix: a clock the library set anchors a stream, 2026-12-01
+
+The anchor was dropped while the last status said the clock was never set, and only a status read
+changed that. A unit straight after a power cycle is that case: the handshake's status says never
+set, the library sets the clock after it, and a clock read then still placed the stream on the
+host's clock. The protocol now takes the clock as set once the device acknowledges SET_RWC.
+
+- **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200; Rust 1.99.0 with the MSVC host from the
+  Visual Studio Build Tools environment, in a fresh target directory; on main after C ABI 31 merged.
+- **The new test first, on the code before the fix:** `tests/timeline.rs`,
+  `a_clock_the_status_said_was_never_set_counts_once_the_library_sets_it`, failed (the source
+  `Host`, not `Exact`); the other 4 passed.
+- **With the fix:** `cargo test --release --test timeline`, 5 of 5; then
+  `cargo test --release --no-fail-fast`, 1,910 passed, 0 failed. No trace changed.
+
+Not run again: the bindings and the WebAssembly replay, which wait for the test pass after the open
+pull requests are merged; and a unit.

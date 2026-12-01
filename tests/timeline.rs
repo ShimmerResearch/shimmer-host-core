@@ -153,3 +153,34 @@ fn off_by_default_and_without_the_channel() {
     handshake(&mut p, SHIMMER3R_SESSION, START_MS);
     assert!(p.model().channels().iter().all(|c| c.name != "RealTime"));
 }
+
+#[test]
+fn a_clock_the_status_said_was_never_set_counts_once_the_library_sets_it() {
+    // A unit straight after a power cycle: the handshake's status says its clock was never set,
+    // the library then sets it (SET_RWC, as the auto clock does after that status), and a clock
+    // read after that anchors the stream as on any set clock. No later status has said so.
+    let mut p = Traced::untraced();
+    p.set_sensor_clock_time(true, START_MS - 10);
+    let t = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let out = p.read_status(t + 10);
+    assert_eq!(out.writes, vec![vec![0x72]]);
+    let mut reply = vec![0xFF, 0x8A, 0x71];
+    reply.extend(vec![0u8; p.model().status_byte_count()]);
+    let reply = framed(&p, reply);
+    let events = p.receive(&reply, t + 30).events;
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Status(s) if !s.rtc_set)),
+        "{:?}",
+        events
+    );
+    let out = p.set_real_time_clock(t + 40);
+    assert_eq!(out.writes.len(), 1);
+    assert_eq!(out.writes[0][0], 0x8F);
+    p.receive(&framed(&p, vec![0xFF]), t + 60);
+    let raw0 = f64::from(java_timestamps(SHIMMER3R_REFERENCE)[0]);
+    let high = ((START_MS as f64 * PER_MS) / M24).floor() * M24;
+    read_clock(&mut p, (high + raw0 - 900.0 * PER_MS) as u64, t + 100);
+    let samples = stream(&mut p, SHIMMER3R_SESSION, t + 1000, None);
+    let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
+    assert_eq!(state.source, TimelineSource::Exact, "{:?}", state);
+}
