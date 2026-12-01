@@ -303,6 +303,13 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
                 case "readconfig": return p.ReadConfiguration(m, w);
+                case "runsettings":
+                {
+                    var gsr = int.Parse(Arg(2));
+                    var power = int.Parse(Arg(3));
+                    return p.WriteRunningSettings(FromBits(Arg(0)), Arg(1) == "-" ? null : FromHex(Arg(1)),
+                        gsr < 0 ? (int?)null : gsr, power < 0 ? (bool?)null : power == 1, m, w);
+                }
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);

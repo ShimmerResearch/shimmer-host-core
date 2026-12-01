@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 34;
+export const ABI_VERSION = 35;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -168,6 +168,17 @@ export interface Core {
   /** ABI 27: the inquiry and the calibration dump read again. */
   inquire(p: Handle, monotonicMs: number, wallMs: number): number;
   readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 35: `sensors` is empty (unchanged) or three bytes; -1 leaves `gsrRange` or `internalExpPower`
+   * as it is. */
+  writeRunningSettings(
+    p: Handle,
+    rateHz: number,
+    sensors: Uint8Array,
+    gsrRange: number,
+    internalExpPower: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
     p: Handle,

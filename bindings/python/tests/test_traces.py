@@ -203,6 +203,16 @@ CALLS = {
     "updatecalibdump": lambda p, m, w, arg: p.update_calibration_dump(m, w),
     "readconfig": lambda p, m, w, arg: p.read_configuration(m, w),
     "writecalibdump": lambda p, m, w, data: p.write_calibration_dump(bytes.fromhex(data), m, w),
+    # The rate as its IEEE bits (all zero: unchanged), the sensors as hex or "-", the GSR range and
+    # the internal expansion power in decimal (-1 for unchanged).
+    "runsettings": lambda p, m, w, rate, sensors, gsr, power: p.write_running_settings(
+        struct.unpack(">d", bytes.fromhex(rate))[0] or None,
+        None if sensors == "-" else bytes.fromhex(sensors),
+        None if int(gsr) < 0 else int(gsr),
+        None if int(power) < 0 else int(power),
+        m,
+        w,
+    ),
     "readinfomem": lambda p, m, w, offset, length: p.read_configuration_memory(int(offset), int(length), m, w),
     "writeinfomem": lambda p, m, w, offset, data: p.write_configuration_memory(int(offset), bytes.fromhex(data), m, w),
     "readcardmem": lambda p, m, w, offset, length: p.read_expansion_board_memory(int(offset), int(length), m, w),

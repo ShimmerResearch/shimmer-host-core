@@ -182,6 +182,29 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/** C ABI 35's running settings: refused as an argument when out of range, a call before READY fails the protocol. */
+	@Test
+	public void runningSettingsRefuseBadArgumentsAndTheWrongState() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			try {
+				p.writeRunningSettings(51.2, new byte[2], null, null, MONO, WALL);
+				fail("sensors of 2 bytes");
+			} catch (IllegalArgumentException expected) {
+				// refused as an argument
+			}
+			try {
+				p.writeRunningSettings(51.2, null, 8, null, MONO, WALL);
+				fail("a GSR range of 8");
+			} catch (IllegalArgumentException expected) {
+				// refused as an argument
+			}
+			p.connect(MONO, WALL);
+			Output out = p.writeRunningSettings(51.2, new byte[] { (byte) 0xa0, 0x20, 0 }, 5, true, MONO, WALL);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+	}
+
 	/**
 	 * Before the handshake: checksums off, none failed, nothing read by address and no older
 	 * settings; each of C ABI 21's commands fails the protocol, as any call from the wrong state
@@ -410,7 +433,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(34, NativeLibrary.ABI_VERSION);
+		assertEquals(35, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

@@ -283,6 +283,14 @@ jsi::Value readConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return number(shimmer_logandstream_read_configuration(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz, const uint8_t *sensors, uint32_t sensors_len, int32_t gsr_range, int32_t internal_exp_power, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeRunningSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeRunningSettings", a, n, 7);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes sensors_(args, 2);
+  return number(shimmer_logandstream_write_running_settings(protocol_, args.f64(1), sensors_.data(), sensors_.size(), args.i32(3), args.i32(4), args.u64(5), args.u64(6)));
+}
+
 // int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfigurationMemory", a, n, 5);
@@ -3874,6 +3882,7 @@ const CoreFunction kCoreFunctions[] = {
     {"readCalibrationDump", 3, readCalibrationDump},
     {"writeCalibrationDump", 4, writeCalibrationDump},
     {"readConfiguration", 3, readConfiguration},
+    {"writeRunningSettings", 7, writeRunningSettings},
     {"readConfigurationMemory", 5, readConfigurationMemory},
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
@@ -4352,7 +4361,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 514;
+const size_t kCoreFunctionCount = 515;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

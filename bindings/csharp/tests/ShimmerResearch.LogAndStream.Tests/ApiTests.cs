@@ -595,6 +595,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 ("set_real_time_clock_at", p => p.SetRealTimeClockAt(1767225600000, 1010, 2010)),
                 ("inquire", p => p.Inquire(1010, 2010)),
                 ("read_calibration_dump", p => p.ReadCalibrationDump(1010, 2010)),
+                ("write_running_settings", p => p.WriteRunningSettings(100, new byte[] { 1, 2, 3 }, 5, true, 1010, 2010)),
                 ("read_configuration_memory", p => p.ReadConfigurationMemory(0, 4, 1010, 2010)),
                 ("write_configuration_memory", p => p.WriteConfigurationMemory(0, new byte[] { 1 }, 1010, 2010)),
                 ("read_expansion_board_memory", p => p.ReadExpansionBoardMemory(0, 4, 1010, 2010)),
@@ -614,6 +615,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             }
             using var q = new LogAndStreamProtocol();
             Assert.Throws<ShimmerLibraryException>(() => q.SetCrcMode(256, 1000, 0));
+            Assert.Throws<ArgumentException>(() => q.WriteRunningSettings(0, new byte[] { 1, 2 }, null, null, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => q.WriteRunningSettings(0, null, 8, null, 1000, 0));
         }
 
         // --- ABI 24 ------------------------------------------------------------------------------

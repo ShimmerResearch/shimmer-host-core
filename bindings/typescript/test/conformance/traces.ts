@@ -308,6 +308,17 @@ const CALLS: Record<string, Call> = {
   crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
   updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
   readconfig: (p, m, w) => p.readConfiguration(m, w),
+  runsettings: (p, m, w, rate, sensors, gsr, power) =>
+    p.writeRunningSettings(
+      {
+        rateHz: fromBits(rate),
+        sensors: sensors === "-" ? undefined : unhex(sensors),
+        gsrRange: Number(gsr),
+        internalExpPower: Number(power) < 0 ? undefined : Number(power) === 1,
+      },
+      m,
+      w,
+    ),
   readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
   writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),

@@ -321,6 +321,22 @@ export class ShimmerSession {
     return this.configurationWrite(() => this.protocol.writeConfiguration(data));
   }
 
+  /** Sets what the device runs by setting commands, not a configuration write (`LogAndStreamProtocol.writeRunningSettings`,
+   * C ABI 35): the sampling rate, the enabled sensors' three bytes, the GSR range and the internal
+   * expansion power, each by its own setting command and only if it differs. The channels are then
+   * the device's own again; the firmware copies each value into its configuration image, and
+   * `configuration` is not changed, so an edit made from it is made against what the device held before
+   * (`readConfiguration` takes it afresh). Resolves with the library's result; it is not complete if the device
+   * refuses (it logs to its SD card). */
+  writeRunningSettings(settings: {
+    rateHz?: number;
+    sensors?: Uint8Array;
+    gsrRange?: number;
+    internalExpPower?: boolean;
+  }): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeRunningSettings(settings));
+  }
+
   /** Writes the ExG chips' registers (`LogAndStreamProtocol.writeExgRegisters`); resolves with
    * what was written. */
   writeExgRegisters(registers: Uint8Array): Promise<ConfigurationResult> {

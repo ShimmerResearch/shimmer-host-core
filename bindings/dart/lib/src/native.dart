@@ -1699,6 +1699,29 @@ external ffi.Pointer<ffi.Double> shimmer_logandstream_timeline_values(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_toggle_led(ffi.Pointer<ShimmerLogAndStream> protocol, int monotonic_ms, int wall_ms);
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Double,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_logandstream_write_running_settings(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  double rate_hz,
+  ffi.Pointer<ffi.Uint8> sensors,
+  int sensors_len,
+  int gsr_range,
+  int internal_exp_power,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_logandstream_read_configuration(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -2873,7 +2896,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 34;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 35;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

@@ -269,6 +269,12 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
     case "readconfig": return try p.readConfiguration(monotonicMs: m, wallMs: w)
     case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
+    case "runsettings":
+        let gsr = Int32(args[2])!
+        let power = Int32(args[3])!
+        return try p.writeRunningSettings(
+            rateHz: double(bits: arg), sensors: args[1] == "-" ? nil : bytes(hex: args[1]),
+            gsrRange: gsr < 0 ? nil : gsr, internalExpPower: power < 0 ? nil : power == 1, monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
     case "writeinfomem":
