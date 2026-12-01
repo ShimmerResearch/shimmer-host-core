@@ -139,6 +139,89 @@ test("every command a Capture app makes over USB, against the recorded sensor", 
   }
 });
 
+/** A started session on the recorded sensor answering from one trace, closed after `run`. */
+async function onTrace(name: string, run: (s: DockSession) => Promise<void>) {
+  const fake = fakePort(new TraceSensor(lib, [await trace(name)], { name: "Shimmer3R (recorded, USB)" }));
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    await s.start();
+    await run(s);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+}
+
+test("the expansion board's memory, its SR number and the configuration read again, as over Bluetooth", async () => {
+  // The same calls, with the same results, as ShimmerSession's.
+  await onTrace("dock_expansion_board_memory", async (s) => {
+    const memory = await s.readExpansionBoardMemory(0, 300);
+    assert.equal(memory.length, 300);
+    assert.deepEqual(Array.from(memory.subarray(0, 4)), [0x00, 0x07, 0x0e, 0x15]);
+    const written = await s.writeExpansionBoardMemory(
+      1800,
+      Uint8Array.from({ length: 128 }, (_, i) => 0xff - i),
+    );
+    assert.ok(written.complete, written.message);
+    assert.deepEqual(Array.from(await s.readExpansionBoardMemory(2031, 1)), [0x89]);
+  });
+
+  await onTrace("dock_expansion_board_written", async (s) => {
+    const board = await s.writeExpansionBoard(47, 8, 1);
+    assert.ok(board.complete, board.message);
+    assert.match(board.message, /reads back as SR47-8\.1/);
+    const other = await s.writeExpansionBoard(48, 8, 3);
+    assert.equal(other.complete, false);
+    assert.match(other.message, /did not read back/);
+    // A value that is not a byte throws and sends nothing, so the next call gets its own result.
+    await assert.rejects(() => s.writeExpansionBoard(256, 8, 1), /is a byte, not 256/);
+    const none = await s.writeExpansionBoard(0, 0, 0);
+    assert.equal(none.complete, false);
+    assert.match(none.message, /not sent/);
+  });
+
+  await onTrace("dock_configuration_written", async (s) => {
+    const configuration = await s.readConfigurationMemory(0, 384);
+    assert.deepEqual(configuration, s.configuration);
+    await assert.rejects(() => s.readConfigurationMemory(380, 8), /outside offsets 0 to 383/);
+  });
+});
+
+test("the clock set to a given time, and the factory test's report and stop, as over Bluetooth", async () => {
+  const sensor = new TraceSensor(
+    lib,
+    [await trace("dock_factory_test"), await trace("dock_battery_and_clock")],
+    { name: "Shimmer3R (recorded, USB)" },
+  );
+  const fake = fakePort(sensor);
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    await s.start();
+    await s.setRealTimeClock(1790960000000);
+    await assert.rejects(() => s.setRealTimeClock(-1), /not -1/);
+    await assert.rejects(() => s.setRealTimeClock(1.5), /not 1\.5/);
+
+    // The report, to onText once: the dock gives it whole.
+    const texts: string[] = [];
+    const r = await s.factoryTest(2, { onText: (t) => texts.push(t) });
+    assert.ok(r.complete && r.verdict === FactoryTestVerdict.PASS, r.report);
+    assert.deepEqual(texts, [r.report]);
+
+    // Stopped waiting: rejects at once, the device finishes, and the next call works.
+    const stop = new AbortController();
+    const stopped = s.factoryTest(2, { onText: (t) => texts.push(t), signal: stop.signal });
+    stop.abort(new Error("cancelled"));
+    await assert.rejects(stopped, /cancelled/);
+    await s.whenFactoryTestIdle();
+    assert.equal(s.state, State.READY);
+    assert.equal(texts.length, 1);
+    assert.ok((await s.readBattery()).volts > 3);
+    await assert.rejects(() => s.factoryTest(2, { signal: AbortSignal.abort(new Error("before")) }), /before/);
+  } finally {
+    await s.close();
+  }
+});
+
 test("a port that goes ends the session, and a request then fails", async () => {
   const fake = fakePort(await recordedUsb());
   let ended = "";

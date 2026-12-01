@@ -416,10 +416,15 @@ request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcom
 clock and the factory test's result being the protocol's own events; `editConfiguration()` edits what
 it read, and `readNames(record)` and `buildNames(names)` read and build the name record in the
 expansion board's memory. `DockSession` runs one over a `Link`, each command resolving with its
-result, and `UsbSerialLink` (`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1,
-no flow control, RTS asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted
-on an FTDI port, a Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor`
-given the dock traces answers as a sensor on USB (`test/dock.test.ts`).
+result. What the dock answers that Bluetooth does too, it answers through the same calls as
+`ShimmerSession`, with the same results: the battery, the clock read and set, the Bluetooth module's
+version, `writeConfiguration` and `readConfigurationMemory`, `readExpansionBoardMemory`,
+`writeExpansionBoardMemory` and `writeExpansionBoard`, the names and the factory test. An
+application can drive either session through those without asking which link it has. `UsbSerialLink`
+(`/web`) is the USB link over Web Serial (`bindings/HOST.md`: 115200 8N1, no flow control, RTS
+asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted on an FTDI port, a
+Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor` given the dock
+traces answers as a sensor on USB (`test/dock.test.ts`).
 
 **A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
 Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
