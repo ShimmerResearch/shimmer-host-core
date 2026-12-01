@@ -183,6 +183,7 @@ number	hardware_minor	4022000000000000
 number	reset_reason	406fe00000000000
 number	reset_counter	0000000000000000
 number	first_index_after_reset	0000000000000000
+number	ppg_fw_control	0000000000000000
 number	temperature_raw	4057000000000000
 number	temperature_c	4037000000000000
 number	battery_mv	40ae140000000000
@@ -285,6 +286,7 @@ number	hardware_minor	4022000000000000
 number	reset_reason	406fe00000000000
 number	reset_counter	0000000000000000
 number	first_index_after_reset	0000000000000000
+number	ppg_fw_control	0000000000000000
 number	temperature_raw	4057400000000000
 number	temperature_c	4037400000000000
 number	battery_mv	40ae120000000000
@@ -374,6 +376,7 @@ number	hardware_minor	4022000000000000
 number	reset_reason	406fe00000000000
 number	reset_counter	0000000000000000
 number	first_index_after_reset	0000000000000000
+number	ppg_fw_control	0000000000000000
 number	temperature_raw	4057000000000000
 number	temperature_c	4037000000000000
 number	battery_mv	40ae140000000000
@@ -476,6 +479,7 @@ number	hardware_minor	4022000000000000
 number	reset_reason	406fe00000000000
 number	reset_counter	0000000000000000
 number	first_index_after_reset	0000000000000000
+number	ppg_fw_control	0000000000000000
 number	temperature_raw	4057400000000000
 number	temperature_c	4037400000000000
 number	battery_mv	40ae120000000000
