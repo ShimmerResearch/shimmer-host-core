@@ -186,7 +186,11 @@ enum EventType {
   const EventType(this.code);
   final int code;
 
-  static EventType? fromCode(int code) => code >= 1 && code <= values.length ? values[code - 1] : null;
+  static final Map<int, EventType> _byCode = {for (final t in values) t.code: t};
+
+  /// The event type with this code: by its code, not its place in the declaration, which is not the
+  /// code order (the factory test's report text is declared before the codes it follows).
+  static EventType? fromCode(int code) => _byCode[code];
 }
 
 enum Format {

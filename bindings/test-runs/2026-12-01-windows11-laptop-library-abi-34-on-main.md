@@ -20,8 +20,13 @@ or a setting is held.
 | Python, `pytest` | 618 passed |
 | Java, `gradlew test checkJar` | 510 passed, 0 failed |
 | C#, `dotnet test` | library 487, Capture 29, Capture UI 4: all passed |
+| Dart 3.14.1, `dart analyze` and `dart test` (the build hook builds the core) | no errors (3 documentation notes in a file this branch does not touch); 499 passed, 0 failed |
 
 ## Not run
 
-- Dart, Swift and Android: not built here (no Dart SDK, no Mac, no NDK).
+- Swift and Android: not built here (no Mac, no NDK).
 - Any hardware; the hardware runs of the earlier branch are in the other capture-parity records.
+
+## The Dart event types
+
+`dart test` had never been run on this binding. On `main` it failed 168 of 499 tests, for one reason: `EventType.fromCode` looked a code up by its place in the enum's declaration (`values[code - 1]`), and the factory test's report text (code 42, C ABI 27) is declared before the codes it follows, so every event from code 15 on was read as the one declared before it (a command result as the factory report's text). It now looks the code up in a map built from the members' own codes. This branch's trace `configuration_read_again` failed the same way before the fix, and everything passes after it.
