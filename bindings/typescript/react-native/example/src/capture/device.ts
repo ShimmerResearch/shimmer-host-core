@@ -15,7 +15,9 @@ import {
   type CalibrationValues,
   type Channel,
   type Configuration,
+  type CalibrationWarning,
   type DataRate,
+  type DeviceIdentity,
   type Event,
   type LogAndStream,
   type Link,
@@ -32,6 +34,7 @@ import {
 } from '@shimmerresearch/host-core/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
+import { editExgBank } from './exgCard';
 import { deviceFileName, join, writeText } from './files';
 import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
 import { LogLevel, type LogEntry } from './log';
@@ -155,6 +158,8 @@ export class Device {
       this.f.rateHz = s.samplingRate;
       this.f.hardware = s.identity;
       this.say(LogLevel.INFO, `ready: ${s.identity ?? 'identified'}`);
+      // The library's calibration warnings, once per connection.
+      for (const w of s.calibrationWarnings) this.say(LogLevel.WARNING, w.message);
       if (s instanceof ShimmerSession) {
         this.f.batteryDetail = s.battery;
         // Asked once, at READY, over Bluetooth: whether the firmware records audio and has the
@@ -461,6 +466,31 @@ export class Device {
   /** The configuration bytes the device holds. */
   get deviceConfiguration(): Uint8Array {
     return this.session?.configuration ?? new Uint8Array(0);
+  }
+
+  /** The device's hardware, firmware and expansion board, as the handshake read them; null before. */
+  get deviceIdentity(): DeviceIdentity | null {
+    const s = this.session;
+    if (!s || this.f.ended) return null;
+    return s instanceof ShimmerSession ? s.deviceIdentity : s.protocol.deviceIdentity;
+  }
+
+  /** What to tell a person about the device's calibrations (the library's `calibrationWarnings`: a
+   * Shimmer3 still on the pre-2025 low-noise accelerometer default); empty before the handshake. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    const s = this.session;
+    return s && !this.f.ended && this.f.hardware ? s.calibrationWarnings : [];
+  }
+
+  /** Chip `chip`'s ExG register bank of `edit` set from hex (bindings/CAPTURE.md, "The ExG card"):
+   * a new configuration of the edited bytes for this device, `identity` if given, else the
+   * device's own. Throws, changing nothing, for hex that is not 10 bytes; `edit` is left open. */
+  editExgBank(edit: Configuration, chip: number, text: string, identity?: Omit<DeviceIdentity, 'firmwareIdentifier'>): Configuration {
+    const id = identity ?? this.deviceIdentity;
+    if (!id) throw new Error('the device has not been identified');
+    const s = this.session;
+    const firmware = s instanceof ShimmerSession ? { eventChannel: s.eventChannel, audio: s.audio } : {};
+    return editExgBank(this.lib, edit, id, chip, text, firmware);
   }
 
   /** The device's calibrations, each sensor and range, as the library last read them; none over USB. */
