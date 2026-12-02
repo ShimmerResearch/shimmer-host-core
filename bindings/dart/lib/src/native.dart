@@ -376,11 +376,54 @@ external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_build_names(
   ffi.Pointer<ffi.Uint32> len,
 );
 
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
+external int shimmer_logandstream_dock_calibration_count(ffi.Pointer<ShimmerDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external int shimmer_logandstream_dock_calibration_range(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_dock_calibration_range_label(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external int shimmer_logandstream_dock_calibration_sensor_id(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_dock_calibration_sensor_key(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_logandstream_dock_calibration_values(
+  ffi.Pointer<ShimmerDock> dock,
+  int i,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_dock_calibration_warning(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
+external int shimmer_logandstream_dock_calibration_warning_count(ffi.Pointer<ShimmerDock> dock);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_logandstream_dock_calibration_warning_key(ffi.Pointer<ShimmerDock> dock, int i);
+
 @ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerDock>)>()
 external double shimmer_logandstream_dock_clock_set_time(ffi.Pointer<ShimmerDock> dock);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
 external int shimmer_logandstream_dock_clock_with_configuration(ffi.Pointer<ShimmerDock> dock);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
+external int shimmer_logandstream_dock_config_rewritten_range_count(ffi.Pointer<ShimmerDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external int shimmer_logandstream_dock_config_rewritten_range_length(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external int shimmer_logandstream_dock_config_rewritten_range_mask(ffi.Pointer<ShimmerDock> dock, int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
+external int shimmer_logandstream_dock_config_rewritten_range_start(ffi.Pointer<ShimmerDock> dock, int i);
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_logandstream_dock_configuration(
@@ -2896,7 +2939,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 35;
+const int SHIMMER_LOGANDSTREAM_ABI_VERSION = 36;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

@@ -321,3 +321,37 @@ test("closing a DockSession while its link opens rejects start cleanly without o
   resolveOpen();
   await assert.rejects(starting, /the session is closed/);
 });
+
+test("the docked device's calibrations, their warnings and the bytes its firmware rewrites (C ABI 36)", async () => {
+  // As a connection gives them: none before the configuration is read, then its blocks over the
+  // defaults, since the dock reads no calibration dump.
+  const fake = fakePort(await recordedUsb());
+  const s = new DockSession(lib, new UsbSerialLink(fake.port));
+  try {
+    assert.equal(s.calibrations.length, 0);
+    assert.equal(s.calibrationWarnings.length, 0);
+    assert.equal(s.configRewrittenRanges.length, 0);
+    await s.start();
+    const calibrations = s.calibrations;
+    assert.ok(calibrations.length > 0);
+    assert.deepEqual(calibrations, s.protocol.calibrations);
+    const gyro = calibrations.find((c) => c.sensor === "gyro" && c.rangeLabel === "+/- 250dps");
+    assert.ok(gyro, "a gyro at +/- 250dps");
+    assert.equal(gyro.inForce.alignment.length, 9);
+    assert.deepEqual(s.calibrationWarnings, []);
+    assert.deepEqual(s.configRewrittenRanges, [
+      { start: 224, length: 6, mask: 0xff },
+      { start: 230, length: 1, mask: 0x01 },
+    ]);
+  } finally {
+    await s.close();
+  }
+  // The recorded Shimmer3's configuration holds the pre-2025 low-noise accel default.
+  await onTrace("dock_calibration_warning_stale_ln_accel_default", async (s) => {
+    assert.deepEqual(
+      s.calibrationWarnings.map((w) => w.key),
+      ["stale_ln_accel_default"],
+    );
+    assert.ok(s.calibrations.some((c) => c.sensor === "accel_ln" && c.own));
+  });
+});

@@ -604,6 +604,42 @@ def _calibration_warnings(
     return [CalibrationWarning(text(key(handle, i)), text(message(handle, i))) for i in range(count(handle))]
 
 
+def _calibrations(lib, handle: int, prefix: str) -> list:
+    """The calibrations a handle lists, through its ``<prefix>calibration_`` calls (``""`` a
+    protocol's, ``"dock_"`` a dock's): the count lists them afresh, and the rest read that list."""
+    call = lambda name: getattr(lib, f"shimmer_logandstream_{prefix}calibration_{name}")
+    text = lambda b: "" if b is None else b.decode("utf-8")
+    out = []
+    for i in range(call("count")(handle)):
+        n = ctypes.c_uint32()
+        ptr = call("values")(handle, i, ctypes.byref(n))
+        v = [ptr[k] for k in range(n.value)] if ptr else [0.0] * 33
+        out.append(
+            Calibration(
+                call("sensor_id")(handle, i),
+                call("range")(handle, i),
+                text(call("sensor_key")(handle, i)),
+                text(call("range_label")(handle, i)),
+                CalibrationValues.from_values(v[0:15]),
+                CalibrationValues.from_values(v[15:30]),
+                v[30] == 1,
+                CalibrationSource(int(v[31])),
+                v[32],
+            )
+        )
+    return out
+
+
+def _rewritten_ranges(lib, handle: int, prefix: str) -> tuple:
+    """The configuration bytes the firmware rewrites, through a handle's
+    ``<prefix>config_rewritten_range_`` calls (``""`` a protocol's, ``"dock_"`` a dock's)."""
+    call = lambda name: getattr(lib, f"shimmer_logandstream_{prefix}config_rewritten_range_{name}")
+    return tuple(
+        RewrittenRange(call("start")(handle, i), call("length")(handle, i), call("mask")(handle, i))
+        for i in range(call("count")(handle))
+    )
+
+
 class TimelineSource(enum.IntEnum):
     """Where a stream's RealTime values come from (``LogAndStreamProtocol.timeline``, C ABI 32), as
     log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
@@ -1940,16 +1976,7 @@ class LogAndStreamProtocol:
         """The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC
         address and the SD configuration-file flag's bit), for this device's layout: a read-back
         that differs from what was written only there is no fault. Empty before the handshake."""
-        p = self._protocol()
-        lib = self._lib
-        return tuple(
-            RewrittenRange(
-                lib.shimmer_logandstream_config_rewritten_range_start(p, i),
-                lib.shimmer_logandstream_config_rewritten_range_length(p, i),
-                lib.shimmer_logandstream_config_rewritten_range_mask(p, i),
-            )
-            for i in range(lib.shimmer_logandstream_config_rewritten_range_count(p))
-        )
+        return _rewritten_ranges(self._lib, self._protocol(), "")
 
     @property
     def mac_address(self) -> Optional[str]:
@@ -1964,27 +1991,7 @@ class LogAndStreamProtocol:
         """The device's calibrations, as the handshake read them over each sensor's defaults: one
         for every inertial sensor and range it has, by the calibration dump's sensor ID then range;
         empty before the handshake. Listed afresh each time: a calibration write is read back."""
-        p = self._protocol()
-        out = []
-        for i in range(self._lib.shimmer_logandstream_calibration_count(p)):
-            n = ctypes.c_uint32()
-            ptr = self._lib.shimmer_logandstream_calibration_values(p, i, ctypes.byref(n))
-            v = [ptr[k] for k in range(n.value)] if ptr else [0.0] * 33
-            text = lambda b: "" if b is None else b.decode("utf-8")
-            out.append(
-                Calibration(
-                    self._lib.shimmer_logandstream_calibration_sensor_id(p, i),
-                    self._lib.shimmer_logandstream_calibration_range(p, i),
-                    text(self._lib.shimmer_logandstream_calibration_sensor_key(p, i)),
-                    text(self._lib.shimmer_logandstream_calibration_range_label(p, i)),
-                    CalibrationValues.from_values(v[0:15]),
-                    CalibrationValues.from_values(v[15:30]),
-                    v[30] == 1,
-                    CalibrationSource(int(v[31])),
-                    v[32],
-                )
-            )
-        return out
+        return _calibrations(self._lib, self._protocol(), "")
 
     @property
     def calibration_warnings(self) -> list[CalibrationWarning]:

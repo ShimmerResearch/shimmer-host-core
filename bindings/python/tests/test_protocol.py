@@ -446,3 +446,37 @@ def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
             c.set("gsr_range", 2)
             out = p.configure(c.bytes, m + 10, w + 10)
         assert out.writes == [bytes([0x21, 0x02])]
+
+
+def _docked(name: str) -> DockProtocol:
+    """A dock connected to the device a dock trace records: its connect, then each reply it read."""
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / f"{name}.trace"
+    d = DockProtocol()
+    for line in trace.read_text(encoding="utf-8").splitlines():
+        fields = line.split("\t")
+        if fields[:2] == ["call", "connect"]:
+            d.connect(MONO, WALL)
+        elif fields[:2] == ["call", "receive"]:
+            d.receive(bytes.fromhex(fields[4]), MONO, WALL)
+    assert d.state is State.READY
+    return d
+
+
+def test_the_docked_devices_calibrations_warnings_and_rewritten_bytes() -> None:
+    """C ABI 36: as a connection gives them, none before the configuration is read; then the
+    configuration's blocks over the defaults (the dock reads no calibration dump), what to tell a
+    person about them, and the bytes the firmware rewrites."""
+    with DockProtocol() as d:
+        assert d.calibrations == []
+        assert d.calibration_warnings == []
+        assert d.config_rewritten_ranges == ()
+    with _docked("dock_calibrations_shimmer3r") as d:
+        calibrations = d.calibrations
+        assert calibrations
+        assert any(c.sensor == "gyro" and c.range_label == "+/- 250dps" for c in calibrations)
+        assert d.calibration_warnings == []
+        assert [(r.start, r.length, r.mask) for r in d.config_rewritten_ranges] == [(224, 6, 0xFF), (230, 1, 0x01)]
+    # The recorded Shimmer3's configuration holds the pre-2025 low-noise accel default.
+    with _docked("dock_calibration_warning_stale_ln_accel_default") as d:
+        assert [w.key for w in d.calibration_warnings] == ["stale_ln_accel_default"]
+        assert any(c.sensor == "accel_ln" and c.own for c in d.calibrations)

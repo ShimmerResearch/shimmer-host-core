@@ -292,6 +292,49 @@ public final class DockProtocol {
         shimmer_logandstream_config_new_from_dock(d).map(Configuration.init(handle:))
     }
 
+    // MARK: The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36)
+
+    /// The device's calibrations, as `LogAndStreamProtocol.calibrations` gives a connection's: the
+    /// configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since
+    /// the dock reads no calibration dump. Empty before the configuration is read; listed afresh
+    /// each time.
+    public var calibrations: [Calibration] {
+        (0..<shimmer_logandstream_dock_calibration_count(d)).map { i in
+            var count: UInt32 = 0
+            let v = shimmer_logandstream_dock_calibration_values(d, i, &count)
+                .map { Array(UnsafeBufferPointer(start: $0, count: Int(count))) } ?? []
+            return Calibration(
+                sensorId: Int(shimmer_logandstream_dock_calibration_sensor_id(d, i)),
+                range: Int(shimmer_logandstream_dock_calibration_range(d, i)),
+                sensor: string(shimmer_logandstream_dock_calibration_sensor_key(d, i)) ?? "",
+                rangeLabel: string(shimmer_logandstream_dock_calibration_range_label(d, i)) ?? "",
+                values: v)
+        }
+    }
+
+    /// What to tell a person about those calibrations, as
+    /// `LogAndStreamProtocol.calibrationWarnings` gives a connection's. Empty before the
+    /// configuration is read; found afresh each time.
+    public var calibrationWarnings: [CalibrationWarning] {
+        (0..<shimmer_logandstream_dock_calibration_warning_count(d)).map { i in
+            CalibrationWarning(
+                key: string(shimmer_logandstream_dock_calibration_warning_key(d, i)) ?? "",
+                message: string(shimmer_logandstream_dock_calibration_warning(d, i)) ?? "")
+        }
+    }
+
+    /// The configuration bytes the firmware rewrites itself on a write, as
+    /// `LogAndStreamProtocol.configRewrittenRanges` gives a connection's. Empty before the device's
+    /// versions are read.
+    public var configRewrittenRanges: [RewrittenRange] {
+        (0..<shimmer_logandstream_dock_config_rewritten_range_count(d)).map { i in
+            RewrittenRange(
+                start: Int(shimmer_logandstream_dock_config_rewritten_range_start(d, i)),
+                length: Int(shimmer_logandstream_dock_config_rewritten_range_length(d, i)),
+                mask: Int(shimmer_logandstream_dock_config_rewritten_range_mask(d, i)))
+        }
+    }
+
     // MARK: The names, in the expansion board's memory
 
     /// Why this device's firmware has no name record; nil if it has one (and before connect).

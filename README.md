@@ -163,6 +163,15 @@ the Java driver changes them; the host then writes them with `write_configuratio
   configuration the library holds is not changed (`read_configuration` takes it afresh). A device that logs refuses them. A derived sensor (a PPG's derived channel) has no
   command. From READY only. `tests/config_write.rs` holds it; the traces are
   `running_settings_written` and `running_settings_refused`.
+- **The docked device's calibrations** (C ABI 36, in every binding): the dock handle gives what a
+  connection gives of the same model: its calibrations (`dock_calibration_*`), what to tell a person
+  about them (`dock_calibration_warning_count`, `_key` and the message) and the bytes the firmware
+  rewrites (`dock_config_rewritten_range_*`), wrapped as `DockProtocol`'s `calibrations`,
+  `calibrationWarnings` and `configRewrittenRanges` (in each binding's naming). The dock reads no
+  calibration dump, so its calibrations are the configuration's blocks for the ranges in use over
+  each sensor's defaults. A dock never inquires, so they wait on the configuration rather than on
+  the channels: none before `dock_connect` has read it. `tests/dock.rs` holds it; the traces are
+  `dock_calibrations_shimmer3r` and `dock_calibration_warning_stale_ln_accel_default`.
 
 Checked against the Java driver to the last bit, every byte of the 384: 2,827 setting changes, 860
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
@@ -319,7 +328,9 @@ record (offset 2253, sensitivity 92, the Kionix alignment), which LogAndStream w
 (SensorKionixAccel): values alone decide it, only a record read from the device counts, and the
 record stays in force, so decoded values are unchanged and a host only warns. The recorded Shimmer3
 (3E36) holds it in its calibration dump, and its SD recording in its header; both are warned of
-(`tests/calibration_warnings.rs`, three traces). An SD session does not carry the calls yet.
+(`tests/calibration_warnings.rs`, three traces). Its configuration's low-noise accel block holds the
+same record, so over the dock (C ABI 36, `dock_calibration_warning_*`) it is warned of too
+(`tests/dock.rs`, one trace). An SD session does not carry the calls yet.
 
 **The device's names** (DEV-1134, C ABI 15; `src/names.rs`): the brand record in the expansion
 board's EEPROM, 80 bytes at host offset 1936, from which a Shimmer3 or Shimmer3R takes the names it
@@ -703,7 +714,9 @@ MALFORMED_REPLY, its text saying what was written and what read back), and reboo
 number of seconds, or cancelling it (`enter_bootloader`, WRITE ENTER_BOOTLOADER; only a Shimmer3R
 from LogAndStream v1.00.027 has it, and on others it is not sent and ends BAD_CMD, which they would
 answer), each as the Java driver's `readRealWorldClockConfigTime`, `writeDaughterCardId` and
-`writeJumpToBootloaderMode` frame them (`tests/dock.rs`).
+`writeJumpToBootloaderMode` frame them (`tests/dock.rs`). From C ABI 36 it gives the docked
+device's calibrations, their warnings and the bytes its firmware rewrites, as a connection does
+(`dock_calibration_*`, `dock_config_rewritten_range_*`), from the configuration it read.
 Not yet run on a device.
 
 **Multi-slot docks** (DEV-1134, `src/smart_dock.rs`; C ABI 18): the
@@ -899,11 +912,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 35 there are 376 traces (247 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
-the Bluetooth module's update, 5 of reconnects, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
+At C ABI 36 there are 378 traces (247 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 35. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 36. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1486,12 +1499,12 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; a file decoded with the blob
    its payloads' CRC names; and C#'s Verisense messages, configuration, data and files classes,
    and its replay of the vectors besides `utilities`.
-5. Swift: compiled and run on a Mac to C ABI 21 (2026-11-11, `bindings/TESTED.md`). C ABI 22 to 35
+5. Swift: compiled and run on a Mac to C ABI 21 (2026-11-11, `bindings/TESTED.md`). C ABI 22 to 36
    are written on Windows, and still to be compiled and run.
 6. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
-   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 to 35 written
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 to 36 written
    on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it. At C ABI 35 its tests
-   ran on Windows (`bindings/TESTED.md`); not yet on a Mac.
+   ran on Windows (`bindings/TESTED.md`); C ABI 36's have not run, and none yet on a Mac.
    Still to come: a USB link and a dock session for Dart.
 7. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

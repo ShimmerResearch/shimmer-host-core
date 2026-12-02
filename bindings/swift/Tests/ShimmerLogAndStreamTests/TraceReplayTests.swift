@@ -480,6 +480,20 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
             "namecheck\t\(d.nameLimit(field))\t\(d.nameProblem(field, text) ?? "none")\t"
                 + "\(d.namePreview(field, text))\t\(d.stockName(field))"
         ]
+    // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+    case "calibrations":
+        return d.calibrations.map { c in
+            let values = c.inForce.values + c.defaults.values + [c.own ? 1 : 0, Double(c.source.rawValue), c.calibratedAtMs]
+            return "calibration\t\(c.sensorId)\t\(c.range)\t\(c.sensor)\t\(c.rangeLabel)\t"
+                + values.map(bits).joined(separator: " ")
+        }
+    case "calibrationwarnings":
+        return d.calibrationWarnings.map { "calibrationwarning\t\($0.key)\t\($0.message)" }
+    case "rewrittenbytes":
+        let ranges = d.configRewrittenRanges.map { r in
+            "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
+        }.joined(separator: " ")
+        return ["rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)"]
     default:
         return []
     }

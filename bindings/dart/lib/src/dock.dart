@@ -329,6 +329,46 @@ final class DockProtocol implements Finalizable {
     return c == nullptr ? null : Configuration.fromHandle(c);
   }
 
+  // The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36)
+
+  /// The device's calibrations, as [LogAndStreamProtocol.calibrations] gives a connection's: the
+  /// configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since
+  /// the dock reads no calibration dump. Empty before the configuration is read; listed afresh each
+  /// time.
+  List<Calibration> get calibrations => using((a) {
+    final count = a<Uint32>();
+    return List.generate(shimmer_logandstream_dock_calibration_count(_handle), (i) {
+      final sensorId = shimmer_logandstream_dock_calibration_sensor_id(_handle, i);
+      final range = shimmer_logandstream_dock_calibration_range(_handle, i);
+      final sensor = string(shimmer_logandstream_dock_calibration_sensor_key(_handle, i)) ?? '';
+      final label = string(shimmer_logandstream_dock_calibration_range_label(_handle, i)) ?? '';
+      final values = doublesOf(shimmer_logandstream_dock_calibration_values(_handle, i, count), count.value);
+      return Calibration.fromC(sensorId, range, sensor, label, values);
+    });
+  });
+
+  /// What to tell a person about those calibrations, as [LogAndStreamProtocol.calibrationWarnings]
+  /// gives a connection's. Empty before the configuration is read; found afresh each time.
+  List<CalibrationWarning> get calibrationWarnings => List.generate(
+    shimmer_logandstream_dock_calibration_warning_count(_handle),
+    (i) => CalibrationWarning(
+      key: string(shimmer_logandstream_dock_calibration_warning_key(_handle, i)) ?? '',
+      message: string(shimmer_logandstream_dock_calibration_warning(_handle, i)) ?? '',
+    ),
+  );
+
+  /// The configuration bytes the firmware rewrites itself on a write, as
+  /// [LogAndStreamProtocol.configRewrittenRanges] gives a connection's. Empty before the device's
+  /// versions are read.
+  List<RewrittenRange> get configRewrittenRanges => [
+    for (var i = 0; i < shimmer_logandstream_dock_config_rewritten_range_count(_handle); i++)
+      RewrittenRange(
+        start: shimmer_logandstream_dock_config_rewritten_range_start(_handle, i),
+        length: shimmer_logandstream_dock_config_rewritten_range_length(_handle, i),
+        mask: shimmer_logandstream_dock_config_rewritten_range_mask(_handle, i),
+      ),
+  ];
+
   // The names, in the expansion board's memory
 
   /// Why this device's firmware has no name record; null if it has one (and before [connect]).

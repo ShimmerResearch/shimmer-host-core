@@ -302,6 +302,78 @@ namespace ShimmerResearch.LogAndStream
             return new Configuration(handle);
         }
 
+        // --- The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36) ---
+
+        /// <summary>
+        /// The device's calibrations, as <see cref="LogAndStreamProtocol.Calibrations"/> gives a
+        /// connection's: the configuration's calibration blocks (for the ranges in use) over each
+        /// sensor's defaults, since the dock reads no calibration dump. Empty before the configuration
+        /// is read; listed afresh each time.
+        /// </summary>
+        public unsafe IReadOnlyList<Calibration> Calibrations
+        {
+            get
+            {
+                var d = Handle;
+                var count = Native.shimmer_logandstream_dock_calibration_count(d);
+                var list = new List<Calibration>((int)count);
+                for (uint i = 0; i < count; i++)
+                {
+                    var ptr = Native.shimmer_logandstream_dock_calibration_values(d, i, out var n);
+                    var v = ptr == null ? new double[33] : Utf8.Doubles(ptr, n);
+                    list.Add(new Calibration(
+                        Native.shimmer_logandstream_dock_calibration_sensor_id(d, i),
+                        Native.shimmer_logandstream_dock_calibration_range(d, i),
+                        Utf8.Read(Native.shimmer_logandstream_dock_calibration_sensor_key(d, i)) ?? "",
+                        Utf8.Read(Native.shimmer_logandstream_dock_calibration_range_label(d, i)) ?? "",
+                        CalibrationValues.FromValues(v, 0),
+                        CalibrationValues.FromValues(v, 15),
+                        v[30] == 1,
+                        (CalibrationSource)(int)v[31],
+                        v[32]));
+                }
+                return list;
+            }
+        }
+
+        /// <summary>
+        /// What to tell a person about those calibrations, as
+        /// <see cref="LogAndStreamProtocol.CalibrationWarnings"/> gives a connection's. Empty before the
+        /// configuration is read; found afresh each time.
+        /// </summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings
+        {
+            get
+            {
+                var d = Handle;
+                return CalibrationWarning.Read(Native.shimmer_logandstream_dock_calibration_warning_count(d),
+                    i => Native.shimmer_logandstream_dock_calibration_warning_key(d, i),
+                    i => Native.shimmer_logandstream_dock_calibration_warning(d, i));
+            }
+        }
+
+        /// <summary>
+        /// The configuration bytes the firmware rewrites itself on a write, as
+        /// <see cref="LogAndStreamProtocol.ConfigRewrittenRanges"/> gives a connection's. Empty before
+        /// the device's versions are read.
+        /// </summary>
+        public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges
+        {
+            get
+            {
+                var d = Handle;
+                var ranges = new List<RewrittenRange>();
+                var n = Native.shimmer_logandstream_dock_config_rewritten_range_count(d);
+                for (uint i = 0; i < n; i++)
+                {
+                    ranges.Add(new RewrittenRange(Native.shimmer_logandstream_dock_config_rewritten_range_start(d, i),
+                        Native.shimmer_logandstream_dock_config_rewritten_range_length(d, i),
+                        Native.shimmer_logandstream_dock_config_rewritten_range_mask(d, i)));
+                }
+                return ranges;
+            }
+        }
+
         // --- The names, in the expansion board's memory ---------------------------------------
 
         /// <summary>Why this device's firmware has no name record; null if it has one (and before Connect).</summary>

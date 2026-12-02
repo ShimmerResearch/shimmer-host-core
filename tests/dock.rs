@@ -1943,6 +1943,112 @@ fn an_acknowledgement_unanswered_or_damaged_ends_it_unanswered() {
     assert_eq!(p.state(), State::Ready);
 }
 
+// --- The docked device's calibrations, their warnings, the bytes its firmware rewrites (C ABI 36)
+//
+// The dock reads no calibration dump, so its calibrations are what the configuration's blocks hold
+// for the ranges in use, over each sensor's defaults: the same model a Bluetooth handshake fills,
+// without the dump.
+
+/// The recorded Shimmer3's configuration with this low-noise accel record (offset and sensitivity
+/// on every axis, the Kionix alignment) in its low-noise accel block, bytes 34-54.
+fn shimmer3_with_ln_accel(offset: i16, sensitivity: i16) -> Device {
+    let mut unit = recorded(SHIMMER3_SESSION);
+    let mut block = [0u8; 21];
+    for axis in 0..3 {
+        block[2 * axis..2 * axis + 2].copy_from_slice(&offset.to_be_bytes());
+        block[6 + 2 * axis..8 + 2 * axis].copy_from_slice(&sensitivity.to_be_bytes());
+    }
+    for (i, a) in [0i8, -100, 0, -100, 0, 0, 0, 0, -100].iter().enumerate() {
+        block[12 + i] = *a as u8;
+    }
+    unit.config[34..55].copy_from_slice(&block);
+    Device::of(&unit)
+}
+
+#[test]
+fn the_docked_devices_calibrations_are_the_bluetooth_models_without_the_dump() {
+    use shimmer_logandstream::calibration::INFOMEM;
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        let mut dev = Device::of(&recorded(session));
+        let p = DockProtocol::new();
+        assert!(p.model().config.is_empty(), "nothing before the connection");
+        assert!(p.model().config_rewritten_bytes().is_empty());
+        assert!(p.model().calibration_warnings().is_empty());
+        let (p, _, _) = connected(&mut dev);
+        let mut bt = Traced::untraced();
+        handshake(&mut bt, session, START_MS);
+        let dock = p.model().calibration_views();
+        let over_bt = bt.model().calibration_views();
+        assert!(!dock.is_empty(), "{}", session);
+        // Every sensor and range, named and labelled alike, with the same defaults.
+        let shape = |v: &[shimmer_logandstream::calibration::CalibrationView]| {
+            v.iter()
+                .map(|c| (c.sensor_id, c.range, c.sensor_key, c.range_label.clone(), c.defaults))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shape(&dock), shape(&over_bt), "{}", session);
+        // What the configuration's blocks hold, for the ranges in use, and the defaults elsewhere.
+        let from_config: Vec<_> = dock.iter().filter(|c| c.source == INFOMEM).collect();
+        assert!(!from_config.is_empty(), "{}", session);
+        for c in &dock {
+            if c.source != INFOMEM {
+                assert!(!c.own, "{} {}", c.sensor_id, c.range);
+                assert_eq!(c.in_force, c.defaults, "{} {}", c.sensor_id, c.range);
+            }
+        }
+        // The firmware's bytes, for the device's layout.
+        let ranges: Vec<(usize, usize, u8)> = p
+            .model()
+            .config_rewritten_bytes()
+            .iter()
+            .map(|r| (r.start, r.length, r.mask))
+            .collect();
+        assert_eq!(ranges, vec![(224, 6, 0xFF), (230, 1, 0x01)], "{}", session);
+    }
+}
+
+#[test]
+fn the_docked_devices_warnings_are_the_bluetooth_handshakes() {
+    // The recorded Shimmer3 (3E36), set up before the pre-2025 default was replaced, holds it in its
+    // configuration's low-noise accel block as in its calibration dump, so the dock warns of it as
+    // a connection does; the Shimmer3R has no such sensor.
+    use shimmer_logandstream::calibration::CalibrationWarning;
+    for (session, warnings) in [
+        (SHIMMER3R_SESSION, vec![]),
+        (SHIMMER3_SESSION, vec![CalibrationWarning::StaleLnAccelDefault]),
+    ] {
+        let (p, _, _) = connected(&mut Device::of(&recorded(session)));
+        let mut bt = Traced::untraced();
+        handshake(&mut bt, session, START_MS);
+        assert_eq!(p.model().calibration_warnings(), warnings, "{}", session);
+        assert_eq!(bt.model().calibration_warnings(), warnings, "{}", session);
+    }
+    // The same unit recalibrated (the defaults since 2025): no warning.
+    let (p, _, _) = connected(&mut shimmer3_with_ln_accel(2047, 83));
+    assert_eq!(p.model().calibration_warnings(), vec![]);
+}
+
+#[test]
+fn a_docked_shimmer3_with_the_pre_2025_ln_accel_default_is_warned_of() {
+    use shimmer_logandstream::calibration::{CalibrationWarning, INFOMEM};
+    use shimmer_logandstream::model::SENSOR_ANALOG_ACCEL;
+    let (p, _, _) = connected(&mut shimmer3_with_ln_accel(2253, 92));
+    assert_eq!(
+        p.model().calibration_warnings(),
+        vec![CalibrationWarning::StaleLnAccelDefault]
+    );
+    let ln = p
+        .model()
+        .calibration_views()
+        .into_iter()
+        .find(|c| c.sensor_id == SENSOR_ANALOG_ACCEL)
+        .expect("a Shimmer3's low-noise accel");
+    // The record stays in force: only the warning is new.
+    assert!(ln.own);
+    assert_eq!(ln.source, INFOMEM);
+    assert_eq!(&ln.in_force[..6], &[2253.0, 2253.0, 2253.0, 92.0, 92.0, 92.0]);
+}
+
 // --- Conformance traces ------------------------------------------------------------------------
 //
 // The cases above, recorded through `TracedDock` as dock traces (conformance/README.md), which the
@@ -2022,6 +2128,34 @@ fn a_docked_shimmer3_identified_is_traced() {
         .names_unsupported(now)
         .expect("no name record before v1.01.004");
     assert!(why.contains("came with LogAndStream v1.01.004"), "{}", why);
+}
+
+#[test]
+fn a_shimmer3rs_calibrations_over_its_usb_c_port_are_traced() {
+    // None before the configuration is read; then the configuration's blocks over the defaults, no
+    // warning, and the bytes the firmware rewrites.
+    let mut dev = Device::shimmer3r();
+    let mut p = TracedDock::new("dock_calibrations_shimmer3r");
+    let mut now = START_MS;
+    assert!(p.calibrations(now).is_empty());
+    assert!(p.calibration_warnings(now).is_empty());
+    assert!(p.config_rewritten_bytes(now).is_empty());
+    let out = p.connect(now);
+    run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(p.state(), State::Ready);
+    assert!(!p.calibrations(now).is_empty());
+    assert!(p.calibration_warnings(now).is_empty());
+    assert_eq!(p.config_rewritten_bytes(now).len(), 2);
+}
+
+#[test]
+fn a_docked_shimmer3_with_the_pre_2025_ln_accel_default_is_traced() {
+    // The recorded Shimmer3's own configuration, which holds the pre-2025 default.
+    let mut dev = Device::shimmer3();
+    let (mut p, now) = traced("dock_calibration_warning_stale_ln_accel_default", &mut dev);
+    assert!(!p.calibrations(now).is_empty());
+    assert_eq!(p.calibration_warnings(now).len(), 1);
+    assert_eq!(p.config_rewritten_bytes(now).len(), 2);
 }
 
 #[test]

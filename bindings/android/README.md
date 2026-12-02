@@ -397,3 +397,5 @@ And C ABI 34's, shared with the Java binding: on `Configuration`, `sensorUnavail
 And C ABI 34's, shared with the Java binding: `readConfiguration` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.
 
 And C ABI 35's, shared with the Java binding: `writeRunningSettings` on `LogAndStreamProtocol` (sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write; READY only, one `CONFIGURATION_RESULT`). The AAR was not built here.
+
+And C ABI 36's, shared with the Java binding: `getCalibrations`, `getCalibrationWarnings` and `getConfigRewrittenRanges` on `DockProtocol`, the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. The AAR was not built here.

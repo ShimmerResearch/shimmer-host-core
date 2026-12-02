@@ -821,6 +821,14 @@
  *   dock_name_limit, dock_name_problem, dock_name_preview and dock_stock_name are name_limit,
  *   name_problem, name_preview and stock_name for this device. The device takes new names at its
  *   next Bluetooth start.
+ *   The docked device's calibrations (ABI 36), as a connection's (see "The device's calibrations"):
+ *   dock_calibration_count and the other dock_calibration_ calls list the calibrations the
+ *   configuration's blocks hold (for the ranges in use) over each sensor's defaults, since the dock
+ *   reads no calibration dump; dock_calibration_warning_count, _key and the message say what to
+ *   tell a person about them; and dock_config_rewritten_range_count and the rest give the bytes the
+ *   firmware rewrites on a write. A dock never inquires, so the calibrations and their warnings wait
+ *   on the configuration, not on the channels: none before dock_connect has read it. The rewritten
+ *   ranges wait on the device's versions.
  *
  * A multi-slot dock's own protocol (ABI 18). A Base6 or a Base15 holds six or fifteen Shimmer3s.
  * It is an FTDI FT4232 with four serial ports, two of which a host opens: the base's command port,
@@ -1339,7 +1347,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 35
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 36
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2356,6 +2364,30 @@ const char *shimmer_logandstream_dock_name_problem(ShimmerDock *dock, uint32_t f
 const char *shimmer_logandstream_dock_name_preview(ShimmerDock *dock, uint32_t field,
                                                    const char *text);
 const char *shimmer_logandstream_dock_stock_name(ShimmerDock *dock, uint32_t field);
+/* ABI 36. The docked device's calibrations, listed afresh, as calibration_count and the rest give a
+   connection's; 0 before the configuration is read (see above). The sensor ID and range are -1, and
+   the texts and values NULL, if out of range; the two texts are valid until the next of these two
+   calls, and the values until the next call to dock_calibration_values. */
+uint32_t shimmer_logandstream_dock_calibration_count(ShimmerDock *dock);
+int32_t shimmer_logandstream_dock_calibration_sensor_id(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_calibration_range(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_sensor_key(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_range_label(ShimmerDock *dock, uint32_t i);
+const double *shimmer_logandstream_dock_calibration_values(ShimmerDock *dock, uint32_t i,
+                                                           uint32_t *count);
+/* ABI 36. What to tell a person about them, as calibration_warning_count and the rest give a
+   connection's: found afresh (0 before the configuration is read), then each one's key and its
+   message; NULL if out of range. The strings last as long as the library. */
+uint32_t shimmer_logandstream_dock_calibration_warning_count(ShimmerDock *dock);
+const char *shimmer_logandstream_dock_calibration_warning_key(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_warning(ShimmerDock *dock, uint32_t i);
+/* ABI 36. The configuration bytes the firmware rewrites on a write, as config_rewritten_range_count
+   and the rest give a connection's; 0 before dock_connect has read the device's versions, -1 if i
+   is out of range. */
+uint32_t shimmer_logandstream_dock_config_rewritten_range_count(ShimmerDock *dock);
+int32_t shimmer_logandstream_dock_config_rewritten_range_start(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_config_rewritten_range_length(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_config_rewritten_range_mask(ShimmerDock *dock, uint32_t i);
 
 /* A multi-slot dock's own protocol (ABI 18, above) */
 typedef struct ShimmerSmartDock ShimmerSmartDock;
