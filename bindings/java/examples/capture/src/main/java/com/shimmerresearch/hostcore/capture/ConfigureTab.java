@@ -58,11 +58,14 @@ final class ConfigureTab extends JPanel {
 	private final JPanel body = new JPanel(new BorderLayout());
 	private final JButton write = new JButton("Write");
 	private final JButton revert = new JButton("Revert");
+	private final JButton read = new JButton("Read from device");
 	private Device device;
 	private Configuration edit;
 	private byte[] held = new byte[0];
 	private int writesTaken = -1;
 	private String note = "";
+	/** What the last read from the device, or the last write's read-back, found. */
+	private String image = "";
 	private int changed;
 	/** Whether the ExG card's Advanced part is open: folded by default, and kept as the editor is built afresh. */
 	private boolean exgAdvanced;
@@ -106,6 +109,9 @@ final class ConfigureTab extends JPanel {
 		buttons.add(heading);
 		buttons.add(write);
 		buttons.add(revert);
+		read.setToolTipText("Reads the configuration again from the sensor and says which bytes differ from the app's copy");
+		read.addActionListener(e -> read());
+		buttons.add(read);
 		top.add(buttons, BorderLayout.NORTH);
 		top.add(said, BorderLayout.CENTER);
 		add(top, BorderLayout.NORTH);
@@ -124,6 +130,7 @@ final class ConfigureTab extends JPanel {
 		}
 		write.setEnabled(edit != null && f != null && f.ready() && !commandRunning);
 		revert.setEnabled(edit != null && !commandRunning);
+		read.setEnabled(edit != null && f != null && f.ready() && !commandRunning);
 	}
 
 	/** The configuration afresh from the device: the one the handshake or the last write read. */
@@ -142,6 +149,7 @@ final class ConfigureTab extends JPanel {
 			if (f.firmwareChecks != null) {
 				note = checksNote(f.firmwareChecks);
 			}
+			image = f.configurationImage == null ? "" : f.configurationImage;
 		}
 		render();
 	}
@@ -167,6 +175,21 @@ final class ConfigureTab extends JPanel {
 		}
 		d.note("configuration: writing " + changed + " changed byte(s)");
 		window.run(x -> x.writeConfiguration(checked.bytes));
+	}
+
+	/** Read from device: asked first where the edit has unsaved changes, which the read replaces. */
+	private void read() {
+		Device d = device;
+		if (d == null) {
+			return;
+		}
+		String question = ConfigImage.readQuestion(changed);
+		if (question != null && JOptionPane.showConfirmDialog(this, question, "Read from device", JOptionPane.YES_NO_OPTION,
+				JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) {
+			d.note(ConfigImage.READ_CANCELLED);
+			return;
+		}
+		window.run(Device::readConfiguration);
 	}
 
 	/** An edit: what else it changed is shown; one refused says why, and changes nothing. */
@@ -202,7 +225,8 @@ final class ConfigureTab extends JPanel {
 						: device.usb() ? ". The recorded sensor on USB keeps no write: Write is answered, then this shows what was recorded again"
 								: ". The recorded sensor keeps a write, but its stream stays as recorded: a sensor turned on adds no channel"));
 		List<String> problems = c.getProblems();
-		said.setText((note.isEmpty() ? "" : note + "\n") + (problems.isEmpty() ? "" : "As it stands: " + String.join("; ", problems)));
+		said.setText((image.isEmpty() ? "" : image + "\n") + (note.isEmpty() ? "" : note + "\n")
+				+ (problems.isEmpty() ? "" : "As it stands: " + String.join("; ", problems)));
 
 		boolean card = ExgCard.shown(c);
 		JPanel left = column();

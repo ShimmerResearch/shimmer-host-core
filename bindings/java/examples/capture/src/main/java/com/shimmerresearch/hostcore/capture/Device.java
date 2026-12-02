@@ -87,6 +87,8 @@ final class Device {
 	private static final int BT_VERSION = 0xA1;
 	private static final int TOGGLE_LED = 0x06;
 	private static final int UPD_SDLOG_CFG = 0x9C;
+	/** The opcode a read of the whole configuration memory ends under (C ABI 34). */
+	private static final int READ_CONFIGURATION = 0x8E;
 
 	private final Link link;
 	private final boolean recorded;
@@ -437,6 +439,40 @@ final class Device {
 			return b.read(LogAndStreamProtocol::getConfiguration, new byte[0]);
 		}
 		return d == null ? new byte[0] : d.read(DockProtocol::getConfiguration, new byte[0]);
+	}
+
+	/**
+	 * Read from device (bindings/CAPTURE.md, "The configuration"): reads the configuration again from
+	 * the sensor, which replaces the copy the library holds, and says which bytes differ from that
+	 * copy. A view that holds an edit takes it afresh, so unsaved edits go: the view asks first
+	 * ({@link ConfigImage#readQuestion}). Nothing is written. The verdict, or null if the read did not
+	 * finish.
+	 */
+	ConfigImage.Verdict readConfiguration() {
+		byte[] held = deviceConfiguration();
+		boolean read;
+		if (usb) {
+			read = run("read the configuration",
+					() -> dockResult(DockProtocol::readConfiguration, DockResult.Request.READ_CONFIGURATION));
+		} else {
+			read = run("read the configuration", () -> command(LogAndStreamProtocol::readConfiguration, READ_CONFIGURATION,
+					"the configuration read").values[0] == 1);
+		}
+		if (!read) {
+			return null;
+		}
+		ConfigImage.Verdict verdict = ConfigImage.read(held, deviceConfiguration());
+		double rate = usb ? configuredRate() : Double.NaN;
+		synchronized (gate) {
+			f.configurationImage = verdict.text;
+			// A view takes the configuration afresh, as after a write.
+			f.configurationWrites++;
+			if (usb) {
+				f.rateHz = rate;
+			}
+		}
+		say(verdict.line());
+		return verdict;
 	}
 
 	/**

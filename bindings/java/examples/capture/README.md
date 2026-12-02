@@ -58,6 +58,11 @@ port has a USB vendor. Connect, then the tabs:
   Calibration shows the library's calibration warning (a Shimmer3's low-noise accelerometer still on
   the pre-2025 default) while there is one, and the log says it once a connection. The card has been
   exercised only on a configuration taken as an SR47 board's (its tests), never on a real ExG board.
+  **Read from device** reads the configuration again from the sensor (the library's
+  `readConfiguration`, C ABI 34; over USB the dock's own read), replaces the app's copy and the edit
+  with it, and says which bytes differ from what the app held (the first eight offsets, and how many
+  more); with unsaved edits it asks first, and a no reads nothing. What it found is shown above the
+  editor, in the log and in the device's details ("Configuration image").
 - **Markers and audio:** the event markers and audio view of `CAPTURE.md`. The app asks the device
   once, when it connects over Bluetooth, whether its firmware records audio and whether it has the
   event markers, and the view shows what each said. Their settings (Button Mode, What Else Starts
@@ -163,7 +168,12 @@ and the rest under Advanced, the test signal's banks at gain 1, a bank edited to
 that is not hex refused; the calibration, names and SD card views; the event markers and audio view (the
 probes, the three settings written as the recorded view writes them, the records listed and those
 lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
-that keeps no raw audio is not asked about); reconnecting automatically (`AutoReconnect` on a clock
+that keeps no raw audio is not asked about); the configuration image's rules
+(`ConfigImage`: the question before a read that replaces unsaved edits, a read's verdict with the
+offsets that differ, an image's name, a file of another length refused, and a write's read-back
+apart from the bytes and bits the firmware rewrites); the configuration read again from the
+recorded sensor over Bluetooth and on USB, the bytes that differ said and the edit taken afresh;
+reconnecting automatically (`AutoReconnect` on a clock
 the test moves: the first try after 1 s, the waits of 2, 4, 8 and 15 s and the banner's words for
 each, Cancel between tries and during one, a try that overruns its 30 s released and the next made,
 a late link closed, giving up at a limit; and the device against the recorded sensor, its link
@@ -189,6 +199,7 @@ the check.
 | `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
 | `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
 | `AutoReconnect` | Reconnecting automatically: the library's `Reconnector` run on a clock, the tries, and the rules and words beside it; no Swing, the same class as the Android app's |
+| `ConfigImage` | The configuration image's rules: a read from the device against the app's copy, the image's name, a file that is not one, a write's read-back; no Swing, the same class as the Android app's |
 | `ExgCard`, `FormRows` | The ExG card's logic, and the held sensors, held settings and rate rows; no Swing, the same classes as the Android app's |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |
