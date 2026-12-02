@@ -53,6 +53,9 @@ struct Device {
     stores: Vec<(usize, u8)>,
     /// Commands it does not answer.
     silent: Vec<u8>,
+    /// Commands whose reply comes after a stray 0xFE: a byte the link delivers before the ACK,
+    /// which is no refusal of a command the firmware does not refuse.
+    stray: Vec<u8>,
 }
 
 impl Device {
@@ -82,6 +85,7 @@ impl Device {
             applies: Vec::new(),
             stores: Vec::new(),
             silent: Vec::new(),
+            stray: Vec::new(),
         }
     }
 
@@ -90,6 +94,12 @@ impl Device {
         let at = || w[2] as usize | (w[3] as usize) << 8;
         if self.silent.contains(&w[0]) {
             return Vec::new();
+        }
+        if self.stray.contains(&w[0]) {
+            let mut reply = vec![0xFE];
+            self.stray.retain(|&c| c != w[0]);
+            reply.extend(self.answer(w));
+            return reply;
         }
         match w[0] {
             // Refused while sensing (ShimBt_isCmdBlockedWhileSensing).
@@ -1388,4 +1398,35 @@ fn a_configuration_read_refused_is_not_complete() {
     assert!(msg.contains("refused"), "{}", msg);
     assert_eq!(p.state(), State::Ready);
     assert_eq!(p.model().config, held);
+}
+
+/// A stray 0xFE before the reply to a configuration memory read by address is no refusal: the read
+/// is answered, and its bytes are the device's. Only `read_configuration` takes a NACK on
+/// GET_INFOMEM, the refusal it can meet (ShimBt_processCmd with SD sync on).
+#[test]
+fn a_stray_byte_before_a_configuration_memory_read_s_reply_is_no_refusal() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    device.stray.push(GET_INFOMEM_COMMAND);
+    let out = p.read_configuration_memory(0, 16, t0 + 10);
+    assert_eq!(out.writes[0][0], GET_INFOMEM_COMMAND);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    let (cmd, complete, msg) = command_result(&all.events);
+    assert_eq!(cmd, GET_INFOMEM_COMMAND);
+    assert!(complete, "{}", msg);
+    assert_eq!(p.memory_read().map(|m| m.bytes.clone()), Some(device.config[..16].to_vec()));
+}
+
+/// A stray 0xFE before the reply to a write's read-back of the configuration is no refusal: the
+/// write completes, and the configuration is read back whole.
+#[test]
+fn a_stray_byte_before_a_write_s_configuration_read_back_is_no_refusal() {
+    let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
+    let bytes = CalibrationDump::of(p.model()).bytes();
+    device.stray.push(GET_INFOMEM_COMMAND);
+    let out = p.write_calibration_dump(&bytes, t0 + 10);
+    let all = run(&mut p, &mut device, out, t0 + 10);
+    let (complete, message) = result(&all.events);
+    assert!(complete, "{}", message);
+    assert!(!all.of(GET_INFOMEM_COMMAND).is_empty());
+    assert_eq!(p.model().config, device.config);
 }

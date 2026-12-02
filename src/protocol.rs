@@ -4736,14 +4736,18 @@ impl LogAndStreamProtocol {
             // Only the data-rate test's start, the factory test, UPD_SDLOG_CFG, and a
             // configuration, calibration dump or ExG register write are expected to be refused
             // (while the device logs to its SD card), a log's start (where the device cannot
-            // log, by firmware that says so), and the pressure sensor's coefficients (by firmware
-            // that does not serve them), so only there is 0xFE a NACK rather than a stray byte.
+            // log, by firmware that says so), the pressure sensor's coefficients (by firmware
+            // that does not serve them), and a configuration read again (`read_configuration`),
+            // so only there is 0xFE a NACK rather than a stray byte. The firmware NACKs GET_INFOMEM
+            // only as it does any command not allowed while SD sync is on (log-and-stream-common
+            // Comms/shimmer_bt_uart.c, ShimBt_processCmd); the handshake's, a write's read-back and
+            // a read by address keep 0xFE a stray byte, as before.
+            let rereading = self.config_write.as_ref().is_some_and(|w| w.reads.is_some());
             let refusable = matches!(
                 cmd.data[0],
                 START_LOGGING_ONLY_COMMAND
                     | START_SDBT_COMMAND
                     | SET_DATA_RATE_TEST
-                    | GET_INFOMEM_COMMAND
                     | SET_INFOMEM_COMMAND
                     | SET_CALIB_DUMP_COMMAND
                     | SET_EXG_REGS_COMMAND
@@ -4754,8 +4758,9 @@ impl LogAndStreamProtocol {
                     | SET_DAUGHTER_CARD_ID_COMMAND
                     | names::SET_FEATURE_COMMAND
                     | GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND
-            ) || (self.writing_by_commands()
-                && setting_commands::is_setting_command(cmd.data[0]));
+            ) || (rereading && cmd.data[0] == GET_INFOMEM_COMMAND)
+                || (self.writing_by_commands()
+                    && setting_commands::is_setting_command(cmd.data[0]));
             // An event record frame before the ACK is taken first: its own bytes (an initial
             // state's channel, 0xFF) must not pass for the ACK. So is a status pushed without its
             // ACK prefix, whose status bytes and checksum may be 0xFF too.
