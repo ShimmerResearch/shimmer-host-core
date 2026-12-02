@@ -47,7 +47,7 @@ Bluetooth Classic serial ports are unchanged in every binding.
 | The rest of Python's and Java's tests, and C#'s | Their code is unchanged: only the serial links and their docs changed |
 | React Native | It has no serial link |
 | Swift, Dart | Not on this machine, and they have no USB link |
-| **A base on the bench** | Not run yet (the single dock: see the bench section below). The open question is whether a Shimmer3 in a single dock answers with DTR deasserted, as Consensys opens it, or is held in reset, as another host's note says. The Base6's ports need the same check. Until a bench run says so, this change rests on Consensys's code |
+| **A dock and a base on the bench** | Run later: a single dock 2026-12-01 and a Base6 2026-12-02, in the bench sections below |
 
 ## On the bench: a Shimmer3 in a single dock, 2026-12-01
 
@@ -75,4 +75,32 @@ did not reset it. Port A does not answer the dock protocol in either state.
 So a Shimmer3 in a single dock is not held in reset by DTR deasserted, on its UART port. The other
 host's note that it is was not borne out here.
 
-**Still owed:** the Base6's command port and Shimmer UART with DTR deasserted; no base was connected.
+**Still owed then:** the Base6's command port and Shimmer UART with DTR deasserted; no base was connected (run the next day, below).
+
+## On the bench: a Base6, 2026-12-02
+
+- **Commit:** main at `1282147` (C ABI 33, this change merged), the library built from it (MSVC
+  host)
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200; Python
+  3.10.5 with pyserial 3.5
+- **Base:** a Base6 (hardware 2, firmware 0.1.0), an FTDI FT4232H (`0403:6011`): its command port on
+  channel B (COM44) and the Shimmer's UART on channel D (COM46), as `bindings/HOST.md` says
+- **Unit:** slot 6, the same Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.013; the other five slots
+  empty
+- **What ran:** `hil/base_hil.py --command-port COM44 --uart-port COM46`, which opens both ports as
+  this change does (RTS asserted, DTR deasserted), through a wrapper that left out
+  `base.select_sd`: that item routes the slot's SD card to the PC as a drive, which this check did
+  not need. No `--write`. 27 s.
+
+| Item | Result |
+|---|---|
+| `base.connect` | pass: the Base6's version (`SDV$`), 6 slots; its occupancy (`SDQ$`), slot 6 holds a Shimmer |
+| `base.active_slot` | pass: slot 6 routed with its SD card, as the base was left before the run |
+| `base.select` | pass: slot 6 without its SD card, settled in 2.0 s; the Shimmer's dock handshake on its UART (SR48-4-2, v1.01.013), battery 4.18 V, configuration 384 bytes; released |
+| `base.resend` | pass: `SDQ$` and `SDP,06$` with their first byte cut refused (`E`) and answered on try 2; `SDP$` short its `$` unanswered and answered on the next try |
+| `base.release` | pass: every slot released, none routed |
+| `base.select_sd` | not run (see above) |
+
+Both of the base's ports answer with DTR deasserted, as Consensys opens them (`SmartDockUart`'s
+`setParams`, and `SerialPortCommJssc`'s default for the Shimmer's UART). The run ended with every
+slot released, where it had found slot 6 routed with its SD card.
