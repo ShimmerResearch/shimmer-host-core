@@ -297,6 +297,11 @@ the app does.
   there is one, and the log says it once a connection. `ExgCard` and `FormRows` are the same classes
   as the Swing app's, with no Android views. The card has been exercised only by its JVM tests, on a
   configuration taken as an SR47 board's, never on a real ExG board or a phone.
+- **Read from device**, in the configuration editor: the configuration read again from the sensor
+  (the library's `readConfiguration`, C ABI 34), the app's copy and the edit replaced with it, and
+  the bytes that differ from what the app held said (the first eight offsets, and how many more);
+  with unsaved edits it asks first, and a no reads nothing. `ConfigImage` holds the rules, the same
+  class as the Swing app's, with no Android views. Not run on a phone.
 - **Reconnecting automatically** (`CAPTURE.md`, "Reconnecting automatically"): when the BLE link, or
   the recorded sensor's, drops without Disconnect, the app connects again by itself to the same
   device (the `BluetoothDevice` it connected, with no scan) and puts back what was running.
@@ -367,6 +372,12 @@ with an SR47 board and with a GSR+ board: the modes offered, the gain and resolu
 the rest under Advanced, the test signal's banks at gain 1, a bank edited to gain 6, a bank that is
 not hex refused.
 
+`ConfigImageTest` checks the configuration image's rules: the question before a read that replaces
+unsaved edits, a read's verdict with the offsets that differ, an image's name, a file of another
+length refused, and a write's read-back apart from the bytes and bits the firmware rewrites.
+`ConfigImageDeviceJvmTest` reads the configuration again from the recorded sensor through the app's
+`Device`: the two bytes that differ said, the editor's count moved, and a second read all the same.
+
 `AutoReconnectTest` runs the reconnect on a clock the test moves: the first try after 1 s, the
 waits of 2, 4, 8 and 15 s and the banner's words for each, Cancel between tries and during one, a
 try that overruns its 30 s released and the next made, a late link closed, and giving up at a
@@ -376,7 +387,7 @@ third try connects, and the stream and a new recording come back; that a log the
 ended is started again after the stream; and that neither Disconnect nor a handshake that never
 finished is taken for a drop.
 
-Without `-PnativeDir`, the JVM's check, `DeviceJvmTest`, `DeviceReconnectJvmTest`, the tests of
+Without `-PnativeDir`, the JVM's check, `DeviceJvmTest`, `ConfigImageDeviceJvmTest`, `DeviceReconnectJvmTest`, the tests of
 `AutoReconnectTest` that run a reconnect, `RecordedSensorTest` (the recorded
 sensor's answers, which are the library's) and `ExgCardTest`'s tests on a configuration are skipped, and the app's other unit tests (its files,
 figures, words, the event markers' placing on the plot and their CSV) run alone.

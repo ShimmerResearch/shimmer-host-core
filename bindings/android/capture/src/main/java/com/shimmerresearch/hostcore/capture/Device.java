@@ -75,6 +75,8 @@ final class Device implements LogAndStreamSession.Listener {
 	private static final int READ_BT_VERSION = 0xA1;
 	private static final int TOGGLE_LED = 0x06;
 	private static final int UPD_SDLOG_CFG = 0x9C;
+	/** The opcode a read of the whole configuration memory ends under (C ABI 34). */
+	private static final int READ_CONFIGURATION = 0x8E;
 
 	/** The app's clock, in seconds: arrival times and the figures' windows. */
 	static double now() {
@@ -386,6 +388,29 @@ final class Device implements LogAndStreamSession.Listener {
 	List<Calibration> calibrations() {
 		LogAndStreamSession s = mSession;
 		return s == null ? Collections.<Calibration>emptyList() : s.getCalibrations();
+	}
+
+	/**
+	 * Read from device (bindings/CAPTURE.md, "The configuration"): reads the configuration again from
+	 * the sensor, which replaces the copy the library holds, and says which bytes differ from that
+	 * copy. A view that holds an edit takes it afresh, so unsaved edits go: the view asks first
+	 * ({@link ConfigImage#readQuestion}). Nothing is written. The verdict, or null if the read did not
+	 * finish. On the worker.
+	 */
+	ConfigImage.Verdict readConfiguration() {
+		byte[] held = deviceConfiguration();
+		if (!complete(await("read the configuration", commandResult(READ_CONFIGURATION), WRITE_MS,
+				LogAndStreamSession::readConfiguration))) {
+			return null;
+		}
+		ConfigImage.Verdict verdict = ConfigImage.read(held, deviceConfiguration());
+		synchronized (mLock) {
+			mF.configurationImage = verdict.text;
+			// A view takes the configuration afresh, as after a write.
+			mF.configurationWrites++;
+		}
+		sayLine(verdict.line());
+		return verdict;
 	}
 
 	/**

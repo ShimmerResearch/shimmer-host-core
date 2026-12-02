@@ -60,6 +60,7 @@ final class ConfigureView {
 		into.addView(ui.row(ui.button("Edit", DeviceFigures::connected, v -> take("taken from the device")),
 				ui.button("Revert", DeviceFigures::connected, v -> take("taken afresh")),
 				ui.button("Write", DeviceFigures::ready, v -> write())));
+		into.addView(ui.row(ui.button("Read from device", DeviceFigures::ready, v -> read())));
 		mStatus = ui.figures();
 		into.addView(mStatus);
 		mBody = new LinearLayout(activity);
@@ -156,6 +157,50 @@ final class ConfigureView {
 								(d, w) -> mWorker.execute(() -> written(device, check, device.writeConfiguration(check.bytes))))
 						.setNegativeButton("Do not write", (d, w) -> declined(device, check))
 						.setOnCancelListener(d -> declined(device, check)).show();
+			});
+		});
+	}
+
+	/**
+	 * Read from device (bindings/CAPTURE.md, The configuration): the configuration read again from the
+	 * sensor, the bytes that differ from the app's copy said, and the edit taken afresh from it. With
+	 * unsaved edits, which the read replaces, it asks first, and reads nothing on a no.
+	 */
+	private void read() {
+		Device device = mDevice.get();
+		if (device == null || mWriting) {
+			return;
+		}
+		int unsaved = mEdit != null && mEditing == device ? Text.changedBytes(mEdit.getBytes(), device.deviceConfiguration()) : 0;
+		String question = ConfigImage.readQuestion(unsaved);
+		if (question == null) {
+			readNow(device);
+			return;
+		}
+		new android.app.AlertDialog.Builder(mActivity).setTitle("Read from device").setMessage(question)
+				.setPositiveButton("Read", (d, w) -> readNow(device))
+				.setNegativeButton("Keep the edits", (d, w) -> device.note(LogEntry.Level.INFO, ConfigImage.READ_CANCELLED)).show();
+	}
+
+	/** On the main thread: the read, on the worker, then the edit taken afresh with what it found. */
+	private void readNow(Device device) {
+		if (mWriting) {
+			return;
+		}
+		mWriting = true;
+		mBody.removeAllViews();
+		mStatus.setText("Reading the configuration from the device\u2026");
+		mWorker.execute(() -> {
+			ConfigImage.Verdict verdict = device.readConfiguration();
+			mActivity.runOnUiThread(() -> {
+				mWriting = false;
+				mSaid = verdict != null ? verdict.text : "Not read: " + device.figures().lastError;
+				if (device.figures().ended || mDevice.get() != device) {
+					close();
+					mStatus.setText(mSaid + "\nThe device is gone: edit again once one is connected");
+				} else {
+					take("taken afresh after the read");
+				}
 			});
 		});
 	}
