@@ -56,6 +56,7 @@ import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
@@ -64,7 +65,6 @@ const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
 const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
 const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
-const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);
@@ -270,6 +270,7 @@ const CALLS: Record<string, Call> = {
   samplingrate: (p, m, w, arg) => p.setSamplingRate(fromBits(arg), m, w),
   writeconfig: (p, m, w, arg) => p.writeConfiguration(unhex(arg), m, w),
   writeexg: (p, m, w, arg) => p.writeExgRegisters(unhex(arg), m, w),
+  writecalibdump: (p, m, w, arg) => p.writeCalibrationDump(unhex(arg), m, w),
   // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity, alignment.
   writecalibration: (p, m, w, sensorId, range = "", values = "") => {
     const v = values.split(" ").map(fromBits);
@@ -306,7 +307,7 @@ const CALLS: Record<string, Call> = {
   updatesdlogconfig: (p, m, w) => p.updateSdLogConfig(m, w),
   crcmode: (p, m, w, mode) => p.setCrcMode(Number(mode), m, w),
   updatecalibdump: (p, m, w) => p.updateCalibrationDump(m, w),
-  writecalibdump: (p, m, w, data) => p.writeCalibrationDump(unhex(data), m, w),
+  readconfig: (p, m, w) => p.readConfiguration(m, w),
   readinfomem: (p, m, w, offset, length = "") => p.readConfigurationMemory(Number(offset), Number(length), m, w),
   writeinfomem: (p, m, w, offset, data = "") => p.writeConfigurationMemory(Number(offset), unhex(data), m, w),
   readcardmem: (p, m, w, offset, length = "") => p.readExpansionBoardMemory(Number(offset), Number(length), m, w),
@@ -332,6 +333,7 @@ const CALLS: Record<string, Call> = {
   rebootondisconnect: (p, m, w, arm) => p.setRebootOnDisconnect(arm === "1", m, w),
   // A query: its answer comes first, then the deadline.
   macaddress: () => ({ writes: [], events: [] }),
+  rewrittenbytes: () => ({ writes: [], events: [] }),
   calibrations: () => ({ writes: [], events: [] }),
   calibrationwarnings: () => ({ writes: [], events: [] }),
   sdbackuppath: () => ({ writes: [], events: [] }),
@@ -348,6 +350,10 @@ const CALLS: Record<string, Call> = {
   inquiry: () => ({ writes: [], events: [] }),
   statusbytes: () => ({ writes: [], events: [] }),
   timeline: () => ({ writes: [], events: [] }),
+  sensorunavailable: () => ({ writes: [], events: [] }),
+  exgmodes: () => ({ writes: [], events: [] }),
+  raterows: () => ({ writes: [], events: [] }),
+  settinggate: () => ({ writes: [], events: [] }),
   readbattery: (p, m, w) => p.readBattery(m, w),
   readstatus: (p, m, w) => p.readStatus(m, w),
   linklost: (p, m, w, arg) => p.linkLost(arg, m, w),
@@ -374,6 +380,45 @@ function firmwareRules(lib: LogAndStream, p: LogAndStreamProtocol, bytes: Uint8A
   }
 }
 
+/** A double as the 16 hex digits of its IEEE bits, as the trace writes it; `none` for NaN. */
+const bitsOf = (v: number): string => {
+  if (Number.isNaN(v)) return "none";
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, v);
+  return view.getBigUint64(0).toString(16).padStart(16, "0");
+};
+
+/** The connected device's configuration with a trace's `edits` made, and the view `op` asks of it
+ * (conformance/README.md): the answer line without its op. */
+function configView(p: LogAndStreamProtocol, op: string, edits: string, key: string): string {
+  const c = p.editConfiguration();
+  if (c === null) throw new Error("a configuration after the handshake");
+  try {
+    if (edits !== "-") {
+      for (const edit of edits.split(",")) {
+        const [name = "", value = ""] = edit.split("=");
+        if (name.startsWith("sensor:")) c.setSensorEnabled(name.slice(7), value !== "0");
+        else if (name === "exgmode") c.setExgMode(Number(value));
+        else if (name === "eventchannel") c.setEventChannel(value !== "0");
+        else if (name === "audio") c.setAudio(value !== "0");
+        else if (name === "sampling") c.setSamplingRate(Number(value));
+        else c.set(name, Number(value));
+      }
+    }
+    if (op === "sensorunavailable") return `${key}\t${c.sensorUnavailable(key) ?? "none"}`;
+    if (op === "settinggate") return `${key}\t${c.settingGate(key) ?? "none"}`;
+    if (op === "exgmodes") {
+      const labels = c.exgModes.map((m) => m.label);
+      return [c.exgMode, labels.length ? labels.join("|") : "none", hex(c.bytes)].join("\t");
+    }
+    const rows = c.rateRows.map((r) => `${r.sensor}:${bitsOf(r.hz)}:${r.covers ? 1 : 0}`);
+    const problems = c.problems;
+    return [rows.length ? rows.join(" ") : "none", problems.length ? problems.join("|") : "none"].join("\t");
+  } finally {
+    c.close();
+  }
+}
+
 function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
   equal([lines[0]!], [HEADER], "the header");
   for (let i = 1; i < lines.length; ) {
@@ -385,6 +430,10 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
+    if (op === "rewrittenbytes") {
+      const ranges = p.configRewrittenRanges.map((r) => `${r.start}+${r.length}/${r.mask.toString(16).padStart(2, "0")}`);
+      got.push(`rewrittenbytes\t${ranges.length === 0 ? "none" : ranges.join(" ")}`);
+    }
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
     if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
     if (op === "crc") got.push(`crc\t${p.crcMode}\t${p.crcFailures}`);
@@ -413,6 +462,9 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     if (op === "eventchannel") got.push(`eventchannel\t${flag(p.eventChannel)}`);
     if (op === "audio") got.push(`audio\t${flag(p.audio)}`);
     if (op === "firmwarerules") got.push(firmwareRules(lib, p, unhex(arg)));
+    if (["sensorunavailable", "exgmodes", "raterows", "settinggate"].includes(op!)) {
+      got.push(`${op}\t${configView(p, op!, arg, more[0] ?? "")}`);
+    }
     if (op === "names") {
       const r = p.names;
       got.push(r === null ? "names\tnone" : ["names", r.valid ? 1 : 0, r.btClassic, r.ble, r.usbProduct, r.usbManufacturer].join("\t"));
@@ -1120,8 +1172,8 @@ function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
 export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
   const lines = fileLines(text);
-  if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
+  if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);

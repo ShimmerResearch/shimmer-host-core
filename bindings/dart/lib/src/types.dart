@@ -186,7 +186,11 @@ enum EventType {
   const EventType(this.code);
   final int code;
 
-  static EventType? fromCode(int code) => code >= 1 && code <= values.length ? values[code - 1] : null;
+  static final Map<int, EventType> _byCode = {for (final t in values) t.code: t};
+
+  /// The event type with this code: by its code, not its place in the declaration, which is not the
+  /// code order (the factory test's report text is declared before the codes it follows).
+  static EventType? fromCode(int code) => _byCode[code];
 }
 
 enum Format {
@@ -1053,6 +1057,42 @@ final class Output {
   final List<Event> events;
 
   bool get isEmpty => writes.isEmpty && events.isEmpty;
+}
+
+/// A run of configuration bytes the firmware rewrites itself on a write (C ABI 34):
+/// [LogAndStreamProtocol.configRewrittenRanges]. A read-back that differs from what was written only
+/// there is no fault.
+final class RewrittenRange {
+  const RewrittenRange({required this.start, required this.length, required this.mask});
+
+  /// The first byte's offset in the configuration.
+  final int start;
+  final int length;
+
+  /// The bits of each byte that are the firmware's: 0xFF the whole byte.
+  final int mask;
+}
+
+/// One ExG mode a device has (C ABI 34): [Configuration.exgModes].
+final class ExgMode {
+  const ExgMode({required this.label, required this.sensor});
+
+  /// What a picker shows.
+  final String label;
+
+  /// The sensor key that turns the mode on.
+  final String sensor;
+}
+
+/// One enabled sensor's own rate against the sampling rate (C ABI 34): [Configuration.rateRows].
+final class RateRow {
+  const RateRow({required this.sensor, required this.hz, required this.covers});
+
+  final String sensor;
+  final double hz;
+
+  /// The sensor takes a sample at least as often as the stream's.
+  final bool covers;
 }
 
 /// What a read by address read (C ABI 21): [LogAndStreamProtocol.memoryRead].

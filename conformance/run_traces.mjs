@@ -27,13 +27,13 @@ const x = instance.exports;
 const HEADER = "shimmer-logandstream-trace\t1";
 const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
 const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
 const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
 const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
-const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
 const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
@@ -183,6 +183,8 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_logandstream_set_crc_mode(p, Number(arg), mono, wall);
     case "updatecalibdump":
       return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
+    case "readconfig":
+      return x.shimmer_logandstream_read_configuration(p, mono, wall);
     case "writecalibdump":
       return withBytes(unhex(arg), (ptr, len) =>
         x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall),
@@ -238,6 +240,7 @@ function call(p, op, mono, wall, arg, more) {
     case "rebootondisconnect":
       return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
+    case "rewrittenbytes":
     case "calibrations":
     case "calibrationwarnings":
     case "sdbackuppath":
@@ -250,6 +253,10 @@ function call(p, op, mono, wall, arg, more) {
     case "eventchannel":
     case "audio":
     case "firmwarerules":
+    case "sensorunavailable":
+    case "exgmodes":
+    case "raterows":
+    case "settinggate":
     case "calibdump":
     case "inquiry":
     case "statusbytes":
@@ -260,6 +267,68 @@ function call(p, op, mono, wall, arg, more) {
     default:
       throw new Error(`unknown call ${op}`);
   }
+}
+
+/**
+ * A configuration of the connected device with a trace's `edits` made, and the view `op` asks of
+ * it (see conformance/README.md): the answer line without its op.
+ */
+function configView(p, op, edits, more) {
+  const c = x.shimmer_logandstream_config_new_from_device(p);
+  if (!c) throw new Error("a configuration after the handshake");
+  if (edits !== "-") {
+    for (const edit of edits.split(",")) {
+      const [name, value] = edit.split("=");
+      let rc;
+      if (name.startsWith("sensor:")) {
+        rc = withText(name.slice(7), (k) => x.shimmer_logandstream_config_set_sensor_enabled(c, k, Number(value)));
+      } else if (name === "exgmode") {
+        rc = x.shimmer_logandstream_config_set_exg_mode(c, Number(value));
+      } else if (name === "eventchannel") {
+        rc = x.shimmer_logandstream_config_set_event_channel(c, Number(value));
+      } else if (name === "audio") {
+        rc = x.shimmer_logandstream_config_set_audio(c, Number(value));
+      } else if (name === "sampling") {
+        rc = x.shimmer_logandstream_config_set_sampling_rate(c, Number(value));
+      } else {
+        rc = withText(name, (k) => x.shimmer_logandstream_config_set(c, k, BigInt(value)));
+      }
+      if (rc !== 0) throw new Error(`edit ${edit} refused: ${rc}`);
+    }
+  }
+  let answer;
+  const reason = (ptr) => text(ptr) ?? "none";
+  if (op === "sensorunavailable") {
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_sensor_unavailable(c, k)))}`;
+  } else if (op === "settinggate") {
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_setting_gate(c, k)))}`;
+  } else if (op === "exgmodes") {
+    const labels = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_exg_mode_count(c); i++) {
+      labels.push(text(x.shimmer_logandstream_config_exg_mode_label(c, i)));
+    }
+    const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+    answer = [x.shimmer_logandstream_config_exg_mode(c), labels.length ? labels.join("|") : "none", hex(memory().slice(bytes, bytes + lengthOut()))].join("	");
+  } else {
+    const out = x.shimmer_logandstream_buffer_alloc(32);
+    const at = Math.ceil(out / 8) * 8;
+    const rows = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_rate_row_count(c); i++) {
+      const rc = x.shimmer_logandstream_config_rate_row(c, i, at, at + 8, at + 16);
+      if (rc !== 0) throw new Error(`config_rate_row(${i}) failed: ${rc}`);
+      const sensor = text(view().getUint32(at, true));
+      const bits = view().getBigUint64(at + 8, true).toString(16).padStart(16, "0");
+      rows.push(`${sensor}:${bits}:${view().getInt32(at + 16, true)}`);
+    }
+    x.shimmer_logandstream_buffer_free(out, 32);
+    const problems = [];
+    for (let i = 0; i < x.shimmer_logandstream_config_problem_count(c); i++) {
+      problems.push(text(x.shimmer_logandstream_config_problem(c, i)));
+    }
+    answer = [rows.length ? rows.join(" ") : "none", problems.length ? problems.join("|") : "none"].join("	");
+  }
+  x.shimmer_logandstream_config_free(c);
+  return answer;
 }
 
 /** The current event's values, as the 16 hex digits of their IEEE bits, separated by spaces. */
@@ -358,6 +427,16 @@ function replay(name, trace) {
         const mac = x.shimmer_logandstream_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
       }
+      if (op === "rewrittenbytes") {
+        const ranges = [];
+        for (let r = 0; r < x.shimmer_logandstream_config_rewritten_range_count(p); r++) {
+          const mask = x.shimmer_logandstream_config_rewritten_range_mask(p, r).toString(16).padStart(2, "0");
+          ranges.push(
+            `${x.shimmer_logandstream_config_rewritten_range_start(p, r)}+${x.shimmer_logandstream_config_rewritten_range_length(p, r)}/${mask}`,
+          );
+        }
+        got.push(`rewrittenbytes	${ranges.length ? ranges.join(" ") : "none"}`);
+      }
       if (op === "if820unsupported") {
         const why = x.shimmer_logandstream_if820_unsupported(p);
         got.push(`if820unsupported\t${why ? text(why) : "none"}`);
@@ -418,6 +497,9 @@ function replay(name, trace) {
         } else {
           got.push("firmwarerules\tnone");
         }
+      }
+      if (["sensorunavailable", "exgmodes", "raterows", "settinggate"].includes(op)) {
+        got.push(`${op}	${configView(p, op, arg, more)}`);
       }
       if (op === "names") {
         const valid = x.shimmer_logandstream_names_valid(p);

@@ -299,6 +299,12 @@ final class LogAndStreamProtocol implements Finalizable {
   Output updateCalibrationDump({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_update_calibration_dump(p, m, w));
 
+  /// Reads the device's whole configuration memory again and replaces the held configuration with
+  /// it (C ABI 34): one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held.
+  /// Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
+  Output readConfiguration({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_configuration(p, m, w));
+
   /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
   /// configuration write's read-back ends, taken in as the handshake takes it ([inquiryResponse]).
   /// CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
@@ -664,6 +670,17 @@ final class LogAndStreamProtocol implements Finalizable {
   /// a status that arrives while a GET_STATUS is awaited is taken as its reply, and one that arrives
   /// when none is awaited as pushed, even the late reply to a read it gave up on.
   bool? get statusPushed => answerOf(shimmer_logandstream_status_pushed(_handle));
+
+  /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+  /// the SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+  List<RewrittenRange> get configRewrittenRanges => [
+    for (var i = 0; i < shimmer_logandstream_config_rewritten_range_count(_handle); i++)
+      RewrittenRange(
+        start: shimmer_logandstream_config_rewritten_range_start(_handle, i),
+        length: shimmer_logandstream_config_rewritten_range_length(_handle, i),
+        mask: shimmer_logandstream_config_rewritten_range_mask(_handle, i),
+      ),
+  ];
 
   /// The Bluetooth MAC address, 12 upper-case hex digits; null before the configuration is read,
   /// or for a unit not provisioned.

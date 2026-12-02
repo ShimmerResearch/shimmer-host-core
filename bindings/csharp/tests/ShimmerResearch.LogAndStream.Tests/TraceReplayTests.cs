@@ -29,6 +29,7 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string Header = "shimmer-logandstream-trace\t1";
         private const string SdHeader = "shimmer-logandstream-sd-trace\t1";
         private const string If820Header = "shimmer-logandstream-if820-trace\t1";
+        private const string ReconnectHeader = "shimmer-logandstream-reconnect-trace\t1";
         private const string DockHeader = "shimmer-logandstream-dock-trace\t1";
         private const string SmartDockHeader = "shimmer-logandstream-smart-dock-trace\t1";
         private const string SdSessionHeader = "shimmer-logandstream-sd-session-trace\t1";
@@ -37,7 +38,6 @@ namespace ShimmerResearch.LogAndStream.Tests
         private const string ButtonModeHeader = "shimmer-logandstream-button-mode-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-logandstream-verisense-session-trace\t1";
         private const string VerisenseDfuHeader = "shimmer-logandstream-verisense-dfu-trace\t1";
-        private const string ReconnectHeader = "shimmer-logandstream-reconnect-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
@@ -269,6 +269,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "samplingrate": return p.SetSamplingRate(FromBits(Arg(0)), m, w);
                 case "writeconfig": return p.WriteConfiguration(FromHex(Arg(0)), m, w);
                 case "writeexg": return p.WriteExgRegisters(FromHex(Arg(0)), m, w);
+                case "writecalibdump": return p.WriteCalibrationDump(FromHex(Arg(0)), m, w);
                 case "writecalibration":
                 {
                     var v = Arg(2).Split(' ').Select(FromBits).ToArray();
@@ -301,7 +302,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "updatesdlogconfig": return p.UpdateSdLogConfig(m, w);
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
-                case "writecalibdump": return p.WriteCalibrationDump(FromHex(Arg(0)), m, w);
+                case "readconfig": return p.ReadConfiguration(m, w);
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
@@ -326,6 +327,11 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "linklost": return p.LinkLost(Arg(0), m, w);
                 // Queries: their answers are written before the deadline, below.
                 case "macaddress":
+                case "rewrittenbytes":
+                case "sensorunavailable":
+                case "exgmodes":
+                case "raterows":
+                case "settinggate":
                 case "calibrations":
                 case "calibrationwarnings":
                 case "sdbackuppath":
@@ -347,11 +353,57 @@ namespace ShimmerResearch.LogAndStream.Tests
             }
         }
 
+        /// <summary>
+        /// A configuration of the connected device with a trace's edits made, and the view the op asks of it
+        /// (the answer line without its op).
+        /// </summary>
+        private static string ConfigView(LogAndStreamProtocol p, string op, string[] a)
+        {
+            using var c = p.EditConfiguration() ?? throw new InvalidOperationException("a configuration after the handshake");
+            var edits = a.Length > 0 ? a[0] : "-";
+            if (edits != "-")
+            {
+                foreach (var edit in edits.Split(','))
+                {
+                    var eq = edit.IndexOf('=');
+                    var name = edit.Substring(0, eq);
+                    var value = edit.Substring(eq + 1);
+                    if (name.StartsWith("sensor:", StringComparison.Ordinal)) c.SetSensorEnabled(name.Substring(7), value != "0");
+                    else if (name == "exgmode") c.SetExgMode(int.Parse(value));
+                    else if (name == "eventchannel") c.SetEventChannel(value != "0");
+                    else if (name == "audio") c.SetAudio(value != "0");
+                    else if (name == "sampling") c.SetSamplingRate(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture));
+                    else c.Set(name, long.Parse(value));
+                }
+            }
+            string Join(IEnumerable<string> parts, string sep) { var j = string.Join(sep, parts); return j.Length == 0 ? "none" : j; }
+            switch (op)
+            {
+                case "sensorunavailable": return $"{a[1]}\t{c.SensorUnavailable(a[1]) ?? "none"}";
+                case "settinggate": return $"{a[1]}\t{c.SettingGate(a[1]) ?? "none"}";
+                case "exgmodes": return $"{c.ExgMode}\t{Join(c.ExgModes.Select(m => m.Label), "|")}\t{Hex(c.Bytes)}";
+                default:
+                    return $"{Join(c.RateRows.Select(r => $"{r.Sensor}:{Bits(r.Hz)}:{(r.Covers ? 1 : 0)}"), " ")}\t{Join(c.Problems, "|")}";
+            }
+        }
+
         private static List<string> QueryLines(LogAndStreamProtocol p, string op, string[] a)
         {
             var got = new List<string>();
             switch (op)
             {
+                case "rewrittenbytes":
+                {
+                    var ranges = string.Join(" ", p.ConfigRewrittenRanges.Select(r => $"{r.Start}+{r.Length}/{r.Mask:x2}"));
+                    got.Add($"rewrittenbytes	{(ranges.Length == 0 ? "none" : ranges)}");
+                    break;
+                }
+                case "sensorunavailable":
+                case "exgmodes":
+                case "raterows":
+                case "settinggate":
+                    got.Add($"{op}\t{ConfigView(p, op, a)}");
+                    break;
                 case "macaddress":
                     got.Add($"macaddress\t{p.MacAddress ?? "none"}");
                     break;

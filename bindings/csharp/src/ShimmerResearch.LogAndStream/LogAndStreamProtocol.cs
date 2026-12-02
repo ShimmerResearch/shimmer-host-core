@@ -272,6 +272,14 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_update_calibration_dump, monotonicMs, wallMs);
 
         /// <summary>
+        /// Reads the device's whole configuration memory again and replaces the held configuration
+        /// with it (C ABI 34): one CommandResult (0x8E) saying how many bytes differ from what was
+        /// held. Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
+        /// </summary>
+        public Output ReadConfiguration(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_logandstream_read_configuration, monotonicMs, wallMs);
+
+        /// <summary>
         /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
         /// configuration write's read-back ends, taken in as the handshake takes it
         /// (<see cref="InquiryResponse"/>). CONFIGURING meanwhile; then READY, Initialised (the
@@ -729,6 +737,27 @@ namespace ShimmerResearch.LogAndStream
             {
                 var ptr = Native.shimmer_logandstream_configuration(Handle, out var len);
                 return Utf8.Bytes(ptr, len);
+            }
+        }
+
+        /// <summary>
+        /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+        /// the SD configuration-file flag's bit), for this device's layout: a read-back that differs from
+        /// what was written only there is no fault. Empty before the handshake.
+        /// </summary>
+        public IReadOnlyList<RewrittenRange> ConfigRewrittenRanges
+        {
+            get
+            {
+                var ranges = new List<RewrittenRange>();
+                var n = Native.shimmer_logandstream_config_rewritten_range_count(Handle);
+                for (uint i = 0; i < n; i++)
+                {
+                    ranges.Add(new RewrittenRange(Native.shimmer_logandstream_config_rewritten_range_start(Handle, i),
+                        Native.shimmer_logandstream_config_rewritten_range_length(Handle, i),
+                        Native.shimmer_logandstream_config_rewritten_range_mask(Handle, i)));
+                }
+                return ranges;
             }
         }
 

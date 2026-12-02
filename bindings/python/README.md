@@ -431,6 +431,12 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**The bytes the firmware rewrites** (C ABI 34): `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
+
+**What a host shows beside a configuration** (C ABI 34): on a `Configuration`, `sensor_unavailable(key)`, `exg_modes`, `exg_mode`, `set_exg_mode(index)` (-1 for off), `rate_rows` (`RateRow(sensor, hz, covers)`) and `setting_gate(key)`.
+
+**The configuration read again** (C ABI 34): `read_configuration()` re-reads it from the unit and replaces the held copy, ending with one `COMMAND_RESULT` (0x8E, saying how many bytes differ from what was held). Nothing is written. The calibration dump is read again by `read_calibration_dump()` (C ABI 27).
+
 **The recorded sensor** (C ABI 25): `RecordedSensor` is the library's recorded sensor
 (`bindings/HOST.md`), a Shimmer3 or Shimmer3R, a dock, a base or a Verisense that answers from the
 conformance traces whose text it is given, for trying a host with no hardware. It is one device, which

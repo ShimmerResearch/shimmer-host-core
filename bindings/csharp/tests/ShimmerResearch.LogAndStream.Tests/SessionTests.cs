@@ -706,6 +706,19 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.Equal(State.Ready, s.State);
         }
 
+        [Fact]
+        public async Task TheConfigurationCanBeReadAgain()
+        {
+            using var link = Sensor("shimmer3r_session");
+            await using var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            var held = s.ConfigurationBytes;
+            var result = await Within(s.ReadConfigurationAsync());
+            Assert.True(result.Complete, result.Message);
+            Assert.Equal(held, s.ConfigurationBytes);
+            Assert.Equal(State.Ready, s.State);
+        }
+
         // --- SerialLink ----------------------------------------------------------------------------
 
         [Fact]

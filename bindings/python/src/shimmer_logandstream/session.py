@@ -51,6 +51,7 @@ from .protocol import (
     Names,
     NamesResult,
     Output,
+    RewrittenRange,
     SdEntry,
     SdResult,
     State,
@@ -218,6 +219,10 @@ class Session:
         """``LogAndStreamProtocol.write_exg_registers``, until its result."""
         return self._configuration_write(lambda: self._p.write_exg_registers(registers))
 
+    def write_calibration_dump(self, dump: bytes) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_calibration_dump``, until its result."""
+        return self._configuration_write(lambda: self._p.write_calibration_dump(dump))
+
     def write_calibration(
         self,
         sensor_id: int,
@@ -258,6 +263,11 @@ class Session:
         again, with ``channels`` as it gives them. Raises SessionError with the result's message if
         it did not finish."""
         return self._read_again(self._p.inquire, 0x01, STEP_S, "the inquiry", lambda: self._p.inquiry_response)
+
+    def read_configuration(self) -> CommandResult:
+        """Reads the device's whole configuration memory again
+        (``LogAndStreamProtocol.read_configuration``, C ABI 34) and replaces the held copy."""
+        return self._command(self._p.read_configuration, "the configuration read")
 
     def read_calibration_dump(self) -> bytes:
         """Reads the device's calibration dump again (``LogAndStreamProtocol.read_calibration_dump``,
@@ -511,6 +521,17 @@ class Session:
     @property
     def device_identity(self) -> Optional[DeviceIdentity]:
         return self._query(lambda: self._p.device_identity)
+
+    @property
+    def calibration_dump(self) -> Optional[bytes]:
+        """The calibration dump the device holds (``LogAndStreamProtocol.calibration_dump``)."""
+        return self._query(lambda: self._p.calibration_dump)
+
+    @property
+    def config_rewritten_ranges(self) -> tuple[RewrittenRange, ...]:
+        """The configuration bytes the firmware rewrites on a write
+        (``LogAndStreamProtocol.config_rewritten_ranges``)."""
+        return self._query(lambda: self._p.config_rewritten_ranges)
 
     @property
     def mac_address(self) -> Optional[str]:

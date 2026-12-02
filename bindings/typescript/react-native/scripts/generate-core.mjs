@@ -99,6 +99,8 @@ function emitFunction(f) {
   let argc = 0;
   let outLen = false;
   let outValue = false;
+  /** Out-parameters of any other kind (ABI 32): the return code comes back with them, in an array. */
+  const outs = [];
   let firstHandle = null;
   for (let i = 0; i < f.params.length; i++) {
     const p = f.params[i];
@@ -130,6 +132,11 @@ function emitFunction(f) {
     } else if (p.type === "int64_t *" && i === f.params.length - 1) {
       outValue = true;
       call.push("&outValue");
+    } else if (["int32_t *", "double *", "const char * *"].includes(p.type)) {
+      const name = `out_${p.name}`;
+      const [type, zero] = { "int32_t *": ["int32_t", "0"], "double *": ["double", "0"], "const char * *": ["const char*", "nullptr"] }[p.type];
+      outs.push({ name, declaration: `${type} ${name} = ${zero};` });
+      call.push(`&${name}`);
     } else {
       const reader = { uint32_t: "u32", int32_t: "i32", uint64_t: "u64", int64_t: "i64", double: "f64" }[p.type];
       if (!reader) throw new Error(`${f.name}: no conversion for the parameter type "${p.type}"`);
@@ -145,6 +152,7 @@ function emitFunction(f) {
   if (ENDS_LENT.has(short)) body.push(`  h.endLent(args.handle(${firstHandle}));`);
   if (outLen) body.push("  uint32_t outLen = 0;");
   if (outValue) body.push("  int64_t outValue = 0;");
+  for (const o of outs) body.push(`  ${o.declaration}`);
   const retKind = handleKind(f.ret);
   if (f.ret === "void") {
     body.push(`  ${cCall};`);
@@ -165,6 +173,8 @@ function emitFunction(f) {
   } else if (f.ret === "const double *") {
     if (!outLen) throw new Error(`${f.name} returns doubles with no count out-parameter`);
     body.push(`  const double* out = ${cCall};`, "  return doubles(rt, out, outLen);");
+  } else if (outs.length) {
+    body.push(`  ${f.ret} code = ${cCall};`, `  return outputs(rt, code, ${outs.map((o) => o.name).join(", ")});`);
   } else if (outValue) {
     body.push(`  ${f.ret} code = ${cCall};`, "  return pair(rt, code, outValue);");
   } else if (["int32_t", "uint32_t", "int64_t", "uint64_t", "double"].includes(f.ret)) {

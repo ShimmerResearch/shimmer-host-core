@@ -450,6 +450,31 @@ test("BleLink finds the Shimmer3R's service, retries a discovery that fails, and
   await assert.rejects(link.open(() => {}, () => {}), /opened once/);
 });
 
+test("BleLink abandons an attempt whose connect never returns, and tries again", async () => {
+  const fake = fakeDevice(0);
+  const server = fake.device.gatt!;
+  const connect = server.connect.bind(server);
+  let calls = 0;
+  server.connect = (() => (++calls === 1 ? new Promise(() => {}) : connect())) as typeof server.connect;
+  const retries: string[] = [];
+  const link = new BleLink(fake.device, { retryMs: 1, openTimeoutMs: 20, onRetry: (e) => retries.push(String(e instanceof Error ? e.message : e)) });
+  await link.open(() => {}, () => {});
+  assert.equal(calls, 2);
+  assert.match(retries[0] ?? "", /did not open within/);
+});
+
+test("BleLink lets go of a connection that lands after it gave up", async () => {
+  const fake = fakeDevice(0);
+  const server = fake.device.gatt!;
+  const connect = server.connect.bind(server);
+  server.connect = (() => new Promise((r) => setTimeout(() => r(connect()), 60))) as typeof server.connect;
+  const link = new BleLink(fake.device, { attempts: 1, openTimeoutMs: 20 });
+  await assert.rejects(link.open(() => {}, () => {}), /did not open within/);
+  assert.equal(server.connected, false);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(server.connected, false, "the late connect was not left attached");
+});
+
 test("BleLink gives up after its attempts", async () => {
   const fake = fakeDevice(5);
   await assert.rejects(new BleLink(fake.device, { attempts: 2, retryMs: 1 }).open(() => {}, () => {}), /GATT Server is disconnected/);
@@ -886,4 +911,52 @@ test("inquire and readCalibrationDump read again on their own and resolve with w
   } finally {
     await s.close();
   }
+});
+
+test("BleLink tears down if closed while opening and stops if onRetry throws", async () => {
+  let retries = 0;
+  let rejectRetryConnect!: (e: Error) => void;
+  const fakeDevice = {
+    name: "Shimmer3R-TEST",
+    gatt: {
+      connected: false,
+      connect: () => new Promise<void>((_, reject) => (rejectRetryConnect = reject)),
+      disconnect: () => {},
+    },
+  } as unknown as BleDevice;
+  const link = new BleLink(fakeDevice, {
+    attempts: 3,
+    retryMs: 5,
+    onRetry: () => {
+      retries++;
+      throw new Error("retry aborted");
+    },
+  });
+  const opening = link.open(
+    () => {},
+    () => {},
+  );
+  rejectRetryConnect(new Error("connect failed"));
+  await assert.rejects(opening, /retry aborted/);
+  assert.equal(retries, 1);
+
+  let closedEarly = false;
+  const slowDevice = {
+    name: "Shimmer3R-SLOW",
+    gatt: {
+      connected: true,
+      connect: () => new Promise<void>(() => {}),
+      disconnect: () => {
+        closedEarly = true;
+      },
+    },
+  } as unknown as BleDevice;
+  const slow = new BleLink(slowDevice, { attempts: 1, openTimeoutMs: 5000 });
+  const slowOpen = slow.open(
+    () => {},
+    () => {},
+  );
+  await slow.close();
+  assert.equal(closedEarly, true);
+  void slowOpen.catch(() => {});
 });

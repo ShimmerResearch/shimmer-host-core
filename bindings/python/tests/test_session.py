@@ -400,3 +400,13 @@ def test_the_inquiry_and_the_calibration_dump_are_read_again() -> None:
         pages = link.writes[sent:]
         assert pages and all(w[0] == 0x9A for w in pages)
         assert s.state is State.READY
+
+
+def test_read_configuration_replaces_held_configuration() -> None:
+    link = TraceLink("shimmer3r_session", pace=FAST)
+    with Session(link) as s:
+        held = s.configuration
+        result = s.read_configuration()
+        assert result.complete
+        assert s.configuration == held
+        assert s.state is State.READY

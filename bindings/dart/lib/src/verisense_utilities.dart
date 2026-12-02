@@ -11,7 +11,7 @@ import 'core.dart';
 import 'errors.dart';
 import 'native.dart';
 
-/// A Verisense's advertised name, <prefix>-<passkey ID>-<ID>, in its parts:
+/// A Verisense's advertised name, `<prefix>-<passkey ID>-<ID>`, in its parts:
 /// [VerisenseUtilities.parseAdvertisedName].
 final class VerisenseAdvertisedName {
   const VerisenseAdvertisedName(this.prefix, this.passkeyId, this.uniqueId);

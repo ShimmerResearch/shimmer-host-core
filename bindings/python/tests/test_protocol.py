@@ -284,6 +284,7 @@ def test_the_last_small_commands_before_the_handshake() -> None:
     for call, run in (
         ("set_crc_mode", lambda p: p.set_crc_mode(0, MONO + 10, WALL + 10)),
         ("update_calibration_dump", lambda p: p.update_calibration_dump(MONO + 10, WALL + 10)),
+        ("read_configuration", lambda p: p.read_configuration(MONO + 10, WALL + 10)),
         ("set_real_time_clock_at", lambda p: p.set_real_time_clock_at(1767225600000, MONO + 10, WALL + 10)),
         ("inquire", lambda p: p.inquire(MONO + 10, WALL + 10)),
         ("read_calibration_dump", lambda p: p.read_calibration_dump(MONO + 10, WALL + 10)),

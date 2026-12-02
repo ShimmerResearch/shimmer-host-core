@@ -184,7 +184,12 @@ pub use recorded::*;
 /// (reconnector_new, reconnector_new_with_policy, reconnector_free, reconnector_next_deadline,
 /// reconnector_tick, reconnector_attempt_succeeded, reconnector_attempt_failed, reconnector_cancel,
 /// reconnector_next_action, reconnector_action_values, plan_stream_resume).
-pub const ABI_VERSION: u32 = 33;
+/// 34: the configuration bytes the firmware rewrites on a write (config_rewritten_range_*), why a
+/// sensor cannot be turned on (config_sensor_unavailable), the ExG modes (config_exg_mode*,
+/// config_set_exg_mode), each sensor's rate against the sampling rate (config_rate_row*) and why a
+/// setting is held (config_setting_gate); and the configuration read again from the unit,
+/// replacing the held copy (read_configuration).
+pub const ABI_VERSION: u32 = 34;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -617,6 +622,8 @@ pub struct ShimmerConfiguration {
     notes: Vec<CString>,
     problems: Vec<CString>,
     text: CString,
+    /// The reason last given by `config_sensor_unavailable`.
+    reason: CString,
     poisoned: bool,
 }
 
@@ -635,6 +642,7 @@ impl ShimmerConfiguration {
             notes: Vec::new(),
             problems: Vec::new(),
             text: CString::default(),
+            reason: CString::default(),
             poisoned: false,
         }))
     }
@@ -1003,6 +1011,36 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
     })
 }
 
+/// Writes a calibration dump the host built, from READY, as the Java driver's writeCalibrationDump:
+/// the whole dump (its two length bytes first, as `calibration_dump` gives it) in chunks of 128
+/// from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's pause. The
+/// firmware applies the dump once it has as many bytes as its first two say, to its configuration
+/// too, so the configuration and the dump are then read back and the channels asked for again:
+/// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
+/// device refuses it while logging (not complete; what it holds is still read back), and a
+/// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
+/// (a result at once, complete). A dump the firmware would not take whole is not sent either (a
+/// result at once, not complete): one outside 10 to 1024 bytes, or whose first two bytes say
+/// another number follow them than do (`LogAndStreamProtocol::write_calibration_dump`).
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
+    p: *mut ShimmerLogAndStream,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(dump) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    input(p, |p| {
+        p.write_calibration_dump(dump, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// Reads the device's clock, from READY: a REAL_TIME_CLOCK event when the reply comes.
 #[no_mangle]
 pub extern "C" fn shimmer_logandstream_read_real_time_clock(
@@ -1364,6 +1402,20 @@ pub extern "C" fn shimmer_logandstream_crc_failures(p: *mut ShimmerLogAndStream)
     with(p, 0, |p| p.protocol.crc_failures())
 }
 
+/// Reads the device's whole configuration memory again, from READY, and replaces the held
+/// configuration with it (GET_INFOMEM in chunks of 128, then the inquiry): CONFIGURING,
+/// INITIALISED, one COMMAND_RESULT (0x8E, saying how many bytes differ from what was held) and
+/// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
+/// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_read_configuration(
+    p: *mut ShimmerLogAndStream,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    input(p, |p| p.read_configuration(Time::new(monotonic_ms, wall_ms)))
+}
+
 /// Has the device apply its calibration dump again, from READY (UPD_CALIB_DUMP), then reads the
 /// configuration back as a configuration write does: CONFIGURING, INITIALISED, one
 /// CONFIGURATION_RESULT (saying how many configuration bytes changed; not complete if the device
@@ -1377,36 +1429,6 @@ pub extern "C" fn shimmer_logandstream_update_calibration_dump(
 ) -> i32 {
     input(p, |p| {
         p.update_calibration_dump(Time::new(monotonic_ms, wall_ms))
-    })
-}
-
-/// Writes a calibration dump the host built, from READY, as the Java driver's writeCalibrationDump:
-/// the whole dump (its two length bytes first, as `calibration_dump` gives it) in chunks of 128
-/// from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's pause. The
-/// firmware applies the dump once it has as many bytes as its first two say, to its configuration
-/// too, so the configuration and the dump are then read back and the channels asked for again:
-/// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
-/// device refuses it while logging (not complete; what it holds is still read back), and a
-/// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
-/// (a result at once, complete). A dump the firmware would not take whole is not sent either (a
-/// result at once, not complete): one outside 10 to 1024 bytes, or whose first two bytes say
-/// another number follow them than do (`LogAndStreamProtocol::write_calibration_dump`).
-///
-/// # Safety
-/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
-    p: *mut ShimmerLogAndStream,
-    data: *const u8,
-    len: u32,
-    monotonic_ms: u64,
-    wall_ms: u64,
-) -> i32 {
-    let Some(bytes) = bytes(data, len) else {
-        return SHIMMER_ERROR_ARGUMENT;
-    };
-    input(p, |p| {
-        p.write_calibration_dump(bytes, Time::new(monotonic_ms, wall_ms))
     })
 }
 
@@ -2177,6 +2199,59 @@ pub extern "C" fn shimmer_logandstream_status_pushed(p: *mut ShimmerLogAndStream
     })
 }
 
+/// How many runs of configuration bytes the firmware rewrites itself on a write: the Bluetooth MAC
+/// address and the SD configuration-file flag, for the device's layout (a Shimmer3's or a
+/// Shimmer3R's). 0 before the handshake says which device this is.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_count(
+    p: *mut ShimmerLogAndStream,
+) -> u32 {
+    with(p, 0, |p| {
+        p.protocol.model().config_rewritten_bytes().len() as u32
+    })
+}
+
+/// Run `i` of those bytes: its first byte's offset in the configuration; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_start(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| r.start as i32))
+}
+
+/// Run `i` of those bytes: how many bytes it covers; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_length(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| r.length as i32))
+}
+
+/// Run `i` of those bytes: the bits of each byte that are the firmware's (0xFF the whole byte), so
+/// a read-back that differs from what was written only in them is not a fault; -1 if `i` is out of
+/// range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rewritten_range_mask(
+    p: *mut ShimmerLogAndStream,
+    i: u32,
+) -> i32 {
+    with(p, -1, |p| rewritten_range(p, i, |r| i32::from(r.mask)))
+}
+
+fn rewritten_range(
+    p: &ShimmerLogAndStream,
+    i: u32,
+    f: impl FnOnce(&crate::model::RewrittenBytes) -> i32,
+) -> i32 {
+    p.protocol
+        .model()
+        .config_rewritten_bytes()
+        .get(i as usize)
+        .map_or(-1, f)
+}
+
 /// A `SHIMMER_DEVICE_` item: what the handshake read of the device's hardware, firmware and
 /// expansion board. -1 before it has read the configuration (the last of them), or for an unknown
 /// item.
@@ -2945,6 +3020,161 @@ pub extern "C" fn shimmer_logandstream_config_problem(
         c.problems
             .get(i as usize)
             .map_or(ptr::null(), |p| p.as_ptr())
+    })
+}
+
+/// Why sensor `key` cannot be turned on: the board does not carry it (the boards that do, and this
+/// one, are named), the hardware has no such part, or this firmware release has no command that
+/// writes it; null when it can be turned on, which includes a sensor that conflicts with one that
+/// is on (turning it on turns the other off). A key the library has no sensor of gets its own
+/// reason. Valid until the next call to this function on the handle.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_config_sensor_unavailable(
+    c: *mut ShimmerConfiguration,
+    key: *const c_char,
+) -> *const c_char {
+    let Some(key) = host_str(key) else {
+        return ptr::null();
+    };
+    with(c, ptr::null(), |c| match c.config.sensor_unavailable(key) {
+        Some(why) => {
+            c.reason = c_string(&why);
+            c.reason.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// How many ExG modes this device has (ECG, EMG, test signal and so on, in a picker's order); 0
+/// for a device without ExG.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_exg_mode_count(c: *mut ShimmerConfiguration) -> u32 {
+    with(c, 0, |c| c.config.exg_modes().len() as u32)
+}
+
+/// ExG mode `i`'s label ("ECG", "EMG", "Test signal"...); null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_exg_mode_label(
+    c: *mut ShimmerConfiguration,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| match c.config.exg_modes().get(i as usize) {
+        Some(&(_, label)) => c.name(label),
+        None => ptr::null(),
+    })
+}
+
+/// ExG mode `i`'s sensor key (the one `config_set_sensor_enabled` takes); null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_exg_mode_sensor(
+    c: *mut ShimmerConfiguration,
+    i: u32,
+) -> *const c_char {
+    with(c, ptr::null(), |c| match c.config.exg_modes().get(i as usize) {
+        Some(&(key, _)) => c.name(key),
+        None => ptr::null(),
+    })
+}
+
+/// The ExG mode the chips are in: its index, or -1 for none (and for a device without ExG).
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_exg_mode(c: *mut ShimmerConfiguration) -> i32 {
+    with(c, -1, |c| c.config.exg_mode().map_or(-1, |i| i as i32))
+}
+
+/// Puts the ExG chips in mode `i`, or off for -1: the mode's registers and the resolution's enable
+/// bits as the Java driver sets them when the mode's sensor is turned on, the other ExG modes
+/// turned off with it, so two are never on together. What else it changed is in the notes
+/// (`config_note_count`). Refused for an index the device does not have.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_set_exg_mode(
+    c: *mut ShimmerConfiguration,
+    i: i32,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    let mode = match i {
+        -1 => None,
+        i if i >= 0 => Some(i as usize),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        c.notes.clear();
+        match c.config.set_exg_mode(mode) {
+            Ok(notes) => {
+                c.notes = notes.iter().map(|n| c_string(n)).collect();
+                c.outcome(Ok(()))
+            }
+            Err(why) => c.outcome(Err(why)),
+        }
+    })
+}
+
+/// How many rows of rates there are: each enabled sensor that has a rate of its own, the gyroscope,
+/// the wide-range accelerometer and the magnetometer, against the sampling rate.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_config_rate_row_count(c: *mut ShimmerConfiguration) -> u32 {
+    with(c, 0, |c| c.config.rate_rows().len() as u32)
+}
+
+/// Rate row `i`: the sensor's key ("gyro", "accel_wr", "mag", valid for the life of the handle), its
+/// rate in hertz, and whether it takes a sample at least as often as the stream's (1) or not (0,
+/// which `config_problem` also reports). SHIMMER_ERROR_ARGUMENT for a null pointer or an `i` out of
+/// range.
+///
+/// # Safety
+/// `sensor`, `hz` and `covers` must point at writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_config_rate_row(
+    c: *mut ShimmerConfiguration,
+    i: u32,
+    sensor: *mut *const c_char,
+    hz: *mut f64,
+    covers: *mut i32,
+) -> i32 {
+    if c.is_null() || sensor.is_null() || hz.is_null() || covers.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        match c.config.rate_rows().get(i as usize) {
+            Some(row) => {
+                // SAFETY: the safety contract guarantees writable storage, without alignment.
+                unsafe {
+                    ptr::write_unaligned(sensor, c.name(row.sensor));
+                    ptr::write_unaligned(hz, row.hz);
+                    ptr::write_unaligned(covers, i32::from(row.covers));
+                }
+                SHIMMER_OK
+            }
+            None => SHIMMER_ERROR_ARGUMENT,
+        }
+    })
+}
+
+/// Why the setting `key` is held or hidden on this configuration; null when it is free. The event
+/// channel's settings (button_mode, log_triggers, ttl_input) until the device has said its firmware
+/// has the channel, the audio settings (audio_mode, sound_level) on a Shimmer3, which has no
+/// microphone, and on a Shimmer3R until the device has said its firmware records audio, and "tcxo",
+/// which is no setting here, always: the firmware clears it on every write. The text is the
+/// library's, for the life of the handle.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_config_setting_gate(
+    c: *mut ShimmerConfiguration,
+    key: *const c_char,
+) -> *const c_char {
+    let Some(key) = host_str(key) else {
+        return ptr::null();
+    };
+    with(c, ptr::null(), |c| match c.config.setting_gate(key) {
+        Some(why) => c.name(why),
+        None => ptr::null(),
     })
 }
 

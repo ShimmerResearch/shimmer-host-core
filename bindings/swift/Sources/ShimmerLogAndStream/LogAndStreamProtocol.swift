@@ -306,6 +306,13 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_update_calibration_dump($0, $1, $2) }
     }
 
+    /// Reads the device's whole configuration memory again and replaces the held configuration with
+    /// it (C ABI 34): one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held.
+    /// Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
+    public func readConfiguration(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_logandstream_read_configuration($0, $1, $2) }
+    }
+
     /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
     /// configuration write's read-back ends, taken in as the handshake takes it (`inquiryResponse`).
     /// CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
@@ -763,6 +770,17 @@ public final class LogAndStreamProtocol {
     public var statusPushed: Bool? {
         let pushed = shimmer_logandstream_status_pushed(p)
         return pushed < 0 ? nil : pushed == 1
+    }
+
+    /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
+    /// the SD configuration-file flag's bit), for this device's layout; empty before the handshake.
+    public var configRewrittenRanges: [RewrittenRange] {
+        (0..<shimmer_logandstream_config_rewritten_range_count(p)).map { i in
+            RewrittenRange(
+                start: Int(shimmer_logandstream_config_rewritten_range_start(p, i)),
+                length: Int(shimmer_logandstream_config_rewritten_range_length(p, i)),
+                mask: Int(shimmer_logandstream_config_rewritten_range_mask(p, i)))
+        }
     }
 
     /// The device's Bluetooth MAC address from its configuration, as the Java driver gives it: 12

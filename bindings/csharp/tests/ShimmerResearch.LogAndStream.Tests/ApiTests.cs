@@ -64,6 +64,37 @@ namespace ShimmerResearch.LogAndStream.Tests
         }
 
         [Fact]
+        public void TheCalibrationDumpAndTheRewrittenBytesAreNoneBeforeTheHandshake()
+        {
+            using var p = new LogAndStreamProtocol();
+            Assert.Null(p.CalibrationDump);
+            Assert.Empty(p.ConfigRewrittenRanges);
+            var output = p.WriteCalibrationDump(new byte[] { 2, 0, 1, 2 }, 1000, 2000);
+            Assert.Empty(output.Writes);
+            Assert.Equal(State.Failed, p.State);
+            Assert.Contains(output.Events, e => e.Message == "write_calibration_dump() called in state Disconnected");
+        }
+
+        [Fact]
+        public void TheHostViewsAnswerForTheGsrBoard()
+        {
+            using var p = new LogAndStreamProtocol();
+            Handshake(p);
+            using var c = p.EditConfiguration()!;
+            Assert.Contains("GSR+ (SR48)", c.SensorUnavailable("ecg"));
+            Assert.Null(c.SensorUnavailable("gsr"));
+            Assert.Empty(c.ExgModes);
+            Assert.Equal(-1, c.ExgMode);
+            Assert.Throws<ShimmerRefusedException>(() => c.SetExgMode(0));
+            Assert.Empty(c.SetExgMode(-1));
+            var row = Assert.Single(c.RateRows, r => r.Sensor == "gyro");
+            Assert.Equal(60.0, row.Hz);
+            Assert.True(row.Covers);
+            Assert.Contains("firmware clears", c.SettingGate("tcxo"));
+            Assert.Null(c.SettingGate("gyro_range"));
+        }
+
+        [Fact]
         public void TheClocksDefaultToNow()
         {
             using var p = new LogAndStreamProtocol();
@@ -560,6 +591,7 @@ namespace ShimmerResearch.LogAndStream.Tests
             {
                 ("set_crc_mode", p => p.SetCrcMode(0, 1010, 2010)),
                 ("update_calibration_dump", p => p.UpdateCalibrationDump(1010, 2010)),
+                ("read_configuration", p => p.ReadConfiguration(1010, 2010)),
                 ("set_real_time_clock_at", p => p.SetRealTimeClockAt(1767225600000, 1010, 2010)),
                 ("inquire", p => p.Inquire(1010, 2010)),
                 ("read_calibration_dump", p => p.ReadCalibrationDump(1010, 2010)),

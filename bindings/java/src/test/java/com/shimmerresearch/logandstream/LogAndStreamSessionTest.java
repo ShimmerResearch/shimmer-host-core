@@ -552,6 +552,47 @@ public class LogAndStreamSessionTest {
 	}
 
 	@Test
+	public void theHostReadsConfigurationAgain() throws Exception {
+		List<String> lines = Files.readAllLines(TRACE.toPath(), StandardCharsets.UTF_8);
+		Recorder recorder = new Recorder();
+		try (com.shimmerresearch.logandstream.RecordedDevice device = new com.shimmerresearch.logandstream.RecordedDevice(
+				Collections.singletonList(String.join("\n", lines)))) {
+			com.shimmerresearch.logandstream.RecordedDevice.Link link = device.link();
+			LogAndStreamSession host = new LogAndStreamSession(bytes -> {
+				try {
+					link.write(bytes);
+				} catch (IOException e) {
+					throw new RuntimeException(e);
+				}
+			}, recorder);
+			link.open(new com.shimmerresearch.logandstream.RecordedDevice.Receiver() {
+				@Override
+				public void onBytes(byte[] b) {
+					host.onBytes(b);
+				}
+
+				@Override
+				public void onLost(String reason) {
+					host.onLinkLost(reason);
+				}
+			});
+			try {
+				host.connect();
+				waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
+				byte[] held = host.getConfiguration();
+				host.readConfiguration();
+				waitUntil(() -> !recorder.ofType(Event.Type.COMMAND_RESULT).isEmpty());
+				Event r = recorder.ofType(Event.Type.COMMAND_RESULT).get(0);
+				assertEquals(1.0, r.values[0], 0);
+				assertArrayEquals(held, host.getConfiguration());
+			} finally {
+				host.close();
+				link.close();
+			}
+		}
+	}
+
+	@Test
 	public void aLostLinkIsDeliveredAndEndsTheSession() throws Exception {
 		Recorder recorder = new Recorder();
 		LogAndStreamSession host = start(recorder);

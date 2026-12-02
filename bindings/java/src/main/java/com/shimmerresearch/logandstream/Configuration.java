@@ -5,8 +5,10 @@ import java.util.Collections;
 import java.util.List;
 
 import com.sun.jna.Pointer;
+import com.sun.jna.ptr.DoubleByReference;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.LongByReference;
+import com.sun.jna.ptr.PointerByReference;
 
 /**
  * A device's configuration bytes under edit, changed as the Java driver changes them, from the
@@ -73,6 +75,32 @@ public final class Configuration implements AutoCloseable {
 		@Override
 		public String toString() {
 			return key;
+		}
+	}
+
+	/** One ExG mode a device has, as a picker lists it (C ABI 34). */
+	public static final class ExgMode {
+		public final String label;
+		/** The sensor key {@link #setSensorEnabled} takes for it. */
+		public final String sensor;
+
+		ExgMode(String label, String sensor) {
+			this.label = label;
+			this.sensor = sensor;
+		}
+	}
+
+	/** One enabled sensor's own rate against the sampling rate (C ABI 34). */
+	public static final class RateRow {
+		public final String sensor;
+		public final double hz;
+		/** The sensor takes a sample at least as often as the stream's. */
+		public final boolean covers;
+
+		RateRow(String sensor, double hz, boolean covers) {
+			this.sensor = sensor;
+			this.hz = hz;
+			this.covers = covers;
 		}
 	}
 
@@ -317,6 +345,76 @@ public final class Configuration implements AutoCloseable {
 			notes.add(text(mLib.shimmer_logandstream_config_note(c, i)));
 		}
 		return Collections.unmodifiableList(notes);
+	}
+
+	/**
+	 * Why a sensor cannot be turned on (the board lacks it, with the boards that have it and this one
+	 * named; the hardware has no such part; this firmware cannot write it), or null when it can. A
+	 * sensor that conflicts with one that is on can be turned on.
+	 */
+	public String sensorUnavailable(String key) {
+		return text(mLib.shimmer_logandstream_config_sensor_unavailable(config(), key));
+	}
+
+	/** The ExG modes this device has, in a picker's order; none without ExG. */
+	public List<ExgMode> getExgModes() {
+		Pointer c = config();
+		int count = mLib.shimmer_logandstream_config_exg_mode_count(c);
+		List<ExgMode> modes = new ArrayList<ExgMode>(count);
+		for (int i = 0; i < count; i++) {
+			modes.add(new ExgMode(text(mLib.shimmer_logandstream_config_exg_mode_label(c, i)),
+					text(mLib.shimmer_logandstream_config_exg_mode_sensor(c, i))));
+		}
+		return Collections.unmodifiableList(modes);
+	}
+
+	/** The index in {@link #getExgModes()} of the mode the chips are in; -1 for none. */
+	public int getExgMode() {
+		return mLib.shimmer_logandstream_config_exg_mode(config());
+	}
+
+	/**
+	 * Puts the ExG chips in mode {@code index} of {@link #getExgModes()}, or off for -1: the mode's
+	 * registers as the Java driver sets them, the other modes off with it. What else that changed,
+	 * one note each.
+	 *
+	 * @throws IllegalArgumentException with why, for an index the device does not have
+	 */
+	public List<String> setExgMode(int index) {
+		Pointer c = config();
+		check(mLib.shimmer_logandstream_config_set_exg_mode(c, index));
+		int count = mLib.shimmer_logandstream_config_note_count(c);
+		List<String> notes = new ArrayList<String>(count);
+		for (int i = 0; i < count; i++) {
+			notes.add(text(mLib.shimmer_logandstream_config_note(c, i)));
+		}
+		return Collections.unmodifiableList(notes);
+	}
+
+	/**
+	 * Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range
+	 * accelerometer and the magnetometer, as their settings hold them.
+	 */
+	public List<RateRow> getRateRows() {
+		Pointer c = config();
+		int count = mLib.shimmer_logandstream_config_rate_row_count(c);
+		List<RateRow> rows = new ArrayList<RateRow>(count);
+		for (int i = 0; i < count; i++) {
+			PointerByReference sensor = new PointerByReference();
+			DoubleByReference hz = new DoubleByReference();
+			IntByReference covers = new IntByReference();
+			check(mLib.shimmer_logandstream_config_rate_row(c, i, sensor, hz, covers));
+			rows.add(new RateRow(text(sensor.getValue()), hz.getValue(), covers.getValue() == 1));
+		}
+		return Collections.unmodifiableList(rows);
+	}
+
+	/**
+	 * Why a setting is held or hidden (no event channel or audio yet, no microphone on a Shimmer3,
+	 * the TCXO cleared by the firmware), or null when it is free.
+	 */
+	public String settingGate(String key) {
+		return text(mLib.shimmer_logandstream_config_setting_gate(config(), key));
 	}
 
 	/**

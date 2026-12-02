@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 33;
+        public const uint Version = 34;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -461,6 +461,11 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
+        // The bytes the firmware rewrites on a write (ABI 34)
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_rewritten_range_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_start(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_length(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rewritten_range_mask(ProtocolHandle p, uint i);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
@@ -485,6 +490,7 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern int shimmer_logandstream_set_handshake_crc_mode(ProtocolHandle p, uint mode);
         [DllImport(Lib)] public static extern int shimmer_logandstream_handshake_crc_mode(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_read_configuration(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_inquire(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_logandstream_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         // The bytes the protocol last read, and the calibration dump's write (ABI 26)
@@ -589,6 +595,16 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern uint shimmer_logandstream_config_problem_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_problem(ConfigurationHandle c, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_message(ConfigurationHandle c);
+        // Host views of a configuration (ABI 34)
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_sensor_unavailable(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_exg_mode_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_exg_mode_label(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_exg_mode_sensor(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_exg_mode(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_set_exg_mode(ConfigurationHandle c, int i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_config_rate_row_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_config_setting_gate(ConfigurationHandle c, byte[] key);
 
         // SD data files (ABI 3)
         [DllImport(Lib)] public static extern SdDataFileHandle shimmer_logandstream_sd_data_file_new();
