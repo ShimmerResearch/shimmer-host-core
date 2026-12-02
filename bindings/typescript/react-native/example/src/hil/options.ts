@@ -22,7 +22,7 @@ export interface HilOptions {
   settleS: number;
 }
 
-export const isHilLink = (url: string | null | undefined): boolean => /^logandstream:\/\/hil(?:[/?]|$)/.test(url ?? '');
+export const isHilLink = (url: string | null | undefined): boolean => /^hostcore:\/\/hil(?:[/?]|$)/.test(url ?? '');
 
 const yes = (v: string | undefined): boolean => v !== undefined && /^(1|true|yes|)$/i.test(v);
 

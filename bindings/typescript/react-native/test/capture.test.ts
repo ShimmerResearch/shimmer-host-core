@@ -22,7 +22,7 @@ const modules: Record<string, URL> = {
   "@dr.pogodin/react-native-fs": new URL("stubs/react-native-fs.ts", import.meta.url),
   "react-native": new URL("stubs/react-native.ts", import.meta.url),
   "@shimmerresearch/host-core/capture": new URL("../../src/capture.ts", import.meta.url),
-  "@shimmerresearch/host-core-react-native": new URL("stubs/logandstream-react-native.ts", import.meta.url),
+  "@shimmerresearch/host-core-react-native": new URL("stubs/host-core-react-native.ts", import.meta.url),
 };
 /** The conformance bundle the app's check imports (scripts/bundle-conformance.mjs writes it for the
  * app): every trace, by its file name. */
