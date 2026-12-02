@@ -9,8 +9,8 @@ public enum TimelineSource: Int, Sendable {
     /// since the clock was last set, or a status saying the clock was never set.
     case host = 1
     /// A Shimmer3: the clock is the packet counter plus an offset the firmware never sends over
-    /// Bluetooth, so the offset is taken from the clock read's midpoint against the first packet's
-    /// arrival.
+    /// Bluetooth, so the offset is taken from the clock read's midpoint against the arrival of the
+    /// packet with the least delay in the stream's first 500 ms, its samples held until then.
     case estimated = 2
     /// A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read gave.
     case exact = 3

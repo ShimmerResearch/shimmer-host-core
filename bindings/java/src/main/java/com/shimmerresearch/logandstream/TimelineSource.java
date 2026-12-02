@@ -14,8 +14,9 @@ public enum TimelineSource {
 	HOST,
 	/**
 	 * A Shimmer3: its clock is the counter plus an offset the firmware never sends over Bluetooth,
-	 * taken from the clock read's midpoint against the first packet's arrival. Half the read's round
-	 * trip is the uncertainty.
+	 * taken from the clock read's midpoint against the arrival of the packet with the least delay in
+	 * the stream's first 500 ms, its samples held until then. Half the read's round trip is the
+	 * uncertainty.
 	 */
 	ESTIMATED,
 	/**

@@ -258,7 +258,8 @@ whether it does. It is off by default, sends nothing, and takes effect when the 
 listed, so set it before `connect`. The last clock read before the stream (`read_real_time_clock`)
 anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock; estimated
 on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over Bluetooth,
-taken from the read's midpoint with half its round trip the uncertainty; and with no read since the
+taken from the read's midpoint against the packet with the least delay in the stream's first 500 ms
+(its first samples held until then), with half its round trip the uncertainty; and with no read since the
 clock was set, or a status saying it was never set, the first packet's arrival on the host's clock,
 as System_Timestamp_Plot. Samples are spaced by the device's counter in every case, and a gap longer
 than half the counter's period has its hidden wraps added back from the host's clock (`Timestamp` is

@@ -141,7 +141,8 @@ channel (calibrated, ms since 1970), the last of the channels, and `isSensorCloc
 It is off by default, sends nothing, and takes effect when the channels are next listed, so an app
 sets it before `connect`. The last clock read before the stream (`readRealTimeClock`) anchors it:
 exactly on a Shimmer3R, whose packet timestamp is the low 24 bits of that clock; estimated on a
-Shimmer3, from the read's midpoint, half its round trip the uncertainty; and, with no read since the
+Shimmer3, from the read's midpoint against the packet with the least delay in the stream's first
+500 ms (its first samples held until then), half its round trip the uncertainty; and, with no read since the
 clock was last set or a clock never set, on the first packet's arrival on the host's clock. A gap
 longer than half the counter's period has its hidden wraps added back from the host's clock, and
 `Timestamp` is left as the Java driver computes it. `getTimeline()` says how the stream was placed:

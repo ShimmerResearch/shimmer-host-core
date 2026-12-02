@@ -2,8 +2,9 @@
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers every LogAndStream release on
-Shimmer3 (from v0.1.0) and Shimmer3R, and is starting on Verisense, whose BLE protocol is its own (`src/verisense/`,
-DEV-1381). The core has no I/O, no threads, no clock and no dependencies, so the same
+Shimmer3 (from v0.1.0) and Shimmer3R, and Verisense, whose BLE protocol is its own (`src/verisense/`,
+DEV-1381): its messages, configuration, data and files, its session and its firmware update, with
+what is still to come under Status. The core has no I/O, no threads, no clock and no dependencies, so the same
 code builds for Windows, macOS, Linux, Android, iOS and WebAssembly. Each platform supplies only its
 transport (its BLE or serial stack) and its clocks; each language binds one C interface.
 
@@ -56,7 +57,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
-| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.LogAndStream.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); no Verisense classes yet |
+| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.LogAndStream.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); for Verisense, the session, its firmware update, its calibration and its utilities, not yet its messages, configuration, data or files classes |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`; a build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`); a BLE link for Flutter (`ble/`, over universal_ble); Shimmer Capture in Flutter (`capture/`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
@@ -155,7 +156,9 @@ Checked against the Java driver to the last bit, every byte of the 384: 2,827 se
 sensors turned on and off and 1,070 sensor states on 32 configurations; every ExG setting at every
 value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calibrations and the dump
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
-Not yet run on a device.
+Run on a unit on 2026-11-13: Shimmer3R-2F31 (LogAndStream v1.01.026) had its Button Mode set
+through Python LogAndStream Capture's configuration write, then its original configuration written
+back and read back the same (`bindings/test-runs/2026-11-13-windows11-laptop-c-abi-22-units.md`).
 
 **SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY or while
 streaming, tell the device to log to its SD card, or to stop, as the Java driver's `startSDLogging`
@@ -176,7 +179,9 @@ the clock only if the device is not logging, as the Java driver does (`processIn
 the status does not come, the clock is left as it is. Checked against the Java driver on both
 recorded units: what each call sends, the logging state the driver takes after each ACK, after
 silence and after a status, and whether the handshake's status sets the clock (54 cases,
-`tests/data/java_sd_logging.txt`). Not yet run on a device. The driver's setting of the clock when a
+`tests/data/java_sd_logging.txt`). Run on Shimmer3R-2F31 (v1.01.026) on 2026-11-13: logging started
+and stopped while streaming, 5 of 5, each acknowledged
+(`bindings/test-runs/2026-11-13-windows11-laptop-event-audio-gaps-2f31.md`). The driver's setting of the clock when a
 later status says it is not set (a device that stopped logging, say) is left out.
 
 Streaming and logging together (C ABI 19, and every binding):
@@ -284,11 +289,15 @@ Not yet run on a device.
 channel, ms since 1970 on the device's clock, as log-and-stream-common's
 docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream. The last clock read before the stream
 (`read_real_time_clock`) anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24
-bits of that clock; estimated on a Shimmer3, from the read's midpoint, half its round trip the
-uncertainty; and, with no read or a clock never set, the first packet's arrival on the host's clock.
+bits of that clock; estimated on a Shimmer3, from the read's midpoint against the packet with the
+least delay in the stream's first 500 ms of arrivals (its first samples held until then), half
+the read's round trip the uncertainty; and, with no read or a clock never set, the first packet's
+arrival on the host's clock.
 A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
 and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
-computes it. `tests/timeline.rs` and three traces hold it; not yet run on a device.
+computes it. `tests/timeline.rs` and four traces hold it. The estimated placement has run on
+Shimmer3s over BLE on 2026-12-01, each stream within its stated uncertainty
+(`bindings/test-runs/2026-12-01-windows11-laptop-estimate-by-least-delay.md`).
 
 **What to tell a person about them** (DEV-1527, C ABI 30): `calibration_warning_count`, with each
 warning's key and message, for a connection and for an SD data file's header. Today there is one,
@@ -352,7 +361,9 @@ and `tests/dock.rs` hold each to its bytes. Through C ABI 24, in every binding:
 `sr_board_name` and `sr_board_label` for the boards, which need no handle. The page builder stays
 the library's own, since both writes build the page themselves. Four traces carry it to every
 binding (`expansion_board_written`, `expansion_board_not_read_back`,
-`expansion_board_no_board_refused` and `dock_expansion_board_written`). Not yet run on a device.
+`expansion_board_no_board_refused` and `dock_expansion_board_written`). Run on Shimmer3R-5A9A
+(v1.01.027) on 2026-11-23: `write_expansion_board` over BLE and over its dock, each read back and kept
+across a power cycle (`bindings/test-runs/2026-11-23-windows11-laptop-sr-number-bench.md`).
 
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model, which reads
 them itself. `calibration_dump` is the device's calibration dump as the handshake, or the read-back
@@ -468,7 +479,11 @@ name: only a device that is not what it says sends one. `tests/sd_transfer.rs`
 drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
 one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
 listing, its dates, the layout); 26 traces carry it to every binding.
-Not yet run on a device.
+A download and its abort have run on Shimmer3R-10E0, over BLE and Bluetooth Classic, and on
+Shimmer3R-2F31, both on v1.01.029, on 2026-11-29 and 30
+(`bindings/test-runs/2026-11-29-windows11-laptop-hil-sd-abort-10e0.md`,
+`bindings/test-runs/2026-11-30-windows11-laptop-hil-sd-abort-2f31.md`); the listing, the file details
+and deleting not yet.
 
 **The event channel** (DEV-971; `src/event_channel.rs`; C ABI 22, in every binding):
 the user button's and the TTL input's edges, each with its own RTC time, which LogAndStream firmware
@@ -699,7 +714,10 @@ beside its `DockProtocol`; 22 smart dock traces carry it to every binding, one o
 both ports (a slot selected, then its Shimmer connected over the dock protocol). `bindings/HOST.md`
 gives the base's link (two of its four ports, and how a host tells them apart), and the TypeScript
 Capture app has a base view: Connect base, the slots, a slot selected with or without its SD card
-and its Shimmer then a docked device, and every slot released. Not yet run on a base.
+and its Shimmer then a docked device, and every slot released. The library has run on a Base6 and a Base15 through `hil/base_hil.py`
+(2026-11-24 and 25: `bindings/test-runs/2026-11-25-windows11-laptop-hil-base6-15-tries.md`,
+`bindings/test-runs/2026-11-25-windows11-laptop-hil-base15-15-tries.md`); the TypeScript app's base view
+not yet.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
@@ -869,7 +887,7 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 34 there are 373 traces (244 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 34 there are 374 traces (245 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 29 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
@@ -877,7 +895,11 @@ binding below replay, each at C ABI 34. Five more, of the Verisense session's qu
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
-| Binding | Where it runs in CI |
+**CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. The table
+says where CI ran each binding while it was on. Since then every run is local and recorded in
+`bindings/test-runs/`, and `bindings/TESTED.md` holds each binding's latest, platform by platform.
+
+| Binding | Where CI ran it, while on |
 |---|---|
 | C ABI, called as a C host would (`tests/abi.rs`) | Windows, macOS, Linux |
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
@@ -890,7 +912,8 @@ replays them.
 | Dart, over the shared library its build hook builds (`bindings/dart`) | Windows, macOS, Linux |
 
 The Swift binding is also compiled for iOS, and its tests for the iOS Simulator, linked against the
-core's static libraries; they have not yet run on a Simulator or a device. Locally, the AAR's protocol traces (the 28 there were before the
+core's static libraries; they ran on the iOS Simulator at C ABI 21 (2026-11-11, 44 passed, `bindings/TESTED.md`) and not
+since, and not yet on a device. Locally, the AAR's protocol traces (the 28 there were before the
 battery reads) also replay identically on an Android 16 (x86_64) emulator on Windows; the SD traces
 have run there only in CI. The React Native package's native core replays every trace and Verisense
 vector file identically on an Android 16 (arm64) emulator on macOS, locally, and is not in CI yet
@@ -1267,7 +1290,11 @@ on one link, as `LogAndStreamProtocol` is a Shimmer3: calls in with the time, wr
   connecting, for the recorded sensor to answer.
 
 `tests/verisense_session.rs` drives it against a Verisense scripted after the firmware's handlers,
-and writes the session traces every binding replays. Not yet run on a device.
+and writes the session traces every binding replays. Run on a Verisense IMU (hardware 61.5, firmware
+2.1.1) through the TypeScript binding over Web Bluetooth on 2026-11-24: connected, streamed 10 s,
+stopped and read its calibration
+(`bindings/test-runs/2026-11-24-windows11-laptop-hil-verisense-typescript.md`); not yet through the
+other bindings.
 
 **The session's operations** (C ABI 23, in every binding): three
 operations a host asks for from READY, each ending with one result in `Output::operations`, the
@@ -1312,7 +1339,9 @@ LED test's failure, a debug command's reply, the failing banks, and one result p
 `tests/verisense_session_operations.rs` drives them against a Verisense scripted after the
 firmware's handlers, and writes their traces (`verisense_session_calibration_*`,
 `verisense_session_ppg_led_test*`, `verisense_session_debug_commands`,
-`verisense_session_operations_link_lost`), which every binding replays. Not yet run on a device.
+`verisense_session_operations_link_lost`), which every binding replays. The calibration read has run
+on a unit (the Verisense IMU above, 2026-11-24); the PPG LED test, the debug commands and a
+calibration write not yet.
 
 **The firmware update** (`verisense::dfu`; C ABI 20, in every binding, as `VerisenseDfu`,
 its secure attempt and its buttonless entry, and `VerisenseDfuAttempts`): Nordic's Secure DFU as the
@@ -1384,7 +1413,10 @@ logged file decoded with the calibration its payloads' tag names.
 ## Build and test
 
 The toolchain is pinned in `rust-toolchain.toml`; rustup installs it on first use. On Windows,
-build from a Visual Studio developer environment if linking fails with LNK1104.
+build from a Visual Studio developer environment if linking fails with LNK1104; without Visual
+Studio's C++ tools, the GNU host builds it too (`cargo +<that channel>-x86_64-pc-windows-gnu`, with a
+MinGW-w64 gcc on PATH). The Java and Android builds run on Gradle 9.9, which needs JDK 17 or later
+to run; the Java binding still compiles to Java 8 bytecode.
 
 ```
 cargo test --release                         # the core, the traces, the C ABI
@@ -1392,6 +1424,9 @@ cargo build --release                        # the shared library, in target/rel
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library
 ./gradlew captureTest                        # Java Shimmer Capture's tests; ./gradlew runCapture starts it
+
+cd bindings/csharp && dotnet test -c Release  # the C# binding and its Capture app, against that library
+cd bindings/python && python -m pytest       # the Python binding and its Capture app, against that library
 
 rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
@@ -1430,37 +1465,33 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    driver), as the TypeScript, Python and Java apps have it (`bindings/CAPTURE.md`).
 2. Android over a real device: the AAR behind ShimmerAndroidAPI's Bluetooth transport, beside its
    ShimmerBluetooth driver, as the desktop capture example does.
-3. More bindings on the same ABI: React Native, through the TypeScript binding, whose native core
-   and BLE link are in (`bindings/typescript/react-native`), S2 on a phone and Capture to come
-   (`bindings/typescript/REACT_NATIVE.md`);
-   for C# (`bindings/csharp`), the BLE link on a real unit on Windows, and the Verisense classes and vectors; for Swift, the traces on an iOS Simulator
-   and the BLE link on an iPhone; every binding's link and session to `bindings/HOST.md`; and
-   publishing the packages (the jar, the wheels, the AAR, the npm package, the XCFramework, the NuGet
-   package).
+3. More of each binding on the same ABI: React Native, through the TypeScript binding, whose native
+   core, BLE link and Shimmer Capture are in (`bindings/typescript/react-native`), with S2 on a phone
+   to come (`bindings/typescript/REACT_NATIVE.md`); for Swift, the BLE link on an iPhone; every
+   binding's link and session to `bindings/HOST.md`; and publishing the packages (the jar, the
+   wheels, the AAR, the npm package, the XCFramework, the NuGet package).
 4. Verisense (DEV-1381): a BLE link for a Verisense in each binding, as `bindings/HOST.md` has one
    for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; a file decoded with the blob
-   its payloads' CRC names; and C#'s Verisense messages, configuration, stream and files classes,
-   and its replay of the other vectors.
-5. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
-   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 and 23 written
-   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it, and still to be run;
-   so are C ABI 25 (the recorded sensor, DEV-1537), C ABI 26 (the bytes the protocol last
-   read), C ABI 27 (the factory test's text as it comes, the clock set to a given time or left
-   alone, and the inquiry and the calibration dump read again), C ABI 28 (the checksum mode the
-   handshake turns on), C ABI 29 (the Verisense algorithm hub, DEV-1611), C ABI 30 (what to
-   tell a person about the device's calibrations, DEV-1527), C ABI 31 (the clock set before a
-   dock configuration write, DEV-1642), C ABI 32 (each streamed sample's time on the device's
-   clock, DEV-1643), C ABI 33 (reconnecting after a lost link, DEV-1484) and C ABI 34 (the Capture app's calls: the
-   rewritten bytes, why a sensor is unavailable, the ExG modes, the rate rows, why a setting is held,
-   and the configuration read again).
+   its payloads' CRC names; and C#'s Verisense messages, configuration, data and files classes,
+   and its replay of the vectors besides `utilities`.
+5. Swift: compiled and run on a Mac to C ABI 21 (2026-11-11, `bindings/TESTED.md`). C ABI 22 to 34
+   are written on Windows, and still to be compiled and run.
+6. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 to 34 written
+   on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it. At C ABI 34 its tests
+   ran on Windows (`bindings/TESTED.md`); not yet on a Mac.
    Still to come: a USB link and a dock session for Dart.
-6. The Capture apps: a session's files read as one, and the factory test's report shown test by
+7. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
-7. The event channel (DEV-971): in the library, the C ABI (22, and the button mode in two parts in
-   23), its traces, every binding and the Capture apps. Still to come: a run against a unit, once
-   a firmware release has it.
-8. Audio recording (DEV-99): in the library, the C ABI (22), its traces, every binding and the
-   Capture apps. Still to come: a run against a unit, once a firmware release has it.
+8. The event channel (DEV-971): in the library, the C ABI (22, and the button mode in two parts in
+   23), its traces, every binding and the Capture apps, and run on a Shimmer3R on LogAndStream
+   v1.01.026 (2026-11-13: markers live, button presses recorded). Still to come: the TTL input's
+   records on a unit.
+9. Audio recording (DEV-99): in the library, the C ABI (22), its traces, every binding and the
+   Capture apps; on Shimmer3Rs on v1.01.026 its probe answered and its status was read
+   (2026-11-13). Still to come: a recording on a unit.
+10. Reconnecting (DEV-1484): an optional reconnect in the Java, Python, C#, Swift and Dart sessions,
+    as TypeScript's `ReconnectingSession` has it, and the setting in each Capture app.
 
 ## Licence
 
