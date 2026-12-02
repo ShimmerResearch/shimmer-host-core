@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import dataclasses
 import html
 import itertools
 import math
@@ -25,6 +26,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -41,6 +43,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSpinBox,
     QSplitter,
@@ -48,13 +51,16 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
 
-from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name, write_edit
+from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_of, exg_bank_hex,
+                       exg_card_shown, exg_choices, exg_holds, held_sensors, held_settings, plain_label, rate_lines,
+                       sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -178,6 +184,8 @@ class CaptureWindow(QMainWindow):
         self._edit_key: Optional[tuple] = None
         self._edit_changed = 0
         self._edit_said = ""  # what the last change also changed, or why it was refused
+        self._edit_identity = None  # the device the edit is read as, where not the session's own (a test's)
+        self._exg_advanced = False  # the ExG card's Advanced unfolded
         self._report_key: Optional[tuple] = None  # the factory test report shown
         # The calibration view's: the chosen device's calibrations as last read, the range each sensor
         # has in use, the device and its configuration writes they were read at, and a write under way.
@@ -421,6 +429,16 @@ class CaptureWindow(QMainWindow):
         self.cfg_scroll.setWidgetResizable(True)
         self.cfg_sensor_boxes: dict[str, QCheckBox] = {}
         self.cfg_controls: dict[str, QWidget] = {}
+        # What the editor shows beside them: the sensors held, with the library's reason; the settings
+        # held, with why; each sensor's rate; and the ExG card's modes, what the chips hold and the banks.
+        self.cfg_held_sensors: dict[str, QCheckBox] = {}
+        self.cfg_held_settings: dict[str, QLabel] = {}
+        self.lbl_cfg_rates = QLabel("")
+        self.cfg_exg_card: Optional[QGroupBox] = None
+        self.btn_cfg_exg_advanced: Optional[QToolButton] = None
+        self.cfg_exg_modes: dict[str, QRadioButton] = {}
+        self.lbl_cfg_exg_holds = QLabel("")
+        self.cfg_exg_banks: list[QLineEdit] = []
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -440,6 +458,9 @@ class CaptureWindow(QMainWindow):
         self.combo_cal_range = QComboBox()
         self.lbl_cal_state = QLabel("Choose a connected device in the table to see its calibrations.")
         self.lbl_cal_state.setWordWrap(True)
+        self.lbl_cal_stale = QLabel("")
+        self.lbl_cal_stale.setWordWrap(True)
+        self.lbl_cal_stale.setVisible(False)
         # Offset and sensitivity per axis, then the alignment row by row: write_calibration's order.
         self.cal_inputs = {part: [QLineEdit() for _ in range(n)]
                            for part, n in (("offset", 3), ("sensitivity", 3), ("alignment", 9))}
@@ -465,6 +486,7 @@ class CaptureWindow(QMainWindow):
         top.addStretch(1)
         layout.addLayout(top)
         layout.addWidget(self.lbl_cal_state)
+        layout.addWidget(self.lbl_cal_stale)
         grid = QGridLayout()
         rows = (("Offset", "offset", 0), ("Sensitivity", "sensitivity", 0), ("Alignment", "alignment", 0),
                 ("", "alignment", 3), ("", "alignment", 6))
@@ -971,7 +993,35 @@ class CaptureWindow(QMainWindow):
         self._edit_session = s if self._edit is not None else None
         self._edit_key = (id(s), s.configuration_writes if s else 0)
         self._edit_said = ""
+        self._edit_identity = None
         self._render_config()
+
+    def use_exg_board_for_test(self) -> bool:
+        """For a test with the recorded sensor: the edit taken as a Shimmer3R with an ECG/EMG/Resp board
+        (SR47-8-1), which the recording lacks, so that the ExG card has something to show. Nothing is
+        written."""
+        s = self._edit_session
+        if s is None or self._edit is None or s.identity is None:
+            return False
+        identity = dataclasses.replace(s.identity, expansion_board_id=47, expansion_board_revision=8,
+                                       expansion_board_special=1)
+        nxt = configuration_of(self._edit_device, identity, s.event_channel, s.audio)
+        self._edit.close()
+        self._edit, self._edit_identity, self._edit_said = nxt, identity, ""
+        self._render_config()
+        return True
+
+    def _edit_exg_bank(self, chip: int, text: str) -> list:
+        """Chip ``chip``'s 10 register bytes set from hex, into the edit: the edit is taken again from
+        its own bytes with those replaced, so the card and the sensors show what the banks now hold.
+        ValueError, changing nothing, for anything but 10 bytes of hex."""
+        s = self._edit_session
+        if s is None or self._edit is None:
+            raise ValueError("no configuration to edit")
+        nxt = with_exg_bank(self._edit, chip, text, self._edit_identity or s.identity, s.event_channel, s.audio)
+        self._edit.close()
+        self._edit = nxt
+        return []
 
     def _render_config(self) -> None:
         """The editor as the configuration now stands: its sensors, its settings (listed afresh, as
@@ -996,45 +1046,162 @@ class CaptureWindow(QMainWindow):
             ([self._edit_said] if self._edit_said else [])
             + ([f"As it stands: {'; '.join(problems)}"] if problems else [])))
 
+        card = exg_card_shown(c)
         layout = QHBoxLayout(body)
+        left = QVBoxLayout()
         sensors = QGroupBox("Sensors")
         grid = QGridLayout(sensors)
-        for i, key in enumerate(c.sensors):
+        # On an ExG board the ExG card shows the ExG sensors as its modes, so the tick boxes leave them out.
+        shown = [key for key in c.sensors if not (card and key in EXG_SENSORS)]
+        for i, key in enumerate(shown):
             box = QCheckBox(sensor_name(key))
             box.setChecked(c.sensor_enabled(key))
             box.toggled.connect(lambda on, k=key: self._change(sensor_name(k), lambda: c.set_sensor_enabled(k, on)))
             grid.addWidget(box, i // 2, i % 2)
             self.cfg_sensor_boxes[key] = box
+        # What the board does not carry, held, greyed, with the library's reason.
+        self.cfg_held_sensors = {}
+        for i, (key, why) in enumerate(held_sensors(c), start=len(shown) + len(shown) % 2):
+            box = QCheckBox(f"{sensor_name(key)} (held)")
+            box.setEnabled(False)
+            box.setToolTip(why)
+            grid.addWidget(box, i // 2, i % 2)
+            self.cfg_held_sensors[key] = box
         grid.setRowStretch(grid.rowCount(), 1)
+        left.addWidget(sensors)
+        self.cfg_exg_card = self._exg_card(c) if card else None
+        if self.cfg_exg_card is not None:
+            left.addWidget(self.cfg_exg_card)
+        left.addStretch(1)
+
+        right = QVBoxLayout()
         settings = QGroupBox("Settings")
         form = QFormLayout(settings)
         for st in c.settings:
-            label = plain_label(st.label)
-            if st.options:
-                control = QComboBox()
-                value = c.get(st.key)
-                for o in st.options:
-                    control.addItem(o.label, o.value)
-                if control.findData(value) < 0:
-                    control.addItem(f"{value} (not an option)", value)
-                control.setCurrentIndex(control.findData(value))
-                control.currentIndexChanged.connect(
-                    lambda _, k=st.key, w=control, l=label: self._change(l, lambda: c.set(k, w.currentData())))
-            else:
-                control = QLineEdit(c.get_text(st.key) if st.is_text else str(c.get(st.key)))
-                control.editingFinished.connect(
-                    lambda k=st.key, w=control, l=label, text=st.is_text: self._edit_value(c, k, w.text(), l, text))
-            if st.read_only is not None:
-                control.setEnabled(False)
-                control.setToolTip(f"Read-only: {st.read_only}")
-                label += " (read-only)"
-            form.addRow(label, control)
-            self.cfg_controls[st.key] = control
-        layout.addWidget(sensors, 1)
-        layout.addWidget(settings, 2)
+            if card and st.key.startswith("exg_"):
+                continue  # the ExG card shows the ExG settings
+            form.addRow(*self._setting_row(c, st))
+        right.addWidget(settings)
+        # The settings the library holds back, and why: the event channel's, audio's and the TCXO.
+        self.cfg_held_settings = {}
+        held = held_settings(c)
+        if held:
+            box = QGroupBox("Held")
+            rows = QVBoxLayout(box)
+            for key, name, why in held:
+                label = QLabel(f"{name}: {why}")
+                label.setWordWrap(True)
+                label.setEnabled(False)
+                rows.addWidget(label)
+                self.cfg_held_settings[key] = label
+            right.addWidget(box)
+        # Each enabled sensor's own rate against the sampling rate, as the library gives them.
+        lines = rate_lines(c)
+        self.lbl_cfg_rates = QLabel("\n".join(lines))
+        self.lbl_cfg_rates.setWordWrap(True)
+        if lines:
+            right.addWidget(self.lbl_cfg_rates)
+        right.addStretch(1)
+        layout.addLayout(left, 1)
+        layout.addLayout(right, 2)
         self.cfg_scroll.setWidget(body)
         self.cfg_scroll.verticalScrollBar().setValue(scrolled)
         self._update_buttons()
+
+    def _setting_row(self, c: Configuration, st) -> tuple[str, QWidget]:
+        """A setting as a label and its control: a choice of its options, a number, or text; a
+        read-only one shown, not changed, with why."""
+        label = plain_label(st.label)
+        if st.options:
+            control = QComboBox()
+            value = c.get(st.key)
+            for o in st.options:
+                control.addItem(o.label, o.value)
+            if control.findData(value) < 0:
+                control.addItem(f"{value} (not an option)", value)
+            control.setCurrentIndex(control.findData(value))
+            control.currentIndexChanged.connect(
+                lambda _, k=st.key, w=control, l=label: self._change(l, lambda: c.set(k, w.currentData())))
+        else:
+            control = QLineEdit(c.get_text(st.key) if st.is_text else str(c.get(st.key)))
+            control.editingFinished.connect(
+                lambda k=st.key, w=control, l=label, text=st.is_text: self._edit_value(c, k, w.text(), l, text))
+        if st.read_only is not None:
+            control.setEnabled(False)
+            control.setToolTip(f"Read-only: {st.read_only}")
+            label += " (read-only)"
+        self.cfg_controls[st.key] = control
+        return label, control
+
+    def _exg_card(self, c: Configuration) -> QGroupBox:
+        """The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the
+        chips hold, the gain and resolution, the rest of the library's ExG settings folded under
+        Advanced with the two chips' register banks. Every value is the edit's, so the card, the
+        sensors and the banks agree."""
+        card = QGroupBox("ECG/EMG (ExG)")
+        layout = QVBoxLayout(card)
+        modes = QHBoxLayout()
+        group = QButtonGroup(card)
+        self.cfg_exg_modes = {}
+        current = c.exg_mode
+        for key, label, at in exg_choices(c):
+            radio = QRadioButton(label)
+            radio.setChecked(at == current)
+            radio.toggled.connect(
+                lambda on, a=at, l=label: on and self._change(f"ExG {l}", lambda: c.set_exg_mode(a)))
+            group.addButton(radio)
+            modes.addWidget(radio)
+            self.cfg_exg_modes[key] = radio
+        modes.addStretch(1)
+        layout.addLayout(modes)
+        self.lbl_cfg_exg_holds = QLabel(exg_holds(c))
+        self.lbl_cfg_exg_holds.setWordWrap(True)
+        layout.addWidget(self.lbl_cfg_exg_holds)
+        exg = [st for st in c.settings if st.key.startswith("exg_")]
+        front = QFormLayout()
+        for key in EXG_FRONT:
+            st = next((st for st in exg if st.key == key), None)
+            if st is not None:
+                front.addRow(*self._setting_row(c, st))
+        layout.addLayout(front)
+        fold = QToolButton()
+        fold.setText("Advanced")
+        fold.setCheckable(True)
+        fold.setChecked(self._exg_advanced)
+        fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        fold.setArrowType(Qt.ArrowType.DownArrow if self._exg_advanced else Qt.ArrowType.RightArrow)
+        advanced = QWidget()
+        rest = QFormLayout(advanced)
+        rest.setContentsMargins(0, 0, 0, 0)
+        for st in exg:
+            if st.key not in EXG_FRONT:
+                rest.addRow(*self._setting_row(c, st))
+        self.cfg_exg_banks = []
+        for chip in (0, 1):
+            bank = QLineEdit(exg_bank_hex(c.bytes, chip))
+            bank.setToolTip(f"ExG chip {chip + 1}'s 10 register bytes: configuration bytes "
+                            f"{10 + chip * 10}-{19 + chip * 10}, as hex")
+            bank.editingFinished.connect(lambda n=chip, w=bank: self._bank_edited(n, w.text()))
+            rest.addRow(f"Chip {chip + 1} registers", bank)
+            self.cfg_exg_banks.append(bank)
+        advanced.setVisible(self._exg_advanced)
+
+        def unfold(on: bool) -> None:
+            self._exg_advanced = on
+            advanced.setVisible(on)
+            fold.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+
+        fold.toggled.connect(unfold)
+        self.btn_cfg_exg_advanced = fold
+        layout.addWidget(fold)
+        layout.addWidget(advanced)
+        return card
+
+    def _bank_edited(self, chip: int, text: str) -> None:
+        """A register bank typed in, once it differs from what the edit holds."""
+        if self._edit is None or text.strip() == exg_bank_hex(self._edit.bytes, chip):
+            return
+        self._change(f"ExG chip {chip + 1}'s registers", lambda: self._edit_exg_bank(chip, text))
 
     def _edit_value(self, c: Configuration, key: str, text: str, label: str, is_text: bool) -> None:
         """A number or text typed into a setting, once it differs from the setting's value."""
@@ -1130,6 +1297,7 @@ class CaptureWindow(QMainWindow):
         c = self._chosen_calibration()
         if c is None:
             self.lbl_cal_state.setText("Choose a connected device in the table to see its calibrations.")
+            self.lbl_cal_stale.setVisible(False)
             for inputs in self.cal_inputs.values():
                 for box in inputs:
                     box.clear()
@@ -1143,6 +1311,14 @@ class CaptureWindow(QMainWindow):
             self.lbl_cal_state.setText(f"{name}: the device's own, read from {where}{when}")
         else:
             self.lbl_cal_state.setText(f"{name}: the defaults: not calibrated at this range")
+        # A Shimmer3's low-noise accelerometer still on the pre-2025 default: shown and used as stored,
+        # and said once a connection in the log.
+        stale = (stale_ln_accel_warning(self._cal_session.calibration_warnings)
+                 if c.sensor == "accel_ln" and c.own else None)
+        if stale is not None:
+            self.lbl_cal_state.setText(f"{name}: pre-2025 default")
+        self.lbl_cal_stale.setText(stale.message if stale is not None else "")
+        self.lbl_cal_stale.setVisible(stale is not None)
         self._fill_calibration("in_force")
 
     def _fill_calibration(self, which: str) -> None:
