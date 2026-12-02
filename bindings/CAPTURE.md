@@ -180,8 +180,8 @@ every configuration write and on Revert. Nothing reaches the device until Write.
   Turning one on is the library's `set_sensor_enabled`, with its rules: it turns off what the
   sensor conflicts with and applies its defaults (an ExG sensor's registers, the expansion power),
   and what else it changed is shown. On an ExG board its sensors (ECG, EMG, the test signal,
-  respiration) are its modes, shimmer-capture-web's ExG mode: turning one on sets the chips'
-  registers for it, and the ExG settings (resolution, gain, rate) refine them.
+  respiration, three unipolar inputs, custom) are its modes, which the ExG card below shows in their
+  place: turning one on sets the chips' registers for it, and the ExG settings refine them.
 - **Settings:** every setting the library lists for the device (`settings`), under the Java
   driver's label made plain (an HTML label's tags taken out), in its order: a choice of its options,
   a number, or text. A value that is not among a choice's options is shown as itself. A read-only
@@ -233,6 +233,40 @@ The sensors' names:
 | `skin_temperature_probe` | Skin temperature probe |
 
 A sensor the library lists that is not here is shown by its key.
+
+### The ExG card
+
+On a device whose board has ExG (the library's `exg_modes` is not empty), the configuration shows an
+**ECG/EMG (ExG)** card, as Consensys's ECG/EMG tile and shimmer-capture-web's card do. Every value
+on it is the library's, read from and written to the same `Configuration` as the rest of the
+editor, so the card, the sensors and the register banks below always agree, and Write writes what
+the card shows.
+
+- **Mode:** Off and each of the board's modes (`exg_modes`, in their order, by their labels): ECG,
+  EMG, the test signal and, on an SR47, respiration. One at a time: picking one is
+  `set_exg_mode(index)`, which installs that mode's registers, gain included, as the Java driver's
+  preset setters do; Off is `set_exg_mode(none)`, which turns the ExG sensors off and keeps the
+  registers, as the Java driver turns ExG off. A mode the board lacks is not offered; a mode the
+  library holds (`sensor_unavailable` of its sensor) is shown, not picked, with the reason.
+- **What the sensor holds:** the mode that is on (`exg_mode`). A device holding three unipolar
+  inputs or a custom configuration shows it as a row of its own, which picking another mode
+  replaces.
+- **Gain** for all four channels (`exg_gain`: 1, 2, 3, 4, 6, 8, 12), and **resolution**,
+  16- or 24-bit (`exg_resolution`).
+- **Advanced,** folded by default: the rest of the library's ExG settings for the mode, as it lists
+  them: the reference electrode, lead-off detection, its current and threshold, and respiration's
+  detection frequency and phase. The per-channel gains and the ExG rate are here too.
+- **The register banks:** chip 1's and chip 2's 10 bytes (configuration bytes 10-19 and 20-29) as
+  two hex fields, editable. An edit to either goes into the same configuration, and the card shows
+  what it now holds.
+- **Write** writes the configuration, then the ExG registers if they changed
+  (`write_exg_registers`), as in **The configuration** above. The confirmation names the ExG
+  registers as a step. Over USB the dock has no command for them, and the configuration carries
+  them.
+
+**Streaming:** the ExG panel's traces carry the library's names for the mode: ECG `LL-RA`, `LA-RA`
+and `Vx-RL` (and `RESP` in respiration), EMG `CH1` and `CH2`, and the test chips' channels. A
+recording keeps the column names of **Files**, whatever the mode.
 
 ## Calibration
 
@@ -736,7 +770,7 @@ were not touched.
 
 | Row | Difference | State |
 |---|---|---|
-| 1 | Auto-reconnect after a BLE or Classic drop, with a banner, Cancel, and the stream, log or recording resumed. A drop mid-recording ends the recording here. The core has the policy (DEV-1484, `src/reconnect.rs`) but it is not in the C ABI | **Open.** Needs a C ABI change, then each binding, then the app |
+| 1 | Auto-reconnect after a BLE or Classic drop, with a banner, Cancel, and the stream, log or recording resumed. A drop mid-recording ends the recording here | **Closed** in the TypeScript app: the policy is the library's (`reconnector_*`, C ABI 33; **Reconnecting automatically**, above). The other apps do not reconnect yet |
 | 13 | The clock set while the sensor logs to its SD card (the streaming gate alone did not hold it) | **Closed**: held while it streams, logs or finishes a stop |
 | 41 | Distribution: the page needs `vendor/host-core/` (the WebAssembly and its glue), built from a private repository; deploying it to shimmer-capture-web's URL publishes both | **Open**: a decision, not code |
 
@@ -751,7 +785,7 @@ were not touched.
 | 11 | Stream and log together | **Closed**: `startStreamingAndLogging`, `stopStreamingAndLogging` on `ShimmerSession`; two buttons |
 | 12 | A stop's tail: wait for the log to stop without false "still sensing" warnings | **Closed**: the status is asked 0.3 s after, then every second, up to 15 s; the give-up warning is not exercised by the recorded sensor |
 | 18 | CSV columns: shimmer-capture-web's recording is `HostTime_ms`, `TIMESTAMP` (raw ticks), `TIMESTAMP_CAL`, `Timestamp_Unix_CAL`, every channel's `_RAW`, then every `_CAL`, in the SDK's upper-case names (`GYRO_X_RAW`, `LN_ACCEL_X_CAL`, `BATTERY_CAL`), a units row, CRLF; the library's is `Timestamp_CAL`, a `_CAL`/`_RAW` pair per channel in the Java driver's names, and seven channels the SDK has no field for | **Closed as a layout** (DEV-1542): the Record card's `CSV layout`, defaulting to `as shimmer-capture-web` (`recordingLayoutCaptureWeb`), tested against the header and units rows of a real 1,026-row Shimmer3R gyroscope recording and the recorded Shimmer3R and Shimmer3 sessions. `Timestamp_Unix_CAL` is written when the sensor's clock was read before the stream (the page reads it once per session, as shimmer-capture-web does on connect) and is the library's `RealTime` channel on the sensor's clock (`timeline`, C ABI 32; the SDK's value to the bit on the real recording's rows, held by `tests/timeline.rs`); left out, with a log line, when the read failed. Not the same: the raw columns' order is the sensor's channel IDs rising (checked on a gyroscope-only stream, inferred for the rest); no `GSR_RAW` (the library's raw GSR is the conductance, not the SDK's counts); the battery's divider, the pressure and ECG values are the library's, not diffed against the SDK's; a Shimmer3's file name is `Shimmer3_...`, where shimmer-capture-web writes `Shimmer3R_...` for every unit Confirmed against the live page on a Shimmer3 GSR+ over Classic (2026-11-27): raw columns run low-noise accel, gyro, wide-range accel, magnetometer; calibrated columns low-noise accel, wide-range accel, gyro, magnetometer; the live page names that file `Shimmer3R_813F_...csv` for a Shimmer3, and this page `Shimmer3_813F_...csv`. |
-| 21 | The configuration form: a grouped sensor grid with rule banners, the ExG mode picker, the IMU rate helper, rate coverage | **Partly** (DEV-1542). In the TypeScript app: the sensors in groups with an "n of m on" count; the library's own rules shown as banners (what a change turned off or applied, and what the bytes break); an ExG mode picker (Off and each mode the board has, one at a time by the library's sensor rules); each enabled sensor's rate against the sampling rate. Since C ABI 34 these are the library's: the picker is `exgModes` / `exgMode` / `setExgMode`, the rate rows are `rateRows`, a sensor the board lacks shows held with `sensorUnavailable`'s reason (the boards that carry it named), and the event-channel, audio and TCXO settings the library holds back show with `settingGate`'s. **Still the page's:** which sensors sit in which group (layout), and the labels the picker's Off choice and the rate rows carry. The picker was exercised with the recorded sensor taken as an SR47 board (a test hook), never on a real ExG board |
+| 21 | The configuration form: a grouped sensor grid with rule banners, the ExG mode picker, the IMU rate helper, rate coverage | **Partly** (DEV-1542). In the TypeScript app: the sensors in groups with an "n of m on" count; the library's own rules shown as banners (what a change turned off or applied, and what the bytes break); the ExG card (**The ExG card**, above: Off and each mode the board has, one at a time by the library's sensor rules; what the chips hold; the gain and resolution; the rest of the ExG settings and the register banks under Advanced); each enabled sensor's rate against the sampling rate. Since C ABI 34 these are the library's: the card's modes are `exgModes` / `exgMode` / `setExgMode`, the rate rows are `rateRows`, a sensor the board lacks shows held with `sensorUnavailable`'s reason (the boards that carry it named), and the event-channel, audio and TCXO settings the library holds back show with `settingGate`'s. **Still the page's:** which sensors sit in which group (layout), and the labels the picker's Off choice and the rate rows carry. The card was exercised with the recorded sensor taken as an SR47 board (a test hook), never on a real ExG board; the other apps have no card yet |
 | 22 | Apply: the change list shown for confirmation, and "Apply stopped at step n" | **Closed**: one confirmation listing each change; the step message with a banner. The page cannot read the sensor's own configuration afresh without a new connection, so it says to connect again |
 | 23 | The configuration image: hex view, Save and Load `.bin`, a read-back verification banner | **Closed** in the TypeScript app (DEV-1542): a hex view with the bytes that differ from the sensor's marked, Save .bin, Load .bin (a file of another length refused; loaded in place of the edit, written only by Write, which asks), and after a write the configuration read back and compared, apart from the bytes the firmware rewrites, which the library lists (`configRewrittenRanges`: the MAC and the configuration-file flag's bit; C ABI 34 over Bluetooth, 36 over the dock) |
 | 27 | A Shimmer3's low-noise accelerometer still on the pre-2025 default (offset 2253, sensitivity 92) | **Closed**: the library's warning (`calibrationWarnings`; C ABI 30 over Bluetooth, 36 over the dock), once per connection in the log and a toast, and on the calibration card; the values are shown and used as stored |

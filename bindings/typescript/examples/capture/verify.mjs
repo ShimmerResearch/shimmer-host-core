@@ -573,7 +573,7 @@ const checks = [
     },
   ],
   [
-    "the ExG picker (the recording's board has no ExG, so the edit is taken as an SR47 board's, nothing written): Off, each mode, one at a time by the library's rules",
+    "the ExG card (the recording's board has no ExG, so the edit is taken as an SR47 board's, nothing written): Off and each mode one at a time by the library's rules, the gain and resolution, the rest folded, the register banks",
     async () => {
       check((await evaluate(`document.querySelectorAll('#cfgSensors [data-exg-mode]').length`)) === 0, "no picker on a board without ExG");
       // The ExG sensors the GSR+ board does not carry are held, with the library's reason naming the boards that do.
@@ -587,7 +587,16 @@ const checks = [
       check(gates.some((g) => g.startsWith("tcxo: TCXO: the firmware clears")) && both === 0, `the held settings: ${gates.length}, ${both} also in the grid`);
       check((await evaluate(`capture.useExgBoardForTest()`)) === true, "the SR47 edit");
       const modes = await evaluate(`[...document.querySelectorAll('#cfgSensors [data-exg-mode]')].map((r) => r.dataset.exgMode + (r.checked ? "*" : ""))`);
-      check(modes.length === 7 && modes[0] === "*", `Off, and six modes, Off chosen: ${modes.join()}`);
+      check(modes.join() === "*,ecg,emg,exg_test,exg_respiration", `Off, ECG, EMG, the test signal and respiration, Off chosen; three unipolar and custom only while held: ${modes.join()}`);
+      // The gain and the resolution on the card, the rest folded under Advanced, none of them in the grid.
+      const onCard = await evaluate(`[...document.querySelectorAll('[data-exg-card] [data-setting]')].map((c) => c.dataset.setting)`);
+      const inGrid = await evaluate(`[...document.querySelectorAll('#cfgSettings [data-setting^="exg_"]')].length`);
+      check(
+        onCard[0] === "exg_gain" && onCard[1] === "exg_resolution" && onCard.includes("exg_rate") && onCard.includes("exg_reference_electrode") && onCard.includes("exg_respiration_detect_freq") && inGrid === 0,
+        `the card's settings, gain and resolution first, none in the grid: ${onCard.join()}; ${inGrid} in the grid`,
+      );
+      const banks = () => evaluate(`[...document.querySelectorAll('[data-exg-bank]')].map((b) => b.value)`);
+      const gain = () => evaluate(`(() => { const s = document.querySelector('[data-exg-card] [data-setting="exg_gain"]'); return s.selectedOptions[0].textContent; })()`);
       const pick = (mode) => evaluate(`(() => { const r = document.querySelector('#cfgSensors [data-exg-mode="${mode}"]'); r.checked = true; r.dispatchEvent(new Event("change")); })()`);
       const on = () => evaluate(`capture.configuration.sensors.filter((k) => k === "ecg" || k === "emg" || k.startsWith("exg_"))`);
       await pick("ecg");
@@ -595,6 +604,16 @@ const checks = [
       await pick("emg");
       check((await on()).join() === "emg", `EMG, ECG off by the rules: ${(await on()).join()}`);
       check((await evaluate(`document.querySelector('#cfgSensors [data-exg-mode="emg"]').checked`)) === true, "the picker shows EMG");
+      check((await evaluate(`document.querySelector('[data-exg-holds]').dataset.exgHolds`)) === "emg", "the card says the chips hold EMG");
+      // The test signal at the Java driver's gain 1 (0x15 in CH1SET and CH2SET, bytes 3 and 4 of each bank).
+      await pick("exg_test");
+      const test = await banks();
+      check(test.length === 2 && test.every((b) => b.split(" ").length === 10 && b.split(" ")[3] === "15" && b.split(" ")[4] === "15") && (await gain()) === "1", `the test signal's banks at gain 1: ${test.join(" | ")}, gain ${await gain()}`);
+      // A bank edited by hand is the edit's: CH1SET and CH2SET at 0x05 is gain 6, and the card follows.
+      await evaluate(`(() => { const b = document.querySelector('[data-exg-bank="1"]'); const v = b.value.split(" "); v[3] = "05"; v[4] = "05"; b.value = v.join(" "); b.dispatchEvent(new Event("change")); })()`);
+      check((await gain()) === "6" && (await banks())[0].split(" ")[3] === "05", `chip 1's bank edited to gain 6: the card shows gain ${await gain()}`);
+      await evaluate(`(() => { const b = document.querySelector('[data-exg-bank="2"]'); b.value = "zz"; b.dispatchEvent(new Event("change")); })()`);
+      check((await banks())[1] === test[1], "a bank that is not 10 bytes of hex is refused and changes nothing");
       await pick("");
       check((await on()).length === 0, `Off: ${(await on()).join()}`);
       await click("btnCfgRevert");
