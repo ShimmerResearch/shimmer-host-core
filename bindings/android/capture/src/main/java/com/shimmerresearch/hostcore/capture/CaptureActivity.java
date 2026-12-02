@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -134,6 +135,34 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private TextView mModuleText;
 	/** The recorded sensor: one device, kept across connections (bindings/CAPTURE.md). Made at the first, on the worker. */
 	private RecordedDevice mRecorded;
+	/** Reconnecting automatically (bindings/CAPTURE.md): the setting, the banner, and the reconnect under way, if one. */
+	private CheckBox mAutoReconnect;
+	private View mReconnectBanner;
+	private TextView mReconnectText;
+	private Button mReconnectCancel;
+	private volatile AutoReconnect mReconnect;
+	/** A reconnect was cancelled: nothing is reconnected until the next connect the user starts. On the main thread. */
+	private boolean mReconnectCancelled;
+
+	/** What a connect is made on, kept so that a reconnect makes the same one: a BLE device as the platform knows it, or the recorded sensor. */
+	private interface Target {
+		String name();
+
+		/** What the banner calls the link: {@code BLE}, {@code Recorded}. */
+		String link();
+
+		/** A new link to it, not yet open. */
+		CaptureLink make();
+
+		/** Opens the link; one that does not open is closed, and the reason thrown. */
+		void open(CaptureLink link) throws Exception;
+	}
+
+	/** One try of a reconnect: its link, and its device once the link is open. */
+	private static final class Try {
+		volatile CaptureLink link;
+		volatile Device device;
+	}
 
 	/** The recorded sensor's traces, from the app's assets, in the order it answers from them. */
 	static List<String> recordedTraces(Context context) throws IOException {
@@ -189,8 +218,25 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mPriority.setAdapter(menu(PRIORITY_NAMES));
 		mChannel.setAdapter(menu(new String[0]));
 
+		mAutoReconnect = findViewById(R.id.auto_reconnect);
+		mReconnectBanner = findViewById(R.id.reconnect_banner);
+		mReconnectText = findViewById(R.id.reconnect_text);
+		mReconnectCancel = findViewById(R.id.reconnect_cancel);
+		android.content.SharedPreferences remembered = getPreferences(MODE_PRIVATE);
+		mAutoReconnect.setChecked(AutoReconnect.settingOn(remembered.getString(AutoReconnect.SETTING_KEY, null)));
+		mAutoReconnect.setOnCheckedChangeListener(
+				(v, on) -> remembered.edit().putString(AutoReconnect.SETTING_KEY, AutoReconnect.remembered(on)).apply());
+		mReconnectCancel.setOnClickListener(v -> cancelReconnect());
+
 		mScanButton.setOnClickListener(v -> scan());
-		mDisconnectButton.setOnClickListener(v -> command(Device::disconnect));
+		mDisconnectButton.setOnClickListener(v -> {
+			// While a reconnect runs, this is its Cancel.
+			if (mReconnect != null) {
+				cancelReconnect();
+			} else {
+				command(Device::disconnect);
+			}
+		});
 		mStartButton.setOnClickListener(v -> {
 			showPanel(mChannel.getSelectedItemPosition());
 			command(Device::startStreaming);
@@ -231,6 +277,7 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	protected void onDestroy() {
 		mUi.removeCallbacksAndMessages(null);
 		stopScan();
+		cancelReconnect();
 		Device device = mDevice;
 		if (device != null) {
 			mWorker.execute(device::disconnect);
@@ -359,6 +406,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	/** Whether a device is connected or connecting: then Connect only says so (bindings/CAPTURE.md, each device once). */
 	private boolean alreadyConnected(String name) {
+		if (mReconnect != null) {
+			say("Reconnecting: Cancel it before connecting " + name);
+			return true;
+		}
 		if (mConnecting) {
 			say("Still connecting: " + name + " is not connected until that ends");
 			return true;
@@ -381,17 +432,42 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		boolean phy2m = mPhy2m.isChecked();
 		connecting(name);
 		say("Connecting to " + name + " (" + target.getAddress() + ")");
+		Target kept = new Target() {
+			@Override
+			public String name() {
+				return name;
+			}
+
+			@Override
+			public String link() {
+				return "BLE";
+			}
+
+			@Override
+			public CaptureLink make() {
+				return new GattLink(CaptureActivity.this);
+			}
+
+			@Override
+			public void open(CaptureLink link) throws Exception {
+				try {
+					((GattLink) link).open(CaptureActivity.this, target, name, priority, phy2m);
+				} catch (Exception e) {
+					link.close();
+					throw e;
+				}
+			}
+		};
 		mWorker.execute(() -> {
-			GattLink link = new GattLink(this);
+			CaptureLink link = kept.make();
 			try {
-				link.open(this, target, name, priority, phy2m);
+				kept.open(link);
 			} catch (Exception e) {
-				link.close();
 				say("Could not connect to " + name + ": " + e.getMessage());
 				runOnUiThread(this::connected);
 				return;
 			}
-			handshake(new Device(name, link, this));
+			handshake(new Device(name, link, this), kept);
 		});
 	}
 
@@ -411,12 +487,35 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 					return;
 				}
 			}
-			handshake(new Device(RecordedSensor.NAME, new RecordedSensor(mRecorded), this));
+			Target kept = new Target() {
+				@Override
+				public String name() {
+					return RecordedSensor.NAME;
+				}
+
+				@Override
+				public String link() {
+					return "Recorded";
+				}
+
+				@Override
+				public CaptureLink make() {
+					return new RecordedSensor(mRecorded);
+				}
+
+				@Override
+				public void open(CaptureLink link) {
+					// Opened by the session's attach.
+				}
+			};
+			handshake(new Device(RecordedSensor.NAME, kept.make(), this), kept);
 		});
 	}
 
 	private void connecting(String name) {
 		mConnecting = true;
+		mReconnectCancelled = false;
+		showBanner(null);
 		mLinkState.setText("Connecting to " + name + "…");
 		mScanButton.setEnabled(false);
 		mDeviceInfo.setText("–");
@@ -424,8 +523,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mStreamStats.setText("");
 	}
 
-	/** On the worker: the handshake over a link already open. */
-	private void handshake(Device device) {
+	/** On the worker: the handshake over a link already open. Connected, its drop is heard, to reconnect on {@code kept}. */
+	private void handshake(Device device, Target kept) {
 		Device before = mDevice;
 		if (before != null) {
 			before.release();
@@ -433,8 +532,138 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mDevice = device;
 		if (!device.connect()) {
 			say("Could not connect to " + device.name + ": " + device.figures().lastError);
+		} else {
+			hearDrop(device, kept);
 		}
 		runOnUiThread(this::connected);
+	}
+
+	// Reconnecting automatically (bindings/CAPTURE.md)
+	//
+	// The rules and the timing are AutoReconnect's, over the library's Reconnector. The activity gives it
+	// a try, which is the connect a device's row runs on the device it kept, shows its banner, and has
+	// the device that came back put back what was running (Device.resume).
+
+	private void hearDrop(Device device, Target kept) {
+		device.onDropped((reason, before, byUpdate) -> runOnUiThread(() -> dropped(device, kept, reason, before, byUpdate)));
+	}
+
+	/** On the main thread: the link of the device shown dropped. Reconnected, unless the module's update dropped it, a reconnect was cancelled, or the setting is off. */
+	private void dropped(Device device, Target kept, String reason, AutoReconnect.Before before, boolean byUpdate) {
+		if (device != mDevice || mReconnect != null || isFinishing() || isDestroyed()) {
+			return;
+		}
+		String held = AutoReconnect.heldReason(mAutoReconnect.isChecked(), false, byUpdate, mReconnectCancelled);
+		if (held != null) {
+			say("The sensor disconnected (" + reason + "); " + held);
+			return;
+		}
+		sayLine(AutoReconnect.droppedLine(reason, kept.link()));
+		final Map<Integer, Try> tries = new ConcurrentHashMap<Integer, Try>();
+		mReconnect = AutoReconnect.start(kept.link(), new AutoReconnect.Host() {
+			@Override
+			public void connect(int attempt) throws Exception {
+				Try t = new Try();
+				tries.put(attempt, t);
+				t.link = kept.make();
+				kept.open(t.link);
+				Device next = new Device(kept.name(), t.link, CaptureActivity.this);
+				t.device = next;
+				Device old = mDevice;
+				if (old != null) {
+					// An ended session still holds its link: closed on the worker, as showState does.
+					mWorker.execute(old::release);
+				}
+				mDevice = next;
+				if (!next.connect()) {
+					throw new Exception(String.valueOf(next.figures().lastError));
+				}
+			}
+
+			@Override
+			public void release(int attempt, boolean late) {
+				Try t = tries.get(attempt);
+				if (t == null) {
+					return;
+				}
+				// Off the reconnect's lock: a device is disconnected, a link still opening is closed, which ends its connect.
+				new Thread(() -> {
+					Device made = t.device;
+					CaptureLink link = t.link;
+					if (made != null) {
+						made.disconnect();
+					} else if (link != null) {
+						link.close();
+					}
+				}, "ShimmerCapture-release").start();
+			}
+
+			@Override
+			public void banner(String text) {
+				runOnUiThread(() -> {
+					if (mReconnect != null) {
+						showBanner(text);
+					}
+				});
+			}
+
+			@Override
+			public void log(String line) {
+				sayLine(line);
+			}
+
+			@Override
+			public void finished(AutoReconnect.Result result) {
+				runOnUiThread(() -> reconnected(result, tries.get(result.attempts), kept, before));
+			}
+		});
+		showBanner(AutoReconnect.bannerStart(kept.link()));
+		showState();
+	}
+
+	/** Cancel, for the whole reconnect: it ends for good, and the link a cancelled try makes after that is closed. On the main thread. */
+	private void cancelReconnect() {
+		AutoReconnect r = mReconnect;
+		if (r != null) {
+			mReconnectCancelled = true;
+			r.cancel();
+		}
+	}
+
+	/** On the main thread: the reconnect is over. Connected, what was running is put back; given up, connecting is left to the user. */
+	private void reconnected(AutoReconnect.Result result, Try back, Target kept, AutoReconnect.Before before) {
+		mReconnect = null;
+		showBanner(null);
+		Device device = back == null ? null : back.device;
+		if (result.outcome == com.shimmerresearch.hostcore.ReconnectAction.Outcome.CONNECTED && device != null) {
+			// The link that came back can be reconnected in its turn.
+			hearDrop(device, kept);
+			mWorker.execute(() -> {
+				say(device.resume(before, SharedFiles.folder(this)));
+				runOnUiThread(this::showState);
+			});
+		} else if (result.outcome == com.shimmerresearch.hostcore.ReconnectAction.Outcome.GAVE_UP) {
+			showBanner(AutoReconnect.GAVE_UP);
+		}
+		showState();
+	}
+
+	/** The banner's words, with Cancel while a reconnect runs; null hides it. On the main thread. */
+	private void showBanner(String text) {
+		if (mReconnectBanner == null) {
+			return;
+		}
+		mReconnectText.setText(text == null ? "" : text);
+		mReconnectCancel.setVisibility(mReconnect != null ? View.VISIBLE : View.GONE);
+		mReconnectBanner.setVisibility(text != null ? View.VISIBLE : View.GONE);
+	}
+
+	/** A line as the shared rules give it, "WARN " or "ERROR " before a warning or an error, in the event log at its level. Any thread. */
+	private void sayLine(String line) {
+		LogEntry.Level level = line.startsWith("ERROR ") ? LogEntry.Level.ERROR
+				: line.startsWith("WARN ") ? LogEntry.Level.WARNING : LogEntry.Level.INFO;
+		String text = level == LogEntry.Level.ERROR ? line.substring(6) : level == LogEntry.Level.WARNING ? line.substring(5) : line;
+		onLog(new LogEntry(System.currentTimeMillis(), "", level, text));
 	}
 
 	/** On the main thread: the connection under way has ended, made or not. */
@@ -772,7 +1001,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		boolean linked = f != null && (f.connected() || f.connecting);
 		State state = f == null || f.state == null ? State.DISCONNECTED : f.state;
 		mScanButton.setEnabled(!mScanning);
-		mDisconnectButton.setEnabled(linked);
+		// For the whole reconnect Disconnect reads Cancel, and connecting is held (alreadyConnected).
+		boolean reconnecting = mReconnect != null;
+		mDisconnectButton.setEnabled(linked || reconnecting);
+		mDisconnectButton.setText(reconnecting ? "Cancel" : "Disconnect");
 		mStartButton.setEnabled(linked && state == State.READY);
 		mStopButton.setEnabled(linked && state == State.STREAMING);
 		mRateButton.setEnabled(linked && state == State.READY);

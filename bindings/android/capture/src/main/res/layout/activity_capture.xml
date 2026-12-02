@@ -39,6 +39,38 @@
             style="@style/Value"
             android:text="Not connected" />
 
+        <!-- Reconnecting automatically (bindings/CAPTURE.md): the banner, shown while a reconnect runs or after one gave up. -->
+        <LinearLayout
+            android:id="@+id/reconnect_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#FFF3CD"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/reconnect_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#664D03" />
+
+            <Button
+                android:id="@+id/reconnect_cancel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Cancel" />
+        </LinearLayout>
+
+        <CheckBox
+            android:id="@+id/auto_reconnect"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Reconnect automatically if the link drops" />
+
         <LinearLayout
             android:id="@+id/device_list"
             android:layout_width="match_parent"
