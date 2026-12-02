@@ -141,6 +141,9 @@ export interface DeviceFigures {
   recordedRows: number;
   connecting: boolean;
   ended: boolean;
+  /** The automatic reconnect's banner while one runs (bindings/CAPTURE.md, "Reconnecting
+   * automatically"); null when none does. */
+  reconnect: string | null;
   updatingModule: boolean;
   moduleSent: number;
   moduleTotal: number;
@@ -190,6 +193,7 @@ export function newFigures(name: string, link: string): DeviceFigures {
     recordedRows: 0,
     connecting: false,
     ended: false,
+    reconnect: null,
     updatingModule: false,
     moduleSent: 0,
     moduleTotal: 0,

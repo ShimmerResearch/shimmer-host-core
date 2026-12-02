@@ -5,15 +5,16 @@
  * drives a device the same way.
  */
 
-import { type LogAndStream } from '@shimmerresearch/host-core';
+import { type LogAndStream, type RecordedSensor, type ReconnectPolicy } from '@shimmerresearch/host-core';
 import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { Device, errorText, type Target } from './device';
 import { formatted, type ReceptionPoint } from './figures';
-import { appFolder, join, writeText } from './files';
+import { appFolder, join, readText, writeText } from './files';
 import { LogLevel, logLine, type LogEntry } from './log';
 import { NamesCard } from './namesCard';
-import { recordedSensor, recordedUsbSensor } from './recorded';
+import { DEFAULT_SETTINGS, refusingLink, SETTINGS_FILE, settingsFrom, settingsText } from './reconnect';
+import { recordedDevice, recordedUsbSensor } from './recorded';
 import { SdCard } from './sdCard';
 
 export const SAMPLING_RATES = [51.2, 102.4, 128, 204.8, 256, 512, 1024];
@@ -37,6 +38,8 @@ export interface CaptureOptions {
   readonly bluetoothGranted?: () => Promise<boolean>;
   /** The platform, for the summary. */
   readonly platform?: string;
+  /** The automatic reconnect's waits, for a test; the library's default if not given. */
+  readonly reconnectPolicy?: ReconnectPolicy;
 }
 
 export class CaptureModel {
@@ -50,6 +53,9 @@ export class CaptureModel {
   chosen: string | null = null;
   /** Bumped on every change, for the screen to render on. */
   version = 0;
+  /** The setting, Reconnect automatically if the link drops (bindings/CAPTURE.md): on by default,
+   * and remembered in the app's folder. */
+  autoReconnect = DEFAULT_SETTINGS.autoReconnect;
 
   readonly recorded: Target;
   readonly recordedUsb: Target;
@@ -63,15 +69,71 @@ export class CaptureModel {
   private readonly namesCards = new Map<Device, NamesCard>();
   private readonly listeners = new Set<() => void>();
   private readonly timers: ReturnType<typeof setInterval>[];
+  /** The recorded sensor: one device across its connections, made when first connected. */
+  private recordedDevice: RecordedSensor | null = null;
+  /** How many of the recorded sensor's next links never open, for a test of the reconnect. */
+  private recordedRefusals = 0;
+  /** The setting was changed here: what the file says no longer counts. */
+  private settingsTouched = false;
 
   constructor(lib: LogAndStream, options: CaptureOptions) {
     this.lib = lib;
     this.options = options;
     this.folder = options.folder ?? appFolder;
-    this.recorded = { id: 'recorded', name: 'Shimmer3R (recorded)', transport: 'Recorded', makeLink: () => recordedSensor(lib, options.traces) };
+    this.recorded = { id: 'recorded', name: 'Shimmer3R (recorded)', transport: 'Recorded', makeLink: () => this.recordedLink() };
     this.recordedUsb = { id: 'recorded-usb', name: 'Shimmer3R (recorded, USB)', transport: 'USB', makeLink: () => recordedUsbSensor(lib, options.traces) };
     this.say(LogLevel.INFO, `${options.platform ?? 'React Native'}, shimmer-host-core ${lib.version} (C ABI ${lib.abiVersion})`);
     this.timers = [setInterval(() => this.changed(), 250), setInterval(() => this.endWindows(), 1000)];
+    void this.loadSettings();
+  }
+
+  // --- The setting, and the recorded sensor's link ------------------------------------------------------
+
+  private get settingsPath(): string {
+    return join(this.folder(), SETTINGS_FILE);
+  }
+
+  /** Takes the setting the app last saved; the default if it saved none. */
+  private async loadSettings(): Promise<void> {
+    const text = await readText(this.settingsPath).catch(() => null);
+    if (this.settingsTouched) return;
+    this.autoReconnect = settingsFrom(text).autoReconnect;
+    this.changed();
+  }
+
+  /** Turns Reconnect automatically on or off, and remembers it. Off also ends a reconnect only by
+   * its Cancel: one under way goes on. */
+  async setAutoReconnect(on: boolean): Promise<void> {
+    this.settingsTouched = true;
+    this.autoReconnect = on;
+    this.changed();
+    try {
+      await writeText(this.settingsPath, settingsText({ autoReconnect: on }));
+    } catch (e) {
+      this.say(LogLevel.WARNING, `the setting was not saved: ${errorText(e)}`);
+    }
+  }
+
+  /** A new link to the recorded sensor, the same device at each connection: what was written to it
+   * stays. One that never opens while a test has its tries refused. */
+  private recordedLink() {
+    if (this.recordedRefusals > 0) {
+      this.recordedRefusals--;
+      return refusingLink(this.recorded.name);
+    }
+    this.recordedDevice ??= recordedDevice(this.lib, this.options.traces);
+    return this.recordedDevice.link();
+  }
+
+  /** For a test: drops the recorded sensor's open link, as a device going out of range would;
+   * false if none is open. */
+  dropRecorded(reason = 'the link was dropped by the test'): boolean {
+    return this.recordedDevice?.drop(reason) ?? false;
+  }
+
+  /** For a test: the recorded sensor's next `tries` links never open. */
+  refuseRecordedTries(tries: number): void {
+    this.recordedRefusals = tries;
   }
 
   subscribe(listener: () => void): () => void {
@@ -194,15 +256,22 @@ export class CaptureModel {
    * protocols on one device; one whose session ended is connected again in its row's place. */
   connect(target: Target): Device {
     this.chosen = target.id;
-    const live = this.devices.find((d) => d.target.id === target.id && !d.f.ended);
+    // A device reconnecting holds its connect, as one connected does: Cancel ends the reconnect.
+    const live = this.devices.find((d) => d.target.id === target.id && (!d.f.ended || d.reconnecting));
     if (live) {
-      this.append({ time: Date.now(), device: target.name, level: LogLevel.INFO, text: 'already connected: chosen' });
+      this.append({ time: Date.now(), device: target.name, level: LogLevel.INFO, text: live.reconnecting ? 'reconnecting: chosen' : 'already connected: chosen' });
       this.changed();
       return live;
     }
     if (this.scanning && target.transport === 'BLE') this.endScan(`BLE: ${this.found.size} Shimmer(s) found.`);
     this.drop((d) => d.target.id === target.id);
-    const d = new Device(this.lib, target, { onChange: this.changed, onLog: (e) => this.append(e), folder: this.folder });
+    const d = new Device(this.lib, target, {
+      onChange: this.changed,
+      onLog: (e) => this.append(e),
+      folder: this.folder,
+      autoReconnect: () => this.autoReconnect,
+      ...(this.options.reconnectPolicy ? { reconnectPolicy: this.options.reconnectPolicy } : {}),
+    });
     this.devices.push(d);
     void d.connect().catch(() => {});
     this.changed();
@@ -218,12 +287,12 @@ export class CaptureModel {
   }
 
   disconnectAll(): void {
-    for (const d of this.devices) if (!d.f.ended) void d.disconnect();
+    for (const d of this.devices) if (!d.f.ended || d.reconnecting) void d.disconnect();
   }
 
-  /** Drops the rows of devices no longer connected. */
+  /** Drops the rows of devices no longer connected; one reconnecting keeps its row. */
   removeEnded(): void {
-    this.drop((d) => d.f.ended);
+    this.drop((d) => d.f.ended && !d.reconnecting);
   }
 
   private drop(which: (d: Device) => boolean): void {
