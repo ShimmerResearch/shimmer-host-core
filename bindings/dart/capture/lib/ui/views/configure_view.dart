@@ -12,6 +12,7 @@ import 'package:shimmer_host_core/shimmer_host_core.dart' hide State;
 import '../../kit/capture_model.dart';
 import '../../kit/configure.dart';
 import '../../kit/device.dart';
+import '../../kit/exg_card.dart';
 
 class ConfigureView extends StatefulWidget {
   const ConfigureView(this.model, this.device, {super.key});
@@ -57,6 +58,32 @@ class _ConfigureViewState extends State<ConfigureView> {
         refused = e.reason;
       } on LogAndStreamException catch (e) {
         refused = '$e';
+      }
+    });
+  }
+
+  /// Chip [chip]'s register bank as typed, into the edit: a new configuration from the edit's bytes
+  /// with those 10 replaced, for the device's identity. Text that is not 10 bytes of hex is refused,
+  /// with why, and changes nothing.
+  void _editBank(int chip, String text) {
+    final config = c;
+    if (config == null) return;
+    setState(() {
+      try {
+        final DeviceIdentity? id = d.deviceIdentity;
+        if (id == null) throw const ExgBankRefused('no configuration to edit');
+        final f = d.figures();
+        final next = editExgBank(config, chip, text, id, eventChannel: f.eventChannel, audio: f.audio);
+        config.dispose();
+        c = next;
+        notes = const [];
+        refused = null;
+      } on ExgBankRefused catch (e) {
+        refused = "ExG chip ${chip + 1}'s registers: ${e.reason}";
+      } on Refused catch (e) {
+        refused = "ExG chip ${chip + 1}'s registers: ${e.reason}";
+      } on LogAndStreamException catch (e) {
+        refused = "ExG chip ${chip + 1}'s registers: $e";
       }
     });
   }
@@ -145,7 +172,8 @@ class _ConfigureViewState extends State<ConfigureView> {
           Wrap(
             spacing: 4,
             children: [
-              for (final key in config.sensors)
+              // On an ExG board the ExG card below shows the ExG sensors, as its modes.
+              for (final key in listedSensors(config))
                 FilterChip(
                   label: Text(sensorName(key)),
                   selected: config.sensorEnabled(key),
@@ -153,13 +181,114 @@ class _ConfigureViewState extends State<ConfigureView> {
                 ),
             ],
           ),
+          // What the board does not carry, greyed, with the library's reason.
+          for (final held in heldSensors(config))
+            Text('${held.name}: ${held.why}', style: theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor)),
+          if (showsExgCard(config)) ...[
+            const SizedBox(height: 12),
+            _ExgCard(
+              config,
+              onMode: (i) => _change((c) => notes = c.setExgMode(i)),
+              onChange: _change,
+              onBank: _editBank,
+            ),
+          ],
+          // Each enabled sensor's own rate against the sampling rate, as the library gives them.
+          for (final row in config.rateRows)
+            Text(
+              rateRowText(row, config.samplingRate),
+              style: theme.textTheme.bodySmall?.copyWith(color: row.covers ? null : theme.colorScheme.error),
+            ),
           const SizedBox(height: 12),
           Text('Settings', style: theme.textTheme.titleSmall),
-          for (final s in config.settings) _SettingRow(config, s, onChange: _change),
+          // On an ExG board the card shows the ExG settings, so the list leaves them out.
+          for (final s in listedSettings(config)) _SettingRow(config, s, onChange: _change),
+          // The settings the library holds back, and why: the event channel, audio and the TCXO.
+          for (final held in heldSettings(config))
+            Text('${held.name}: ${held.why}', style: theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor)),
         ],
       );
     },
   );
+}
+
+/// The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+/// hold, the gain and resolution, the rest of the ExG settings and the two chips' register banks
+/// under Advanced. Every value is the edit's, so the card, the sensors and the banks agree.
+class _ExgCard extends StatelessWidget {
+  const _ExgCard(this.config, {required this.onMode, required this.onChange, required this.onBank});
+  final Configuration config;
+
+  /// Picks mode [index] of the board's `exgModes`, or Off for -1 (`setExgMode`).
+  final void Function(int index) onMode;
+  final void Function(void Function(Configuration c) edit) onChange;
+  final void Function(int chip, String text) onBank;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final List<ExgChoice> choices = exgChoices(config);
+    final int current = config.exgMode;
+    final settings = exgSettings(config);
+    final List<int> bytes = config.bytes;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('ECG/EMG (ExG)', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 4,
+              children: [
+                for (final m in choices)
+                  ChoiceChip(
+                    label: Text(m.label),
+                    selected: m.index == current,
+                    onSelected: (_) {
+                      if (m.index != current) onMode(m.index);
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(exgHolds(config), style: theme.textTheme.bodySmall),
+            for (final s in settings.front) _SettingRow(config, s, onChange: onChange),
+            ExpansionTile(
+              key: const PageStorageKey<String>('exgAdvanced'),
+              title: const Text('Advanced'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final s in settings.advanced) _SettingRow(config, s, onChange: onChange),
+                for (final chip in const [0, 1])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        SizedBox(width: 260, child: Text('Chip ${chip + 1} registers')),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _TextEditor(
+                              width: 320,
+                              value: exgBankHex(bytes, chip),
+                              onSubmit: (text) => onBank(chip, text),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SettingRow extends StatelessWidget {
@@ -243,9 +372,10 @@ class _SettingRow extends StatelessWidget {
 }
 
 class _TextEditor extends StatefulWidget {
-  const _TextEditor({required this.value, required this.onSubmit});
+  const _TextEditor({required this.value, required this.onSubmit, this.width = 220});
   final String value;
   final void Function(String text) onSubmit;
+  final double width;
 
   @override
   State<_TextEditor> createState() => _TextEditorState();
@@ -278,7 +408,7 @@ class _TextEditorState extends State<_TextEditor> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 220,
+    width: widget.width,
     child: TextField(
       controller: controller,
       focusNode: focus,

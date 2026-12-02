@@ -14,8 +14,14 @@ MAC, Bluetooth module, clock, factory test and clock drift. It also does the fol
 - reads the battery and the status;
 - writes the sampling rate;
 - edits and writes the whole configuration (Configure...), with the firmware's own checks made on
-  it first, and asks before writing an Audio Recording that keeps raw audio, which records speech;
-- shows and writes each sensor's calibration (Calibration...);
+  it first, and asks before writing an Audio Recording that keeps raw audio, which records speech.
+  On a board with ExG the ExG card stands in for the ExG sensors and settings: Off and the board's
+  modes, what the chips hold, the gain and resolution, and under Advanced the rest of the ExG
+  settings and the two chips' register banks as editable hex. The sensors the board lacks and the
+  settings the library holds back are shown greyed with the library's reason, and each enabled
+  sensor's rate against the stream's;
+- shows and writes each sensor's calibration (Calibration...), with the library's calibration
+  warning where it has one;
 - reads and writes the device's names (Names...) and arms its reboot on disconnect;
 - turns a Shimmer3R's event markers on and off and lists them as they arrive, with the records the
   link lost, draws each button and TTL edge on the plot while it streams, saves the list as CSV,
@@ -64,7 +70,10 @@ error. CI runs it:
 cd bindings/dart/capture && flutter test
 ```
 
-`test/check_test.dart` is the check (`lib/kit/check.dart`). `test/markers_test.dart` checks the
+`test/check_test.dart` is the check (`lib/kit/check.dart`). `test/exg_card_test.dart` checks the
+configuration editor's ExG card with no window, on the recorded sensor's configuration taken as an
+SR47 board's: the modes it offers, the settings up front and under Advanced, the register banks as
+hex and edited by hand, and a bank that is not hex refused. `test/markers_test.dart` checks the
 event markers and audio view with no window: the list and its count of records lost, where each
 marker is drawn on the plot, the CSV, each kind of file opened, the view as the recorded sensor
 holds it, and the question before raw audio. `test/sd_card_test.dart` checks the SD card's companion
@@ -77,10 +86,10 @@ error. Set
 
 | Path | What it is |
 |---|---|
-| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `markers.dart` (the event markers), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
+| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `markers.dart` (the event markers), `exg_card.dart` (the configuration editor's ExG card, held sensors and settings, and rate rows), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
 | `lib/ui` | The window: the devices, the device table, the chosen device and its commands, the plot, the Reception chart and the log (`home.dart`, `device_panel.dart`, `charts.dart`, `log_view.dart`), and the views (`views/`) |
 | `assets/traces` | The recorded sensor's traces |
-| `test` | The check, the traces' copies, the event markers, the SD card's companion files, and the window |
+| `test` | The check, the traces' copies, the event markers, the SD card's companion files, the ExG card, and the window |
 
 ## Not here yet
 
@@ -96,5 +105,8 @@ error. Set
   this binding.
 - **Link options.** The Link figure shows the transport and the MTU, but not the connection
   interval or the PHY.
+- **The ExG card not yet run.** The ExG card, the held sensors and settings, the rate rows and the
+  calibration warning were written on Windows and have not yet been analysed, compiled or run; the
+  card has never been used on a real ExG board.
 - **Checked by hand on macOS only.** The app has been run by hand only as a macOS app. It builds
   for the other platforms Flutter targets, but none of them has been checked.

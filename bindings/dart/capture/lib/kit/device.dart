@@ -104,6 +104,10 @@ final class Device {
       f.link = link.description;
       f.macAddress = s.macAddress;
       say(LogLevel.info, 'ready: ${s.identity}');
+      // Once per connection: the library's calibration warnings (bindings/CAPTURE.md).
+      for (final CalibrationWarning w in s.calibrationWarnings) {
+        say(LogLevel.warning, w.message);
+      }
       await _probe(s);
     } catch (e) {
       f.ended = true;
@@ -380,6 +384,15 @@ final class Device {
 
   /// The configuration bytes the device holds.
   List<int> get deviceConfiguration => session?.configuration ?? const [];
+
+  /// The device's hardware, firmware and expansion board, as the handshake read them; null before.
+  /// A configuration made from other bytes (`Configuration(bytes, identity)`: an ExG register bank
+  /// edited by hand) is made for it.
+  DeviceIdentity? get deviceIdentity => f.ended ? null : session?.deviceIdentity;
+
+  /// The library's warnings about the calibrations the device holds (`calibrationWarnings`): today a
+  /// Shimmer3's low-noise accelerometer still on the pre-2025 default. The values stay as stored.
+  List<CalibrationWarning> get calibrationWarnings => f.ended ? const [] : session?.calibrationWarnings ?? const [];
 
   /// The device's calibrations, each sensor and range, as the library last read them.
   List<Calibration> get calibrations => f.ended ? const [] : session?.calibrations ?? const [];
