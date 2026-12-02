@@ -346,5 +346,46 @@ namespace ShimmerCapture.UiTests
             await device.DisconnectAsync();
             window.Close();
         }
+        [AvaloniaFact]
+        public async Task TheBannerShowsAReconnectWithCancel()
+        {
+            // The recorded sensor's link dropped, and its next tries refused: the banner says the link
+            // dropped, with Cancel; Disconnect reads Cancel; and the sensor comes back by itself.
+            var model = new CaptureModel(Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid()))
+            {
+                ReconnectPolicy = new ShimmerResearch.HostCore.ReconnectPolicy { InitialDelayMs = 600, RetryDelayMs = 600, BackoffFactor = 1, MaxDelayMs = 600 },
+            };
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            Assert.True(window.AutoReconnectBox.IsChecked, "the setting, on by default");
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready), "the handshake");
+            await Run(0.3);
+            Assert.Null(window.ReconnectBanner);
+            Assert.Equal("Disconnect", window.ConnectText);
+
+            model.RefuseRecorded(2);
+            Assert.True(model.DropRecorded());
+            Assert.True(await Until(5, () => window.ReconnectBanner != null), "the banner");
+            Assert.StartsWith("The link dropped. ", window.ReconnectBanner);
+            Assert.Equal("Cancel", window.ConnectText);
+            Assert.True(window.ReconnectCancel.IsEffectivelyVisible, "the banner's Cancel");
+            Save(window, "16-reconnecting");
+            Assert.True(await Until(30, () => window.ReconnectBanner == null && model.Selected != device && model.Selected?.Figures().Ready == true), "the sensor back");
+            await Run(0.3);
+            Assert.Equal("Disconnect", window.ConnectText);
+
+            // The banner's Cancel ends the next reconnect for good; the setting's box turns it off.
+            model.RefuseRecorded(1000);
+            Assert.True(model.DropRecorded());
+            Assert.True(await Until(5, () => window.ReconnectBanner != null), "the banner again");
+            window.ReconnectCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await Until(10, () => window.ReconnectBanner == null && !model.IsReconnecting(Target.Recorded.Id)), "cancelled");
+            await Run(0.3);
+            Assert.Equal("Connect", window.ConnectText);
+            window.AutoReconnectBox.IsChecked = false;
+            Assert.False(model.ReconnectAutomatically);
+            window.Close();
+        }
     }
 }

@@ -39,6 +39,11 @@ namespace ShimmerCapture
         private readonly TextBlock _subtitle = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
         private readonly TextBlock _details = Ui.Label("", 12, wrap: true);
         private readonly Button _connect;
+        // The automatic reconnect's banner, with Cancel, and its setting.
+        private readonly TextBlock _reconnectText = Ui.Label("", 12, wrap: true);
+        private readonly Border _reconnectBanner;
+        private readonly Button _reconnectCancel;
+        private readonly CheckBox _autoReconnect = new CheckBox { Content = Ui.Label(Reconnecting.Setting, 12, wrap: true) };
         private readonly List<(Control Control, Func<DeviceFigures, bool> Enabled)> _commands = new List<(Control, Func<DeviceFigures, bool>)>();
         private readonly TextBlock _streamText = Ui.Label("", 12, brush: Ui.Muted);
         private readonly TextBlock _configText = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
@@ -85,9 +90,22 @@ namespace ShimmerCapture
             {
                 var t = _m.ChosenTarget;
                 var d = _m.Selected;
+                // While the device reconnects, the button reads Cancel and ends the reconnect.
+                if (_m.CancelReconnect(_m.Chosen)) return;
                 if (d != null && !d.Figures().Ended) _ = d.DisconnectAsync();
                 else if (t != null) _m.Connect(t);
             });
+            _reconnectCancel = Ui.Button("Cancel", () => { _m.CancelReconnect(_m.Chosen); Refresh(); });
+            _reconnectBanner = new Border
+            {
+                Child = Ui.Row(_reconnectText, _reconnectCancel),
+                Padding = new Thickness(10, 6),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(0x30, 0xD9, 0x8A, 0x1C)),
+                IsVisible = false,
+            };
+            _autoReconnect.IsChecked = _m.ReconnectAutomatically;
+            _autoReconnect.IsCheckedChanged += (_, _) => _m.ReconnectAutomatically = _autoReconnect.IsChecked == true;
             _record = Ui.Button("Record to CSV", () =>
             {
                 var d = _m.Selected;
@@ -125,7 +143,8 @@ namespace ShimmerCapture
                     ? Ui.Label("BLE is in the C# binding on Windows only.", 11, brush: Ui.Muted, wrap: true)
                     : Ui.Button("Scan BLE", async () => { var scan = _m.ScanBleAsync(); Refresh(); await scan; Refresh(); }),
                 Ui.Button("List Classic ports", () => { _m.ListClassic(); Refresh(); }),
-                _findStatus);
+                _findStatus,
+                _autoReconnect);
             DockPanel.SetDock(top, Dock.Top);
             left.Children.Add(top);
             var all = Ui.Column(6,
@@ -182,7 +201,7 @@ namespace ShimmerCapture
 
         private Control DevicePanel()
         {
-            var header = Ui.Column(4, _title, _subtitle, Ui.Row(_connect,
+            var header = Ui.Column(4, _title, _subtitle, _reconnectBanner, Ui.Row(_connect,
                 Command("Configure...", ReadyOrStreaming, d => Open(new ConfigureWindow(d))),
                 Command("Calibration...", ReadyOrStreaming, d => Open(new CalibrationWindow(d))),
                 Command("Event markers and audio...", ReadyOrStreaming, d => Open(new MarkersWindow(_m, d))),
@@ -285,7 +304,7 @@ namespace ShimmerCapture
         private void RefreshTargets()
         {
             var targets = _m.Targets;
-            var shown = string.Join("|", targets.Select(t => $"{t.Id}:{_m.DeviceFor(t.Id)?.Figures().State}:{_m.DeviceFor(t.Id)?.Figures().Ended}:{t.Id == _m.Chosen}"));
+            var shown = string.Join("|", targets.Select(t => $"{t.Id}:{_m.DeviceFor(t.Id)?.Figures().State}:{_m.DeviceFor(t.Id)?.Figures().Ended}:{t.Id == _m.Chosen}:{_m.IsReconnecting(t.Id)}"));
             _findStatus.Text = _m.FindStatus;
             if (shown == _targetsShown) return;
             _targetsShown = shown;
@@ -294,7 +313,7 @@ namespace ShimmerCapture
             {
                 var d = _m.DeviceFor(t.Id);
                 var f = d?.Figures();
-                var state = f == null ? "" : f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "" : Text.StateName(f.State.Value);
+                var state = f == null ? "" : _m.IsReconnecting(t.Id) ? "reconnecting" : f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "" : Text.StateName(f.State.Value);
                 var row = new Border
                 {
                     Padding = new Thickness(8, 6),
@@ -306,7 +325,7 @@ namespace ShimmerCapture
                 row.PointerPressed += (_, e) =>
                 {
                     _m.Chosen = t.Id;
-                    if (e.ClickCount == 2 && (d == null || d.Figures().Ended)) _m.Connect(t);
+                    if (e.ClickCount == 2 && (d == null || d.Figures().Ended) && !_m.IsReconnecting(t.Id)) _m.Connect(t);
                     Refresh();
                 };
                 _targets.Children.Add(row);
@@ -359,7 +378,7 @@ namespace ShimmerCapture
                 var f = devices[r].Figures();
                 var values = new[]
                 {
-                    f.Name, f.Link, f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "-" : Text.StateName(f.State.Value),
+                    f.Name, f.Link, _m.IsReconnecting(devices[r].Target.Id) ? "reconnecting" : f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "-" : Text.StateName(f.State.Value),
                     Text.Number(f.RateHz, 1), Text.Number(f.RxPerSecond, 1), f.Samples.ToString(CultureInfo.InvariantCulture),
                     f.Missing.ToString(CultureInfo.InvariantCulture), Text.Number(f.Reception, 2) + " %", Text.Number(f.Prr, 1) + " %",
                     $"{Text.Number(f.DelayMs, 0)} / {Text.Number(f.WorstDelayMs, 0)}",
@@ -390,10 +409,14 @@ namespace ShimmerCapture
             var d = _m.Selected;
             var f = d?.Figures() ?? new DeviceFigures { Ended = true };
             _title.Text = t?.Name ?? "Choose a device";
-            _subtitle.Text = d == null ? (t == null ? "" : "Not connected.") : $"{f.Link} · {(f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "-" : Text.StateName(f.State.Value))}" +
+            _subtitle.Text = d == null ? (t == null ? "" : "Not connected.") : $"{f.Link} · {(_m.IsReconnecting(_m.Chosen) ? "reconnecting" : f.Ended ? "ended" : f.Connecting ? "connecting" : f.State == null ? "-" : Text.StateName(f.State.Value))}" +
                 (f.Hardware == null ? "" : $" · {f.Hardware}");
-            _connect.Content = d != null && !f.Ended ? "Disconnect" : "Connect";
-            _connect.IsEnabled = t != null && !f.Connecting;
+            // The banner, while the chosen device reconnects: Disconnect reads Cancel for the whole of it.
+            var banner = _m.ReconnectBanner(_m.Chosen);
+            _reconnectBanner.IsVisible = banner != null;
+            _reconnectText.Text = banner ?? "";
+            _connect.Content = banner != null ? "Cancel" : d != null && !f.Ended ? "Disconnect" : "Connect";
+            _connect.IsEnabled = t != null && (banner != null || !f.Connecting);
             foreach (var (control, enabled) in _commands) control.IsEnabled = d != null && !f.Ended && !f.UpdatingModule && enabled(f);
             if (d == null) { _details.Text = ""; return; }
 
@@ -472,6 +495,15 @@ namespace ShimmerCapture
             _log.ItemsSource = entries.Select(e => Ui.Label(e.Line, 11, brush: e.Level == LogLevel.Error ? Ui.Bad : e.Level == LogLevel.Warning ? Ui.Warn : null, wrap: true)).ToList();
             if (entries.Count > 0) _log.ScrollIntoView(entries.Count - 1);
         }
+
+        /// <summary>For the UI tests: what the reconnect banner says, null while it is hidden; and what the connect button reads.</summary>
+        internal string? ReconnectBanner => _reconnectBanner.IsVisible ? _reconnectText.Text : null;
+
+        internal string ConnectText => _connect.Content as string ?? "";
+
+        internal Button ReconnectCancel => _reconnectCancel;
+
+        internal CheckBox AutoReconnectBox => _autoReconnect;
 
         /// <summary>Shows a tab: 0 the device, 1 the plot, 2 the Reception chart, 3 the log.</summary>
         internal void ShowTab(int index)

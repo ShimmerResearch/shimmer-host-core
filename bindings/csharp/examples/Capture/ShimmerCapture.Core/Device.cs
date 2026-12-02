@@ -87,6 +87,12 @@ namespace ShimmerCapture
         private int _busy;
         private int _clockBusy;
         private bool _disconnecting;
+        /// <summary>The handshake finished: from then a link that ends unasked is a drop.</summary>
+        private bool _connected;
+        /// <summary>What was running when the link was lost, taken before the events that end it.</summary>
+        private DropInfo? _drop;
+        /// <summary>The Bluetooth module's update is what drops this session's link, or its restart does.</summary>
+        private bool _moduleDrops;
 
         public Device(Target target)
         {
@@ -102,6 +108,12 @@ namespace ShimmerCapture
 
         /// <summary>What the device logs, from any thread.</summary>
         public event Action<LogEntry>? Log;
+
+        /// <summary>
+        /// The link dropped without the user asking, once the handshake had finished: what was running
+        /// then, for an automatic reconnect to put back (bindings/CAPTURE.md). From the link's thread.
+        /// </summary>
+        public event Action<Device, DropInfo>? Dropped;
 
         /// <summary>The binding's session; null before Connect.</summary>
         public ShimmerSession? Session { get { lock (_gate) return _session; } }
@@ -141,7 +153,11 @@ namespace ShimmerCapture
                 await session.CloseAsync().ConfigureAwait(false);
                 throw;
             }
-            lock (_gate) _f.Connecting = false;
+            lock (_gate)
+            {
+                _f.Connecting = false;
+                _connected = true;
+            }
             await ProbeAsync(session).ConfigureAwait(false);
         }
 
@@ -535,6 +551,7 @@ namespace ShimmerCapture
             lock (_gate)
             {
                 _moduleCancel = cancel;
+                _moduleDrops = true;
                 _f.UpdatingModule = true;
                 _f.ModuleSent = 0;
                 _f.ModuleTotal = image.Length;
@@ -554,7 +571,15 @@ namespace ShimmerCapture
                     _f.ModuleStatus = r.Message;
                 }
                 Say(r.Complete ? LogLevel.Info : LogLevel.Warning, $"the module's update: {r.Message}");
+                // An update that left the module as it was and the session running drops nothing.
+                if (!r.Complete && s.EndReason == null) lock (_gate) _moduleDrops = false;
                 return r;
+            }
+            catch (Exception)
+            {
+                // Refused before anything was sent.
+                lock (_gate) _moduleDrops = false;
+                throw;
             }
             finally
             {
@@ -734,15 +759,23 @@ namespace ShimmerCapture
 
         private void OnEnded(string why)
         {
+            DropInfo? drop = null;
             lock (_gate)
             {
                 if (_disconnecting) return;
+                // A connect that never finished has no session to come back to: it is not a drop.
+                if (_connected) drop = (_drop ?? Before(why)) with { Reason = why, ModuleUpdate = _moduleDrops };
                 _f.Ended = true;
                 CloseRecording("the link was lost");
                 EndDrift("the session ended");
             }
             Say(LogLevel.Warning, $"the session ended: {why}");
+            if (drop != null) Dropped?.Invoke(this, drop);
         }
+
+        /// <summary>What is running now, for a drop: under the lock, before the state leaves STREAMING and the recording closes.</summary>
+        private DropInfo Before(string reason) =>
+            new DropInfo(reason, _f.State == State.Streaming, _f.Status?.SdLogging == true, _recording != null, _moduleDrops);
 
         /// <summary>Every event the session reports, on the link's thread, the session's lock held.</summary>
         private void Apply(Event e)
@@ -755,6 +788,8 @@ namespace ShimmerCapture
                 {
                     case EventType.StateChanged:
                         var was = _f.State;
+                        // A link lost: what was running, before the state and the recording say otherwise.
+                        if (!_disconnecting && _drop == null && (e.State == State.Disconnected || e.State == State.Failed)) _drop = Before(e.Message ?? "the link was lost");
                         _f.State = e.State;
                         if (was == State.Streaming && e.State != State.Streaming) CloseRecording("the stream stopped");
                         break;
@@ -803,6 +838,7 @@ namespace ShimmerCapture
                         break;
                     case EventType.LinkLost:
                         if (!_disconnecting) _f.LinkLost++;
+                        if (!_disconnecting && _drop == null) _drop = Before(e.Message ?? "the link was lost");
                         logs.Add((LogLevel.Warning, $"the link was lost: {e.Message}"));
                         break;
                     case EventType.DataRateProgress:
