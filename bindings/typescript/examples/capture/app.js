@@ -293,6 +293,9 @@ let configRead = null;
 let drift = null;
 /** The device's configuration under edit (`Configuration`), and what the last change noted. */
 let edit = null;
+/** The identity the edit was taken as, where it is not the device's own (a test's board): null for
+ * the device's. The ExG register banks' editor builds the edit again from bytes, as this one. */
+let editIdentity = null;
 let editNotes = [];
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
 let firmwareChecks = null;
@@ -2931,6 +2934,7 @@ function takeEdit() {
   configRead = null;
   edit?.close();
   edit = session?.identity ? session.editConfiguration() : null;
+  editIdentity = null;
   editNotes = [];
   renderConfig();
   takeCalibrations();
@@ -2971,30 +2975,15 @@ function renderConfig() {
   const sensors = $("cfgSensors");
   sensors.replaceChildren();
   for (const group of sensorGroups(c.sensors)) {
-    const boxes = el("div", { class: "cfg-sensors" });
+    let boxes = el("div", { class: "cfg-sensors" });
     let on = 0;
-    const modes = group.id === "exg" ? c.exgModes : [];
-    // Off, then each mode the library says the board has.
-    const exg = modes.length ? [{ key: "", label: "Off", at: -1 }, ...modes.map((m, at) => ({ key: m.sensor, label: m.label, at }))] : [];
-    if (exg.length) {
-      // One ExG mode at a time, as a picker: the library's mode call turns the others off and applies
-      // the mode's registers (its notes say so above).
-      const current = c.exgMode;
-      on = current >= 0 ? 1 : 0;
-      for (const m of exg) {
-        const label = document.createElement("label");
-        const radio = document.createElement("input");
-        radio.type = "radio";
-        radio.name = "exgMode";
-        radio.value = m.key;
-        radio.checked = m.at === current;
-        radio.dataset.exgMode = m.key;
-        radio.addEventListener("change", () => change(`ExG ${m.label}`, () => c.setExgMode(m.at)));
-        label.append(radio, m.label);
-        boxes.append(label);
-      }
+    const exg = group.id === "exg" && c.exgModes.length > 0;
+    if (exg) {
+      // The ExG card: the mode, its gain and resolution, the rest folded, and the register banks.
+      boxes = exgCard(c);
+      on = c.exgMode >= 0 ? 1 : 0;
     }
-    for (const key of exg.length ? [] : group.keys) {
+    for (const key of exg ? [] : group.keys) {
       const label = document.createElement("label");
       const box = document.createElement("input");
       box.type = "checkbox";
@@ -3006,11 +2995,13 @@ function renderConfig() {
       boxes.append(label);
     }
     sensors.append(
-      el("div", { class: "cfg-group", dataset: { group: group.id } }, el("div", { class: "cfg-group-title" }, `${group.title} `, el("span", { class: "muted" }, exg.length ? (on ? "on" : "off") : `${on} of ${group.keys.length} on`)), boxes),
+      el("div", { class: "cfg-group", dataset: { group: group.id } }, el("div", { class: "cfg-group-title" }, `${group.title} `, el("span", { class: "muted" }, exg ? (on ? "on" : "off") : `${on} of ${group.keys.length} on`)), boxes),
     );
   }
   // What the board does not carry, held with the library's reason, in its group.
   for (const group of heldSensors(c.sensors)) {
+    // The ExG card names a mode the library holds, with its reason, itself.
+    if (group.id === "exg" && c.exgModes.length) continue;
     let host = sensors.querySelector(`[data-group="${group.id}"] .cfg-sensors`);
     if (!host) {
       host = el("div", { class: "cfg-sensors" });
@@ -3038,35 +3029,130 @@ function renderConfig() {
   renderRateCoverage(c);
   const host = $("cfgSettings");
   host.replaceChildren();
+  // On an ExG board the ExG card shows the ExG settings, so the grid leaves them out.
+  const onCard = c.exgModes.length ? (key) => key.startsWith("exg_") : () => false;
   for (const st of c.settings) {
-    const name = document.createElement("div");
-    name.className = "muted";
-    name.textContent = plainLabel(st.label);
-    let control;
-    if (st.options.length) {
-      control = document.createElement("select");
-      const value = c.get(st.key);
-      for (const o of st.options) control.append(new Option(o.label, String(o.value), false, o.value === value));
-      if (!st.options.some((o) => o.value === value)) control.append(new Option(`${value} (not an option)`, String(value), false, true));
-      control.addEventListener("change", () => change(plainLabel(st.label), () => c.set(st.key, Number(control.value))));
-    } else {
-      control = document.createElement("input");
-      control.type = st.isText ? "text" : "number";
-      control.value = st.isText ? c.getText(st.key) : String(c.get(st.key));
-      control.addEventListener("change", () =>
-        change(plainLabel(st.label), () => (st.isText ? c.setText(st.key, control.value) : c.set(st.key, Number(control.value)))),
-      );
-    }
-    control.dataset.setting = st.key;
-    control.disabled = st.readOnly !== null;
-    if (st.readOnly) control.title = st.readOnly;
-    host.append(name, control);
+    if (onCard(st.key)) continue;
+    host.append(...settingRow(c, st));
   }
   // The settings the library holds back, and why: the event channel, audio and the TCXO.
   const offered = new Set(c.settings.map((st) => st.key));
   const held = GATED_SETTINGS.filter((g) => !offered.has(g.key) && c.settingGate(g.key) !== null);
   $("cfgHeld").hidden = held.length === 0;
   $("cfgHeld").replaceChildren(...held.map((g) => el("div", { dataset: { held: g.key } }, `${g.name}: ${c.settingGate(g.key)}`)));
+}
+
+/** A setting as a label and its control: a choice of its options, a number, or text; a read-only
+ * one shown, not changed, with why. */
+function settingRow(c, st) {
+  const name = document.createElement("div");
+  name.className = "muted";
+  name.textContent = plainLabel(st.label);
+  let control;
+  if (st.options.length) {
+    control = document.createElement("select");
+    const value = c.get(st.key);
+    for (const o of st.options) control.append(new Option(o.label, String(o.value), false, o.value === value));
+    if (!st.options.some((o) => o.value === value)) control.append(new Option(`${value} (not an option)`, String(value), false, true));
+    control.addEventListener("change", () => change(plainLabel(st.label), () => c.set(st.key, Number(control.value))));
+  } else {
+    control = document.createElement("input");
+    control.type = st.isText ? "text" : "number";
+    control.value = st.isText ? c.getText(st.key) : String(c.get(st.key));
+    control.addEventListener("change", () =>
+      change(plainLabel(st.label), () => (st.isText ? c.setText(st.key, control.value) : c.set(st.key, Number(control.value)))),
+    );
+  }
+  control.dataset.setting = st.key;
+  control.disabled = st.readOnly !== null;
+  if (st.readOnly) control.title = st.readOnly;
+  return [name, control];
+}
+
+/** The ExG modes a unit holds but the card does not offer to pick: they show only while held. */
+const EXG_HELD_ONLY = new Set(["exg_three_unipolar", "exg_custom"]);
+/** The ExG settings the card shows up front; the rest are folded under Advanced. */
+const EXG_FRONT = ["exg_gain", "exg_resolution"];
+
+/** Chip `chip`'s 10 register bytes in the configuration (bytes 10-19, then 20-29), as hex. */
+function exgBankHex(bytes, chip) {
+  return [...bytes.subarray(10 + chip * 10, 20 + chip * 10)].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+}
+
+/** The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+ * hold, the gain and resolution, the rest of the library's ExG settings folded, and the two chips'
+ * register banks. Every value is the edit's, so the card, the sensors and the banks agree. */
+function exgCard(c) {
+  const card = el("div", { class: "exg-card", dataset: { exgCard: "" } });
+  const modes = c.exgModes;
+  const current = c.exgMode;
+  const rows = el("div", { class: "exg-modes" });
+  const choices = [{ key: "", label: "Off", at: -1 }, ...modes.map((m, at) => ({ key: m.sensor, label: m.label, at }))];
+  for (const m of choices) {
+    if (EXG_HELD_ONLY.has(m.key) && m.at !== current) continue;
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "exgMode";
+    radio.value = m.key;
+    radio.checked = m.at === current;
+    radio.dataset.exgMode = m.key;
+    radio.addEventListener("change", () => change(`ExG ${m.label}`, () => c.setExgMode(m.at)));
+    label.append(radio, m.label);
+    rows.append(label);
+  }
+  card.append(rows);
+  // A mode the library holds (respiration on a board without its circuit) is shown, not offered.
+  const held = c.sensors.filter((k) => (k === "ecg" || k === "emg" || k.startsWith("exg_")) && !modes.some((m) => m.sensor === k) && c.sensorUnavailable(k));
+  const holds = current >= 0 ? modes[current].label : "Off";
+  card.append(
+    el(
+      "div",
+      { class: "muted exg-held", dataset: { exgHolds: current >= 0 ? modes[current].sensor : "" } },
+      `The chips hold: ${holds}.` + held.map((k) => ` ${SENSOR_NAMES[k] ?? k}: ${c.sensorUnavailable(k)}`).join(""),
+    ),
+  );
+  const exgSettings = c.settings.filter((st) => st.key.startsWith("exg_"));
+  const front = el("div", { class: "kv cfg-settings" });
+  for (const key of EXG_FRONT) {
+    const st = exgSettings.find((s) => s.key === key);
+    if (st) front.append(...settingRow(c, st));
+  }
+  card.append(front);
+  const advanced = el("details", { dataset: { exgAdvanced: "" } }, el("summary", {}, "Advanced"));
+  const rest = el("div", { class: "kv cfg-settings" });
+  for (const st of exgSettings) if (!EXG_FRONT.includes(st.key)) rest.append(...settingRow(c, st));
+  advanced.append(rest);
+  const banks = el("div", { class: "exg-banks" });
+  for (const chip of [0, 1]) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.spellcheck = false;
+    input.value = exgBankHex(c.bytes, chip);
+    input.dataset.exgBank = String(chip + 1);
+    input.addEventListener("change", () => change(`ExG chip ${chip + 1}'s registers`, () => editExgBank(chip, input.value)));
+    banks.append(el("div", { class: "muted" }, `Chip ${chip + 1} registers`), input);
+  }
+  advanced.append(banks);
+  card.append(advanced);
+  return card;
+}
+
+/** Chip `chip`'s 10 register bytes set from hex, into the edit: the edit is taken again from its own
+ * bytes with those replaced, so the card and the sensors show what the banks now hold. */
+function editExgBank(chip, text) {
+  const hex = text.replace(/0x/gi, "").replace(/[^0-9a-f]/gi, " ").trim().split(/\s+/).filter(Boolean);
+  if (hex.length !== 10 || hex.some((h) => h.length > 2)) throw new Error("10 bytes of hex, such as 02 a0 10 40 40 2d 00 00 02 03");
+  const id = editIdentity ?? identityOf(session);
+  if (!edit || !id) throw new Error("no configuration to edit");
+  const bytes = Uint8Array.from(edit.bytes);
+  hex.forEach((h, i) => (bytes[10 + chip * 10 + i] = parseInt(h, 16)));
+  const next = lib.configuration(bytes, id);
+  if (session?.eventChannel === true) next.setEventChannel(true);
+  if (session?.audio === true) next.setAudio(true);
+  edit.close();
+  edit = next;
+  return [];
 }
 
 // ---------------------------------------------------------------------------
@@ -3779,7 +3865,8 @@ globalThis.capture = {
   useExgBoardForTest() {
     const id = identityOf(session);
     if (!session || !edit || !id) return false;
-    const next = lib.configuration(session.configuration, { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 });
+    editIdentity = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
+    const next = lib.configuration(session.configuration, editIdentity);
     edit.close();
     edit = next;
     editNotes = [];
