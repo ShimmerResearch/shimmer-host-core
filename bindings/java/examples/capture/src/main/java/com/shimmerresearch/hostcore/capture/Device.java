@@ -20,6 +20,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 import com.shimmerresearch.hostcore.Calibration;
+import com.shimmerresearch.hostcore.CalibrationWarning;
 import com.shimmerresearch.hostcore.Channel;
 import com.shimmerresearch.hostcore.Configuration;
 import com.shimmerresearch.hostcore.DataRate;
@@ -204,6 +205,7 @@ final class Device {
 			f.connecting = true;
 			f.ended = false;
 			f.endReason = null;
+			f.calibrationWarnings = new ArrayList<String>();
 		}
 		say("connecting over " + link.description());
 		if (recorded) {
@@ -318,6 +320,16 @@ final class Device {
 			return b.read(LogAndStreamProtocol::editConfiguration, null);
 		}
 		return d == null ? null : d.read(DockProtocol::editConfiguration, null);
+	}
+
+	/** The device's hardware, firmware and expansion board, as the handshake read them; null before. */
+	DeviceIdentity identity() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::getDeviceIdentity, null);
+		}
+		return d == null ? null : d.read(DockProtocol::getDeviceIdentity, null);
 	}
 
 	/** The configuration the device holds. */
@@ -1207,10 +1219,18 @@ final class Device {
 					closeRecording("the stream stopped");
 				}
 				break;
-			case INITIALISED:
+			case INITIALISED: {
+				boolean warned = !f.calibrationWarnings.isEmpty();
 				initialised(e.message);
 				lines.add("ready: " + e.message);
+				// The library's calibration warnings, once a connection: the values stay as stored.
+				if (!warned) {
+					for (String w : f.calibrationWarnings) {
+						lines.add("WARN calibration: " + w);
+					}
+				}
 				break;
+			}
 			case SAMPLE:
 				onSample(e.values);
 				break;
@@ -1334,6 +1354,15 @@ final class Device {
 	/** Under the device's lock, and the session's. */
 	private void initialised(String summary) {
 		f.hardware = summary;
+		List<CalibrationWarning> warnings = usb ? dock.read(DockProtocol::getCalibrationWarnings, null)
+				: bluetooth.read(LogAndStreamProtocol::getCalibrationWarnings, null);
+		List<String> messages = new ArrayList<String>();
+		if (warnings != null) {
+			for (CalibrationWarning w : warnings) {
+				messages.add(w.message);
+			}
+		}
+		f.calibrationWarnings = messages;
 		if (usb) {
 			f.rateHz = configuredRate();
 			DeviceIdentity identity = dock.read(DockProtocol::getDeviceIdentity, null);

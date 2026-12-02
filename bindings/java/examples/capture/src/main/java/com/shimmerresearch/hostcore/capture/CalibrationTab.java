@@ -22,7 +22,9 @@ import com.shimmerresearch.hostcore.Calibration;
  * The calibration view of bindings/CAPTURE.md: each inertial sensor's calibration at each range, as
  * the library reads them, listed afresh after every configuration or calibration write. Chosen by
  * sensor and range (the range in use marked so, and chosen first); the offset, sensitivity and
- * alignment of the calibration in force, and whether it is the device's own or the defaults. Write
+ * alignment of the calibration in force, and whether it is the device's own or the defaults; the
+ * library's warning, where it gives one (a Shimmer3's low-noise accelerometer still on the pre-2025
+ * default), which leaves the values as stored. Write
  * writes the values as edited; Put the defaults in fills in the defaults, to write; Revert the
  * calibration in force again.
  */
@@ -53,6 +55,8 @@ final class CalibrationTab extends JPanel {
 	private final JComboBox<Item> range = new JComboBox<Item>();
 	private final JLabel state = new JLabel(" ");
 	private final JLabel result = new JLabel("not written");
+	/** The library's calibration warnings (calibrationWarnings), shown while there are any. */
+	private final JLabel warning = new JLabel(" ");
 	private final JTextField[] inputs = new JTextField[15];
 	private final JButton write = new JButton("Write");
 	private final JButton defaults = new JButton("Put the defaults in");
@@ -102,6 +106,9 @@ final class CalibrationTab extends JPanel {
 
 		JPanel top = new JPanel();
 		top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+		warning.setForeground(new java.awt.Color(0xB0, 0x5A, 0x00));
+		warning.setVisible(false);
+		top.add(left(warning));
 		top.add(choose);
 		top.add(left(state));
 		top.add(values);
@@ -113,6 +120,13 @@ final class CalibrationTab extends JPanel {
 	/** Once a second: the calibrations afresh for another device, and after each configuration or calibration write. */
 	void refresh(Device d, Figures f, boolean commandRunning) {
 		Device ready = f != null && f.connected() && !d.usb() ? d : null;
+		List<String> warnings = f != null && f.connected() ? f.calibrationWarnings : Collections.<String>emptyList();
+		warning.setVisible(!warnings.isEmpty());
+		StringBuilder text = new StringBuilder("<html>");
+		for (String w : warnings) {
+			text.append(text.length() > 6 ? "<br>" : "").append(w.replace("&", "&amp;").replace("<", "&lt;"));
+		}
+		warning.setText(warnings.isEmpty() ? " " : text.append("</html>").toString());
 		int writes = f == null ? -1 : f.configurationWrites;
 		if (writingFrom != null && f != null && writes > writingFrom) {
 			writingFrom = null;

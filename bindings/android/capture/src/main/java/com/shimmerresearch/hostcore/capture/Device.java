@@ -18,8 +18,10 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.shimmerresearch.hostcore.Calibration;
+import com.shimmerresearch.hostcore.CalibrationWarning;
 import com.shimmerresearch.hostcore.Channel;
 import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.DeviceIdentity;
 import com.shimmerresearch.hostcore.Event;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
@@ -146,6 +148,7 @@ final class Device implements LogAndStreamSession.Listener {
 			mF.connecting = true;
 			mF.ended = false;
 			mF.link = link.describe();
+			mF.calibrationWarnings = Collections.emptyList();
 			mDisconnecting = false;
 		}
 		say(LogEntry.Level.INFO, "connecting over " + link.describe());
@@ -272,6 +275,12 @@ final class Device implements LogAndStreamSession.Listener {
 	/** The device's configuration to edit, from what it holds; null before the handshake. Close it when done. */
 	Configuration editConfiguration() {
 		return query(LogAndStreamProtocol::editConfiguration);
+	}
+
+	/** The device's hardware, firmware and expansion board, as the handshake read them; null before. */
+	DeviceIdentity identity() {
+		LogAndStreamSession s = mSession;
+		return s == null ? null : s.getDeviceIdentity();
 	}
 
 	/** The configuration the device holds. */
@@ -930,6 +939,18 @@ final class Device implements LogAndStreamSession.Listener {
 				mBattery = index("Batt_Percentage");
 				mF.macAddress = s.getMacAddress();
 				logs.add(new Object[] { LogEntry.Level.INFO, e.message });
+				// The library's calibration warnings, once a connection: the values stay as stored.
+				boolean warned = !mF.calibrationWarnings.isEmpty();
+				List<String> warnings = new ArrayList<String>();
+				for (CalibrationWarning w : s.getCalibrationWarnings()) {
+					warnings.add(w.message);
+				}
+				mF.calibrationWarnings = Collections.unmodifiableList(warnings);
+				if (!warned) {
+					for (String w : warnings) {
+						logs.add(new Object[] { LogEntry.Level.WARNING, "calibration: " + w });
+					}
+				}
 				break;
 			case SAMPLE: {
 				double[] v = e.values;

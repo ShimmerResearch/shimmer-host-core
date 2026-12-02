@@ -46,7 +46,18 @@ port has a USB vendor. Connect, then the tabs:
 - **Configure**, **Calibration**, **Names**, **SD card:** the views of `CAPTURE.md`. Configure's
   Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
   before an Audio Recording that keeps raw audio it asks ("Raw audio records speech"), and writes
-  nothing if the answer is no.
+  nothing if the answer is no. On an ExG board Configure shows the ExG card (`CAPTURE.md`, "The ExG
+  card") in place of the ExG sensors: Off and each of the board's modes as radio buttons (three
+  unipolar inputs and custom only while the chips hold them), what the chips hold, the gain and
+  resolution, and under Advanced the rest of the ExG settings and the two chips' register banks
+  (configuration bytes 10-19 and 20-29) as editable hex; a bank that is not 10 bytes of hex is
+  refused and changes nothing. The settings list leaves the ExG settings to the card. The sensors the
+  board does not carry are shown greyed under "Not on this board", the library's reason as their
+  tooltip; the settings the library holds back (the event channel's, audio's, the TCXO) under "Held
+  back" with why; and each enabled sensor's rate against the sampling rate under "Sensor rates".
+  Calibration shows the library's calibration warning (a Shimmer3's low-noise accelerometer still on
+  the pre-2025 default) while there is one, and the log says it once a connection. The card has been
+  exercised only on a configuration taken as an SR47 board's (its tests), never on a real ExG board.
 - **Markers and audio:** the event markers and audio view of `CAPTURE.md`. The app asks the device
   once, when it connects over Bluetooth, whether its firmware records audio and whether it has the
   event markers, and the view shows what each said. Their settings (Button Mode, What Else Starts
@@ -124,7 +135,10 @@ port: the channels' panels, row by row as `CAPTURE.md`'s table has them; the fig
 (missing samples from gaps in the device's timestamps, reception, delay, Rx /s, Last sample); the
 recording's numbers, cells, file name and two header rows; the words and file names; each command
 against the recorded sensor; the configuration edited and written (the ExG registers first when
-they changed); the calibration, names and SD card views; the event markers and audio view (the
+they changed); the ExG card's logic (`ExgCard`) and the held rows (`FormRows`) on the recorded
+sensor's configuration taken as an SR47 board's: the modes offered, the gain and resolution up front
+and the rest under Advanced, the test signal's banks at gain 1, a bank edited to gain 6, and a bank
+that is not hex refused; the calibration, names and SD card views; the event markers and audio view (the
 probes, the three settings written as the recorded view writes them, the records listed and those
 lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
 that keeps no raw audio is not asked about); the records on the plot, held to `CAPTURE.md`'s two
@@ -145,6 +159,7 @@ the check.
 | `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and a connection to the recorded sensor (the binding's `RecordedDevice`) |
 | `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
 | `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
+| `ExgCard`, `FormRows` | The ExG card's logic, and the held sensors, held settings and rate rows; no Swing, the same classes as the Android app's |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |
 | `CaptureCheck` | The check |
