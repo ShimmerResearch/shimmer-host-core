@@ -5222,9 +5222,9 @@ impl LogAndStreamProtocol {
         let Some(framer) = self.framer.as_mut() else {
             return false;
         };
-        let frames = framer.push(&bytes);
+        let frames = framer.push_at(&bytes, now.wall_ms);
         self.crc_failures += framer.take_crc_failures();
-        for frame in frames {
+        for (frame, arrival_ms) in frames {
             if !matches!(frame, Frame::Packet(_) | Frame::Dropped(_)) {
                 // Anything else in the stream comes after the samples before it. Bytes dropped
                 // are reported as they go, even ahead of samples held.
@@ -5233,7 +5233,8 @@ impl LogAndStreamProtocol {
             }
             match frame {
                 Frame::Packet(packet) => {
-                    let sample = self.model.decode(&packet, now.wall_ms);
+                    // Its own arrival, not the read that framed it (DataPacketFramer::push_at).
+                    let sample = self.model.decode(&packet, arrival_ms);
                     let settling = self.model.timeline_settling();
                     if settling || !self.held_samples.is_empty() {
                         // An estimated stream's first ESTIMATE_WINDOW_MS: held until placed.
