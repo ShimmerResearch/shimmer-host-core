@@ -67,6 +67,9 @@ namespace ShimmerCapture
         private readonly TextBlock _notes = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
         private readonly TextBlock _result = Ui.Label("", 12, wrap: true);
         private readonly Button _write;
+        private readonly Button _read;
+        private readonly Button _save;
+        private readonly Button _load;
         private Configuration? _config;
         private (int Writes, int Probes) _taken = (-1, -1);
         private bool _writing;
@@ -97,9 +100,66 @@ namespace ShimmerCapture
                     ShowResult();
                 }
             });
-            Frame(_body, Ui.Button("Revert", Take), Ui.Button("Close", Close), _write);
+            _read = Ui.Button("Read from device", () => _ = ReadFromDevice());
+            _save = Ui.Button("Save .bin...", async () =>
+            {
+                if (_config == null) return;
+                var path = await Ui.SavePath(this, Device.ConfigurationImageName());
+                if (path != null) await Act(() => Task.FromResult(SaveImage(path)));
+            });
+            _load = Ui.Button("Load .bin...", async () =>
+            {
+                var path = await Ui.PickFile(this, "A configuration image");
+                if (path != null) await Act(() => Task.FromResult(LoadImage(path)));
+            });
+            Frame(_body, _read, _save, _load, Ui.Button("Revert", Take), Ui.Button("Close", Close), _write);
             Closed += (_, _) => _config?.Dispose();
             Take();
+        }
+
+        /// <summary>
+        /// Read from device: the configuration read again from the sensor, in place of the app's copy,
+        /// saying which bytes differ. With an edit not written, it asks first, and reads nothing on a no.
+        /// </summary>
+        internal async Task ReadFromDevice()
+        {
+            if (_config == null || _writing) return;
+            var question = Configure.UnsavedQuestion(Configure.ChangedBytes(_config.Bytes, Device.DeviceConfiguration()));
+            if (question != null && !await Ui.Ask(this, "Read from device", question, "Read", "Cancel")) return;
+            _writing = true;
+            _result.Text = "Reading...";
+            var verdict = await Device.ReadConfigurationAsync();
+            _writing = false;
+            // The edit is taken from what was read; one that could not be read leaves the edit as it was.
+            if (verdict != null) Take();
+            else _result.Text = "The configuration was not read: " + (Device.Figures().LastError ?? "see the log");
+        }
+
+        /// <summary>Save .bin: the edit's bytes as they stand. Its problem, or null.</summary>
+        internal string? SaveImage(string path)
+        {
+            if (_config == null) return "The device's configuration is not read yet.";
+            try { Device.SaveConfigurationImage(path, _config.Bytes); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return e.Message; }
+            _notes.Text = $"Saved the edit as {Path.GetFileName(path)}.";
+            return null;
+        }
+
+        /// <summary>Load .bin: the file in place of the edit, written only by Write; one of another length refused. Its problem, or null.</summary>
+        internal string? LoadImage(string path)
+        {
+            Configuration loaded;
+            try { loaded = Device.LoadConfigurationImage(path); }
+            catch (Exception e) when (e is InvalidOperationException || e is IOException || e is UnauthorizedAccessException)
+            {
+                return $"{Path.GetFileName(path)} was not loaded: {e.Message}";
+            }
+            _config?.Dispose();
+            _config = loaded;
+            _identity = null;
+            _notes.Text = $"Loaded {Path.GetFileName(path)} in place of the edit. Nothing reaches the device until Write.";
+            Rebuild();
+            return null;
         }
 
         /// <summary>The device's configuration afresh: on opening, on Revert, after every write.</summary>
@@ -123,13 +183,20 @@ namespace ShimmerCapture
             {
                 f.FirmwareChecksChanged == null ? "" : $"The firmware's checks changed {f.FirmwareChecksChanged} byte(s) of the edit.",
                 f.ConfigurationResult == null ? "" : $"Last write: {f.ConfigurationResult}",
+                // The write's read-back against what was written, and the last Read from device.
+                f.ReadBack?.Text ?? "",
+                f.ConfigurationRead?.Text ?? "",
             }.Where(t => t.Length > 0));
+            Ui.Tint(_result, f.ReadBack?.Tone == Tone.Error || f.ConfigurationRead?.Tone == Tone.Error ? Ui.Bad : null);
         }
 
         protected override void Tick()
         {
             var f = Device.Figures();
             _write.IsEnabled = _config != null && f.Ready && !_writing;
+            _read.IsEnabled = _config != null && f.Ready && !_writing;
+            _save.IsEnabled = _config != null;
+            _load.IsEnabled = _config != null && !_writing;
             // A write from elsewhere (the sampling rate) changes the device's configuration, and what the
             // probes find decides which settings it has: take it again.
             if (!_writing && (f.ConfigurationWrites, f.Probes) != _taken) Take();
@@ -189,7 +256,7 @@ namespace ShimmerCapture
             _body.Children.Add(section);
             _body.Children.Add(Ui.Label($"This edit changes {Configure.ChangedBytes(c.Bytes, Device.DeviceConfiguration())} byte(s) of the device's configuration. " +
                 "Nothing reaches the device until Write, which first makes the firmware's own checks on the edit (what the device would correct), " +
-                "then writes the ExG registers if they changed, then the configuration, read back. It asks before writing an Audio Recording that keeps raw audio, " +
+                "then writes the ExG registers if they changed, then the configuration, read back and compared with what was written. It asks before writing an Audio Recording that keeps raw audio, " +
                 "which records speech. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true));
             _body.Children.Add(_result);
         }

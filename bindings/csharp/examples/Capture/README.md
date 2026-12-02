@@ -103,11 +103,30 @@ remembered (a file in the user's application data).
 It has run against the recorded sensor only, never on a unit: whether closing a BLE link ends a
 connect that is still pending on Windows is not checked.
 
+## Read from device, and the configuration image
+
+In Configure..., beside Revert and Write (`bindings/CAPTURE.md`, the configuration):
+
+- **Read from device** reads the configuration again from the sensor (the library's
+  `ReadConfiguration`), which replaces the app's copy, takes the edit from it, and says which bytes
+  differ from the copy held before: "1 byte differs from what the app held (at 10)". With an edit
+  not written it asks first, and reads nothing on a no.
+- **Save .bin...** saves the edit's bytes as they stand, as `Shimmer3R_2F31_config_20261103_142501.bin`.
+- **Load .bin...** takes a file in place of the edit. A file of another length than the sensor's
+  configuration is refused, saying so. Nothing reaches the sensor until Write.
+- **After a write** the configuration read back is compared with what was written, apart from the
+  bytes the firmware rewrites, which the library lists (`ConfigRewrittenRanges`: the MAC address and
+  the configuration-file flag's bit): "Verified: ...", or how many bytes read back differently and
+  where the first is.
+
+There is no hex view of the image yet. The rules are `Configure.ReadVerdict`, `UnsavedQuestion`,
+`ImageProblem` and `ReadBackVerdict`, and `Files.ConfigurationImageName`, in `Files.cs`.
+
 ## What is where
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `Exg.cs` (the ExG card's modes, settings and register banks), `Reconnect.cs` (the automatic reconnect: its rules and words, and the run over the library's policy), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words, and the verdicts of a read from the device and of a write's read-back), `Exg.cs` (the ExG card's modes, settings and register banks), `Reconnect.cs` (the automatic reconnect: its rules and words, and the run over the library's policy), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |

@@ -304,8 +304,15 @@ namespace ShimmerCapture
                 Say(LogLevel.Info, "the configuration was not written: its Audio Recording keeps raw audio, and the answer was no");
                 return false;
             }
-            lock (_gate) _f.ConfigurationResult = "writing the configuration";
-            return await Run("write the configuration", async s =>
+            lock (_gate)
+            {
+                _f.ConfigurationResult = "writing the configuration";
+                // One verdict at a time: this write's read-back, in place of an earlier read's.
+                _f.ReadBack = null;
+                _f.ConfigurationRead = null;
+            }
+            ConfigurationResult? result = null;
+            var ran = await Run("write the configuration", async s =>
             {
                 var held = s.ConfigurationBytes;
                 if (bytes.Length >= 30 && held.Length >= 30 && !bytes.Skip(10).Take(20).SequenceEqual(held.Skip(10).Take(20)))
@@ -313,9 +320,94 @@ namespace ShimmerCapture
                     var exg = await s.WriteExgRegistersAsync(bytes.Skip(10).Take(20).ToArray()).ConfigureAwait(false);
                     if (!exg.Complete) return exg;
                 }
-                return await s.WriteConfigurationAsync(bytes).ConfigureAwait(false);
+                return result = await s.WriteConfigurationAsync(bytes).ConfigureAwait(false);
             }).ConfigureAwait(false);
+            // The write read the configuration back, as the handshake reads it: what it holds now
+            // against what was written, apart from the bytes the firmware rewrites.
+            if (ran && result is { Complete: true })
+            {
+                var verdict = Configure.ReadBackVerdict(bytes, session.ConfigurationBytes, session.ConfigRewrittenRanges);
+                lock (_gate) _f.ReadBack = verdict;
+                Say(verdict.Tone == Tone.Ok ? LogLevel.Info : LogLevel.Error, verdict.Text);
+            }
+            return ran;
         }
+
+        /// <summary>
+        /// Read from device: reads the configuration again from the sensor, which replaces the copy the
+        /// library holds, and says which bytes differ from the copy held before. Nothing is written.
+        /// Null, logged, if the read could not finish.
+        /// </summary>
+        public async Task<Verdict?> ReadConfigurationAsync()
+        {
+            var session = Session;
+            var held = session?.ConfigurationBytes ?? Array.Empty<byte>();
+            CommandResult? result = null;
+            if (!await Run("read the configuration", async s => result = await s.ReadConfigurationAsync().ConfigureAwait(false)).ConfigureAwait(false)
+                || session == null || result == null)
+                return null;
+            if (!result.Complete)
+            {
+                Say(LogLevel.Warning, $"read the configuration: {result.Message}");
+                return null;
+            }
+            var verdict = Configure.ReadVerdict(held, session.ConfigurationBytes);
+            lock (_gate)
+            {
+                _f.ConfigurationRead = verdict;
+                _f.ReadBack = null;
+                _f.RateHz = session.SamplingRate;
+            }
+            Say(verdict.Tone == Tone.Ok ? LogLevel.Info : LogLevel.Warning, verdict.Text);
+            return verdict;
+        }
+
+        /// <summary><c>Shimmer3R_2F31_config_20261103_142501.bin</c>: the name Save .bin gives this device's configuration image.</summary>
+        public string ConfigurationImageName(DateTimeOffset? at = null)
+        {
+            lock (_gate) return Files.ConfigurationImageName(Platform(), _f.MacAddress, at ?? DateTimeOffset.Now);
+        }
+
+        /// <summary>Save .bin: writes a configuration's bytes, the edit's as it stands, to <paramref name="path"/>.</summary>
+        public void SaveConfigurationImage(string path, byte[] image)
+        {
+            File.WriteAllBytes(path, image);
+            Say(LogLevel.Info, $"saved the configuration image, {image.Length} bytes, to {Path.GetFileName(path)}");
+        }
+
+        /// <summary>
+        /// Load .bin: a configuration image from this host, to edit in place of the edit; nothing reaches
+        /// the device until <see cref="WriteConfigurationAsync"/>. A file of another length than the
+        /// device's configuration is refused, saying so.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Not connected, or the file is not a configuration image for this sensor.</exception>
+        public Configuration LoadConfigurationImage(string path)
+        {
+            var identity = Identity();
+            var held = DeviceConfiguration();
+            if (identity == null || held.Length == 0) throw new InvalidOperationException("not connected");
+            var problem = Configure.ImageProblem(new FileInfo(path).Length, held.Length);
+            if (problem != null)
+            {
+                Say(LogLevel.Warning, $"{Path.GetFileName(path)} not loaded: {problem}");
+                throw new InvalidOperationException(problem);
+            }
+            var bytes = File.ReadAllBytes(path);
+            Configuration loaded;
+            try { loaded = new Configuration(bytes, identity); }
+            catch (ArgumentException e) { throw new InvalidOperationException(e.Message, e); }
+            // As the device's own edit has them: the settings of what the probes found.
+            bool? markers, audio;
+            lock (_gate) { markers = _f.EventChannel; audio = _f.Audio; }
+            if (markers == true) loaded.SetEventChannel(true);
+            if (audio == true) loaded.SetAudio(true);
+            Say(LogLevel.Info, $"loaded the configuration image {Path.GetFileName(path)} in place of the edit: " +
+                $"{Configure.ChangedBytes(bytes, held)} byte(s) differ from the device's; nothing is written until Write");
+            return loaded;
+        }
+
+        /// <summary>The platform in a file's name: Shimmer3R or Shimmer3, from the handshake's summary. Under the lock.</summary>
+        private string Platform() => (_f.Hardware ?? "").StartsWith("Shimmer3R", StringComparison.Ordinal) ? "Shimmer3R" : "Shimmer3";
 
         /// <summary>Writes one sensor's calibration at one range, as the Java driver writes one; read back.</summary>
         public Task<bool> WriteCalibrationAsync(Calibration c, CalibrationValues values)
@@ -510,8 +602,7 @@ namespace ShimmerCapture
             {
                 if (!_f.Streaming || _channels.Count == 0) throw new InvalidOperationException("not streaming");
                 _recording?.Dispose();
-                var platform = (_f.Hardware ?? "").StartsWith("Shimmer3R", StringComparison.Ordinal) ? "Shimmer3R" : "Shimmer3";
-                _recording = new Recording(folder, platform, _f.MacAddress, _channels);
+                _recording = new Recording(folder, Platform(), _f.MacAddress, _channels);
                 _f.Recording = _recording.Path;
                 _f.RecordedRows = 0;
                 name = Path.GetFileName(_recording.Path);
