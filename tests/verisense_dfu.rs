@@ -982,6 +982,7 @@ fn a_request_unanswered_ends_the_attempt_after_15_s_worth_another() {
     assert_eq!(run.now, 50);
 }
 
+#[allow(clippy::type_complexity)]
 #[test]
 fn what_the_bootloader_reports_that_cannot_be_right_ends_the_attempt() {
     let image = make_image(307_376);

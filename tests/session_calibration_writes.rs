@@ -1268,6 +1268,7 @@ fn a_dump_read_again_is_not_sent_to_a_release_without_one() {
 }
 
 /// Each new call outside READY fails the protocol and sends nothing.
+#[allow(clippy::type_complexity)]
 #[test]
 fn the_new_calls_outside_ready_fail_and_send_nothing() {
     let calls: [(&str, fn(&mut Traced) -> Output); 3] = [

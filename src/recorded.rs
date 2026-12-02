@@ -569,7 +569,7 @@ fn verisense_message_ends(d: &[u8]) -> Vec<usize> {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len() / 2)
@@ -701,10 +701,11 @@ fn size_packets(exchanges: &mut [Exchange], connections: &[usize]) {
 
 /// After a SET_CRC exchange: the mode is the one it asked for if the device acknowledged it.
 fn settle_mode(e: &Exchange, mode: &mut u8) {
-    if e.write[0] == SET_CRC && e.write.len() == 2 {
-        if e.replies.first().and_then(|r| r.bytes.first()) == Some(&ACK) {
-            *mode = e.write[1].min(2);
-        }
+    if e.write[0] == SET_CRC
+        && e.write.len() == 2
+        && e.replies.first().and_then(|r| r.bytes.first()) == Some(&ACK)
+    {
+        *mode = e.write[1].min(2);
     }
 }
 

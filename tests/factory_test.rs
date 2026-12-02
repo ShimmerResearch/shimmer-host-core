@@ -1226,7 +1226,7 @@ fn the_report_comes_as_it_is_collected_and_its_parts_are_the_result_s_text() {
     events.extend(p.receive(&preamble.concat(), t + 40).events);
     assert!(parts(&events).is_empty(), "nothing until TEST START's line ends");
     events.extend(p.receive(&banner.as_bytes()[30..], t + 50).events);
-    assert_eq!(parts(&events), [banner.clone()], "the TEST START line whole");
+    assert_eq!(parts(&events), std::slice::from_ref(&banner), "the TEST START line whole");
 
     let leds = shimmer3r_leds_report();
     let (more, _) = deliver(&mut p, &[], &leds[1..], t + 60, 10);

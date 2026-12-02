@@ -490,10 +490,8 @@ pub fn one_shot_result(command: &[u8], payload: &[u8]) -> SdResult {
                 r.entries.push(entry);
             }
         }
-        SD_DELETE_COMMAND => {
-            if r.complete {
-                r.message = format!("{}: deleted", what);
-            }
+        SD_DELETE_COMMAND if r.complete => {
+            r.message = format!("{}: deleted", what);
         }
         _ => {}
     }
