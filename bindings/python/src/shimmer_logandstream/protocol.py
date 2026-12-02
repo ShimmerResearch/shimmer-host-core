@@ -614,8 +614,9 @@ class TimelineSource(enum.IntEnum):
     since the clock was last set, or a status saying the clock was never set."""
     ESTIMATED = 2
     """A Shimmer3: the clock is the packet counter plus an offset the firmware never sends over
-    Bluetooth, so the offset is taken from the clock read's midpoint against the first packet's
-    arrival."""
+    Bluetooth, so the offset is taken from the clock read's midpoint against a packet's arrival:
+    the earliest any packet gives in the stream's first 500 ms of arrivals, the one with the least
+    delay, the stream's samples held until then."""
     EXACT = 3
     """A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read gave."""
 

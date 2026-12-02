@@ -488,7 +488,8 @@ export const TimelineSource = {
    * packet's arrival on the host's clock, as the Java driver's System_Timestamp_Plot. */
   HOST: 1,
   /** A Shimmer3: the clock is the counter plus an offset the firmware never sends over Bluetooth,
-   * taken from the clock read's midpoint against the first packet's arrival. */
+   * taken from the clock read's midpoint against the arrival of the packet with the least delay
+   * in the stream's first 500 ms, its samples held until then. */
   ESTIMATED: 2,
   /** A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read returned. */
   EXACT: 3,

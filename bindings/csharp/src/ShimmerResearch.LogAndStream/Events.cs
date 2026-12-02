@@ -446,8 +446,9 @@ namespace ShimmerResearch.LogAndStream
         Host = 1,
         /// <summary>
         /// A Shimmer3: its clock is the packet counter plus an offset the firmware never sends over
-        /// Bluetooth, so the offset is taken from a clock read's midpoint against the first packet's
-        /// arrival, half the read's round trip its uncertainty.
+        /// Bluetooth, so the offset is taken from a clock read's midpoint against the arrival of the
+        /// packet with the least delay in the stream's first 500 ms, its samples held until then,
+        /// half the read's round trip its uncertainty.
         /// </summary>
         Estimated = 2,
         /// <summary>
