@@ -38,7 +38,8 @@ from shimmer_host_core import (
 )
 
 from autoreconnect import Running
-from configure import RANGE_SETTINGS, keeps_raw_audio
+from configure import (RANGE_SETTINGS, Verdict, configuration_read_verdict, keeps_raw_audio,
+                       read_failed_verdict)
 from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
 from links import Target, make_link
 
@@ -52,6 +53,7 @@ FACTORY_SECONDS = (35, 18, 15, 75)
 CLOCK_STEP_MS = 1000  # this host's wall clock moving this far against its monotonic one was a step
 # The commands that end in a COMMAND_RESULT, by opcode, and DeviceSession.results' names for them.
 BT_VERSION, TOGGLE_LED, UPDATE_SD_LOG_CONFIG = 0xA1, 0x06, 0x9C
+READ_CONFIGURATION = 0x8E  # the configuration read again from the device (read_configuration)
 RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
     "SD logging start", "SD logging stop", "SD configuration file", "red LED", "Bluetooth module")
 COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_SD_LOG_CONFIG: RESULT_SD_CONFIG}
@@ -393,6 +395,8 @@ class DeviceSession:
         self.configuration_result: Optional[str] = None  # the last configuration write's message
         self.configuration_complete: Optional[bool] = None
         self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
+        # What the last Read from device found (configure.py's Verdict), a new one for each read ended.
+        self.configuration_read: Optional[Verdict] = None
         self.platform: Optional[str] = None  # Shimmer3R or Shimmer3, from the handshake
         self.identity = None  # the handshake's DeviceIdentity: hardware, firmware and expansion board
         # What the library warns of the device's calibrations (calibration_warnings), afresh after each
@@ -435,6 +439,7 @@ class DeviceSession:
         self._record_on_stream: Optional[Path] = None
         self._steady_from: Optional[tuple[int, int]] = None
         self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
+        self._configuration_held: Optional[bytes] = None  # a Read from device under way: the copy held before it
         self._clock_asked: Optional[tuple[float, bool]] = None  # a read under way: sent (wall ms), for the drift
         self._drift_task: Optional[asyncio.Task] = None
         self._sd_waiting: Optional[asyncio.Future] = None  # the SD call awaited: one at a time
@@ -590,6 +595,25 @@ class DeviceSession:
         if not self.ready or self._protocol is None:
             return None, b""
         return self._protocol.edit_configuration(), self._protocol.configuration
+
+    def read_configuration(self) -> None:
+        """Read from device: reads the device's whole configuration again, which replaces the copy
+        the library holds, and says which bytes differ from that copy (``configuration_read``).
+        Nothing is written. From READY."""
+        if not self.idle:
+            return
+        self._configuration_held = self._protocol.configuration
+        self.log("configuration: reading it again from the device")
+        self._apply(self._protocol.read_configuration())
+
+    def _configuration_was_read(self, complete: bool, message: str) -> None:
+        """A Read from device ended: what it found, kept to show and logged."""
+        held, self._configuration_held = self._configuration_held, None
+        verdict = (configuration_read_verdict(held, self._protocol.configuration) if complete
+                   else read_failed_verdict(message))
+        self.calibration_warnings = list(self._protocol.calibration_warnings)
+        self.configuration_read = verdict
+        self.log(verdict.line)
 
     def read_calibrations(self) -> tuple[list, dict[str, int]]:
         """The device's calibrations (bindings/CAPTURE.md, "Calibration"), each sensor and range as
@@ -1020,6 +1044,9 @@ class DeviceSession:
         complete = bool(e.values) and e.values[0] == 1
         opcode = int(e.values[1]) if len(e.values) > 1 else -1
         warn = "" if complete else "WARN "
+        if opcode == READ_CONFIGURATION and self._configuration_held is not None:
+            self._configuration_was_read(complete, e.message)
+            return
         if opcode in COMMAND_RESULTS:
             self.results[COMMAND_RESULTS[opcode]] = (complete, e.message)
         if opcode == BT_VERSION and complete:
@@ -1320,6 +1347,10 @@ class DockDeviceSession(DeviceSession):
             self.sampling_rate = self._configured_rate()
             self.calibration_warnings = list(self._protocol.calibration_warnings)
             self.configuration_writes += 1
+        elif r.request is DockRequest.READ_CONFIGURATION and self._configuration_held is not None:
+            self.sampling_rate = self._configured_rate()
+            self._configuration_was_read(r.complete, r.message)
+            return
         elif r.request is DockRequest.READ_REAL_TIME_CLOCK and not r.complete:
             self._clock_asked = None  # the next read may go
         elif r.complete:

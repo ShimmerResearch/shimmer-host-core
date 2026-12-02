@@ -63,7 +63,7 @@ import autoreconnect
 from autoreconnect import Reconnection
 from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_of, exg_bank_hex,
                        exg_card_shown, exg_choices, exg_holds, held_sensors, held_settings, plain_label, rate_lines,
-                       sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
+                       read_question, sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -195,6 +195,7 @@ class CaptureWindow(QMainWindow):
         self._edit_changed = 0
         self._edit_said = ""  # what the last change also changed, or why it was refused
         self._edit_identity = None  # the device the edit is read as, where not the session's own (a test's)
+        self._edit_read = None  # the device's last Read from device the editor has shown
         self._exg_advanced = False  # the ExG card's Advanced unfolded
         self._report_key: Optional[tuple] = None  # the factory test report shown
         # The calibration view's: the chosen device's calibrations as last read, the range each sensor
@@ -452,7 +453,12 @@ class CaptureWindow(QMainWindow):
                                       "configuration, read back as the handshake reads it. Asks first where Audio "
                                       "Recording would keep raw audio, which records speech. The device refuses "
                                       "it while it is logging")
-        self.btn_cfg_revert.setToolTip("Takes the configuration afresh from the device")
+        self.btn_cfg_revert.setToolTip("Takes the edit afresh from the configuration the app holds, as the handshake "
+                                       "or the last write read it")
+        self.btn_cfg_read = QPushButton("Read from device")
+        self.btn_cfg_read.setToolTip("Reads the configuration again from the device, in place of the copy the app "
+                                     "holds and of the edit, and says which bytes differ from that copy. Asks first "
+                                     "where the edit has changes not yet written. Nothing is written")
         self.lbl_cfg_said = QLabel("")
         self.lbl_cfg_said.setWordWrap(True)
         self.cfg_scroll = QScrollArea()
@@ -474,6 +480,7 @@ class CaptureWindow(QMainWindow):
         layout = QVBoxLayout(tab)
         top = QHBoxLayout()
         top.addWidget(self.lbl_cfg, 1)
+        top.addWidget(self.btn_cfg_read)
         top.addWidget(self.btn_cfg_revert)
         top.addWidget(self.btn_cfg_write)
         layout.addLayout(top)
@@ -731,6 +738,7 @@ class CaptureWindow(QMainWindow):
         self.btn_report_save.clicked.connect(lambda: self._save("save_factory_report"))
         self.btn_cfg_write.clicked.connect(self._write_configuration)
         self.btn_cfg_revert.clicked.connect(self._revert_configuration)
+        self.btn_cfg_read.clicked.connect(self._read_configuration)
         self.combo_cal_sensor.currentIndexChanged.connect(lambda _: self._fill_ranges(keep=False))
         self.combo_cal_range.currentIndexChanged.connect(lambda _: self._render_calibration())
         self.btn_cal_write.clicked.connect(self._write_calibration)
@@ -1084,6 +1092,11 @@ class CaptureWindow(QMainWindow):
         s = s if s is not None and s.active and s.ready and s.probed else None
         if (id(s), s.configuration_writes if s else 0) != self._edit_key:
             self._take_edit(s)
+        elif s is not None and s.configuration_read is not self._edit_read:
+            # A Read from device ended: the edit is taken from what it read, and what it found shown.
+            self._take_edit(s)
+            self._edit_said = s.configuration_read.text
+            self._render_config()
 
     def _take_edit(self, s: Optional[DeviceSession]) -> None:
         if self._edit is not None:
@@ -1093,6 +1106,7 @@ class CaptureWindow(QMainWindow):
         self._edit_key = (id(s), s.configuration_writes if s else 0)
         self._edit_said = ""
         self._edit_identity = None
+        self._edit_read = s.configuration_read if s is not None else None
         self._render_config()
 
     def use_exg_board_for_test(self) -> bool:
@@ -1331,6 +1345,18 @@ class CaptureWindow(QMainWindow):
             if written:
                 self.log(s, f"configuration: writing {changed_bytes(c.bytes, self._edit_device)} changed byte(s)")
             self._render_config()
+
+    def _read_configuration(self) -> None:
+        """Read from device (bindings/CAPTURE.md's parity table; configure.py): the configuration
+        read again from the device, in place of the app's copy and of the edit; a question first
+        where the edit has changes not yet written, and nothing read on a no."""
+        s = self._edit_session
+        if s is None or not s.idle:
+            return
+        if self._edit_changed and not self._confirm(read_question(self._edit_changed)):
+            self.log(s, "reading the configuration from the device was cancelled; the edit is kept")
+            return
+        self.io.call(s.read_configuration)
 
     def _revert_configuration(self) -> None:
         if self._edit_session is not None:
@@ -1839,6 +1865,7 @@ class CaptureWindow(QMainWindow):
         editing = self._edit is not None and self._edit_session is c
         self.btn_cfg_write.setEnabled(editing and ready and self._edit_changed > 0)
         self.btn_cfg_revert.setEnabled(editing)
+        self.btn_cfg_read.setEnabled(editing and ready)
         shown = self._cal_session is c and self._chosen_calibration() is not None
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)

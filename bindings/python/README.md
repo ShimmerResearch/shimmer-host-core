@@ -550,6 +550,12 @@ firmware's own checks on the edit first (`apply_firmware_rules`), and shows how 
 changed; where the edit's Audio Recording would keep raw audio, which records speech, and the
 device's own does not already, it asks first and writes nothing on a no; then the ExG registers if
 they changed, then the configuration. It is taken afresh after every configuration write.
+**Read from device** reads the configuration again from the device (`read_configuration`, over
+Bluetooth and over USB), in place of the copy the app holds and of the edit, and says which bytes
+differ from that copy ("2 bytes differ from what this app held (at 232, 233)", the first eight
+offsets and a count of the rest), in the editor and in the log; where the edit has changes not yet
+written it asks first, and reads nothing on a no. Nothing is written. Revert takes the edit again
+from the copy the app holds, without asking the device.
 Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
 with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
 and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own
@@ -739,7 +745,7 @@ deleted, the layout ticked again), the data-rate test, the factory test (said to
 report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
 clock drift (3 readings, saved), the automatic reconnect (the link dropped while it streams and the
 next try refused: the banner, Disconnect reading Cancel, the second try's session streaming again
-in the same row), disconnect, remove. The check runs again under pytest
+in the same row), Read from device on that session, disconnect, remove. The check runs again under pytest
 (`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
 download aborted, one resumed after a reconnection (a whole file not read again, one part held
 continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >

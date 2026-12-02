@@ -1,12 +1,14 @@
 """Configuring a device (bindings/CAPTURE.md): what the configuration editor and the calibration
 view show beside the library's own settings and calibrations, which are listed with their labels:
 the sensors' names, the same in every app, the Java driver's labels made plain, each calibrated
-sensor's range setting, and where a calibration was read; and the editor's Write, with the
-firmware's own checks and the question asked before raw audio is recorded."""
+sensor's range setting, and where a calibration was read; the editor's Write, with the
+firmware's own checks and the question asked before raw audio is recorded; and Read from device,
+with what it asks first and what it says of the bytes it read."""
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 from shimmer_host_core import Configuration, audio_mode_records_speech
@@ -79,6 +81,61 @@ def write_edit(s, c, confirm: Callable[[str], bool], on_loop: Callable = lambda 
         return checked, False
     on_loop(s.write_configuration, c.bytes)
     return checked, True
+
+
+# --- Read from device ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What a check of configuration bytes found, to show and to log."""
+
+    tone: str
+    """"ok", "warn" or "err"."""
+    text: str
+    differ: tuple = ()
+    """The offsets of the bytes that differ."""
+
+    @property
+    def line(self) -> str:
+        """The verdict as the log has it: a warning or an error marked as one."""
+        return {"warn": "WARN ", "err": "ERROR "}.get(self.tone, "") + self.text
+
+
+OFFSETS_SHOWN = 8  # of the bytes that differ, in a verdict's text; the rest are counted
+
+
+def offsets(differ) -> str:
+    """The first offsets of the bytes that differ, and how many more there are."""
+    more = len(differ) - OFFSETS_SHOWN
+    return ", ".join(str(at) for at in differ[:OFFSETS_SHOWN]) + (f" and {more} more" if more > 0 else "")
+
+
+def read_question(unsaved: int) -> str:
+    """What Read from device asks first, where the edit has ``unsaved`` bytes not yet written: the
+    read replaces the edit."""
+    return (f"Read from device replaces your edit ({unsaved} byte(s) changed, not yet written) with what the "
+            "device holds now. Read it?")
+
+
+def configuration_read_verdict(held: bytes, read: bytes) -> Verdict:
+    """Compares ``read``, the configuration read from the device now, with ``held``, the copy the app
+    held before the read (the library has replaced it, and the edit is taken from the new one), and
+    says which bytes differ."""
+    head = "Read from the device:"
+    if len(read) != len(held):
+        return Verdict("err", f"{head} read {len(read)} bytes, this app held {len(held)}; not compared.")
+    differ = tuple(i for i, (a, b) in enumerate(zip(held, read)) if a != b)
+    if not differ:
+        return Verdict("ok", f"{head} all {len(held)} bytes are what this app held.")
+    n = "1 byte differs" if len(differ) == 1 else f"{len(differ)} bytes differ"
+    return Verdict("warn", f"{head} {n} from what this app held (at {offsets(differ)}); the app now holds the "
+                           "device's.", differ)
+
+
+def read_failed_verdict(why: str) -> Verdict:
+    """A read that did not end with the configuration read: the library's words for why."""
+    return Verdict("err", f"Read from the device: {why}")
 
 
 # --- The ExG card (bindings/CAPTURE.md, "The ExG card") ---------------------------------------------

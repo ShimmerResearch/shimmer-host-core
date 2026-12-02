@@ -450,6 +450,16 @@ def drive_window(window, folder: Path) -> list:
         press(window.btn_stop)
         wait("Stop, after the reconnect", lambda: s.idle)
 
+        # Read from device, on the session that came back: the configuration read again, the editor
+        # taking it, and what the read found shown.
+        window._tick()
+        wait("the editor on the session that came back", lambda: window._edit_session is s, 5)
+        press(window.btn_cfg_read)
+        wait("Read from device", lambda: s.configuration_read is not None and s.idle, 15)
+        window._tick()
+        wait("what the read found", lambda: "Read from the device:" in window.lbl_cfg_said.text()
+             and window._edit_changed == 0, 5)
+
         press(window.btn_disconnect)
         wait("Disconnect", lambda: not s.active)
         press(window.btn_remove)
