@@ -107,6 +107,16 @@ export interface Exports {
   shimmer_logandstream_inquire(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
   shimmer_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_logandstream_write_running_settings(
+    p: Handle,
+    rateHz: number,
+    sensors: Ptr,
+    sensorsLen: number,
+    gsrRange: number,
+    internalExpPower: number,
+    mono: Time,
+    wall: Time,
+  ): number;
   shimmer_logandstream_write_expansion_board(
     p: Handle,
     boardId: number,
@@ -952,6 +962,29 @@ export class WasmCore implements Core {
 
   readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_logandstream_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  writeRunningSettings(
+    p: Handle,
+    rateHz: number,
+    sensors: Uint8Array,
+    gsrRange: number,
+    internalExpPower: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.withBytes(sensors, (ptr, len) =>
+      this.x.shimmer_logandstream_write_running_settings(
+        p,
+        rateHz,
+        ptr,
+        len,
+        gsrRange,
+        internalExpPower,
+        BigInt(monotonicMs),
+        BigInt(wallMs),
+      ),
+    );
   }
 
   writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {

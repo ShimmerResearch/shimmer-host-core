@@ -1096,6 +1096,30 @@ impl Traced {
         self.record(Self::call_line("readconfig", time(t)), out)
     }
 
+    /// `runsettings`: the rate as its bits, the sensors as hex (`-` for none), the GSR range and
+    /// the internal expansion power as decimals (-1 for none).
+    pub fn write_running_settings(
+        &mut self,
+        rate_hz: f64,
+        sensors: Option<[u8; 3]>,
+        gsr_range: Option<u8>,
+        internal_exp_power: Option<bool>,
+        t: u64,
+    ) -> Output {
+        let out = self
+            .p
+            .write_running_settings(rate_hz, sensors, gsr_range, internal_exp_power, time(t));
+        let call = format!(
+            "{}\t{:016x}\t{}\t{}\t{}",
+            Self::call_line("runsettings", time(t)),
+            rate_hz.to_bits(),
+            sensors.map_or("-".to_string(), |s| hex(&s)),
+            gsr_range.map_or(-1, i32::from),
+            internal_exp_power.map_or(-1, i32::from),
+        );
+        self.record(call, out)
+    }
+
     pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
         let out = self.p.read_configuration_memory(offset, length, time(t));
         let call = format!("{}\t{}\t{}", Self::call_line("readinfomem", time(t)), offset, length);

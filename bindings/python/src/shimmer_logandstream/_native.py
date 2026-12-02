@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 34
+ABI_VERSION = 35
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -303,6 +303,11 @@ _SIGNATURES = {
     "shimmer_logandstream_inquiry_channel_ids": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_status_bytes": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_status_pushed": (c_int32, [_PROTOCOL]),
+    # The running settings (ABI 35): rate, sensors bytes and length, GSR range, internal expansion power
+    "shimmer_logandstream_write_running_settings": (
+        c_int32,
+        [_PROTOCOL, c_double, c_char_p, c_uint32, c_int32, c_int32, *_TIME],
+    ),
     # The SR number (ABI 24)
     "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),

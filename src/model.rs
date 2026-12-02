@@ -1327,6 +1327,11 @@ pub struct DeviceModel {
     /// On firmware without the configuration memory, its settings as the handshake read them by
     /// their own commands, in the configuration's layout (`older_config`).
     older_config: Vec<u8>,
+    /// On firmware with the configuration memory, the configuration as the device runs it once
+    /// setting commands have changed it (`write_running_settings`): `config` with those settings
+    /// in it. None until one is acknowledged, and again whenever the stored configuration is read
+    /// or written, which the device then runs.
+    running: Option<Vec<u8>>,
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
     /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
@@ -1817,6 +1822,7 @@ impl DeviceModel {
     /// depends on: the ranges, then each sensor's calibration at its current range.
     pub fn apply_config_bytes(&mut self, config: &[u8]) {
         self.config = config.to_vec();
+        self.running = None;
         self.derived_sensors = 0;
         if !self.config_valid() {
             return; // the Java falls back to its default configuration
@@ -2145,11 +2151,23 @@ impl DeviceModel {
         &mut self.older_config
     }
 
+    /// The configuration the device runs: the stored one (`config`), with the settings that
+    /// setting commands changed since it was last read or written (`write_running_settings`).
+    pub fn running_config(&self) -> &[u8] {
+        self.running.as_deref().unwrap_or(&self.config)
+    }
+
     /// A setting command the device acknowledged (`setting_commands`), taken into the settings
     /// as the Java driver's processAckFromSetCommand takes it: the ExG chips' registers at once
     /// (SET_EXG_REGS); the rest, which the inquiry after the write reads back, into the bytes.
     pub fn apply_setting_command(&mut self, data: &[u8]) {
-        crate::setting_commands::apply(self.older_config_mut(), data);
+        if self.has(Feature::ConfigurationMemory) {
+            let config = &self.config;
+            let running = self.running.get_or_insert_with(|| config.clone());
+            crate::setting_commands::apply(running, data);
+        } else {
+            crate::setting_commands::apply(self.older_config_mut(), data);
+        }
         if let [crate::setting_commands::SET_EXG_REGS_COMMAND, chip @ (0 | 1), _, _, registers @ ..] =
             data
         {

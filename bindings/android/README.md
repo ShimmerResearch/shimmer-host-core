@@ -395,3 +395,5 @@ And C ABI 34's, shared with the Java binding: `getConfigRewrittenRanges` on `Log
 And C ABI 34's, shared with the Java binding: on `Configuration`, `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
 
 And C ABI 34's, shared with the Java binding: `readConfiguration` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.
+
+And C ABI 35's, shared with the Java binding: `writeRunningSettings` on `LogAndStreamProtocol` (sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write; READY only, one `CONFIGURATION_RESULT`). The AAR was not built here.

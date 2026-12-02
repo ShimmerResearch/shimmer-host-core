@@ -189,7 +189,9 @@ pub use recorded::*;
 /// config_set_exg_mode), each sensor's rate against the sampling rate (config_rate_row*) and why a
 /// setting is held (config_setting_gate); and the configuration read again from the unit,
 /// replacing the held copy (read_configuration).
-pub const ABI_VERSION: u32 = 34;
+/// 35: the settings a running device takes by their own commands, not the stored configuration
+/// (write_running_settings).
+pub const ABI_VERSION: u32 = 35;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1414,6 +1416,59 @@ pub extern "C" fn shimmer_logandstream_read_configuration(
     wall_ms: u64,
 ) -> i32 {
     input(p, |p| p.read_configuration(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Sets what the device runs, from READY, by setting commands, not a configuration write
+/// (`LogAndStreamProtocol::write_running_settings`): the sampling rate in Hz (not above zero:
+/// unchanged), the three bytes of the enabled-sensors bitmap (`sensors_len` 0: unchanged, else 3;
+/// the bytes are the configuration's own, 3 to 5), the GSR range 0 to 7 and the internal expansion
+/// power 0 or 1 (-1 for either: unchanged). Each is sent only if it differs from what the device
+/// runs, then the channels are asked for again: CONFIGURING, INITIALISED, one CONFIGURATION_RESULT
+/// and READY. The firmware copies each value into its configuration image, as a SET_INFOMEM write
+/// does; the configuration the library holds is not changed (`read_configuration` takes it
+/// afresh). Another `sensors_len`, a range or a power outside those fails with
+/// SHIMMER_ERROR_ARGUMENT, nothing sent.
+///
+/// # Safety
+/// `sensors` must point at `sensors_len` readable bytes (it may be null if `sensors_len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_running_settings(
+    p: *mut ShimmerLogAndStream,
+    rate_hz: f64,
+    sensors: *const u8,
+    sensors_len: u32,
+    gsr_range: i32,
+    internal_exp_power: i32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(sensor_bytes) = bytes(sensors, sensors_len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let sensors = match sensor_bytes {
+        [] => None,
+        [a, b, c] => Some([*a, *b, *c]),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    let gsr_range = match gsr_range {
+        -1 => None,
+        0..=7 => Some(gsr_range as u8),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    let internal_exp_power = match internal_exp_power {
+        -1 => None,
+        0 | 1 => Some(internal_exp_power == 1),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    input(p, |p| {
+        p.write_running_settings(
+            rate_hz,
+            sensors,
+            gsr_range,
+            internal_exp_power,
+            Time::new(monotonic_ms, wall_ms),
+        )
+    })
 }
 
 /// Has the device apply its calibration dump again, from READY (UPD_CALIB_DUMP), then reads the

@@ -196,6 +196,9 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
+	int shimmer_logandstream_write_running_settings(Pointer protocol, double rateHz, byte[] sensors, int sensorsLen,
+			int gsrRange, int internalExpPower, long monotonicMs, long wallMs);
+
 	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
 
 	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
@@ -1192,7 +1195,7 @@ interface NativeLibrary extends Library {
 	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
 	// Reconnecting after a lost link, and what to send once back (ABI 33).
-	int ABI_VERSION = 34;
+	int ABI_VERSION = 35;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -342,6 +342,20 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
             "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
             "readconfig" => shimmer_logandstream_read_configuration(p, mono, wall),
+            "runsettings" => {
+                let rate = f64::from_bits(u64::from_str_radix(call[4], 16).unwrap());
+                let sensors = if call[5] == "-" { Vec::new() } else { unhex(call[5]) };
+                shimmer_logandstream_write_running_settings(
+                    p,
+                    rate,
+                    sensors.as_ptr(),
+                    sensors.len() as u32,
+                    call[6].parse().unwrap(),
+                    call[7].parse().unwrap(),
+                    mono,
+                    wall,
+                )
+            }
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
                 shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
@@ -1235,7 +1249,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 34);
+    assert_eq!(shimmer_logandstream_abi_version(), 35);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")

@@ -215,6 +215,18 @@ class Session:
         """``LogAndStreamProtocol.write_configuration``, until its result."""
         return self._configuration_write(lambda: self._p.write_configuration(data))
 
+    def write_running_settings(
+        self,
+        rate_hz: Optional[float] = None,
+        sensors: Optional[bytes] = None,
+        gsr_range: Optional[int] = None,
+        internal_exp_power: Optional[int] = None,
+    ) -> ConfigurationResult:
+        """``LogAndStreamProtocol.write_running_settings`` (C ABI 35), until its result."""
+        return self._configuration_write(
+            lambda: self._p.write_running_settings(rate_hz, sensors, gsr_range, internal_exp_power)
+        )
+
     def write_exg_registers(self, registers: bytes) -> ConfigurationResult:
         """``LogAndStreamProtocol.write_exg_registers``, until its result."""
         return self._configuration_write(lambda: self._p.write_exg_registers(registers))

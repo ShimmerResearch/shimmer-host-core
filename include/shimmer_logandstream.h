@@ -30,6 +30,7 @@
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
  *   set_crc_mode / update_calibration_dump / read_configuration
  *   inquire / read_calibration_dump
+ *   write_running_settings
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
@@ -312,6 +313,26 @@
  *     From READY only: streaming fails the protocol, as a write does. A Shimmer3 before LogAndStream
  *     v0.5.4 is not sent it: a COMMAND_RESULT at once, not complete, saying why. The calibration dump is
  *     read again by read_calibration_dump (below).
+ *   write_running_settings (ABI 35) sets the sampling rate, the sensors, the GSR range and the
+ *     internal expansion power by the setting commands the Java driver sends to a running device,
+ *     not by a configuration write (SET_INFOMEM in chunks, read back). `rate_hz` is the sampling
+ *     rate (not above zero: unchanged), corrected as set_sampling_rate corrects it and sent as
+ *     SET_SAMPLING_RATE; `sensors` is `sensors_len` bytes, 0 (unchanged) or 3, the three bytes of
+ *     the configuration's enabled-sensors bitmap (bytes 3 to 5), sent as SET_SENSORS; `gsr_range` is
+ *     0 to 7 (SET_GSR_RANGE) and `internal_exp_power` 0 or 1 (SET_INTERNAL_EXP_POWER_ENABLE), -1
+ *     for either: unchanged. Each command goes only if its value differs from what the device runs
+ *     (the configuration the library holds, then what these calls last set). The channels are then
+ *     asked for again, as after a configuration write: CONFIGURING, INITIALISED, one
+ *     CONFIGURATION_RESULT (its text names the settings sent) and READY. The firmware copies each
+ *     value into its configuration image, as a SET_INFOMEM write does, so a later read of the
+ *     configuration returns them, and so do Consensys and SD logging; whether the unit keeps them
+ *     across a power cycle is not established here. The configuration the library holds
+ *     (`configuration`) is not changed: read_configuration takes it afresh, so an edit made from
+ *     the held copy is made against what the device held before these calls. A device that logs to
+ *     its SD card refuses them (not complete). The derived sensors (a PPG or other derived
+ *     channel's bits) have no command. READY only: streaming fails the protocol, as a write does. A
+ *     value outside those above is SHIMMER_ERROR_ARGUMENT and nothing is sent. A Shimmer3 before
+ *     LogAndStream v0.5.4 has no stored configuration: its settings are what these calls write.
  *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
  *     outside the memory, or of no bytes, fails the protocol and is not sent (the firmware answers
  *     one with a bare ACK and nothing more).
@@ -1318,7 +1339,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 34
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 35
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1577,6 +1598,13 @@ int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protoco
  * read (see above). READY only. */
 int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 35: the sampling rate, sensors, GSR range and internal expansion power set on the running
+ * device by their own commands (see above). `sensors_len` is 0 or 3; -1 leaves a range or the
+ * power as it is; READY only. */
+int32_t shimmer_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz,
+                                                    const uint8_t *sensors, uint32_t sensors_len,
+                                                    int32_t gsr_range, int32_t internal_exp_power,
+                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
                                                        uint32_t offset, uint32_t length,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);

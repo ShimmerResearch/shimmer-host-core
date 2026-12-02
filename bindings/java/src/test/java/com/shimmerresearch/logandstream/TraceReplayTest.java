@@ -207,6 +207,14 @@ public class TraceReplayTest {
 				case "readcalibdump":
 					out = p.readCalibrationDump(mono, wall);
 					break;
+				case "runsettings": {
+					int gsr = Integer.parseInt(call[6]);
+					int power = Integer.parseInt(call[7]);
+					out = p.writeRunningSettings(Double.longBitsToDouble(Long.parseUnsignedLong(call[4], 16)),
+							call[5].equals("-") ? null : unhex(call[5]), gsr < 0 ? null : gsr,
+							power < 0 ? null : power != 0, mono, wall);
+					break;
+				}
 				case "startlogging":
 					out = p.startLogging(mono, wall);
 					break;

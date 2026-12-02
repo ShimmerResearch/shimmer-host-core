@@ -1620,11 +1620,27 @@ impl LogAndStreamProtocol {
         bytes: &[u8],
         what: String,
         now: Time,
-        mut out: Output,
+        out: Output,
     ) -> Output {
         let Some(held) = self.model.older_config().map(<[u8]>::to_vec) else {
             return self.failed(out, "no configuration to change".into());
         };
+        self.configure_commands(call, held, bytes, what, now, out)
+    }
+
+    /// Writes `bytes` over `held` by setting commands (`setting_commands::commands`), then asks
+    /// for the channels again: the commands for the settings whose bits changed, each
+    /// acknowledged, an INQUIRY, and one `ConfigurationResult`. A byte that differs in bits no
+    /// command carries is refused, nothing sent.
+    fn configure_commands(
+        &mut self,
+        call: &str,
+        held: Vec<u8>,
+        bytes: &[u8],
+        what: String,
+        now: Time,
+        mut out: Output,
+    ) -> Output {
         if bytes.len() != held.len() {
             let why = format!(
                 "{}() given {} bytes; the device's settings are {}",
@@ -1690,6 +1706,82 @@ impl LogAndStreamProtocol {
         self.set_state(State::Configuring, &mut out);
         self.send_next(now, &mut out);
         out
+    }
+
+    /// Sets what the device runs, from READY, by the setting commands the Java driver sends to a
+    /// running device (`writeShimmerAndSensorsSamplingRate`, `writeGSRRange`,
+    /// `writeInternalExpPower`, `writeEnabledSensors`), not by a configuration write: the
+    /// sampling rate (SET_SAMPLING_RATE, corrected to a rate the clock divides to as
+    /// `set_sampling_rate` corrects it), the GSR range, the internal expansion power and the
+    /// enabled sensors (SET_SENSORS, the three bytes of the configuration's sensor bitmap), each
+    /// sent only if it differs from what the device runs. `None`, or a rate that is not above
+    /// zero, leaves a setting as it is. The firmware copies each value into its configuration
+    /// image, as a SET_INFOMEM write does (log-and-stream-common's
+    /// docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md, SET_SENSORS_COMMAND), so a later read of the
+    /// configuration returns them; whether the unit keeps them across a power cycle is not
+    /// established here. The configuration this library holds (`DeviceModel::config`) is not
+    /// changed, only `DeviceModel::running_config`: `read_configuration` takes it afresh. An
+    /// INQUIRY follows, so that the channels and packet size are the device's now: the state is
+    /// CONFIGURING meanwhile, then an INITIALISED, one `ConfigurationResult`, and READY. A device
+    /// that logs to its SD card refuses the commands (a result that is not complete). A Shimmer3
+    /// before LogAndStream v0.5.4 has no stored configuration: its settings are the ones written,
+    /// as `configure` writes them. Not READY (streaming, or already busy) fails the protocol.
+    pub fn write_running_settings(
+        &mut self,
+        rate_hz: f64,
+        sensors: Option<[u8; 3]>,
+        gsr_range: Option<u8>,
+        internal_exp_power: Option<bool>,
+        now: Time,
+    ) -> Output {
+        let out = Output::default();
+        if self.link_lost {
+            return out;
+        }
+        if self.state != State::Ready {
+            let why = format!("write_running_settings() called in state {:?}", self.state);
+            return self.failed(out, why);
+        }
+        let held = match self.model.older_config() {
+            Some(older) => older.to_vec(),
+            None => self.model.running_config().to_vec(),
+        };
+        if held.len() < 10 {
+            return self.failed(out, "no configuration to change".into());
+        }
+        let mut new = held.clone();
+        let mut what = Vec::new();
+        if rate_hz.is_finite() && rate_hz > 0.0 {
+            let corrected = crate::configure::corrected_sampling_rate(rate_hz);
+            let divider = crate::configure::sampling_rate_divider(corrected);
+            new[0] = (divider & 0xFF) as u8;
+            new[1] = (divider >> 8) as u8;
+            what.push(format!("sampling rate {} Hz", corrected));
+        }
+        if let Some(sensors) = sensors {
+            new[3..6].copy_from_slice(&sensors);
+            what.push(format!(
+                "sensors {:02X}{:02X}{:02X}",
+                sensors[0], sensors[1], sensors[2]
+            ));
+        }
+        if let Some(range) = gsr_range {
+            crate::configure::set_bits(&mut new, 9, 0x07, 1, range);
+            what.push(format!("GSR range {}", range & 0x07));
+        }
+        if let Some(on) = internal_exp_power {
+            crate::configure::set_bits(&mut new, 9, 0x01, 0, on as u8);
+            what.push(format!(
+                "internal expansion power {}",
+                if on { "on" } else { "off" }
+            ));
+        }
+        let what = if what.is_empty() {
+            "running settings".to_string()
+        } else {
+            format!("running settings: {}", what.join(", "))
+        };
+        self.configure_commands("write_running_settings", held, &new, what, now, out)
     }
 
     /// Writes a calibration dump, from READY, as the Java driver's writeCalibrationDump: the whole
@@ -2900,7 +2992,7 @@ impl LogAndStreamProtocol {
         if self.configuration_refused(&what, Feature::ConfigurationMemory, &mut out) {
             return out;
         }
-        let mut config = self.model.config.clone();
+        let mut config = self.model.running_config().to_vec();
         config[offset..offset + bytes.len()].copy_from_slice(bytes);
         self.write_config(config, what, now, out)
     }
@@ -4392,7 +4484,8 @@ impl LogAndStreamProtocol {
     /// does: the firmware may have corrected what it was sent, and on a write at offset 0 it
     /// rebuilds the calibration dump's first half from the configuration.
     fn write_config(&mut self, bytes: Vec<u8>, what: String, now: Time, mut out: Output) -> Output {
-        let held = &self.model.config;
+        // What the device runs, not only what was last stored: setting commands may have changed it.
+        let held = self.model.running_config();
         let chunks: Vec<usize> = (0..bytes.len().min(held.len()))
             .step_by(MEM_CHUNK)
             .filter(|&at| {

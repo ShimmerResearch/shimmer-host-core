@@ -1449,6 +1449,39 @@ class LogAndStreamProtocol:
         pushed = self._lib.shimmer_logandstream_status_pushed(self._protocol())
         return None if pushed < 0 else pushed == 1
 
+    def write_running_settings(
+        self,
+        rate_hz: Optional[float] = None,
+        sensors: Optional[bytes] = None,
+        gsr_range: Optional[int] = None,
+        internal_exp_power: Optional[int] = None,
+        monotonic_ms: Optional[int] = None,
+        wall_ms: Optional[int] = None,
+    ) -> Output:
+        """Sets what the device runs by setting commands, not a configuration write (C ABI 35): the sampling rate
+        (``rate_hz``, corrected as ``set_sampling_rate`` corrects it), the enabled sensors
+        (``sensors``: the three bytes of the configuration's enabled-sensors bitmap, bytes 3 to 5),
+        the GSR range (0 to 7) and the internal expansion power (0 or 1); ``None`` leaves each as it
+        is. Each command goes only if its value differs from what the device runs. Then CONFIGURING,
+        INITIALISED, one CONFIGURATION_RESULT (its text names the settings sent) and READY. The firmware
+        copies each value into its configuration image, as a configuration write does; the held
+        configuration is not changed (read it afresh). READY only; refused (not complete) while the device logs to
+        its SD card. Derived sensors have no command. A value out of range, or ``sensors`` not 3
+        bytes, raises ValueError and sends nothing."""
+        data = b"" if sensors is None else bytes(sensors)
+        if len(data) not in (0, 3):
+            raise ValueError("sensors must be 3 bytes or None")
+        rate = 0.0 if rate_hz is None else float(rate_hz)
+        gsr = -1 if gsr_range is None else int(gsr_range)
+        power = -1 if internal_exp_power is None else int(internal_exp_power)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_running_settings(
+                p, rate, data, len(data), gsr, power, m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
     def read_configuration_memory(
         self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:

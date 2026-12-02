@@ -141,6 +141,11 @@ struct Shimmer3R {
     /// when `owns_its_bytes` is set: the MAC address and the configuration-file flag.
     initial: Vec<u8>,
     owns_its_bytes: bool,
+    /// What the device runs once setting commands have changed it, while the stored `config` is as
+    /// it was; the stored configuration, applied, replaces it.
+    running: Option<Vec<u8>>,
+    /// Every command written to it, in order.
+    requests: Vec<Vec<u8>>,
 }
 
 fn framed(mut frame: Vec<u8>) -> Vec<u8> {
@@ -166,15 +171,33 @@ impl Shimmer3R {
             logging: false,
             initial: p.model().config.clone(),
             owns_its_bytes: false,
+            running: None,
+            requests: Vec::new(),
         }
     }
 
     fn answer(&mut self, w: &[u8]) -> Vec<u8> {
+        self.requests.push(w.to_vec());
         let length = || w[1] as usize;
         let at = || w[2] as usize | (w[3] as usize) << 8;
         match w[0] {
+            // The setting commands of a running device: the running configuration, not the
+            // stored one; a device that logs refuses them as it refuses a configuration.
+            0x05 | 0x08 | 0x21 | 0x5E if self.logging => framed(vec![0xFE]),
+            0x05 | 0x08 | 0x21 | 0x5E => {
+                let stored = self.config.clone();
+                let running = self.running.get_or_insert(stored);
+                match w[0] {
+                    0x05 => running[0..2].copy_from_slice(&w[1..3]),
+                    0x08 => running[3..6].copy_from_slice(&w[1..4]),
+                    0x21 => running[9] = (running[9] & !0x0E) | ((w[1] & 0x07) << 1),
+                    _ => running[9] = (running[9] & !0x01) | (w[1] & 0x01),
+                }
+                framed(vec![0xFF])
+            }
             SET_INFOMEM_COMMAND if self.logging => framed(vec![0xFE]),
             SET_INFOMEM_COMMAND => {
+                self.running = None;
                 self.config[at()..at() + length()].copy_from_slice(&w[4..4 + length()]);
                 // GSR and the internal ADC that shares its input: the ADC loses
                 // (ShimConfig_checkAndCorrectConfig; log-and-stream-common
@@ -196,7 +219,7 @@ impl Shimmer3R {
                 framed(f)
             }
             0x01 => {
-                let c = &self.config;
+                let c = self.running.as_ref().unwrap_or(&self.config);
                 let mut f = vec![0xFF, 0x02, c[0], c[1]];
                 f.extend_from_slice(&c[6..10]);
                 f.extend_from_slice(&c[130..133]);
@@ -677,4 +700,144 @@ fn a_byte_changed_outside_the_firmware_s_own_is_still_reported() {
         "{}",
         message
     );
+}
+
+// --- Settings on the running device (C ABI 35) ---------------------------------------------------
+
+/// The opcodes written to the device, in order.
+fn opcodes(device: &Shimmer3R) -> Vec<u8> {
+    device.requests.iter().map(|w| w[0]).collect()
+}
+
+#[test]
+fn running_settings_send_the_setting_commands_and_leave_the_stored_configuration_alone() {
+    let mut p = Traced::new("running_settings_written");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    device.requests.clear();
+    let sensors = [held[3] ^ 0x40, held[4], held[5]];
+    let divider = (32768.0 / corrected_sampling_rate(256.0)).round() as u16;
+    let gsr = ((held[9] >> 1) & 0x07) ^ 1; // another range than the stored one
+    let power = held[9] & 1 == 0; // the other power
+
+    let out = p.write_running_settings(256.0, Some(sensors), Some(gsr), Some(power), t0 + 10);
+    assert_eq!(p.state(), State::Configuring);
+    assert_eq!(out.writes, vec![vec![0x05, divider as u8, (divider >> 8) as u8]]);
+    let events = run(&mut p, &mut device, out, t0 + 10);
+
+    // The driver's order: the rate, the GSR range, the expansion power, the sensors, then the
+    // inquiry. No SET_INFOMEM: nothing is stored.
+    assert_eq!(opcodes(&device), vec![0x05, 0x21, 0x5E, 0x08, 0x01]);
+    assert_eq!(device.requests[3], vec![0x08, sensors[0], sensors[1], sensors[2]]);
+    assert_eq!(device.config, held, "the stored configuration is as it was");
+    assert!(events.iter().any(|e| matches!(e, Event::Initialised(_))));
+    let (complete, rate, message) = result(&events);
+    assert!(complete, "{}", message);
+    assert_eq!(rate, 32768.0 / divider as f64, "the rate the inquiry reports");
+    assert_eq!(
+        message,
+        "running settings: sampling rate 256 Hz, sensors ".to_string()
+            + &format!("{:02X}{:02X}{:02X}", sensors[0], sensors[1], sensors[2])
+            + &format!(
+                ", GSR range {}, internal expansion power {}: 4 setting command(s) written and read back",
+                gsr,
+                if power { "on" } else { "off" }
+            )
+    );
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().config, held, "the library's stored copy is untouched");
+    assert_eq!(&p.model().running_config()[3..6], &sensors);
+    assert_eq!(p.sampling_rate(), 32768.0 / divider as f64);
+}
+
+#[test]
+fn a_setting_is_compared_with_what_the_device_runs_not_what_it_stores() {
+    let mut p = Traced::untraced();
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    let other = [held[3] ^ 0x40, held[4], held[5]];
+    let own = [held[3], held[4], held[5]];
+
+    let out = p.write_running_settings(0.0, Some(other), None, None, t0 + 10);
+    run(&mut p, &mut device, out, t0 + 10);
+    device.requests.clear();
+
+    // Back to the stored sensors: they differ from what runs, so the command goes, though they are
+    // the stored configuration's own.
+    let out = p.write_running_settings(0.0, Some(own), None, None, t0 + 5_000);
+    run(&mut p, &mut device, out, t0 + 5_000);
+    assert_eq!(opcodes(&device), vec![0x08, 0x01]);
+    assert_eq!(device.running.as_ref().unwrap()[3..6], own);
+
+    // And the same again is already what runs: nothing is sent.
+    device.requests.clear();
+    let out = p.write_running_settings(0.0, Some(own), None, None, t0 + 10_000);
+    assert!(out.writes.is_empty());
+    let (complete, _, message) = result(&out.events);
+    assert!(complete);
+    assert_eq!(message, "running settings: sensors ".to_string() + &format!("{:02X}{:02X}{:02X}", own[0], own[1], own[2]) + ": already the device's; nothing written");
+    assert_eq!(p.state(), State::Ready);
+}
+
+#[test]
+fn a_stored_configuration_write_takes_over_from_the_running_settings() {
+    let mut p = Traced::untraced();
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    let out = p.write_running_settings(0.0, Some([held[3] ^ 0x40, held[4], held[5]]), None, None, t0 + 10);
+    run(&mut p, &mut device, out, t0 + 10);
+    assert_ne!(p.model().running_config(), &held[..]);
+
+    let (_, bytes) = java_bytes_for(&held, 256.0);
+    let out = p.write_configuration(&bytes, t0 + 5_000);
+    run(&mut p, &mut device, out, t0 + 5_000);
+    assert_eq!(p.model().running_config(), &p.model().config[..], "what is stored now runs");
+}
+
+#[test]
+fn writing_back_the_stored_bytes_undoes_a_running_setting() {
+    // The device runs a setting the stored configuration does not have: writing the stored bytes
+    // again must change the device back, not be taken for what the device already has.
+    let mut p = Traced::untraced();
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    let out = p.write_running_settings(0.0, Some([held[3] ^ 0x40, held[4], held[5]]), None, None, t0 + 10);
+    run(&mut p, &mut device, out, t0 + 10);
+    assert_ne!(p.model().running_config(), &held[..]);
+    let before = opcodes(&device).len();
+
+    let out = p.write_configuration(&held, t0 + 5_000);
+    run(&mut p, &mut device, out, t0 + 5_000);
+    assert!(opcodes(&device).len() > before, "something was sent");
+    assert_eq!(p.model().running_config(), &held[..], "the device runs the stored bytes again");
+}
+
+#[test]
+fn a_device_that_logs_refuses_the_running_settings() {
+    let mut p = Traced::new("running_settings_refused");
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    let held = p.model().config.clone();
+    let mut device = Shimmer3R::after(&p);
+    device.logging = true;
+
+    let out = p.write_running_settings(0.0, Some([held[3] ^ 0x40, held[4], held[5]]), None, None, t0 + 10);
+    let events = run(&mut p, &mut device, out, t0 + 10);
+    let (complete, _, message) = result(&events);
+    assert!(!complete);
+    assert!(message.contains("refused (NACK)"), "{}", message);
+    assert_eq!(p.state(), State::Ready);
+    assert_eq!(p.model().running_config(), &held[..], "nothing was taken");
+}
+
+#[test]
+fn running_settings_are_for_ready_only() {
+    let mut p = Traced::untraced();
+    let out = p.write_running_settings(128.0, None, None, None, START_MS);
+    assert!(out.writes.is_empty());
+    assert!(out.events.iter().any(|e| matches!(e,
+        Event::Error(m) if m.starts_with("write_running_settings() called in state"))), "{:?}", out.events);
 }

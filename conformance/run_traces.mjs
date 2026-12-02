@@ -189,6 +189,13 @@ function call(p, op, mono, wall, arg, more) {
       return withBytes(unhex(arg), (ptr, len) =>
         x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall),
       );
+    case "runsettings": {
+      // The rate as its IEEE bits, the sensors as hex or "-", the GSR range and the internal
+      // expansion power in decimal.
+      const [sensors, gsr, power] = more;
+      return withBytes(sensors === "-" ? new Uint8Array(0) : unhex(sensors), (ptr, len) =>
+        x.shimmer_logandstream_write_running_settings(p, fromBits(arg), ptr, len, Number(gsr), Number(power), mono, wall));
+    }
     case "readinfomem":
       return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writeinfomem":

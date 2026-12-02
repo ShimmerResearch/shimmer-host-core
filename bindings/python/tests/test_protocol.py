@@ -288,6 +288,7 @@ def test_the_last_small_commands_before_the_handshake() -> None:
         ("set_real_time_clock_at", lambda p: p.set_real_time_clock_at(1767225600000, MONO + 10, WALL + 10)),
         ("inquire", lambda p: p.inquire(MONO + 10, WALL + 10)),
         ("read_calibration_dump", lambda p: p.read_calibration_dump(MONO + 10, WALL + 10)),
+        ("write_running_settings", lambda p: p.write_running_settings(51.2, None, 3, 1, MONO + 10, WALL + 10)),
         ("read_configuration_memory", lambda p: p.read_configuration_memory(0, 4, MONO + 10, WALL + 10)),
         ("write_configuration_memory", lambda p: p.write_configuration_memory(0, b"\x01", MONO + 10, WALL + 10)),
         ("read_expansion_board_memory", lambda p: p.read_expansion_board_memory(0, 4, MONO + 10, WALL + 10)),
@@ -306,6 +307,18 @@ def test_the_last_small_commands_before_the_handshake() -> None:
     with LogAndStreamProtocol() as p:
         with pytest.raises(ValueError):
             p.set_crc_mode(256, MONO, WALL)
+
+
+def test_running_settings_arguments_are_checked_before_anything_is_sent() -> None:
+    """Sensors are 3 bytes or None; a GSR range or expansion power out of range is refused as an
+    argument."""
+    with LogAndStreamProtocol() as p:
+        with pytest.raises(ValueError):
+            p.write_running_settings(sensors=b"\x01\x02", monotonic_ms=MONO, wall_ms=WALL)
+        with pytest.raises(ValueError):
+            p.write_running_settings(gsr_range=8, monotonic_ms=MONO, wall_ms=WALL)
+        with pytest.raises(ValueError):
+            p.write_running_settings(internal_exp_power=2, monotonic_ms=MONO, wall_ms=WALL)
 
 
 def test_the_bytes_read_and_the_dump_write_before_the_handshake() -> None:
