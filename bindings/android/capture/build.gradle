@@ -1,4 +1,4 @@
-// LogAndStream Capture: an example app over the Android binding (the project above), one Shimmer
+// Shimmer Capture: an example app over the Android binding (the project above), one Shimmer
 // over Android's own Bluetooth.
 plugins {
     id 'com.android.application'

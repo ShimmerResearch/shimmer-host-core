@@ -91,7 +91,7 @@ refused with an ERROR event naming it, not raised, and the session goes on.
 `LogAndStreamProtocol.start_streaming_and_logging` and `stop_streaming_and_logging` start and stop
 both at once, as the Java driver's startDataLogAndStreaming and stopStreamingAndLogging do; and
 `start_factory_test` reads the device's status first, so that a device that is sensing is not sent a
-test it would refuse. `Session` does not wrap the two new calls yet, and LogAndStream Capture still
+test it would refuse. `Session` does not wrap the two new calls yet, and Shimmer Capture still
 shows the factory test's report as the device printed it.
 
 A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
@@ -212,7 +212,7 @@ extension)` and `sd_data_path_for_companion(path)` give the paths either way. `S
 `SdSession` have `button_log_mode` and `audio_mode`, the SD header's bytes 225 and 226 (None before
 the header, and `audio_mode` for a Shimmer3). `Session` has the five calls, each returning its
 result (a status that is not sent raises `SessionError`), `event_channel`, `audio` and
-`apply_firmware_rules(c)`. LogAndStream Capture's Events and audio tab and its editor's Write use
+`apply_firmware_rules(c)`. Shimmer Capture's Events and audio tab and its editor's Write use
 them (below).
 
 **The factory test's text, the clock, and reading again** (C ABI 27):
@@ -248,7 +248,7 @@ If the device does not acknowledge the clock, no chunk is sent and the configura
 The result's count then follows "the clock set to the wall clock, then " or "the clock not set, so ".
 `set_clock_with_configuration(False)` leaves the clock alone and `clock_with_configuration` says
 which it does; it is on by default, sends nothing, and a write takes it as it is when called.
-LogAndStream Capture's write over USB leaves it on.
+Shimmer Capture's write over USB leaves it on.
 
 **Each sample's time on the device's clock** (C ABI 32), as log-and-stream-common's
 `docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline:
@@ -400,7 +400,7 @@ Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, 
 expects) or the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
 write without response carries (the ATT payload of the link's MTU). While Windows still holds a link
 for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
-it asks for a short connection interval, as LogAndStream Capture does (below).
+it asks for a short connection interval, as Shimmer Capture does (below).
 
 **The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
 `Session.update_module(image)` runs the library's update (`If820Update`) over `BleLink`'s update
@@ -417,7 +417,7 @@ host opens (`bindings/HOST.md`, the USB link: 115200 8N1, no flow control). Each
 DOCK_RESULT event (`Event.dock`, a `DockResult` of a `DockRequest` and a `DockOutcome`); the battery,
 the clock and the factory test's result are the protocol's own events. `edit_configuration()` edits
 what it read, and `read_names(record)` and `build_names(names)` read and build the name record in
-the expansion board's memory. LogAndStream Capture connects over USB (`DockDeviceSession` in
+the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSession` in
 `examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
 The capture example has no names view yet, over Bluetooth or USB.
 
@@ -463,7 +463,7 @@ python examples/stream_ble.py Shimmer3R-2F31 10              # stream for 10 s
 python examples/stream_ble.py Shimmer3R-2F31 5 --rate-test   # the firmware's throughput test
 ```
 
-**LogAndStream Capture** (`examples/capture`) is this binding's Shimmer Capture, the app every
+**Shimmer Capture** (`examples/capture`) is this binding's app, the one every
 binding ships and that does what `bindings/CAPTURE.md` says: several Shimmer3 and Shimmer3R devices
 at once, each over BLE (bleak) or Bluetooth Classic (the serial port the operating system makes for a
 paired device: a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux once

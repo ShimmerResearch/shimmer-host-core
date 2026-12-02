@@ -1,4 +1,4 @@
-# C ABI 22 on Shimmer3Rs on LogAndStream v1.01.026: Python LogAndStream Capture's check over BLE and Bluetooth Classic, and the event markers live
+# C ABI 22 on Shimmer3Rs on LogAndStream v1.01.026: Python Shimmer Capture's check over BLE and Bluetooth Classic, and the event markers live
 
 - **When:** 2026-11-13
 - **Commit:** `fb2d4f6`, the C ABI 22 branch

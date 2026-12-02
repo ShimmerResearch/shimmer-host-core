@@ -54,9 +54,9 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
-| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
+| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and Shimmer Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
-| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
+| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; Shimmer Capture, an example app (`capture/`) |
 | `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.HostCore.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); for Verisense, the session, its firmware update, its calibration and its utilities, not yet its messages, configuration, data or files classes |
 | `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerHostCoreBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`; a build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`); a BLE link for Flutter (`ble/`, over universal_ble); Shimmer Capture in Flutter (`capture/`) |
@@ -178,7 +178,7 @@ sensors turned on and off and 1,070 sensor states on 32 configurations; every Ex
 value and each ExG sensor's preset at 16 sampling rates (2,171 cases); 132 calibrations and the dump
 the driver generates around them, on 9 devices (`tools/java-reference`, `tests/data/README.md`).
 Run on a unit on 2026-11-13: Shimmer3R-2F31 (LogAndStream v1.01.026) had its Button Mode set
-through Python LogAndStream Capture's configuration write, then its original configuration written
+through Python Shimmer Capture's configuration write, then its original configuration written
 back and read back the same (`bindings/test-runs/2026-11-13-windows11-laptop-c-abi-22-units.md`).
 
 **SD logging** (DEV-1339, C ABI 8): `start_logging` and `stop_logging`, from READY or while
@@ -975,7 +975,7 @@ throughput either, but something a stream's start and stop resets.
 
 Over Bluetooth Classic (the serial port Windows makes for a paired device), with nothing changed: a
 Shimmer3R (ECG/EMG/Resp, LogAndStream v1.01.021) streamed 10 s with none missing, and ran the
-data-rate test at 55.6 KiB/s, against 15.6 KiB/s over BLE on the same unit. LogAndStream Capture
+data-rate test at 55.6 KiB/s, against 15.6 KiB/s over BLE on the same unit. Shimmer Capture
 (`bindings/python/examples/capture`) streams several devices at once over either: a Shimmer3R over
 BLE and another over Classic, 15 s at 51.2 Hz each, none missing, each CSV row for row as received.
 

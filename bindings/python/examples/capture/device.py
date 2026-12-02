@@ -1,4 +1,4 @@
-"""One device in LogAndStream Capture: its link, the LogAndStream protocol over it, and the latest of
+"""One device in Shimmer Capture: its link, the LogAndStream protocol over it, and the latest of
 everything it reported, for the device table and the chosen device's panels.
 
 The protocol is not thread-safe, so every call into it happens on the app's I/O event loop: the

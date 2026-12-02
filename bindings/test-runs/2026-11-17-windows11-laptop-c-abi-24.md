@@ -54,7 +54,7 @@ Not re-run after the merge: Java, Android, Python and C#, whose code main did no
 |---|---|
 | Swift | no Mac. Written on Windows and not compiled; each mapping read against `tests/abi.rs` instead of a mutation run |
 | Dart | no Dart toolchain on this machine. Written on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it (sorted, at 120 columns); not analyzed or run |
-| Android, the AAR and LogAndStream Capture's JVM tests | not run in this sitting; the AAR compiles the Java binding's sources, which ran above |
+| Android, the AAR and Shimmer Capture's JVM tests | not run in this sitting; the AAR compiles the Java binding's sources, which ran above |
 | The Capture apps' tests (Java, C#, Python, Flutter, SwiftUI, the web page) | no app changed in this sitting: no app offers the SR number yet (`bindings/CAPTURE.md`) |
 | The React Native native core on a device or simulator | not built in this sitting |
 | Python 3.14 and 3.9 | not installed here |

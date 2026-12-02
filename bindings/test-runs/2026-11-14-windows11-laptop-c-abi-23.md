@@ -18,8 +18,8 @@
 | Core and the C ABI | `cargo test --release` | 1,671 passed, 0 failed; no existing trace or vector changed (the operations' six traces moved from `library-traces/` unchanged) |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 329 of 329 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |
 | Java | `./gradlew test hilTest captureTest checkJar -PnativeDir=<the release build>` | 430 passed (329 traces, 9 vector files); the HIL runners' 28 passed (offline, no port opened); Java Shimmer Capture's 48 passed; the jar loads ABI 23 |
-| Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest :compileDebugAndroidTestJavaWithJavac -PnativeDir=<the release build> -x :cargoNdk` | 84 passed, 0 failed; the instrumented tests compile |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 502 passed on 3.14.5, and 502 on 3.10.5; the new code also parses as Python 3.9 (`ast.parse`, `feature_version=(3, 9)`), which is not installed here |
+| Android, Shimmer Capture | `./gradlew :capture:testDebugUnitTest :compileDebugAndroidTestJavaWithJavac -PnativeDir=<the release build> -x :cargoNdk` | 84 passed, 0 failed; the instrumented tests compile |
+| Python, Shimmer Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 502 passed on 3.14.5, and 502 on 3.10.5; the new code also parses as Python 3.9 (`ast.parse`, `feature_version=(3, 9)`), which is not installed here |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 408, 18 and 3 passed; the binding replays every trace and, of the Verisense vectors, `utilities` |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 445 passed, 0 failed |
 | React Native, the package | `npm test` | 33 of 33: the regenerated native core written with LF, so its generated-file check passes on this checkout |

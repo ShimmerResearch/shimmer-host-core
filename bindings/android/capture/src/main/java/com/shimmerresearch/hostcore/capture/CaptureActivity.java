@@ -52,7 +52,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
- * LogAndStream Capture: a Shimmer3 or Shimmer3R over Android's own Bluetooth, or the recorded
+ * Shimmer Capture: a Shimmer3 or Shimmer3R over Android's own Bluetooth, or the recorded
  * sensor, through the shimmer-host-core library, doing what bindings/CAPTURE.md has every
  * Capture app do.
  * <p>
@@ -64,7 +64,7 @@ import android.widget.TextView;
 @SuppressLint("MissingPermission") // the Bluetooth permissions are granted before the first scan
 public final class CaptureActivity extends Activity implements Device.Listener, GattLink.Listener {
 
-	private static final String TAG = "LogAndStreamCapture";
+	private static final String TAG = "ShimmerCapture";
 	private static final long SCAN_MS = 15000;
 	private static final int[] RATE_TEST_S = { 5, 10, 30 };
 	private static final double[] DRIFT_EVERY_S = { 1, 10, 30, 60 };

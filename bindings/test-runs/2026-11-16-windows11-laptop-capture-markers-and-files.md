@@ -25,8 +25,8 @@ which every recorded sensor plays after `sd_card_browsed`; no existing trace cha
 | Core and the C ABI | `cargo test --release --no-fail-fast` | 1,672 passed, 0 failed |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 330 of 330 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 431 passed; the HIL runners' 28 passed; Java Shimmer Capture's 58 passed (48 before), its check against the recorded sensor among them; the jar loads ABI 23 |
-| Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 97 passed (84 before), the check against the recorded sensor among them |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 522 passed on 3.14.5, and 522 on 3.10.5 (503 before) |
+| Android, Shimmer Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 97 passed (84 before), the check against the recorded sensor among them |
+| Python, Shimmer Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 522 passed on 3.14.5, and 522 on 3.10.5 (503 before) |
 | Python, the app's check | `python examples/capture --check recorded` | PASS on 3.14.5 and on 3.10.5, both SD card passes among its steps |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 409, 27 and 4 passed (Capture's 18 and the UI's 3 before) |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 456 passed, 0 failed |
@@ -47,7 +47,7 @@ library, which the merge did not change:
 | Suite | Result |
 |---|---|
 | Java | 431 passed; the HIL runners' 28; Java Shimmer Capture's 59, the panel's new test among them |
-| Android, LogAndStream Capture | 97 passed, the panel's case among them; the app compiles with the panel |
+| Android, Shimmer Capture | 97 passed, the panel's case among them; the app compiles with the panel |
 | Python | 523 passed on 3.14.5, and 523 on 3.10.5, the panel's new test among them; the app's check PASS on both |
 | C# | 409, Capture's 27 and its UI's 4 passed, in three of four runs of the solution and five of five of the UI tests alone. In the first run, `TheWindowConnectsStreamsPlotsAndOpensEveryView` failed (`ObjectDisposedException` on `LogAndStreamProtocol`, when the calibration view was opened after the factory test): the device had been closed by then, and the run ended early, 24 s against the usual 38 s. That run followed the build with the Java and Android builds just finished; the step is not one this branch changed, and why the device closed was not found |
 | TypeScript | typecheck and build clean; 456 passed |
@@ -68,7 +68,7 @@ suites the fixes touch ran; the library was not changed.
 | React Native, the package | 39 of 39 |
 | Python | 524 passed on 3.14.5, the new test among them; the app's check PASS |
 | Java Shimmer Capture | 60 passed (`captureTest`), the new test among them |
-| Android, LogAndStream Capture | 98 passed (`:capture:testDebugUnitTest`), the new test among them |
+| Android, Shimmer Capture | 98 passed (`:capture:testDebugUnitTest`), the new test among them |
 | C#, Shimmer Capture's tests | 27 passed |
 
 Not run: Rust, WebAssembly's traces, the Java binding's and the HIL runners' tests, the C# binding's

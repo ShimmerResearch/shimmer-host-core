@@ -149,7 +149,7 @@ final class HilReport {
 		report.put("schema", SCHEMA);
 		report.put("kind", "automated");
 		report.put("binding", "android");
-		report.put("subject", "shimmer-host-core: the Android binding over BLE, in LogAndStream Capture");
+		report.put("subject", "shimmer-host-core: the Android binding over BLE, in Shimmer Capture");
 		report.put("commit", commit);
 		report.put("library", library);
 		report.put("os", os);

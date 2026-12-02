@@ -62,7 +62,7 @@ same laptop with the MSVC toolchain and a clean target directory:
 | Core (Rust) and the C ABI | 106 suites, 1,733 passed, 0 failed |
 | WebAssembly | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
 | Java | 445; the HIL runners' 28; Java Shimmer Capture's 60, in two of three runs: in the first, `DeviceCommandsTest.theClockIsReadSetAndItsDriftMeasuredAndSaved` read a drift of 0.011 where it expects 0 |
-| Android, LogAndStream Capture | 98 |
+| Android, Shimmer Capture | 98 |
 | Python | 543 on 3.14.5 and on 3.10.5; the app's check PASS on both |
 | C# | 423, Shimmer Capture's 28 and its UI tests' 4 |
 | TypeScript | typecheck and build clean; 469 |

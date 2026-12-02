@@ -43,7 +43,7 @@ A decoy library named `shimmer_host_core.dll`, whose `shimmer_host_core_abi_vers
 | Suite | Command | Result |
 |---|---|---|
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 431 passed; the HIL runners' 28; Java Shimmer Capture's 60; the jar alone loads its own copy, ABI 23 |
-| Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 98 passed, the check against the recorded sensor among them |
+| Android, Shimmer Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 98 passed, the check against the recorded sensor among them |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless), with `SHIMMER_HOST_CORE_LIBRARY` set | 409, 27 and 4 passed |
 | C# | the same without the variable: the library found as the checkout's `target/release` | 409, 27 and 4 passed |
 | Python | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 525 passed on 3.14.5, and 525 on 3.10.5 |

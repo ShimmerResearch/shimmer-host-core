@@ -19,9 +19,9 @@
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 319 of 319 traces and 8 of 8 Verisense vector files replayed identically (ABI 22) |
 | Java | `./gradlew test hilTest captureTest checkJar -PnativeDir=<the release build>` | 411 passed; the HIL runners' 28 passed; Java Shimmer Capture's 48 passed; the jar loads ABI 22 |
 | Java Shimmer Capture's check | `ShimmerCapture --check recorded recorded-usb`, the home folder a scratch one | 62 steps, none failed, the event markers and audio view among them |
-| Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest :capture:compileDebugAndroidTestJavaWithJavac -PnativeDir=<the release build> -x :cargoNdk` | 84 passed, 0 failed, the check against the recorded sensor among them; the instrumented tests compile |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_HOST_CORE_LIBRARY` set | 481 passed on 3.14.5, and 481 on 3.10.5 |
-| LogAndStream Capture's check | `python -m capture --check recorded recorded-usb` | 52 steps, none failed |
+| Android, Shimmer Capture | `./gradlew :capture:testDebugUnitTest :capture:compileDebugAndroidTestJavaWithJavac -PnativeDir=<the release build> -x :cargoNdk` | 84 passed, 0 failed, the check against the recorded sensor among them; the instrumented tests compile |
+| Python, Shimmer Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_HOST_CORE_LIBRARY` set | 481 passed on 3.14.5, and 481 on 3.10.5 |
+| Shimmer Capture's check | `python -m capture --check recorded recorded-usb` | 52 steps, none failed |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 394, 18 and 3 passed; `hil/csharp` builds |
 | C# Shimmer Capture's check | `ShimmerCapture --check recorded` | 44 steps, none failed |
 | TypeScript | `npm run typecheck`, `npm test`, `npm run build` | typecheck and build clean; 431 passed, 0 failed |

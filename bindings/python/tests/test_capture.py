@@ -1,4 +1,4 @@
-"""LogAndStream Capture (examples/capture) as bindings/CAPTURE.md defines every binding's Capture app:
+"""Shimmer Capture (examples/capture) as bindings/CAPTURE.md defines every binding's Capture app:
 its check against the recorded sensor, and the files and panels the spec fixes. No window: the
 window's own controls are driven by `python examples/capture --self-test`, which CI runs off-screen."""
 

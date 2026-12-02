@@ -231,7 +231,7 @@ unless `setUpdateOptions` says otherwise. What it answers is the library's; the 
 on a thread of its own, and moves bytes. The desktop's `RecordedDeviceTest` reads the traces from
 the checkout, so the instrumented tests leave it out.
 
-## LogAndStream Capture, the example app
+## Shimmer Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,
 for one device at a time: a Shimmer3 or Shimmer3R over Android's own Bluetooth (BLE), or the

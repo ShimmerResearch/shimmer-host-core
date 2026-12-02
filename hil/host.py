@@ -1,6 +1,6 @@
 """The host: one link to one unit, and the library's protocol on it.
 
-The same loop every host of the library runs (the LogAndStream Capture app's, for one): pass every
+The same loop every host of the library runs (the Shimmer Capture app's, for one): pass every
 received chunk to the protocol, send what it writes, tick it at its deadline. The links are the
 capture app's (bindings/python/examples/capture/links.py): BLE through the package's BleLink, and
 Bluetooth Classic through the serial port the operating system makes for a paired unit.

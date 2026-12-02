@@ -41,3 +41,10 @@ headless.
 - Swift and the iOS builds, and Dart and Flutter: no Xcode or Dart toolchain on this machine.
 - Android's JVM and instrumented tests, and the React Native app's native builds.
 - Any unit over a link.
+
+## The Python and Android apps named Shimmer Capture
+
+Then the Python and Android apps, "LogAndStream Capture" until now, took the name every other
+binding's app has, Shimmer Capture (the window title, the Android label, the TESTED.md rows and the
+HIL report's subject). Run again: `python -m pytest -q tests/test_capture.py` in `bindings/python`,
+60 passed; `python -m pytest -q hil/test_record.py`, 37 passed. The Android app was not built again.

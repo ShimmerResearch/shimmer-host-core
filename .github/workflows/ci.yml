@@ -88,7 +88,7 @@ jobs:
         with:
           name: python-wheel-${{ matrix.os }}
           path: bindings/python/dist/*.whl
-      - name: Python - LogAndStream Capture draws, passes the spec's check and drives its controls on the recorded sensor, off-screen
+      - name: Python - Shimmer Capture draws, passes the spec's check and drives its controls on the recorded sensor, off-screen
         working-directory: bindings/python
         env:
           QT_QPA_PLATFORM: offscreen

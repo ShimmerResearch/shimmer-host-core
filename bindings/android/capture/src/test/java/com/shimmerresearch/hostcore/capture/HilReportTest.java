@@ -48,7 +48,7 @@ public class HilReportTest {
 				"  \"schema\": \"shimmer-host-core-hil-report/1\",",
 				"  \"kind\": \"automated\",",
 				"  \"binding\": \"android\",",
-				"  \"subject\": \"shimmer-host-core: the Android binding over BLE, in LogAndStream Capture\",",
+				"  \"subject\": \"shimmer-host-core: the Android binding over BLE, in Shimmer Capture\",",
 				"  \"commit\": \"abc123\",",
 				"  \"library\": {",
 				"    \"version\": \"0.1.0\",",

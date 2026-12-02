@@ -102,7 +102,7 @@ def test_main_writes_the_file_and_prints_the_cells(tmp_path, capsys):
     assert "**Not run:** not covered: `stream.rest` (python) (the reasons are in the table); Classic: no paired port" in text
     assert "## Findings\n\n- `link.reconnect_loop` (python):" in text
     out = capsys.readouterr().out
-    assert "Python and LogAndStream Capture | Windows | BLE | 2 of 3 passed" in out
+    assert "Python and Shimmer Capture | Windows | BLE | 2 of 3 passed" in out
     # The same sitting again is refused, rather than overwritten
     assert record.main(["--machine", "windows11-laptop", "--out-dir", str(tmp_path),
                         str(SAMPLES / "python.json")]) == 2
@@ -131,11 +131,11 @@ NEW_RUNNERS = {
                      "Bluetooth Classic"),
     "swift-classic": ("swift", "Swift and Shimmer Capture (SwiftUI)", "macOS",
                       {"Bluetooth Classic": "2 of 2 passed (classic.idle_start, stream.rest)"}, "Bluetooth Classic"),
-    "android": ("android", "Android (the AAR) and LogAndStream Capture", "Android",
+    "android": ("android", "Android (the AAR) and Shimmer Capture", "Android",
                 {"BLE": "2 of 3 passed; not covered: classic.idle_start"}, "BLE"),
     "react-native": ("react-native", "React Native and Shimmer Capture", "Android",
                      {"BLE": "1 of 2 passed; **failed**: link.data_rate"}, "BLE"),
-    "base": ("python", "Python and LogAndStream Capture", "Windows",
+    "base": ("python", "Python and Shimmer Capture", "Windows",
              {"USB": "through a base: 3 of 3 passed (base.active_slot, base.connect, base.select)"},
              "USB, through a base"),
     "web-serial-usb": ("web", "Shimmer Capture (Rust), the web page", "Windows (Chrome)",

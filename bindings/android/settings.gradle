@@ -15,5 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = 'shimmer-host-core-android'
 
-// LogAndStream Capture, an example app over this library.
+// Shimmer Capture, an example app over this library.
 include ':capture'
