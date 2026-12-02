@@ -6,6 +6,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 
 import javax.swing.BorderFactory;
@@ -15,6 +18,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -43,6 +47,10 @@ import com.shimmerresearch.hostcore.Configuration;
  * sensors the board does not carry are shown held with the library's reason, the settings it holds
  * back with why, and each enabled sensor's rate against the sampling rate ({@link FormRows}).
  * <p>
+ * Read from device reads the configuration again and says which bytes differ from the app's copy;
+ * Save .bin and Load .bin keep the edit as a file and take one in its place; and after a write the
+ * read-back is compared with what was written. Their rules and words are {@link ConfigImage}'s.
+ * <p>
  * Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
  * where the edit's Audio Recording keeps raw audio and the device's own does not, it asks first
  * ("Raw audio records speech"), and writes nothing if the answer is no. The settings of the event
@@ -59,6 +67,10 @@ final class ConfigureTab extends JPanel {
 	private final JButton write = new JButton("Write");
 	private final JButton revert = new JButton("Revert");
 	private final JButton read = new JButton("Read from device");
+	private final JButton saveImage = new JButton("Save .bin");
+	private final JButton loadImage = new JButton("Load .bin");
+	/** The file the edit was loaded from, which Write asks about first; null for an edit of the device's own. */
+	private String loaded;
 	private Device device;
 	private Configuration edit;
 	private byte[] held = new byte[0];
@@ -112,6 +124,12 @@ final class ConfigureTab extends JPanel {
 		read.setToolTipText("Reads the configuration again from the sensor and says which bytes differ from the app's copy");
 		read.addActionListener(e -> read());
 		buttons.add(read);
+		saveImage.setToolTipText("Saves the configuration as edited, not as the sensor holds it, as a .bin file");
+		saveImage.addActionListener(e -> saveImage());
+		buttons.add(saveImage);
+		loadImage.setToolTipText("Loads a .bin file in place of the edit; nothing is written until Write");
+		loadImage.addActionListener(e -> loadImage());
+		buttons.add(loadImage);
 		top.add(buttons, BorderLayout.NORTH);
 		top.add(said, BorderLayout.CENTER);
 		add(top, BorderLayout.NORTH);
@@ -131,6 +149,8 @@ final class ConfigureTab extends JPanel {
 		write.setEnabled(edit != null && f != null && f.ready() && !commandRunning);
 		revert.setEnabled(edit != null && !commandRunning);
 		read.setEnabled(edit != null && f != null && f.ready() && !commandRunning);
+		saveImage.setEnabled(edit != null);
+		loadImage.setEnabled(edit != null && !commandRunning);
 	}
 
 	/** The configuration afresh from the device: the one the handshake or the last write read. */
@@ -141,6 +161,7 @@ final class ConfigureTab extends JPanel {
 		}
 		device = d;
 		note = "";
+		loaded = null;
 		if (d != null) {
 			edit = d.editConfiguration();
 			held = d.deviceConfiguration();
@@ -173,6 +194,11 @@ final class ConfigureTab extends JPanel {
 			d.declined();
 			return;
 		}
+		if (loaded != null && JOptionPane.showConfirmDialog(this, ConfigImage.writeQuestion(loaded, changed), "Write a loaded image",
+				JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) {
+			d.note("configuration: the image loaded from " + loaded + " was not written, as the answer was no");
+			return;
+		}
 		d.note("configuration: writing " + changed + " changed byte(s)");
 		window.run(x -> x.writeConfiguration(checked.bytes));
 	}
@@ -190,6 +216,49 @@ final class ConfigureTab extends JPanel {
 			return;
 		}
 		window.run(Device::readConfiguration);
+	}
+
+	/** Save .bin: the edit's bytes, as they stand, to a file where recordings go. */
+	private void saveImage() {
+		Device d = device;
+		Configuration c = edit;
+		if (d == null || c == null) {
+			return;
+		}
+		try {
+			note = "Saved as " + d.saveConfigurationImage(window.folder(), c.getBytes()).getName();
+		} catch (IOException e) {
+			note = "Not saved: " + e.getMessage();
+			d.note("ERROR the configuration image was not saved: " + e.getMessage());
+		}
+		render();
+	}
+
+	/** Load .bin: a file in place of the edit, refused if it is not this sensor's length; written only by Write, which asks. */
+	private void loadImage() {
+		Device d = device;
+		if (d == null || edit == null) {
+			return;
+		}
+		JFileChooser chooser = new JFileChooser(window.folder());
+		if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+			return;
+		}
+		File file = chooser.getSelectedFile();
+		try {
+			Configuration next = d.loadConfigurationImage(file.getName(), Files.readAllBytes(file.toPath()));
+			edit.close();
+			edit = next;
+			loaded = file.getName();
+			image = "";
+			note = "Loaded from " + loaded + ": nothing is written until Write";
+		} catch (IOException e) {
+			note = "Not loaded: " + file.getName() + ": " + e.getMessage();
+			d.note("ERROR " + note);
+		} catch (IllegalArgumentException e) {
+			note = "Not loaded: " + e.getMessage();
+		}
+		render();
 	}
 
 	/** An edit: what else it changed is shown; one refused says why, and changes nothing. */

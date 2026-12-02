@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +33,7 @@ import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
 import com.shimmerresearch.hostcore.Names;
 import com.shimmerresearch.hostcore.Reconnector;
+import com.shimmerresearch.hostcore.RewrittenRange;
 import com.shimmerresearch.hostcore.SdResult;
 import com.shimmerresearch.hostcore.StreamResumeAction;
 
@@ -479,15 +481,22 @@ final class Device {
 	 * Writes configuration bytes (an edit's). Over Bluetooth, the ExG registers first if they changed,
 	 * which the chips take from their own command, then the configuration, read back. Over USB, the
 	 * changed 128-byte chunks, read back: the dock has no command for the ExG registers, which go as
-	 * configuration bytes.
+	 * configuration bytes. A complete write's read-back is then compared with what was written, apart
+	 * from the bytes the firmware rewrites ({@link ConfigImage#readBack}), and the verdict said.
 	 */
 	boolean writeConfiguration(byte[] bytes) {
 		synchronized (gate) {
 			f.configurationResult = "writing the configuration";
+			f.configurationImage = null;
 		}
 		if (usb) {
-			return run("write the configuration", () -> dockResult((p, m, w) -> p.writeConfiguration(bytes, m, w),
-					DockResult.Request.WRITE_CONFIGURATION));
+			return run("write the configuration", () -> {
+				boolean complete = dockResult((p, m, w) -> p.writeConfiguration(bytes, m, w), DockResult.Request.WRITE_CONFIGURATION);
+				if (complete) {
+					readBack(bytes);
+				}
+				return complete;
+			});
 		}
 		return run("write the configuration", () -> {
 			byte[] held = deviceConfiguration();
@@ -500,10 +509,72 @@ final class Device {
 					return true;
 				}
 			}
-			bt((p, m, w) -> p.writeConfiguration(bytes, m, w), Event.Type.CONFIGURATION_RESULT, 2 * STEP_MS,
+			Event written = bt((p, m, w) -> p.writeConfiguration(bytes, m, w), Event.Type.CONFIGURATION_RESULT, 2 * STEP_MS,
 					"the configuration write");
+			if (written.values[0] == 1) {
+				readBack(bytes);
+			}
 			return true;
 		});
+	}
+
+	/** A complete write's verdict: the configuration as the device now holds it, read back, against what was written. */
+	private void readBack(byte[] written) {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		List<RewrittenRange> none = Collections.<RewrittenRange>emptyList();
+		List<RewrittenRange> rewritten = b != null ? b.read(LogAndStreamProtocol::getConfigRewrittenRanges, none)
+				: d != null ? d.read(DockProtocol::getConfigRewrittenRanges, none) : none;
+		ConfigImage.Verdict verdict = ConfigImage.readBack(written, deviceConfiguration(), ConfigImage.ranges(rewritten));
+		synchronized (gate) {
+			f.configurationImage = verdict.text;
+		}
+		say(verdict.line());
+	}
+
+	/**
+	 * Save .bin: the working configuration image, which is the edit's bytes and not what the sensor
+	 * holds, as a file in {@code folder}, named as a recording started now would be; its file.
+	 */
+	File saveConfigurationImage(File folder, byte[] bytes) throws IOException {
+		String platform;
+		String mac;
+		synchronized (gate) {
+			platform = f.platform == null ? "Shimmer3" : f.platform;
+			mac = f.macAddress;
+		}
+		File file = new File(folder,
+				ConfigImage.name(Recording.fileName(platform, mac, System.currentTimeMillis(), TimeZone.getDefault())));
+		if (!folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("cannot make " + folder);
+		}
+		Files.write(file.toPath(), bytes);
+		say(ConfigImage.savedLine(file.getName(), bytes.length));
+		return file;
+	}
+
+	/**
+	 * Load .bin: a file's bytes as the working configuration image, to edit and write in the edit's
+	 * place. Nothing reaches the device until Write. Close it when done.
+	 *
+	 * @throws IllegalArgumentException saying why, for a file of another length than this sensor's
+	 *                                  configuration, or bytes the library does not take; logged
+	 */
+	Configuration loadConfigurationImage(String name, byte[] bytes) {
+		byte[] held = deviceConfiguration();
+		String problem = ConfigImage.problem(bytes.length, held.length);
+		if (problem == null) {
+			Figures now = figures();
+			try {
+				Configuration loaded = ExgCard.taker(identity(), now.eventMarkers, now.audio).apply(bytes);
+				say(ConfigImage.loadedLine(name, bytes.length, Configure.changedBytes(bytes, held)));
+				return loaded;
+			} catch (IllegalArgumentException e) {
+				problem = e.getMessage();
+			}
+		}
+		say("ERROR " + name + ": " + problem);
+		throw new IllegalArgumentException(name + ": " + problem);
 	}
 
 	/** Asks before a write: true to go on. */

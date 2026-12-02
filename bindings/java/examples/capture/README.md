@@ -62,7 +62,16 @@ port has a USB vendor. Connect, then the tabs:
   `readConfiguration`, C ABI 34; over USB the dock's own read), replaces the app's copy and the edit
   with it, and says which bytes differ from what the app held (the first eight offsets, and how many
   more); with unsaved edits it asks first, and a no reads nothing. What it found is shown above the
-  editor, in the log and in the device's details ("Configuration image").
+  editor, in the log and in the device's details ("Configuration image"). **Save .bin** writes the
+  configuration as edited, not as the sensor holds it, to `<platform>_<MAC's last four>_config_<date>_<time>.bin`
+  where recordings go. **Load .bin** takes a file in place of the edit: one of another length than
+  this sensor's configuration is refused and changes nothing, and a loaded image reaches the sensor
+  only by Write, which asks first, naming the file. After a complete write the configuration read
+  back is compared with what was written, apart from the bytes the firmware rewrites, which the
+  library lists (`getConfigRewrittenRanges`: the MAC address and the configuration-file flag's bit),
+  and the verdict is shown in the same place: "Verified: ...", or how many bytes read back
+  differently and the first one's offset. The recorded sensor on USB keeps no write, so its
+  read-back says the bytes differ. There is no hex view yet.
 - **Markers and audio:** the event markers and audio view of `CAPTURE.md`. The app asks the device
   once, when it connects over Bluetooth, whether its firmware records audio and whether it has the
   event markers, and the view shows what each said. Their settings (Button Mode, What Else Starts
@@ -173,6 +182,9 @@ that keeps no raw audio is not asked about); the configuration image's rules
 offsets that differ, an image's name, a file of another length refused, and a write's read-back
 apart from the bytes and bits the firmware rewrites); the configuration read again from the
 recorded sensor over Bluetooth and on USB, the bytes that differ said and the edit taken afresh;
+the image saved under its name and loaded in place of the edit, reaching the device only by a
+write, and a file of another length refused; a write's read-back verified over Bluetooth, and said
+to differ on the recorded sensor on USB;
 reconnecting automatically (`AutoReconnect` on a clock
 the test moves: the first try after 1 s, the waits of 2, 4, 8 and 15 s and the banner's words for
 each, Cancel between tries and during one, a try that overruns its 30 s released and the next made,
@@ -217,6 +229,7 @@ What `CAPTURE.md` asks for that this app does not do yet:
 - **BLE,** and so the Bluetooth module's update (over BLE only). Desktop Java has no Bluetooth LE of
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.
+- **The configuration image's hex view,** with the bytes that differ from the sensor's marked.
 - **The Reception chart,** and the event log's filters, Save and Copy summary.
 - **The firmware's checks over USB:** Write makes them over Bluetooth only, since the binding makes
   them for a LogAndStream link's device.
