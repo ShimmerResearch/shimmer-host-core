@@ -130,6 +130,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	private static final int CHOOSE_IMAGE = 2;
 	/** The event markers and audio view's Open a file. */
 	static final int OPEN_EVENT_OR_AUDIO_FILE = 3;
+	/** The configuration editor's Load .bin. */
+	static final int LOAD_CONFIGURATION_IMAGE = 4;
 	private volatile byte[] mImage;
 	private volatile String mImageName;
 	private TextView mModuleText;
@@ -864,6 +866,10 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		}
 		if (requestCode == OPEN_EVENT_OR_AUDIO_FILE) {
 			mEvents.opened(data.getData());
+			return;
+		}
+		if (requestCode == LOAD_CONFIGURATION_IMAGE) {
+			mConfigure.loaded(data.getData());
 			return;
 		}
 		if (requestCode != CHOOSE_IMAGE) {

@@ -98,4 +98,91 @@ public class ConfigImageDeviceJvmTest {
 		assertArrayEquals(now, mDevice.deviceConfiguration());
 		assertEquals(taken + 2, mDevice.figures().configurationWrites);
 	}
+
+	/** The device's configuration with the gyroscope's range changed, the firmware's checks made on it as Write makes them: an edit's bytes. */
+	private byte[] edited() {
+		return edited(true);
+	}
+
+	/** As {@link #edited()}; without the firmware's checks where {@code checked} is false. */
+	private byte[] edited(boolean checked) {
+		try (Configuration c = mDevice.editConfiguration()) {
+			long range = c.get("gyro_range");
+			for (Configuration.Setting s : c.getSettings()) {
+				if (s.key.equals("gyro_range")) {
+					for (Configuration.SettingOption o : s.options) {
+						if (o.value != range) {
+							c.set("gyro_range", o.value);
+							return checked ? mDevice.checkEdit(c).bytes : c.getBytes();
+						}
+					}
+				}
+			}
+			throw new AssertionError("no other gyroscope range");
+		}
+	}
+
+	@Test
+	public void aWritesReadBackIsVerifiedAgainstWhatWasWritten() {
+		byte[] bytes = edited();
+		assertTrue(mLog.toString(), mDevice.writeConfiguration(bytes));
+		DeviceFigures f = mDevice.figures();
+		assertNotNull(mLog.toString(), f.configurationImage);
+		assertTrue(f.configurationImage, f.configurationImage.startsWith("Verified: the configuration read back matches what was written"));
+		assertTrue(mLog.toString(), logged(f.configurationImage));
+		assertEquals(mLog.toString(), 0, f.errors);
+	}
+
+	@Test
+	public void aReadBackThatDiffersIsSaidWithItsFirstOffset() {
+		// An edit written without the firmware's checks: two bytes the sensor corrects read back differently.
+		byte[] bytes = edited(false);
+		assertTrue(mLog.toString(), mDevice.writeConfiguration(bytes));
+		String said = mDevice.figures().configurationImage;
+		assertNotNull(mLog.toString(), said);
+		assertTrue(said, said.contains("read back differently from what was written (first at offset 232, 0xE8)"));
+		assertTrue(mLog.toString(), logged("ERROR " + said));
+	}
+
+	@Test
+	public void theImageIsSavedAsEditedUnderARecordingsNameAndLoadedInPlaceOfTheEdit() throws Exception {
+		byte[] held = mDevice.deviceConfiguration();
+		byte[] bytes = edited();
+		File saved = mDevice.saveConfigurationImage(mFolder.getRoot(), bytes);
+		assertTrue(saved.getName(), saved.getName().matches("Shimmer3R_2F31_config_\\d{8}_\\d{6}\\.bin"));
+		assertArrayEquals(bytes, CsvFiles.readAll(saved));
+		assertTrue(mLog.toString(),
+				logged("the working configuration image saved as " + saved.getName() + " (384 bytes, as edited, not as the sensor holds it)"));
+
+		int writes = mDevice.figures().configurationWrites;
+		try (Configuration loaded = mDevice.loadConfigurationImage(saved.getName(), CsvFiles.readAll(saved))) {
+			assertArrayEquals(bytes, loaded.getBytes());
+			int differ = Text.changedBytes(bytes, held);
+			assertTrue(differ > 0);
+			assertTrue(mLog.toString(), logged(saved.getName() + ": 384 bytes loaded as the working image; " + differ
+					+ " differ from the sensor's. Nothing is written until Write"));
+			// Loaded, it has reached nothing: the device holds what it held.
+			assertArrayEquals(held, mDevice.deviceConfiguration());
+			assertEquals(writes, mDevice.figures().configurationWrites);
+			// Written by Write alone.
+			assertTrue(mDevice.writeConfiguration(loaded.getBytes()));
+			assertEquals(writes + 1, mDevice.figures().configurationWrites);
+			assertTrue(mDevice.figures().configurationImage, mDevice.figures().configurationImage.startsWith("Verified: "));
+		}
+	}
+
+	@Test
+	public void aFileOfAnotherLengthIsRefusedAndChangesNothing() {
+		byte[] held = mDevice.deviceConfiguration();
+		try {
+			mDevice.loadConfigurationImage("short.bin", new byte[128]);
+			throw new AssertionError("loaded");
+		} catch (IllegalArgumentException refused) {
+			assertEquals("short.bin: this file holds 128 byte(s), and this sensor's configuration is 384: "
+					+ "it is not a configuration image for this sensor", refused.getMessage());
+		}
+		assertTrue(mLog.toString(), logged("ERROR short.bin: this file holds 128 byte(s), and this sensor's configuration is 384: "
+				+ "it is not a configuration image for this sensor"));
+		assertArrayEquals(held, mDevice.deviceConfiguration());
+	}
 }

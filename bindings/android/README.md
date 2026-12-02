@@ -300,8 +300,18 @@ the app does.
 - **Read from device**, in the configuration editor: the configuration read again from the sensor
   (the library's `readConfiguration`, C ABI 34), the app's copy and the edit replaced with it, and
   the bytes that differ from what the app held said (the first eight offsets, and how many more);
-  with unsaved edits it asks first, and a no reads nothing. `ConfigImage` holds the rules, the same
-  class as the Swing app's, with no Android views. Not run on a phone.
+  with unsaved edits it asks first, and a no reads nothing. **Save .bin** writes the configuration
+  as edited, not as the sensor holds it, to `<platform>_<MAC's last four>_config_<date>_<time>.bin`
+  in the app's storage, and offers to share it. **Load .bin** takes a file picked with the system's
+  file picker in place of the edit: one of another length than this sensor's configuration is
+  refused and changes nothing, and a loaded image reaches the sensor only by Write, which asks
+  first, naming the file. After a complete write the configuration read back is compared with what
+  was written, apart from the bytes the firmware rewrites, which the library lists
+  (`getConfigRewrittenRanges`: the MAC address and the configuration-file flag's bit), and the
+  editor and the log say "Verified: ...", or how many bytes read back differently and the first
+  one's offset. There is no hex view yet. `ConfigImage` holds the rules, the same class as the
+  Swing app's, with no Android views. None of it has run on a phone: the file picker, the share
+  sheet and the dialogs were compiled, not opened.
 - **Reconnecting automatically** (`CAPTURE.md`, "Reconnecting automatically"): when the BLE link, or
   the recorded sensor's, drops without Disconnect, the app connects again by itself to the same
   device (the `BluetoothDevice` it connected, with no scan) and puts back what was running.
@@ -336,6 +346,7 @@ module may not be updated, a configuration to edit, the firmware's checks made o
   (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
   by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial
   driver, which the app does not have yet; Classic needs an RFCOMM link of its own.
+- **The configuration image's hex view,** with the bytes that differ from the sensor's marked.
 - **The plot's window (5, 10 or 30 s), raw values and Clear,** and the **Reception** chart: the
   plot shows the last 1024 calibrated samples of the panel chosen.
 - **The event log's filter and saving, and Copy summary:** the log shows the last 200 lines.
@@ -376,7 +387,10 @@ not hex refused.
 unsaved edits, a read's verdict with the offsets that differ, an image's name, a file of another
 length refused, and a write's read-back apart from the bytes and bits the firmware rewrites.
 `ConfigImageDeviceJvmTest` reads the configuration again from the recorded sensor through the app's
-`Device`: the two bytes that differ said, the editor's count moved, and a second read all the same.
+`Device`: the two bytes that differ said, the editor's count moved, and a second read all the same;
+then an image saved under its name and loaded in place of the edit, reaching the device only by a
+write; a file of another length refused; a write's read-back verified; and an edit written without
+the firmware's checks said to read back differently, with its first offset.
 
 `AutoReconnectTest` runs the reconnect on a clock the test moves: the first try after 1 s, the
 waits of 2, 4, 8 and 15 s and the banner's words for each, Cancel between tries and during one, a

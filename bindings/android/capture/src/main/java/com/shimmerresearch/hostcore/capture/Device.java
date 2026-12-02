@@ -420,6 +420,7 @@ final class Device implements LogAndStreamSession.Listener {
 	boolean writeConfiguration(byte[] bytes) {
 		synchronized (mLock) {
 			mF.configurationResult = "writing the configuration";
+			mF.configurationImage = null;
 		}
 		byte[] held = deviceConfiguration();
 		if (bytes.length >= 30 && held.length >= 30
@@ -430,8 +431,76 @@ final class Device implements LogAndStreamSession.Listener {
 				return false;
 			}
 		}
-		return complete(await("write the configuration", e -> e.type == Event.Type.CONFIGURATION_RESULT, WRITE_MS,
+		boolean written = complete(await("write the configuration", e -> e.type == Event.Type.CONFIGURATION_RESULT, WRITE_MS,
 				s -> s.writeConfiguration(bytes)));
+		if (written) {
+			readBack(bytes);
+		}
+		return written;
+	}
+
+	/**
+	 * A complete write's verdict: the configuration as the device now holds it, read back, against
+	 * what was written, apart from the bytes the firmware rewrites ({@link ConfigImage#readBack}).
+	 */
+	private void readBack(byte[] written) {
+		LogAndStreamSession s = mSession;
+		if (s == null) {
+			return;
+		}
+		ConfigImage.Verdict verdict = ConfigImage.readBack(written, s.getConfiguration(),
+				ConfigImage.ranges(s.getConfigRewrittenRanges()));
+		synchronized (mLock) {
+			mF.configurationImage = verdict.text;
+		}
+		sayLine(verdict.line());
+	}
+
+	/**
+	 * Save .bin: the working configuration image, which is the edit's bytes and not what the sensor
+	 * holds, as a file in {@code folder}, named as a recording started now would be; its file.
+	 */
+	File saveConfigurationImage(File folder, byte[] bytes) throws IOException {
+		String platform;
+		String mac;
+		synchronized (mLock) {
+			platform = mF.hardware != null && mF.hardware.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
+			mac = mF.macAddress;
+		}
+		File file = new File(folder, ConfigImage
+				.name(CsvFiles.recordingFileName(platform, mac, System.currentTimeMillis(), java.util.TimeZone.getDefault())));
+		if (!folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("cannot make " + folder);
+		}
+		try (OutputStream out = new FileOutputStream(file)) {
+			out.write(bytes);
+		}
+		say(LogEntry.Level.INFO, ConfigImage.savedLine(file.getName(), bytes.length));
+		return file;
+	}
+
+	/**
+	 * Load .bin: a file's bytes as the working configuration image, to edit and write in the edit's
+	 * place. Nothing reaches the device until Write. Close it when done.
+	 *
+	 * @throws IllegalArgumentException saying why, for a file of another length than this sensor's
+	 *                                  configuration, or bytes the library does not take; logged
+	 */
+	Configuration loadConfigurationImage(String name, byte[] bytes) {
+		byte[] held = deviceConfiguration();
+		String problem = ConfigImage.problem(bytes.length, held.length);
+		if (problem == null) {
+			DeviceFigures now = figures();
+			try {
+				Configuration loaded = ExgCard.taker(identity(), now.eventChannel, now.audio).apply(bytes);
+				say(LogEntry.Level.INFO, ConfigImage.loadedLine(name, bytes.length, Text.changedBytes(bytes, held)));
+				return loaded;
+			} catch (IllegalArgumentException e) {
+				problem = e.getMessage();
+			}
+		}
+		say(LogEntry.Level.ERROR, name + ": " + problem);
+		throw new IllegalArgumentException(name + ": " + problem);
 	}
 
 	/** What Write found of an edit before writing it: the firmware's checks made, and whether to ask about raw audio. */

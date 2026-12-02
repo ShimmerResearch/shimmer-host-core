@@ -48,6 +48,8 @@ final class ConfigureView {
 	/** Write is under way: the worker has the edit, and nothing else touches it. */
 	private boolean mWriting;
 	private String mSaid = "";
+	/** The file the edit was loaded from, which Write asks about first; null for an edit of the device's own. */
+	private String mLoaded;
 	/** Whether the ExG card's Advanced part is open: folded by default, and kept as the editor is listed afresh. */
 	private boolean mExgAdvanced;
 
@@ -60,7 +62,9 @@ final class ConfigureView {
 		into.addView(ui.row(ui.button("Edit", DeviceFigures::connected, v -> take("taken from the device")),
 				ui.button("Revert", DeviceFigures::connected, v -> take("taken afresh")),
 				ui.button("Write", DeviceFigures::ready, v -> write())));
-		into.addView(ui.row(ui.button("Read from device", DeviceFigures::ready, v -> read())));
+		into.addView(ui.row(ui.button("Read from device", DeviceFigures::ready, v -> read()),
+				ui.button("Save .bin", DeviceFigures::connected, v -> saveImage()),
+				ui.button("Load .bin", DeviceFigures::ready, v -> loadImage())));
 		mStatus = ui.figures();
 		into.addView(mStatus);
 		mBody = new LinearLayout(activity);
@@ -84,7 +88,8 @@ final class ConfigureView {
 		}
 		if (f.configurationWrites != mWritesSeen) {
 			mWritesSeen = f.configurationWrites;
-			mSaid = f.configurationResult == null ? "" : "Written: " + f.configurationResult;
+			mSaid = (f.configurationResult == null ? "" : "Written: " + f.configurationResult)
+					+ (f.configurationImage == null ? "" : "\n" + f.configurationImage);
 			take("taken afresh after the write");
 		} else if (f.probes != mProbesSeen) {
 			mSaid = "";
@@ -119,7 +124,80 @@ final class ConfigureView {
 			mEdit = null;
 		}
 		mEditing = null;
+		mLoaded = null;
 		mBody.removeAllViews();
+	}
+
+	/** Save .bin: the edit's bytes, as they stand, to a file where recordings go, then offered to share. */
+	private void saveImage() {
+		Device device = mEditing;
+		Configuration edit = mEdit;
+		if (device == null || edit == null || mWriting) {
+			mStatus.setText("Edit the configuration first");
+			return;
+		}
+		try {
+			java.io.File file = device.saveConfigurationImage(SharedFiles.folder(mActivity), edit.getBytes());
+			mSaid = "Saved as " + file.getName();
+			show("The configuration, as edited");
+			mActivity.startActivity(SharedFiles.share(mActivity, file));
+		} catch (java.io.IOException e) {
+			mSaid = "Not saved: " + e.getMessage();
+			device.note(LogEntry.Level.ERROR, "the configuration image was not saved: " + e.getMessage());
+			show("The configuration, as edited");
+		}
+	}
+
+	/** Load .bin: a file picked with the system's file picker; {@link #loaded} takes it. */
+	private void loadImage() {
+		if (mEdit == null || mWriting) {
+			mStatus.setText("Edit the configuration first");
+			return;
+		}
+		android.content.Intent pick = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+				.addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*");
+		mActivity.startActivityForResult(pick, CaptureActivity.LOAD_CONFIGURATION_IMAGE);
+	}
+
+	/**
+	 * Load .bin, once a file is picked: its bytes in place of the edit. A file of another length than
+	 * this sensor's configuration is refused and changes nothing. Nothing is written until Write,
+	 * which asks first.
+	 */
+	void loaded(android.net.Uri uri) {
+		Device device = mEditing;
+		if (device == null || mEdit == null || mWriting) {
+			return;
+		}
+		String last = uri.getLastPathSegment();
+		String name = last == null ? "file" : last.substring(last.lastIndexOf('/') + 1);
+		byte[] bytes;
+		try (java.io.InputStream in = mActivity.getContentResolver().openInputStream(uri)) {
+			if (in == null) {
+				throw new java.io.IOException("it cannot be opened");
+			}
+			java.io.ByteArrayOutputStream read = new java.io.ByteArrayOutputStream();
+			byte[] buffer = new byte[64 * 1024];
+			for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+				read.write(buffer, 0, n);
+			}
+			bytes = read.toByteArray();
+		} catch (java.io.IOException e) {
+			mSaid = "Not loaded: " + name + ": " + e.getMessage();
+			show("The configuration, as edited");
+			return;
+		}
+		try {
+			Configuration next = device.loadConfigurationImage(name, bytes);
+			mEdit.close();
+			mEdit = next;
+			mLoaded = name;
+			mSaid = "Loaded from " + name + ": nothing is written until Write";
+			show("The configuration, as loaded");
+		} catch (IllegalArgumentException refused) {
+			mSaid = "Not loaded: " + refused.getMessage();
+			show("The configuration, as edited");
+		}
 	}
 
 	/**
@@ -129,6 +207,11 @@ final class ConfigureView {
 	 * and nothing written on a no; then the ExG registers if they changed, and the configuration.
 	 */
 	private void write() {
+		write(false);
+	}
+
+	/** Write; {@code asked}, the question about a loaded image has been answered yes. */
+	private void write(boolean asked) {
 		Device device = mEditing;
 		Configuration edit = mEdit;
 		if (device == null || edit == null) {
@@ -136,6 +219,20 @@ final class ConfigureView {
 			return;
 		}
 		if (mWriting) {
+			return;
+		}
+		String from = mLoaded;
+		if (from != null && !asked) {
+			// A loaded image reaches the device only by a Write that was asked about.
+			int differ = Text.changedBytes(edit.getBytes(), device.deviceConfiguration());
+			new android.app.AlertDialog.Builder(mActivity).setTitle("Write a loaded image").setMessage(ConfigImage.writeQuestion(from, differ))
+					.setPositiveButton("Write", (d, w) -> {
+						if (mEdit == edit) {
+							write(true);
+						}
+					}).setNegativeButton("Do not write", (d, w) -> device.note(LogEntry.Level.INFO,
+							"the image loaded from " + from + " was not written, as the answer was no"))
+					.show();
 			return;
 		}
 		mWriting = true;
@@ -214,7 +311,9 @@ final class ConfigureView {
 	/** On the worker: the write ended. */
 	private void written(Device device, Device.EditCheck check, boolean ok) {
 		String result = device.figures().configurationResult;
-		mActivity.runOnUiThread(() -> ended(device, (ok ? "Written: " : "Not written: ") + result + ". " + corrected(check)));
+		String image = device.figures().configurationImage;
+		mActivity.runOnUiThread(() -> ended(device,
+				(ok ? "Written: " : "Not written: ") + result + ". " + corrected(check) + (image == null ? "" : "\n" + image)));
 	}
 
 	private static String corrected(Device.EditCheck check) {
