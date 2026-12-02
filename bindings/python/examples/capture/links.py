@@ -302,6 +302,26 @@ RECORDED_USB_TRACES = ("dock_capture_view",)
 RECORDED_USB_TARGET = Target("Shimmer3R (recorded, USB)", RECORDED_USB, "conformance traces", "no hardware")
 
 
+recorded_refusals = 0
+"""For a test with the recorded sensor (bindings/CAPTURE.md, "Reconnecting automatically"): how many
+of the next links a reconnect makes to it never open, as to a device out of range."""
+
+
+class RefusedLink:
+    """A link to the recorded sensor that never opens, as one to a device out of range."""
+
+    transport = description = RECORDED
+
+    async def open(self, on_bytes, on_lost) -> None:
+        raise ConnectionError("the recorded sensor is out of range")
+
+    async def write(self, data: bytes) -> None:
+        raise ConnectionError("the link is closed")
+
+    async def close(self) -> None:
+        pass
+
+
 class RecordedLink(TraceSensor):
     """A real Shimmer3R's side of a session, answered from the traces by the library's recorded
     sensor (the package's TraceSensor, bindings/HOST.md), for trying the app with nothing on the
@@ -321,20 +341,30 @@ class RecordedLink(TraceSensor):
     answers as events_and_audio_view recorded it: both probes yes; the inputs' state, a press and a
     release once the markers are on; both statuses; and the configuration read back after its first
     configuration write with that view's settings in (Button Mode recording every press, Record TTL
-    Input on, Audio Recording the fingerprint)."""
+    Input on, Audio Recording the fingerprint). ``sensor``: the recorded sensor of a link before
+    this one, for a reconnect: the same device, keeping what was written to it; a new one if None."""
 
-    def __init__(self, target: Target, log: Callable[[str], None]):
+    def __init__(self, target: Target, log: Callable[[str], None], sensor=None):
         usb = target.transport == RECORDED_USB
         names = RECORDED_USB_TRACES if usb else RECORDED_TRACES
-        super().__init__([(TRACES / f"{name}.trace").read_text(encoding="utf-8") for name in names],
-                         name=target.name)
+        if sensor is not None:
+            super().__init__(sensor)
+        else:
+            super().__init__([(TRACES / f"{name}.trace").read_text(encoding="utf-8") for name in names],
+                             name=target.name)
         self.transport = self.description = target.transport
 
 
-def make_link(target: Target, log: Callable[[str], None]):
-    """The link for a target, not yet open."""
+def make_link(target: Target, log: Callable[[str], None], after=None):
+    """The link for a target, not yet open. ``after``: the link to it that dropped, which this one
+    reconnects: the device or the port is the target's either way, and the recorded sensor stays
+    the one device (or is out of range, while a test has it refuse)."""
+    global recorded_refusals
     if target.transport in (RECORDED, RECORDED_USB):
-        return RecordedLink(target, log)
+        if after is not None and recorded_refusals > 0:
+            recorded_refusals -= 1
+            return RefusedLink()
+        return RecordedLink(target, log, getattr(after, "sensor", None))
     if target.transport == USB:
         return UsbSerialLink(target, log)
     return BleLink(target, log) if target.transport == BLE else SerialLink(target, log)

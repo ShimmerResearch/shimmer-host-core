@@ -688,6 +688,29 @@ v1.01.026. It answers what was recorded, and keeps what a device keeps:
   files each have an event file, a WAV and a fingerprint file beside them. Its root lists no
   `events/` or `audio/`, as `sd_card_browsed` recorded it.
 
+**It reconnects automatically** (`bindings/CAPTURE.md`, "Reconnecting automatically";
+`examples/capture/autoreconnect.py`). When a BLE or Classic link drops without Disconnect, and
+"Reconnect automatically if the link drops" is ticked (it is by default, and the app remembers it,
+in its `QSettings`), the app connects to the same device again by itself: each try is the connect
+the Connect button runs, on the BLE address or the serial port the session had, and the library's
+`Reconnector` says when (1 s after the drop, then 2, 4, 8 and every 15 s, each allowed 30 s). A
+banner above the table has a line for each device being reconnected ("The link dropped.
+Reconnecting over BLE (try 2)…", then the wait after a failed try) and a Cancel for all of them;
+the device's row reads RECONNECTING, and with it selected Disconnect reads Cancel, for the whole
+reconnect. Connect on that device only says it is being reconnected; the other devices go on as
+they were, and can be connected, since this app has several at once. A try that overruns is
+released (its session ended and its link closed, which for BLE disconnects the device), and a
+link a released or cancelled try makes after that is closed. The session that comes back takes
+the lost one's row, plot and link-loss count, the status is read, and `plan_stream_resume` says
+what to send: a stream that was running is started again (with the SD log only if the status says
+it ended with the link), and a CSV recording, saved whole when the link dropped, goes on in a new
+file in the same folder. It gives up only with a policy that has limits, which the app's has not.
+Not reconnected: a USB link, a session ended by Disconnect or by a protocol failure, and a link
+lost before the handshake finished. The recorded sensor reconnects too, as one device across its
+links, so the tests and the self-test drop its link and have its next tries refused. No reconnect
+has run against a device: a real drop (out of range, power off) over BLE and over Classic, and a
+BLE try that overruns, are untested.
+
 On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
 parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
 "Short BLE interval" to compare. On the interval Windows chose itself, a Shimmer3R's samples at
@@ -714,7 +737,9 @@ event files said to be left on the card, then deleted with their folders, the co
 accepted; the layout unticked, the second session's files downloaded with their companions and
 deleted, the layout ticked again), the data-rate test, the factory test (said to hold the device, every other command waiting, then the
 report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
-clock drift (3 readings, saved), disconnect, remove. The check runs again under pytest
+clock drift (3 readings, saved), the automatic reconnect (the link dropped while it streams and the
+next try refused: the banner, Disconnect reading Cancel, the second try's session streaming again
+in the same row), disconnect, remove. The check runs again under pytest
 (`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
 download aborted, one resumed after a reconnection (a whole file not read again, one part held
 continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >

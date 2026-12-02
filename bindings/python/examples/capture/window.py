@@ -2,7 +2,8 @@
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
 chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
 factory self-test, the device's clock and its drift, SD logging, the configuration editor, the
-calibration view, the event markers and audio view and the SD card view."""
+calibration view, the event markers and audio view and the SD card view; and a Bluetooth link that
+drops is reconnected by itself (autoreconnect.py), under a banner with Cancel."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -58,6 +59,8 @@ from PySide6.QtWidgets import (
 
 from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
 
+import autoreconnect
+from autoreconnect import Reconnection
 from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_of, exg_bank_hex,
                        exg_card_shown, exg_choices, exg_holds, held_sensors, held_settings, plain_label, rate_lines,
                        sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
@@ -94,6 +97,7 @@ REPORT_WORDS = {"PASS": "#2e9d4f", "FAIL": "#d63a3a", "WARNING": "#d08a00"}
 MARKER_COLOURS = {BUTTON: "#2b7bd6", TTL: "#c2410c"}
 MARKER_NO_INPUT = "#808080"
 LOG_LEVELS = ("All", "Warnings+", "Errors")
+RECONNECT_KEY = "reconnectAutomatically"  # the setting, where the window remembers it
 RECEPTION_POINTS = 600  # ten minutes at a point a second
 STALL_MS = 1000  # no sample for this long while streaming marks the row as stalled
 AMBER = QColor(255, 190, 60, 110)
@@ -158,9 +162,15 @@ class CaptureWindow(QMainWindow):
     # Runs a function on the window's thread: emitted from the I/O thread, delivered queued.
     _on_ui = Signal(object)
 
-    def __init__(self) -> None:
+    def __init__(self, settings: Optional[QSettings] = None) -> None:
+        """``settings``: where the window remembers its settings; this user's own if None."""
         super().__init__()
         self._on_ui.connect(self._run)
+        self._settings = settings if settings is not None else QSettings("ShimmerResearch", "Shimmer Capture")
+        # The reconnects under way or just ended, by their device's target (autoreconnect.py); and,
+        # for a test, the tries' policy in place of the library's default.
+        self._reconnections: dict[str, Reconnection] = {}
+        self.reconnect_policy = None
         self.setWindowTitle("Shimmer Capture")
         self.resize(1440, 900)
         self.io = IoLoop()
@@ -229,6 +239,21 @@ class CaptureWindow(QMainWindow):
             "Without it, the interval Windows chooses can hold samples back by hundreds of milliseconds")
         self.lbl_found = QLabel("Scan for BLE, or list the serial ports of paired devices.")
         self.lbl_found.setWordWrap(True)
+        # Reconnecting automatically (bindings/CAPTURE.md): the setting, on by default and remembered;
+        # and the banner that says what a reconnect is doing, with Cancel.
+        self.chk_reconnect = QCheckBox(autoreconnect.SETTING)
+        self.chk_reconnect.setChecked(self._settings.value(RECONNECT_KEY, True, type=bool))
+        self.chk_reconnect.setToolTip(autoreconnect.SETTING_TIP)
+        self.lbl_reconnect = QLabel("")
+        self.lbl_reconnect.setWordWrap(True)
+        self.btn_reconnect_cancel = QPushButton("Cancel")
+        self.btn_reconnect_cancel.setToolTip("Ends every reconnect under way, for good")
+        self.reconnect_banner = QWidget()
+        banner = QHBoxLayout(self.reconnect_banner)
+        banner.setContentsMargins(0, 0, 0, 0)
+        banner.addWidget(self.lbl_reconnect, 1)
+        banner.addWidget(self.btn_reconnect_cancel)
+        self.reconnect_banner.setVisible(False)
 
         self.btn_start = QPushButton("Start")
         self.btn_stop = QPushButton("Stop")
@@ -265,7 +290,7 @@ class CaptureWindow(QMainWindow):
         left.addWidget(self.found, 1)
         left.addWidget(_group("Connect (select one or more above)",
                               [[self.btn_scan, self.btn_ports], [self.btn_connect, self.chk_short_interval],
-                               [self.lbl_found]]))
+                               [self.chk_reconnect], [self.lbl_found]]))
         left.addWidget(_group("Selected devices (select rows in the table)",
                               [[self.btn_start, self.btn_stop], [self.btn_battery, self.btn_status],
                                [self.btn_record, self.btn_record_stop], [self.combo_rate, self.btn_write_rate],
@@ -336,7 +361,12 @@ class CaptureWindow(QMainWindow):
         central = QWidget()
         layout = QHBoxLayout(central)
         layout.addWidget(left_panel)
-        layout.addWidget(right, 1)
+        right_panel = QWidget()
+        rows = QVBoxLayout(right_panel)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.addWidget(self.reconnect_banner)
+        rows.addWidget(right, 1)
+        layout.addWidget(right_panel, 1)
         self.setCentralWidget(central)
         self.totals = QLabel(" ")
         self.statusBar().addWidget(self.totals)
@@ -661,6 +691,9 @@ class CaptureWindow(QMainWindow):
         self.btn_ports.clicked.connect(self._list_classic)
         self.btn_connect.clicked.connect(self._connect_selected)
         self.chk_short_interval.toggled.connect(lambda on: setattr(links, "short_ble_interval", on))
+        # Remembered when a person changes it, not when a test sets it.
+        self.chk_reconnect.clicked.connect(lambda on: self._settings.setValue(RECONNECT_KEY, bool(on)))
+        self.btn_reconnect_cancel.clicked.connect(lambda: self._cancel_reconnects(self.sessions))
         self.btn_start.clicked.connect(lambda: self._start(self._selected()))
         self.btn_stop.clicked.connect(lambda: self._stop(self._selected()))
         self.btn_battery.clicked.connect(lambda: self._each(self._selected(), "read_battery"))
@@ -782,17 +815,81 @@ class CaptureWindow(QMainWindow):
             if existing is not None and existing.active:
                 self.log(existing, "already connected")
                 continue
+            if existing is not None and self._reconnecting(existing):
+                self.log(existing, "being reconnected already; Cancel stops that")
+                continue
             if existing is not None:
                 self._remove(existing)
-            session = make_session(target, self.log)
+            session = self._new_session(target)
             self.sessions.append(session)
             self.io.submit(self._connect_in_turn(session))
         self._refresh_table()
 
-    async def _connect_in_turn(self, session: DeviceSession) -> None:
+    def _new_session(self, target: Target, after: Optional[DeviceSession] = None) -> DeviceSession:
+        """A session for a target, which tells the window if its link drops. Any thread."""
+        session = make_session(target, self.log, after)
+        session.on_dropped = lambda s, _why: self._run_on_ui(lambda: self._dropped(s))
+        return session
+
+    async def _connect_in_turn(self, session: DeviceSession) -> bool:
         """One connection at a time: several at once is slow or fails on some adapters."""
         async with self.io.connect_turn:
-            await session.connect()
+            return await session.connect()
+
+    # --- Reconnecting automatically (bindings/CAPTURE.md) ------------------------------------------
+
+    def _dropped(self, s: DeviceSession) -> None:
+        """A device's link dropped, unasked, and its session has ended: where the setting is on and
+        the link is Bluetooth's (or the recorded sensor's), it is reconnected, each try the connect
+        the Connect button runs, on the device or port the session had."""
+        key = s.target.key
+        current = self._reconnections.get(key)
+        if s not in self.sessions or (current is not None and current.outcome is None):
+            return
+        if not autoreconnect.applies(self.chk_reconnect.isChecked(), s.target.transport, s.dropped):
+            return
+        reconnection = Reconnection(s, lambda: self._new_session(s.target, s), self._connect_in_turn,
+                                    lambda new: self._run_on_ui(lambda: self._came_back(s, new)),
+                                    self.reconnect_policy)
+        self._reconnections[key] = reconnection
+        ended = self.io.submit(reconnection.run())
+        ended.add_done_callback(lambda _: self._run_on_ui(lambda: self._reconnect_ended(reconnection)))
+        self._refresh_table()
+
+    def _came_back(self, old: DeviceSession, new: DeviceSession) -> None:
+        """The session that came back takes the lost one's row, its plot and its reception charts."""
+        if old not in self.sessions:  # removed meanwhile: nobody is left to show it
+            self.io.submit(new.disconnect())
+            return
+        self.sessions[self.sessions.index(old)] = new
+        for kept in (self._buffers, self._reception):
+            if id(old) in kept:
+                kept[id(new)] = kept.pop(id(old))
+        self._refresh_table()
+
+    def _reconnect_ended(self, reconnection: Reconnection) -> None:
+        key = reconnection.lost.target.key
+        if self._reconnections.get(key) is reconnection:
+            del self._reconnections[key]
+        self._refresh_table()
+
+    def _reconnecting(self, s: DeviceSession) -> bool:
+        """Whether this session's link dropped and its reconnect is still trying."""
+        reconnection = self._reconnections.get(s.target.key)
+        return reconnection is not None and reconnection.lost is s and reconnection.outcome is None
+
+    def _cancel_reconnects(self, sessions: list[DeviceSession]) -> None:
+        """Cancel: ends these devices' reconnects for good."""
+        for s in sessions:
+            if self._reconnecting(s):
+                self.io.call(self._reconnections[s.target.key].cancel)
+
+    def _show_reconnects(self) -> None:
+        """The banner: a line for each reconnect under way, saying what it is doing."""
+        lines = [f"{r.lost.name}: {r.banner}" for r in self._reconnections.values() if not r.done]
+        self.lbl_reconnect.setText("\n".join(lines))
+        self.btn_reconnect_cancel.setEnabled(any(r.outcome is None for r in self._reconnections.values()))
+        self.reconnect_banner.setVisible(bool(lines))
 
     # --- Device actions ----------------------------------------------------------------------------
 
@@ -813,6 +910,8 @@ class CaptureWindow(QMainWindow):
                 self.io.call(s.stop_streaming)
 
     def _disconnect(self, sessions: list[DeviceSession]) -> None:
+        """Disconnect; for a device being reconnected it is Cancel, for the whole reconnect."""
+        self._cancel_reconnects(sessions)
         for s in sessions:
             if s.factory_testing:
                 self.log(s, "WARN the factory test holds the device until its report ends: disconnect then")
@@ -854,7 +953,7 @@ class CaptureWindow(QMainWindow):
             self.log(s, "the factory test's report copied to the clipboard")
 
     def _remove_ended(self) -> None:
-        for s in [s for s in self.sessions if not s.active]:
+        for s in [s for s in self.sessions if not s.active and not self._reconnecting(s)]:
             self._remove(s)
         self._refresh_table()
 
@@ -1696,7 +1795,10 @@ class CaptureWindow(QMainWindow):
         if self.table.rowCount() != len(self.sessions):
             self.table.setRowCount(len(self.sessions))
         for row, s in enumerate(self.sessions):
-            for column, (text, colour, tip) in enumerate(_row(s)):
+            cells = _row(s)
+            if self._reconnecting(s):
+                cells[2] = ("RECONNECTING", AMBER, self._reconnections[s.target.key].banner)
+            for column, (text, colour, tip) in enumerate(cells):
                 item = self.table.item(row, column)
                 if item is None:
                     item = QTableWidgetItem()
@@ -1718,7 +1820,9 @@ class CaptureWindow(QMainWindow):
         self.btn_record.setEnabled(any(s.streaming and not s.is_recording for s in sel))
         self.btn_record_stop.setEnabled(any(s.is_recording for s in sel))
         self.btn_write_rate.setEnabled(any(s.idle for s in sel))
-        self.btn_disconnect.setEnabled(any(s.active and not s.factory_testing for s in sel))
+        self.btn_disconnect.setEnabled(any(s.active and not s.factory_testing or self._reconnecting(s) for s in sel))
+        self.btn_disconnect.setText("Cancel" if any(self._reconnecting(s) for s in sel) else "Disconnect")
+        self._show_reconnects()
         self.btn_rate.setEnabled(any(s.idle for s in sel))
         # The Device and Configure tabs act on the chosen device.
         c = self._chosen()
@@ -1790,8 +1894,8 @@ class CaptureWindow(QMainWindow):
             button.setToolTip(NOT_OVER_USB[command] if only_usb else tip)
         self.btn_start_all.setEnabled(any(s.idle and not s.over_usb for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
-        self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))
-        self.btn_remove.setEnabled(any(not s.active for s in everyone))
+        self.btn_disconnect_all.setEnabled(any(s.active or self._reconnecting(s) for s in everyone))
+        self.btn_remove.setEnabled(any(not s.active and not self._reconnecting(s) for s in everyone))
 
     # --- The log and the summary -------------------------------------------------------------------
 
@@ -1859,6 +1963,7 @@ class CaptureWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Stops and disconnects every device first, so none is left streaming."""
+        self._cancel_reconnects(self.sessions)
         active = [s for s in self.sessions if s.active]
         if active:
             async def disconnect_all() -> None:

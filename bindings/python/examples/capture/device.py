@@ -37,6 +37,7 @@ from shimmer_host_core import (
     monotonic_ms,
 )
 
+from autoreconnect import Running
 from configure import RANGE_SETTINGS, keeps_raw_audio
 from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
 from links import Target, make_link
@@ -348,10 +349,13 @@ class DeviceSession:
     over_usb = False
     """It speaks the dock protocol (DockDeviceSession)."""
 
-    def __init__(self, target: Target, log: Callable[["DeviceSession", str], None]):
+    def __init__(self, target: Target, log: Callable[["DeviceSession", str], None],
+                 after: Optional["DeviceSession"] = None):
+        """``after``: the session to the same device whose link dropped, which this one reconnects
+        (autoreconnect.py): its link losses are counted on, and the recorded sensor stays one device."""
         self.target = target
         self._log_to = log
-        self.link = make_link(target, self.log)
+        self.link = make_link(target, self.log, after.link if after is not None else None)
         self.protocol_state: Optional[State] = None
         self.state = "QUEUED"
         self.active = True  # until disconnected, lost or failed
@@ -359,7 +363,12 @@ class DeviceSession:
         self.summary: Optional[str] = None
         self.sampling_rate = math.nan
         self.channels: tuple = ()
-        self.link_losses = 0
+        self.link_losses = after.link_losses if after is not None else 0
+        # What it was doing when its link dropped, unasked, once it was ready (bindings/CAPTURE.md,
+        # "Reconnecting automatically"): None for any other end. And who is told, on the I/O loop,
+        # once such a session has ended, its link closed and its recording saved.
+        self.dropped: Optional[Running] = None
+        self.on_dropped: Optional[Callable[["DeviceSession", str], None]] = None
         self.errors = 0
         self.last_error: Optional[str] = None
         self.prr = math.nan  # the protocol's own count, Packet_Reception_Rate_Trial
@@ -481,6 +490,11 @@ class DeviceSession:
             self.state = "DISCONNECTED"
             self.active = False
             return False
+        if not self.active:
+            # Ended while the link was opening (Disconnect, or a reconnect's try given up on): the
+            # link that opened after that is closed, and nothing is asked on it.
+            await self.link.close()
+            return False
         self.log(f"{self.link.description}: open in {time.monotonic() - started:.1f} s")
         self._writes = asyncio.Queue()
         self._settled = asyncio.Event()
@@ -516,9 +530,11 @@ class DeviceSession:
             self.log(f"WARN the probes for event markers and audio recording did not end in {PROBE_WAIT_S} s")
         self.probed = True
 
-    def start_streaming(self, record_to: Optional[Path] = None) -> int:
-        """Starts streaming; with ``record_to``, records it to a CSV file there once it streams.
-        Returns the run's number, for ``stop_streaming``."""
+    def start_streaming(self, record_to: Optional[Path] = None, and_logging: bool = False) -> int:
+        """Starts streaming; with ``record_to``, records it to a CSV file there once it streams; with
+        ``and_logging``, starts logging to the SD card with it, as the Java driver's
+        startDataLogAndStreaming does (for a reconnect, where the log ended with the link). Returns
+        the run's number, for ``stop_streaming``."""
         if not self.idle:
             return self._run
         self._stream_rate = self.sampling_rate
@@ -526,8 +542,9 @@ class DeviceSession:
         self._last_sample = None
         self._record_on_stream = record_to
         self._run += 1
-        self.log(f"start streaming at {self._stream_rate:g} Hz")
-        self._apply(self._protocol.start_streaming())
+        self.log(f"start streaming at {self._stream_rate:g} Hz" + (", and logging" if and_logging else ""))
+        self._apply(self._protocol.start_streaming_and_logging() if and_logging
+                    else self._protocol.start_streaming())
         return self._run
 
     def stop_streaming(self, run: Optional[int] = None) -> None:
@@ -815,6 +832,9 @@ class DeviceSession:
     def _on_lost(self, reason: str) -> None:
         if self._protocol is not None and self.active:
             self.link_losses += 1
+            if self.ready:  # a link lost before the handshake ended has nothing to put back
+                logging = self.status is not None and self.status.sd_logging
+                self.dropped = Running(self.streaming, logging, self.recording.parent if self.is_recording else None)
             self._apply(self._protocol.link_lost(reason))
             asyncio.ensure_future(self._shut(reason))
 
@@ -1108,6 +1128,8 @@ class DeviceSession:
             self._protocol = None
         self.protocol_state = None
         self.state = "DISCONNECTED" if why == "disconnected" else f"ENDED ({why})"
+        if self.dropped is not None and self.on_dropped is not None:
+            self.on_dropped(self, why)
 
     # --- CSV -------------------------------------------------------------------------------------
 
@@ -1190,7 +1212,7 @@ class DockDeviceSession(DeviceSession):
     def _refused(self, command: str) -> None:
         self.log(f"WARN {NOT_OVER_USB[command]}")
 
-    def start_streaming(self, record_to: Optional[Path] = None) -> int:
+    def start_streaming(self, record_to: Optional[Path] = None, and_logging: bool = False) -> int:
         self._refused("start_streaming")
         return self._run
 
@@ -1305,6 +1327,7 @@ class DockDeviceSession(DeviceSession):
         self.log(f"{warn}{r.message}")
 
 
-def make_session(target: Target, log: Callable[[DeviceSession, str], None]) -> DeviceSession:
-    """The session for a target: over USB, the dock protocol's."""
-    return DockDeviceSession(target, log) if target.over_usb else DeviceSession(target, log)
+def make_session(target: Target, log: Callable[[DeviceSession, str], None],
+                 after: Optional[DeviceSession] = None) -> DeviceSession:
+    """The session for a target: over USB, the dock protocol's. ``after``: the session it reconnects."""
+    return DockDeviceSession(target, log, after) if target.over_usb else DeviceSession(target, log, after)
