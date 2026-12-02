@@ -238,8 +238,10 @@ pub struct Channel {
     pub units: &'static str,
 }
 
-/// One decoded data packet: its device timestamp, the PC time it arrived, its raw bytes (without
-/// header and checksum), and one value per channel, in the order of `DeviceModel::channels`.
+/// One decoded data packet: its device timestamp, the PC time it arrived (the read that carried
+/// its last byte, with checksums off too, where it is framed only once the next frame starts), its
+/// raw bytes (without header and checksum), and one value per channel, in the order of
+/// `DeviceModel::channels`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub timestamp_ticks: u32,

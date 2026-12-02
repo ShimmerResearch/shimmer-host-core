@@ -313,7 +313,8 @@ docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream. The last clock read before t
 bits of that clock; estimated on a Shimmer3, from the read's midpoint against the packet with the
 least delay in the stream's first 500 ms of arrivals (its first samples held until then), half
 the read's round trip the uncertainty; and, with no read or a clock never set, the first packet's
-arrival on the host's clock.
+arrival on the host's clock. A packet arrives with the read that carried its last byte, with the
+link's checksums off too, where the next frame's first byte is what confirms it (DEV-1646).
 A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
 and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
 computes it. `tests/timeline.rs` and four traces hold it. The estimated placement has run on
