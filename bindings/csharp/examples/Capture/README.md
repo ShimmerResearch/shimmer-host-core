@@ -7,8 +7,12 @@ operating system makes for a paired device), several at once, or the recorded se
 to CSV, starts and stops logging to the SD card, reads the battery and the status, writes the sampling
 rate, edits and writes the whole configuration (Configure...: Write makes the firmware's own checks
 on the edit first, and asks before writing an Audio Recording that keeps raw audio, which records
-speech), shows and writes each sensor's
-calibration (Calibration...), asks once at READY whether the firmware has the event markers and
+speech; on an ExG board the ExG card, as `bindings/CAPTURE.md` gives it: Off and each mode, what the
+chips hold, the gain and resolution, and under Advanced the rest of the ExG settings and the two
+chips' register banks as editable hex; the sensors the board lacks and the settings the library
+holds back, greyed with its reasons; each enabled sensor's rate against the sampling rate), shows and
+writes each sensor's calibration (Calibration..., with the library's warning of a pre-2025 default
+calibration, which is also logged once per connection), asks once at READY whether the firmware has the event markers and
 records audio, turns the event markers on and off, lists each button and TTL record as it arrives
 and draws each edge on the plot, saves the list as CSV, opens an event file, a WAV or a fingerprint
 file from this computer and reads the event channel's and the audio recorder's status (Event markers
@@ -72,7 +76,7 @@ against the recorded sensor, and saves each view as a picture in its output's `V
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `Exg.cs` (the ExG card's modes, settings and register banks), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |

@@ -248,6 +248,56 @@ namespace ShimmerCapture
         public const string SpeechQuestion =
             "This configuration's Audio Recording keeps raw audio, which records speech. Everyone near the device needs to know. Write it?";
 
+        /// <summary>The settings the editor shows held when the library says why (<see cref="Configuration.SettingGate"/>), with the names they would have.</summary>
+        public static readonly IReadOnlyList<(string Key, string Name)> GatedSettings = new[]
+        {
+            ("button_mode", "Button mode"), ("log_triggers", "What else starts logging"), ("ttl_input", "Record TTL input"),
+            ("audio_mode", "Audio recording"), ("sound_level", "Sound level"), ("tcxo", "TCXO"),
+        };
+
+        /// <summary>
+        /// The sensors with a name here that the configuration does not offer, each with the library's
+        /// reason (<see cref="Configuration.SensorUnavailable"/>): held, greyed. Where the ExG card is
+        /// shown, it names the ExG modes the library holds itself.
+        /// </summary>
+        public static IReadOnlyList<HeldItem> HeldSensors(Configuration c)
+        {
+            var have = new HashSet<string>(c.Sensors);
+            var card = ExgCard.Shown(c);
+            var held = new List<HeldItem>();
+            foreach (var key in SensorNames.Keys)
+            {
+                if (have.Contains(key) || (card && ExgCard.IsExgSensor(key))) continue;
+                var why = c.SensorUnavailable(key);
+                if (why != null) held.Add(new HeldItem(key, SensorName(key), why));
+            }
+            return held;
+        }
+
+        /// <summary>The settings the library holds back on this configuration, and why: the event channel's, audio's and the TCXO.</summary>
+        public static IReadOnlyList<HeldItem> HeldSettings(Configuration c)
+        {
+            var offered = new HashSet<string>(c.Settings.Select(s => s.Key));
+            var held = new List<HeldItem>();
+            foreach (var (key, name) in GatedSettings)
+            {
+                if (offered.Contains(key)) continue;
+                var why = c.SettingGate(key);
+                if (why != null) held.Add(new HeldItem(key, name, why));
+            }
+            return held;
+        }
+
+        /// <summary>A rate row in words: the sensor's own rate against the stream's.</summary>
+        public static string RateText(RateRow row, double samplingRateHz) =>
+            $"{SensorName(row.Sensor)}: {Hz(row.Hz)} Hz, {(row.Covers ? "keeps up with" : "slower than")} the {Hz(samplingRateHz)} Hz stream";
+
+        private static string Hz(double hz) => hz.ToString("0.##", CultureInfo.InvariantCulture);
+
+        /// <summary>The library's warning that a Shimmer3's low-noise accelerometer still has the pre-2025 default calibration; null for none.</summary>
+        public static CalibrationWarning? StaleWarning(IReadOnlyList<CalibrationWarning> warnings) =>
+            warnings.FirstOrDefault(w => w.Key == CalibrationWarning.StaleLowNoiseAccelDefault);
+
         /// <summary>How many bytes <paramref name="edited"/> changes of <paramref name="device"/>'s.</summary>
         public static int ChangedBytes(byte[] edited, byte[] device) =>
             edited.Zip(device, (a, b) => a != b).Count(d => d) + Math.Abs(edited.Length - device.Length);
