@@ -70,7 +70,7 @@ passed.
 | Swift, and SwiftUI Capture | No Mac. Written, not compiled or run |
 | Android, instrumented | Not run this time. The AAR replays the traces through the Java binding's replay, which passed |
 | Python's offline HIL | Not run this time |
-| Any unit | Not in this run. A Shimmer3R streaming over BLE after a clock read, its `RealTime` against the PC's clock, is the check owed. So is a Shimmer3's, whose uncertainty is the read's round trip |
+| Any unit | Not in this run. A Shimmer3R streaming over BLE after a clock read, its `RealTime` against the PC's clock: run 2026-12-02, below. A Shimmer3's, whose uncertainty is the read's round trip, is still owed |
 
 ## The review's fix: a clock the library set anchors a stream, 2026-12-01
 
@@ -89,3 +89,33 @@ host's clock. The protocol now takes the clock as set once the device acknowledg
 
 Not run again: the bindings and the WebAssembly replay, which wait for the test pass after the open
 pull requests are merged; and a unit.
+
+## On the bench: a Shimmer3R over BLE, 2026-12-02
+
+- **Commit:** main at `3e0d851` (C ABI 33, this change and its fix merged), the library built at
+  `1282147`, which differs from it in docs and run records only (MSVC host)
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200; Python
+  3.10.5 with bleak 3.1.0
+- **Unit:** a Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.029, over BLE (its USB-C port powered,
+  not opened), at 256 Hz
+- **What ran:** a script through the Python binding's `Session.ble(..., sensor_clock_time=True)`:
+  the handshake (which sets the clock, the default), a clock read, then 20 s of streaming, each
+  sample's `RealTime` (the last channel) compared with the PC's clock when the sample reached the
+  script.
+
+| What | Result |
+|---|---|
+| The clock read before the stream | The device's clock 41 ms behind the PC's (the read's midpoint), the read's round trip 28 ms |
+| The timeline | `EXACT`, uncertainty 0, no wraps recovered, wrap margin 256 s |
+| Samples | 5,077 over 19.8 s |
+| Arrival less `RealTime` | 33.1 to 76.5 ms, median 47.8 ms; no sample's `RealTime` after its arrival |
+| `RealTime` from one sample to the next | 3.906 ms each (1/256 s); none backwards |
+| Arrival less `RealTime` over the run | +2.82 ms a minute |
+
+The stream is placed on the device's clock and spaced by its own counter; each sample's time comes
+before its arrival by the link's delay, about 48 ms. The clock read 41 ms behind the PC's although
+the handshake had just set it: the set is stamped when sent, so the device's clock lags by the time
+the write takes to reach it, and `RealTime` with it. The slope is the two clocks' rates, about
+47 ppm apart.
+
+**Not run:** a Shimmer3 (the estimated source); a gap long enough to hide a wrap (512 s).
