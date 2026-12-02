@@ -14,7 +14,7 @@ namespace ShimmerResearch.LogAndStream.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_LOGANDSTREAM_ABI_VERSION).</summary>
-        public const uint Version = 35;
+        public const uint Version = 36;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -888,6 +888,21 @@ namespace ShimmerResearch.LogAndStream.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_name_preview(DockHandle d, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_stock_name(DockHandle d, uint field);
+        // The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36),
+        // as a protocol's calls give a connection's
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_dock_calibration_count(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_calibration_sensor_id(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_calibration_range(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_calibration_sensor_key(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_calibration_range_label(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_logandstream_dock_calibration_values(DockHandle d, uint i, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_dock_calibration_warning_count(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_calibration_warning_key(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_logandstream_dock_calibration_warning(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_logandstream_dock_config_rewritten_range_count(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_config_rewritten_range_start(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_config_rewritten_range_length(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_logandstream_dock_config_rewritten_range_mask(DockHandle d, uint i);
 
         // A multi-slot dock's own protocol (ABI 18)
         [DllImport(Lib)] public static extern SmartDockHandle shimmer_logandstream_smart_dock_new();

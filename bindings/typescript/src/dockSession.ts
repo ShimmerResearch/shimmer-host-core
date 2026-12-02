@@ -26,12 +26,15 @@ import {
   monotonicMs,
   nameOf,
   type Battery,
+  type Calibration,
+  type CalibrationWarning,
   type DockResult,
   type Event,
   type FactoryTestResult,
   type Names,
   type NamesResult,
   type Output,
+  type RewrittenRange,
   type SrBoard,
 } from "./types.ts";
 import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
@@ -100,6 +103,21 @@ export class DockSession {
   /** The configuration bytes the device holds, as last read. */
   get configuration(): Uint8Array<ArrayBuffer> {
     return this.protocol.configuration;
+  }
+
+  /** The device's calibrations (`DockProtocol.calibrations`): empty until the configuration is read. */
+  get calibrations(): Calibration[] {
+    return this.protocol.calibrations;
+  }
+
+  /** What to tell a person about the device's calibrations (`DockProtocol.calibrationWarnings`). */
+  get calibrationWarnings(): CalibrationWarning[] {
+    return this.protocol.calibrationWarnings;
+  }
+
+  /** The configuration bytes the firmware rewrites on a write (`DockProtocol.configRewrittenRanges`). */
+  get configRewrittenRanges(): RewrittenRange[] {
+    return this.protocol.configRewrittenRanges;
   }
 
   /** The sampling rate the configuration sets, in Hz; NaN before it is read. */

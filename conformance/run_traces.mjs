@@ -1014,6 +1014,43 @@ function dockAnswer(d, op, args) {
     const stock = text(x.shimmer_logandstream_dock_stock_name(d, field));
     return [`namecheck\t${limit}\t${problem}\t${preview}\t${stock}`];
   }
+  // ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+  if (op === "calibrations") {
+    const lines = [];
+    for (let c = 0; c < x.shimmer_logandstream_dock_calibration_count(d); c++) {
+      const at = x.shimmer_logandstream_dock_calibration_values(d, c, scratch);
+      const values = Array.from({ length: lengthOut() }, (_, k) =>
+        view().getBigUint64(at + 8 * k, true).toString(16).padStart(16, "0"),
+      );
+      lines.push(
+        [
+          "calibration",
+          x.shimmer_logandstream_dock_calibration_sensor_id(d, c),
+          x.shimmer_logandstream_dock_calibration_range(d, c),
+          text(x.shimmer_logandstream_dock_calibration_sensor_key(d, c)),
+          text(x.shimmer_logandstream_dock_calibration_range_label(d, c)),
+          values.join(" "),
+        ].join("\t"),
+      );
+    }
+    return lines;
+  }
+  if (op === "calibrationwarnings") {
+    return calibrationWarningLines(x.shimmer_logandstream_dock_calibration_warning_count(d), (k) => [
+      x.shimmer_logandstream_dock_calibration_warning_key(d, k),
+      x.shimmer_logandstream_dock_calibration_warning(d, k),
+    ]);
+  }
+  if (op === "rewrittenbytes") {
+    const ranges = [];
+    for (let r = 0; r < x.shimmer_logandstream_dock_config_rewritten_range_count(d); r++) {
+      const mask = x.shimmer_logandstream_dock_config_rewritten_range_mask(d, r).toString(16).padStart(2, "0");
+      ranges.push(
+        `${x.shimmer_logandstream_dock_config_rewritten_range_start(d, r)}+${x.shimmer_logandstream_dock_config_rewritten_range_length(d, r)}/${mask}`,
+      );
+    }
+    return [`rewrittenbytes\t${ranges.length ? ranges.join(" ") : "none"}`];
+  }
   return [];
 }
 
@@ -1073,6 +1110,9 @@ function dockCall(d, op, mono, wall, args) {
     case "readnames":
     case "buildnames":
     case "namecheck":
+    case "calibrations":
+    case "calibrationwarnings":
+    case "rewrittenbytes":
       return 0;
     default:
       throw new Error(`unknown dock call ${op}`);

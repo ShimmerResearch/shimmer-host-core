@@ -362,3 +362,5 @@ C ABI 34: on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMo
 C ABI 34: `LogAndStreamProtocol.ReadConfiguration`: a real re-read from the unit, replacing the held copy (`Configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Nothing is written.
 
 C ABI 35: `LogAndStreamProtocol.WriteRunningSettings(rateHz, sensors, gsrRange, internalExpPower)`: the sampling rate, the three enabled-sensors bytes, the GSR range and internal expansion power set on the running device by their own commands, not a configuration write (READY only; one `ConfigurationResult`).
+
+C ABI 36: `DockProtocol.Calibrations`, `CalibrationWarnings` and `ConfigRewrittenRanges`: the docked device's calibrations (the configuration's blocks for the ranges in use over each sensor's defaults, since the dock reads no calibration dump), what to tell a person about them and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's. Empty before the configuration is read.

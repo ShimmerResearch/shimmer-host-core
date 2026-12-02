@@ -348,3 +348,5 @@ C ABI 34: on `Configuration`, `sensorUnavailable(_:)`, `exgModes`/`exgMode`/`set
 C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the held copy and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Written on Windows, not compiled.
 
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings(rateHz:sensors:gsrRange:internalExpPower:)`: the sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write. Written on Windows, not compiled.
+
+C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`: the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. Written on Windows, not compiled.

@@ -1,6 +1,7 @@
 package com.shimmerresearch.logandstream;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.sun.jna.Pointer;
@@ -267,6 +268,60 @@ public final class DockProtocol implements AutoCloseable {
 	public Configuration editConfiguration() {
 		Pointer config = mLib.shimmer_logandstream_config_new_from_dock(dock());
 		return config == null ? null : new Configuration(config);
+	}
+
+	// --- The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36) -------------
+
+	/**
+	 * The device's calibrations, as {@link LogAndStreamProtocol#getCalibrations()} gives a connection's:
+	 * the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since
+	 * the dock reads no calibration dump. Empty before the configuration is read; listed afresh each
+	 * time.
+	 */
+	public List<Calibration> getCalibrations() {
+		Pointer d = dock();
+		int n = mLib.shimmer_logandstream_dock_calibration_count(d);
+		List<Calibration> out = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			IntByReference count = new IntByReference();
+			Pointer values = mLib.shimmer_logandstream_dock_calibration_values(d, i, count);
+			double[] v = values == null ? new double[0] : values.getDoubleArray(0, count.getValue());
+			String sensor = text(mLib.shimmer_logandstream_dock_calibration_sensor_key(d, i));
+			String rangeLabel = text(mLib.shimmer_logandstream_dock_calibration_range_label(d, i));
+			out.add(new Calibration(mLib.shimmer_logandstream_dock_calibration_sensor_id(d, i),
+					mLib.shimmer_logandstream_dock_calibration_range(d, i), sensor == null ? "" : sensor,
+					rangeLabel == null ? "" : rangeLabel, v));
+		}
+		return out;
+	}
+
+	/**
+	 * What to tell a person about those calibrations, as
+	 * {@link LogAndStreamProtocol#getCalibrationWarnings()} gives a connection's. Empty before the
+	 * configuration is read; found afresh each time.
+	 */
+	public List<CalibrationWarning> getCalibrationWarnings() {
+		Pointer d = dock();
+		return CalibrationWarning.list(mLib.shimmer_logandstream_dock_calibration_warning_count(d),
+				i -> mLib.shimmer_logandstream_dock_calibration_warning_key(d, i),
+				i -> mLib.shimmer_logandstream_dock_calibration_warning(d, i));
+	}
+
+	/**
+	 * The configuration bytes the firmware rewrites itself on a write, as
+	 * {@link LogAndStreamProtocol#getConfigRewrittenRanges()} gives a connection's. Empty before the
+	 * device's versions are read.
+	 */
+	public List<RewrittenRange> getConfigRewrittenRanges() {
+		Pointer d = dock();
+		int n = mLib.shimmer_logandstream_dock_config_rewritten_range_count(d);
+		List<RewrittenRange> out = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			out.add(new RewrittenRange(mLib.shimmer_logandstream_dock_config_rewritten_range_start(d, i),
+					mLib.shimmer_logandstream_dock_config_rewritten_range_length(d, i),
+					mLib.shimmer_logandstream_dock_config_rewritten_range_mask(d, i)));
+		}
+		return Collections.unmodifiableList(out);
 	}
 
 	// --- The names, in the expansion board's memory --------------------------------------------------

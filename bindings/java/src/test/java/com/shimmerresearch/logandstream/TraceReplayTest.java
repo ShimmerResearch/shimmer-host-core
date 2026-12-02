@@ -814,6 +814,16 @@ public class TraceReplayTest {
 					+ d.namePreview(field, call[5]) + "\t" + d.stockName(field));
 			break;
 		}
+		// C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+		case "calibrations":
+			got.addAll(calibrationLines(d.getCalibrations()));
+			break;
+		case "calibrationwarnings":
+			got.addAll(warningLines(d.getCalibrationWarnings()));
+			break;
+		case "rewrittenbytes":
+			got.add(rewrittenBytesLine(d.getConfigRewrittenRanges()));
+			break;
 		default:
 			throw new AssertionError(where + ": unknown call " + call[1]);
 		}
@@ -952,6 +962,31 @@ public class TraceReplayTest {
 	}
 
 	/** Calibration warnings (C ABI 30) as trace lines: {@code calibrationwarning <key> <message>}. */
+	/** Calibrations as a trace writes them, a line each with the 33 values (C ABI 13). */
+	static List<String> calibrationLines(List<Calibration> calibrations) {
+		List<String> lines = new ArrayList<String>();
+		for (Calibration c : calibrations) {
+			double[] values = new double[33];
+			System.arraycopy(c.inForce, 0, values, 0, 15);
+			System.arraycopy(c.defaults, 0, values, 15, 15);
+			values[30] = c.own ? 1 : 0;
+			values[31] = c.source;
+			values[32] = c.calibratedAtMs;
+			lines.add("calibration\t" + c.sensorId + "\t" + c.range + "\t" + c.sensor + "\t" + c.rangeLabel + "\t"
+					+ bits(values));
+		}
+		return lines;
+	}
+
+	/** A rewrittenbytes query's answer (C ABI 34): start+length/mask each, the mask in hex, or none. */
+	static String rewrittenBytesLine(List<RewrittenRange> ranges) {
+		StringBuilder text = new StringBuilder();
+		for (RewrittenRange r : ranges) {
+			text.append(text.length() == 0 ? "" : " ").append(String.format("%d+%d/%02x", r.start, r.length, r.mask));
+		}
+		return "rewrittenbytes\t" + (text.length() == 0 ? "none" : text);
+	}
+
 	static List<String> warningLines(List<CalibrationWarning> warnings) {
 		List<String> lines = new ArrayList<String>();
 		for (CalibrationWarning w : warnings) {

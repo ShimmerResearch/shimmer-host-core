@@ -402,8 +402,7 @@ def test_replays_identically(trace: Path) -> None:
                 end += 1
             got = [f"macaddress\t{p.mac_address or 'none'}"] if fields[1] == "macaddress" else []
             if fields[1] == "rewrittenbytes":
-                ranges = " ".join(f"{r.start}+{r.length}/{r.mask:02x}" for r in p.config_rewritten_ranges)
-                got.append(f"rewrittenbytes	{ranges or 'none'}")
+                got.append(rewritten_bytes_line(p.config_rewritten_ranges))
             if fields[1] == "names":
                 r = p.names
                 got.append(
@@ -453,17 +452,30 @@ def test_replays_identically(trace: Path) -> None:
             if fields[1] == "timeline":
                 got.append(timeline_line(p.timeline))
             if fields[1] == "calibrations":
-                for c in p.calibrations:
-                    values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
-                    values += [*c.defaults.offset, *c.defaults.sensitivity, *c.defaults.alignment]
-                    values += [1.0 if c.own else 0.0, float(c.source), c.calibrated_at_ms]
-                    got.append(
-                        f"calibration\t{c.sensor_id}\t{c.range}\t{c.sensor}\t{c.range_label}\t"
-                        + " ".join(bits(v) for v in values)
-                    )
+                got += calibration_lines(p.calibrations)
             got += trace_lines(out, p)
             assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end
+
+
+def calibration_lines(calibrations: list) -> list[str]:
+    """Calibrations as a trace writes them, a line each with the 33 values (C ABI 13)."""
+    lines = []
+    for c in calibrations:
+        values = [*c.in_force.offset, *c.in_force.sensitivity, *c.in_force.alignment]
+        values += [*c.defaults.offset, *c.defaults.sensitivity, *c.defaults.alignment]
+        values += [1.0 if c.own else 0.0, float(c.source), c.calibrated_at_ms]
+        lines.append(
+            f"calibration\t{c.sensor_id}\t{c.range}\t{c.sensor}\t{c.range_label}\t"
+            + " ".join(bits(v) for v in values)
+        )
+    return lines
+
+
+def rewritten_bytes_line(ranges) -> str:
+    """A ``rewrittenbytes`` query's answer (C ABI 34): ``start+length/mask`` each, or none."""
+    text = " ".join(f"{r.start}+{r.length}/{r.mask:02x}" for r in ranges)
+    return f"rewrittenbytes\t{text or 'none'}"
 
 
 def step_lines(steps: list) -> list[str]:
@@ -1055,6 +1067,13 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
         field, text = NameField(int(args[0])), args[1]
         problem = d.name_problem(field, text) or "none"
         return [f"namecheck\t{d.name_limit(field)}\t{problem}\t{d.name_preview(field, text)}\t{d.stock_name(field)}"]
+    # C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+    if op == "calibrations":
+        return calibration_lines(d.calibrations)
+    if op == "calibrationwarnings":
+        return calibration_warning_lines(d.calibration_warnings)
+    if op == "rewrittenbytes":
+        return [rewritten_bytes_line(d.config_rewritten_ranges)]
     return []
 
 

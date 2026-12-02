@@ -289,6 +289,48 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.NotEqual(d.ConfigurationBytes, c.Bytes);
         }
 
+        /// <summary>A dock connected to the device a dock trace records: its connect, then each reply it read.</summary>
+        private static DockProtocol Docked(string trace)
+        {
+            var d = new DockProtocol();
+            foreach (var line in File.ReadLines(Trace(trace)))
+            {
+                var call = line.Split('\t');
+                if (call[0] != "call") continue;
+                long m = long.Parse(call[2]), w = long.Parse(call[3]);
+                if (call[1] == "connect") d.Connect(m, w);
+                else if (call[1] == "receive") d.Receive(TraceReplayTests.FromHex(call[4]), m, w);
+            }
+            Assert.Equal(State.Ready, d.State);
+            return d;
+        }
+
+        [Fact]
+        public void ADockedDevicesCalibrationsWarningsAndRewrittenBytesAreAConnectedDevicesAre()
+        {
+            // C ABI 36: none before the configuration is read; then its blocks over the defaults, since
+            // the dock reads no calibration dump.
+            using (var fresh = new DockProtocol())
+            {
+                Assert.Empty(fresh.Calibrations);
+                Assert.Empty(fresh.CalibrationWarnings);
+                Assert.Empty(fresh.ConfigRewrittenRanges);
+            }
+            using (var d = Docked("dock_calibrations_shimmer3r"))
+            {
+                Assert.NotEmpty(d.Calibrations);
+                Assert.Contains(d.Calibrations, c => c.Sensor == "gyro" && c.RangeLabel == "+/- 250dps");
+                Assert.Empty(d.CalibrationWarnings);
+                Assert.Equal(new[] { new RewrittenRange(224, 6, 0xFF), new RewrittenRange(230, 1, 0x01) }, d.ConfigRewrittenRanges);
+            }
+            // The recorded Shimmer3's configuration holds the pre-2025 low-noise accel default.
+            using (var d = Docked("dock_calibration_warning_stale_ln_accel_default"))
+            {
+                Assert.Equal(new[] { "stale_ln_accel_default" }, d.CalibrationWarnings.Select(w => w.Key));
+                Assert.Contains(d.Calibrations, c => c.Sensor == "accel_ln" && c.Own);
+            }
+        }
+
         [Fact]
         public void ADockRefusesWhatItsFramesCannotCarry()
         {

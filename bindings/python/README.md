@@ -431,6 +431,8 @@ settled, the Shimmer's UART, the base's other port, is that slot's: connect a ne
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
 
+**The docked device's calibrations** (C ABI 36): `DockProtocol.calibrations`, `calibration_warnings` and `config_rewritten_ranges`, as `LogAndStreamProtocol` gives a connection's: the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since the dock reads no calibration dump; what to tell a person about them; and the bytes the firmware rewrites. Empty before the configuration is read.
+
 **Running settings** (C ABI 35): `write_running_settings(rate_hz=None, sensors=None, gsr_range=None, internal_exp_power=None)` (also on `Session`, until its `ConfigurationResult`) sets what the unit runs by setting commands, not a configuration write: the sampling rate, the enabled sensors (the three bytes of the configuration's enabled-sensors bitmap), the GSR range (0 to 7) and the internal expansion power (0 or 1); `None` leaves one as it is. READY only; one `CONFIGURATION_RESULT`. The firmware copies each value into its configuration image, as a configuration write does; the held configuration is not changed (read it afresh). A unit that logs to its SD card refuses them.
 
 

@@ -155,7 +155,9 @@ USB CDC-ACM port), or a Shimmer3 in its dock, through the dock's UART (log-and-s
 carrying the bytes of the library's `DockProtocol` (C ABI 17, `shimmer_logandstream_dock_*`) instead
 of `LogAndStreamProtocol`'s. The dock protocol has no streaming: the device's identity, its battery,
 clock and configuration, its expansion board's memory (its names are there), the Bluetooth module's
-version and the factory self-test.
+version and the factory self-test. From C ABI 36 the dock also gives the calibrations the
+configuration holds, what to tell a person about them and the bytes the firmware rewrites, as a
+connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`).
 
 **The port's settings:**
 

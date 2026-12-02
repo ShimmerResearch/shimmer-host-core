@@ -24,6 +24,7 @@ import {
   SdDataFileError,
   State,
   nameOf,
+  type Calibration,
   type CalibrationWarning,
   type Channel,
   type DockProtocol,
@@ -51,6 +52,7 @@ import {
   verisenseOperationName,
   verisensePpgLedTestFailureName,
 } from "../../src/index.ts";
+import type { RewrittenRange } from "../../src/types.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
 const HEADER = "shimmer-logandstream-trace\t1";
@@ -441,10 +443,7 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
     const out = call(p, Number(mono), Number(wall), arg, ...more);
     const [expected, end] = expectedAfter(lines, i);
     const got = op === "macaddress" ? [`macaddress\t${p.macAddress ?? "none"}`] : [];
-    if (op === "rewrittenbytes") {
-      const ranges = p.configRewrittenRanges.map((r) => `${r.start}+${r.length}/${r.mask.toString(16).padStart(2, "0")}`);
-      got.push(`rewrittenbytes\t${ranges.length === 0 ? "none" : ranges.join(" ")}`);
-    }
+    if (op === "rewrittenbytes") got.push(rewrittenBytesLine(p.configRewrittenRanges));
     if (op === "sdbackuppath") got.push(`sdbackuppath\t${p.sdBackupPath(more[0] ?? "", arg)}`);
     if (op === "if820unsupported") got.push(`if820unsupported\t${p.if820Unsupported() ?? "none"}`);
     if (op === "crc") got.push(`crc\t${p.crcMode}\t${p.crcFailures}`);
@@ -485,22 +484,7 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
       const text = more[0] ?? "";
       got.push(["namecheck", p.nameLimit(field), p.nameProblem(field, text) ?? "none", p.namePreview(field, text), p.stockName(field)].join("\t"));
     }
-    if (op === "calibrations") {
-      for (const c of p.calibrations) {
-        const values = [
-          ...c.inForce.offset,
-          ...c.inForce.sensitivity,
-          ...c.inForce.alignment,
-          ...c.defaults.offset,
-          ...c.defaults.sensitivity,
-          ...c.defaults.alignment,
-          c.own ? 1 : 0,
-          c.source,
-          c.calibratedAtMs,
-        ];
-        got.push(["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t"));
-      }
-    }
+    if (op === "calibrations") got.push(...calibrationLines(p.calibrations));
     if (op === "timeline") got.push(timelineLine(p.timeline));
     if (op === "calibrationwarnings") got.push(...calibrationWarningLines(p.calibrationWarnings));
     got.push(...traceLines(out, p));
@@ -522,6 +506,30 @@ function timelineLine(t: Timeline | null): string {
 /** Calibration warnings as a trace writes them, a line each (C ABI 30). */
 function calibrationWarningLines(warnings: readonly CalibrationWarning[]): string[] {
   return warnings.map((w) => `calibrationwarning\t${w.key}\t${w.message}`);
+}
+
+/** Calibrations as a trace writes them, a line each with the 33 values (C ABI 13). */
+function calibrationLines(calibrations: readonly Calibration[]): string[] {
+  return calibrations.map((c) => {
+    const values = [
+      ...c.inForce.offset,
+      ...c.inForce.sensitivity,
+      ...c.inForce.alignment,
+      ...c.defaults.offset,
+      ...c.defaults.sensitivity,
+      ...c.defaults.alignment,
+      c.own ? 1 : 0,
+      c.source,
+      c.calibratedAtMs,
+    ];
+    return ["calibration", c.sensorId, c.range, c.sensor, c.rangeLabel, values.map(bits).join(" ")].join("\t");
+  });
+}
+
+/** A `rewrittenbytes` query's answer (C ABI 34): `start+length/mask` each, the mask in hex, or none. */
+function rewrittenBytesLine(ranges: readonly RewrittenRange[]): string {
+  const text = ranges.map((r) => `${r.start}+${r.length}/${r.mask.toString(16).padStart(2, "0")}`);
+  return `rewrittenbytes\t${text.length === 0 ? "none" : text.join(" ")}`;
 }
 
 /** An SD trace through SdDataFile. An ERROR is thrown as SdDataFileError, and written back as the
@@ -654,6 +662,13 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
     }
     case "namesunsupported":
       return [`namesunsupported\t${d.namesUnsupported() ?? "none"}`];
+    // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+    case "calibrations":
+      return calibrationLines(d.calibrations);
+    case "calibrationwarnings":
+      return calibrationWarningLines(d.calibrationWarnings);
+    case "rewrittenbytes":
+      return [rewrittenBytesLine(d.configRewrittenRanges)];
     case "clocksettime": {
       const ms = d.clockSetTime;
       return [`clocksettime\t${ms === null ? "none" : bits(ms)}`];

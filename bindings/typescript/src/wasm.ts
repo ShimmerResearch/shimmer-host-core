@@ -457,6 +457,19 @@ export interface Exports {
   shimmer_logandstream_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
   shimmer_logandstream_dock_name_preview(d: Handle, field: number, text: Ptr): Ptr;
   shimmer_logandstream_dock_stock_name(d: Handle, field: number): Ptr;
+  shimmer_logandstream_dock_calibration_count(d: Handle): number;
+  shimmer_logandstream_dock_calibration_sensor_id(d: Handle, i: number): number;
+  shimmer_logandstream_dock_calibration_range(d: Handle, i: number): number;
+  shimmer_logandstream_dock_calibration_sensor_key(d: Handle, i: number): Ptr;
+  shimmer_logandstream_dock_calibration_range_label(d: Handle, i: number): Ptr;
+  shimmer_logandstream_dock_calibration_values(d: Handle, i: number, count: Ptr): Ptr;
+  shimmer_logandstream_dock_calibration_warning_count(d: Handle): number;
+  shimmer_logandstream_dock_calibration_warning_key(d: Handle, i: number): Ptr;
+  shimmer_logandstream_dock_calibration_warning(d: Handle, i: number): Ptr;
+  shimmer_logandstream_dock_config_rewritten_range_count(d: Handle): number;
+  shimmer_logandstream_dock_config_rewritten_range_start(d: Handle, i: number): number;
+  shimmer_logandstream_dock_config_rewritten_range_length(d: Handle, i: number): number;
+  shimmer_logandstream_dock_config_rewritten_range_mask(d: Handle, i: number): number;
   shimmer_logandstream_smart_dock_new(): Handle;
   shimmer_logandstream_smart_dock_free(b: Handle): void;
   shimmer_logandstream_smart_dock_connect(b: Handle, mono: Time, wall: Time): number;
@@ -2263,6 +2276,58 @@ export class WasmCore implements Core {
 
   configNewFromDock(d: Handle): Handle {
     return this.x.shimmer_logandstream_config_new_from_dock(d);
+  }
+
+  dockCalibrationCount(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_calibration_count(d);
+  }
+
+  dockCalibrationSensorId(d: Handle, i: number): number {
+    return this.x.shimmer_logandstream_dock_calibration_sensor_id(d, i);
+  }
+
+  dockCalibrationRange(d: Handle, i: number): number {
+    return this.x.shimmer_logandstream_dock_calibration_range(d, i);
+  }
+
+  dockCalibrationSensorKey(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_calibration_sensor_key(d, i));
+  }
+
+  dockCalibrationRangeLabel(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_calibration_range_label(d, i));
+  }
+
+  dockCalibrationValues(d: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_logandstream_dock_calibration_values(d, i, this.scratch));
+  }
+
+  dockCalibrationWarningCount(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_calibration_warning_count(d);
+  }
+
+  dockCalibrationWarningKey(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_calibration_warning_key(d, i));
+  }
+
+  dockCalibrationWarning(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_logandstream_dock_calibration_warning(d, i));
+  }
+
+  dockConfigRewrittenRangeCount(d: Handle): number {
+    return this.x.shimmer_logandstream_dock_config_rewritten_range_count(d);
+  }
+
+  dockConfigRewrittenRangeStart(d: Handle, i: number): number {
+    return this.x.shimmer_logandstream_dock_config_rewritten_range_start(d, i);
+  }
+
+  dockConfigRewrittenRangeLength(d: Handle, i: number): number {
+    return this.x.shimmer_logandstream_dock_config_rewritten_range_length(d, i);
+  }
+
+  dockConfigRewrittenRangeMask(d: Handle, i: number): number {
+    return this.x.shimmer_logandstream_dock_config_rewritten_range_mask(d, i);
   }
 
   dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null {
