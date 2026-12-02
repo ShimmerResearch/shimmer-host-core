@@ -26,7 +26,8 @@ import android.widget.TextView;
  * sensor's calibration at each range, as the library read them, chosen by sensor and range (the
  * range in use marked and chosen first), shown and edited (the offset and sensitivity per axis, the
  * alignment row by row), then written; the defaults put in to write; Revert the calibration in
- * force. On the main thread; the write runs on the app's worker.
+ * force. The library's warning, where it gives one (a Shimmer3's low-noise accelerometer still on the
+ * pre-2025 default), shown above, the values left as stored. On the main thread; the write runs on the app's worker.
  */
 final class CalibrationView {
 
@@ -39,6 +40,8 @@ final class CalibrationView {
 	private final Spinner mSensor;
 	private final Spinner mRange;
 	private final TextView mStatus;
+	/** The library's calibration warnings (calibrationWarnings), shown while there are any. */
+	private final TextView mWarning;
 	private final EditText[] mFields = new EditText[15];
 	private final Map<String, List<Calibration>> mBySensor = new LinkedHashMap<String, List<Calibration>>();
 	private List<String> mSensors = new ArrayList<String>();
@@ -54,6 +57,10 @@ final class CalibrationView {
 		mWorker = worker;
 		mDevice = device;
 		into.addView(ui.section("Calibration"));
+		mWarning = ui.label("");
+		mWarning.setTextColor(0xFFB05A00);
+		mWarning.setVisibility(android.view.View.GONE);
+		into.addView(mWarning);
 		mSensor = ui.menu(new String[0]);
 		mRange = ui.menu(new String[0]);
 		into.addView(ui.row(mSensor, mRange));
@@ -86,6 +93,9 @@ final class CalibrationView {
 
 	/** Each refresh: the calibrations listed afresh for a new device, and after every configuration or calibration write. */
 	void refresh(Device device, DeviceFigures f) {
+		List<String> warnings = device != null && f.connected() ? f.calibrationWarnings : java.util.Collections.<String>emptyList();
+		mWarning.setVisibility(warnings.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+		mWarning.setText(android.text.TextUtils.join("\n", warnings));
 		if (device == null || !f.connected()) {
 			return;
 		}

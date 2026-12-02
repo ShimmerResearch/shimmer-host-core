@@ -284,6 +284,19 @@ the app does.
   downloads go under `SD card/` in the app's storage; with Consensys backup layout off each data
   file brings the event file, WAV and fingerprint file written beside it, each verified and deleted
   with it, and with the layout on the view says how many stayed on the card.
+- **The ExG card** (`CAPTURE.md`, "The ExG card"), on an ExG board, in place of the ExG sensors: Off
+  and each of the board's modes as radio buttons (three unipolar inputs and custom only while the
+  chips hold them), what the chips hold, the gain and resolution, and under an **Advanced** header
+  that expands when tapped the rest of the ExG settings and the two chips' register banks
+  (configuration bytes 10-19 and 20-29) as editable hex, each with Set; a bank that is not 10 bytes
+  of hex is refused and changes nothing. The settings list leaves the ExG settings to the card. The
+  configuration editor also shows the sensors the board does not carry, greyed with the library's
+  reason ("Not on this board"), the settings the library holds back with why ("Held back"), and each
+  enabled sensor's rate against the sampling rate. The calibration section shows the library's
+  calibration warning (a Shimmer3's low-noise accelerometer still on the pre-2025 default) while
+  there is one, and the log says it once a connection. `ExgCard` and `FormRows` are the same classes
+  as the Swing app's, with no Android views. The card has been exercised only by its JVM tests, on a
+  configuration taken as an SR47 board's, never on a real ExG board or a phone.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
   image is picked with the system's file picker; nothing is bundled.
@@ -331,8 +344,13 @@ On the SD card the check downloads a session in Consensys' layout, the two event
 left and counted, then, the layout off, a session with its eight files (each data file, its event
 file, WAV and fingerprint file), each verified and deleted with their folders.
 
-Without `-PnativeDir`, the JVM's check, `DeviceJvmTest` and `RecordedSensorTest` (the recorded
-sensor's answers, which are the library's) are skipped, and the app's other unit tests (its files,
+`ExgCardTest` checks the ExG card's logic and the held rows on a Shimmer3R's configuration taken
+with an SR47 board and with a GSR+ board: the modes offered, the gain and resolution up front and
+the rest under Advanced, the test signal's banks at gain 1, a bank edited to gain 6, a bank that is
+not hex refused.
+
+Without `-PnativeDir`, the JVM's check, `DeviceJvmTest`, `RecordedSensorTest` (the recorded
+sensor's answers, which are the library's) and `ExgCardTest`'s tests on a configuration are skipped, and the app's other unit tests (its files,
 figures, words, the event markers' placing on the plot and their CSV) run alone.
 
 ## On a real Shimmer

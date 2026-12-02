@@ -14,6 +14,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -25,6 +27,11 @@ import android.widget.TextView;
  * app's worker: the firmware's own checks made on the edit, the question asked first where its
  * Audio Recording keeps raw audio and the device's does not already, then the write. The edit is
  * the worker's alone meanwhile: the editor shows nothing to change until it ends.
+ * <p>
+ * On an ExG board the ExG card (bindings/CAPTURE.md, "The ExG card") shows the ExG sensors as modes,
+ * and the ExG settings, which the sensors and the settings list leave to it ({@link ExgCard}). The
+ * sensors the board does not carry are shown held with the library's reason, the settings it holds
+ * back with why, and each enabled sensor's rate against the sampling rate ({@link FormRows}).
  */
 final class ConfigureView {
 
@@ -41,6 +48,8 @@ final class ConfigureView {
 	/** Write is under way: the worker has the edit, and nothing else touches it. */
 	private boolean mWriting;
 	private String mSaid = "";
+	/** Whether the ExG card's Advanced part is open: folded by default, and kept as the editor is listed afresh. */
+	private boolean mExgAdvanced;
 
 	ConfigureView(Activity activity, Ui ui, Executor worker, Supplier<Device> device, LinearLayout into) {
 		mActivity = activity;
@@ -186,7 +195,11 @@ final class ConfigureView {
 		}
 	}
 
-	/** Lists the sensors, the settings, the problems and the bytes changed, as the configuration stands. */
+	/**
+	 * Lists the sensors (on an ExG board the ExG card in place of its sensors), the sensors the board
+	 * does not carry, the settings and those the library holds back, the rate rows, the problems and
+	 * the bytes changed, as the configuration stands.
+	 */
 	private void show(String heading) {
 		mBody.removeAllViews();
 		Configuration c = mEdit;
@@ -197,22 +210,140 @@ final class ConfigureView {
 		int changed = Text.changedBytes(c.getBytes(), device.deviceConfiguration());
 		List<String> problems = c.getProblems();
 		mStatus.setText(heading + (mSaid.isEmpty() ? "" : "\n" + mSaid) + "\nChanges " + changed + " byte(s) of the device's"
-				+ "\nProblems: " + (problems.isEmpty() ? "none" : String.join("; ", problems)));
+				+ "\nProblems: " + (problems.isEmpty() ? "none" : join("; ", problems)));
+		boolean card = ExgCard.shown(c);
 		mBody.addView(mUi.label("Sensors"));
 		for (String key : c.getSensors()) {
+			// On an ExG board the ExG card shows its sensors, as modes.
+			if (card && ExgCard.isExgSensor(key)) {
+				continue;
+			}
 			CheckBox box = new CheckBox(mActivity);
 			box.setText(Text.sensorName(key));
 			box.setChecked(c.isSensorEnabled(key));
 			box.setOnCheckedChangeListener((v, on) -> change(() -> {
 				List<String> notes = c.setSensorEnabled(key, on);
-				return Text.sensorName(key) + (on ? " on" : " off") + (notes.isEmpty() ? "" : ": " + String.join("; ", notes));
+				return Text.sensorName(key) + (on ? " on" : " off") + (notes.isEmpty() ? "" : ": " + join("; ", notes));
 			}));
 			mBody.addView(box);
 		}
+		if (card) {
+			exgCard(c, device);
+		}
+		// What the board does not carry, held with the library's reason.
+		List<FormRows.Held> heldSensors = FormRows.heldSensors(c, card, Text::sensorName);
+		if (!heldSensors.isEmpty()) {
+			mBody.addView(mUi.label("Not on this board"));
+			for (FormRows.Held h : heldSensors) {
+				CheckBox box = new CheckBox(mActivity);
+				box.setText(h.why == null ? h.name : h.name + " (" + h.why + ")");
+				box.setEnabled(false);
+				mBody.addView(box);
+			}
+		}
 		mBody.addView(mUi.label("Settings"));
 		for (Configuration.Setting s : c.getSettings()) {
+			// On an ExG board the ExG card shows the ExG settings.
+			if (!ExgCard.onCard(card, s.key)) {
+				mBody.addView(setting(c, s));
+			}
+		}
+		// The settings the library holds back, and why: the event channel, audio and the TCXO.
+		List<FormRows.Held> heldSettings = FormRows.heldSettings(c);
+		if (!heldSettings.isEmpty()) {
+			TextView held = mUi.figures();
+			held.setText("Held back:\n" + join("\n", heldSettings));
+			mBody.addView(held);
+		}
+		// Each enabled sensor's own rate against the sampling rate.
+		List<String> rates = FormRows.rates(c, Text::sensorName);
+		if (!rates.isEmpty()) {
+			TextView t = mUi.figures();
+			t.setText("Sensor rates:\n" + join("\n", rates));
+			mBody.addView(t);
+		}
+	}
+
+	/**
+	 * The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+	 * hold, the gain and resolution, then under Advanced (folded until its header is tapped) the rest
+	 * of the library's ExG settings and the two chips' register banks as hex. Every value is the
+	 * edit's, so the card, the sensors and the banks agree.
+	 */
+	private void exgCard(Configuration c, Device device) {
+		mBody.addView(mUi.label("ECG/EMG (ExG)"));
+		RadioGroup modes = new RadioGroup(mActivity);
+		modes.setOrientation(RadioGroup.VERTICAL);
+		for (ExgCard.Choice m : ExgCard.choices(c)) {
+			RadioButton radio = new RadioButton(mActivity);
+			radio.setText(m.label);
+			modes.addView(radio);
+			radio.setChecked(m.chosen);
+			radio.setOnCheckedChangeListener((v, on) -> {
+				if (on && c.getExgMode() != m.at) {
+					change(() -> {
+						List<String> notes = c.setExgMode(m.at);
+						return "ExG " + m.label + (notes.isEmpty() ? "" : ": " + join("; ", notes));
+					});
+				}
+			});
+		}
+		mBody.addView(modes);
+		TextView holds = mUi.figures();
+		holds.setText(ExgCard.holds(c, Text::sensorName));
+		mBody.addView(holds);
+		for (Configuration.Setting s : ExgCard.front(c)) {
 			mBody.addView(setting(c, s));
 		}
+		TextView fold = mUi.label((mExgAdvanced ? "\u25BE " : "\u25B8 ") + "Advanced");
+		LinearLayout advanced = new LinearLayout(mActivity);
+		advanced.setOrientation(LinearLayout.VERTICAL);
+		advanced.setVisibility(mExgAdvanced ? View.VISIBLE : View.GONE);
+		fold.setOnClickListener(v -> {
+			mExgAdvanced = !mExgAdvanced;
+			fold.setText((mExgAdvanced ? "\u25BE " : "\u25B8 ") + "Advanced");
+			advanced.setVisibility(mExgAdvanced ? View.VISIBLE : View.GONE);
+		});
+		for (Configuration.Setting s : ExgCard.advanced(c)) {
+			advanced.addView(setting(c, s));
+		}
+		byte[] bytes = c.getBytes();
+		for (int chip = 0; chip < 2; chip++) {
+			int which = chip;
+			EditText bank = new EditText(mActivity);
+			bank.setText(ExgCard.bankHex(bytes, chip));
+			bank.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+			bank.setTypeface(android.graphics.Typeface.MONOSPACE);
+			Button set = new Button(mActivity);
+			set.setText("Set");
+			set.setAllCaps(false);
+			set.setOnClickListener(v -> change(() -> {
+				// The edit taken again from its own bytes with this bank in; refused, it changes nothing.
+				DeviceFigures f = device.figures();
+				Configuration next = ExgCard.withBank(c, which, bank.getText().toString(),
+						ExgCard.taker(device.identity(), f.eventChannel, f.audio));
+				c.close();
+				mEdit = next;
+				return "ExG chip " + (which + 1) + "'s registers set";
+			}));
+			advanced.addView(mUi.label("Chip " + (chip + 1) + " registers (bytes " + (10 + chip * 10) + "-" + (19 + chip * 10) + ")"));
+			LinearLayout row = mUi.row(bank);
+			row.addView(set);
+			advanced.addView(row);
+		}
+		mBody.addView(fold);
+		mBody.addView(advanced);
+	}
+
+	private static String join(String between, List<?> items) {
+		StringBuilder s = new StringBuilder();
+		for (Object item : items) {
+			if (s.length() > 0) {
+				s.append(between);
+			}
+			s.append(item);
+		}
+		return s.toString();
 	}
 
 	/** One setting: a choice of its options, a number or text; a read-only one shown with why. */

@@ -87,6 +87,11 @@ final class Figures implements Cloneable {
 	long recordedRows;
 	/** A command under way. */
 	boolean busy;
+	/**
+	 * The library's warnings about the calibrations the device holds (calibrationWarnings: a
+	 * Shimmer3's low-noise accelerometer still on the pre-2025 default), each its message; empty for none.
+	 */
+	List<String> calibrationWarnings = new ArrayList<String>();
 
 	boolean connected() {
 		return state != null && state != State.DISCONNECTED && state != State.FAILED && !ended;

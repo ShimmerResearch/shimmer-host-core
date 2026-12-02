@@ -59,6 +59,11 @@ final class DeviceFigures implements Cloneable {
 	/** Whether the firmware has the event markers, and whether it records audio, as it answered; null while not asked yet. */
 	Boolean eventChannel;
 	Boolean audio;
+	/**
+	 * The library's warnings about the calibrations the device holds (calibrationWarnings: a
+	 * Shimmer3's low-noise accelerometer still on the pre-2025 default), each its message; empty for none.
+	 */
+	java.util.List<String> calibrationWarnings = java.util.Collections.emptyList();
 	/** Times the two were asked, so that a view takes the configuration afresh after: they decide its settings. */
 	int probes;
 	/** Whether the event markers are on for this connection: off after connecting, until they are turned on. */
