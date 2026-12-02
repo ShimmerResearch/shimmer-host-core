@@ -37,5 +37,10 @@
   },
   "engines": {
     "node": ">=22.18"
+  },
+  "overrides": {
+    "react-native-builder-bob": {
+      "glob": "^14.0.7"
+    }
   }
 }
