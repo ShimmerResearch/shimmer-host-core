@@ -28,16 +28,19 @@ import {
   type ReconnectPolicy,
 } from '@shimmerresearch/host-core';
 import {
+  configurationReadVerdict,
   factoryVerdict,
   FACTORY_SUITES,
   MarkersView,
   probeMarkersAndAudio,
   rawTimestampAt,
   writeChecked,
+  type ConfigurationReadVerdict,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
+import { READ_CANCELLED, readQuestion } from './configImage';
 import { editExgBank } from './exgCard';
 import { deviceFileName, join, writeText } from './files';
 import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
@@ -195,6 +198,7 @@ export class Device {
         });
     this.session = s;
     this.established = null;
+    this.f.configurationImage = null;
     this.wasStreaming = false;
     this.moduleDropped = false;
     try {
@@ -669,6 +673,31 @@ export class Device {
   /** The configuration the device holds, to edit; null before the handshake. */
   editConfiguration(): Configuration | null {
     return this.f.ended ? null : (this.session?.editConfiguration() ?? null);
+  }
+
+  /** Read from device: reads the device's whole configuration again and replaces the copy held
+   * (the library's `readConfiguration`, C ABI 34; over USB the dock's own read), then says which
+   * bytes differ from what was held. A view takes its edit again from the new copy, so where the
+   * edit has `unsaved` bytes changed `confirm` is asked first, and nothing is read on a no. The
+   * verdict, or null if it was not read. Nothing is written. */
+  readConfiguration(unsaved = 0, confirm: (question: string) => boolean | Promise<boolean> = () => false): Promise<ConfigurationReadVerdict | null> {
+    return this.run('reading the configuration from the device', async (s) => {
+      const question = readQuestion(unsaved);
+      if (question !== null && !(await confirm(question))) {
+        this.say(LogLevel.INFO, READ_CANCELLED);
+        return null;
+      }
+      const before = Uint8Array.from(s.configuration);
+      if (s instanceof DockSession) await s.readConfiguration();
+      else {
+        const r = await s.readConfiguration();
+        if (!r.complete) throw new Error(r.message);
+      }
+      const verdict = configurationReadVerdict(before, s.configuration);
+      Object.assign(this.f, { configurationImage: verdict, configurationReads: this.f.configurationReads + 1, rateHz: s.samplingRate });
+      this.say(verdict.tone === 'ok' ? LogLevel.INFO : verdict.tone === 'err' ? LogLevel.ERROR : LogLevel.WARNING, verdict.text);
+      return verdict;
+    });
   }
 
   /** The configuration bytes the device holds. */

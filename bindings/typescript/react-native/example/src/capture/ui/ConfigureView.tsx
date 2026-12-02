@@ -1,7 +1,7 @@
 /**
  * The configuration editor (bindings/CAPTURE.md): the device's configuration edited as the Java
  * driver edits it, through the library's `Configuration`, taken from what the handshake read and
- * taken afresh after every configuration write and on Revert. Nothing reaches the device until Write,
+ * taken afresh after every configuration write, after Read from device and on Revert. Nothing reaches the device until Write,
  * which over Bluetooth makes the firmware's own checks on the edit first, and asks before an Audio
  * Recording that keeps raw audio. On a board with ExG the ExG card stands for its sensors and
  * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why.
@@ -48,7 +48,7 @@ function useEdit(d: Device): [Configuration | null, () => void, (next: Configura
     setVersion((n) => n + 1);
   };
   // Taken again once the device has connected: the probes made as it connects decide its settings.
-  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
+  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.configurationReads}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(take, [key]);
   useEffect(() => () => ref.current?.close(), []);
@@ -75,6 +75,20 @@ const askAboutSpeech = (question: string): Promise<boolean> =>
       [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
         { text: 'Write', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+
+/** Read from device replaces unsaved edits: it asks first, and reads nothing on a no. */
+const askToRead = (question: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      'Read from device',
+      question,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Read', onPress: () => resolve(true) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     );
@@ -114,6 +128,8 @@ function Editor(props: { device: Device }) {
 
   const changed = changedBytes(d.deviceConfiguration, edit.bytes);
   const writeBlocked = d.f.busy ? `${d.f.busy} is under way` : !d.ready ? `the device is ${d.f.state}: Write needs it READY` : changed === 0 ? 'no changes to write' : null;
+  const readBlocked = d.f.busy ? `${d.f.busy} is under way` : !d.ready ? `the device is ${d.f.state}: Read from device needs it READY` : null;
+  const image = d.f.configurationImage;
   const problems = edit.problems;
   const card = hasExgCard(edit);
   const heldRows = heldSensorRows(edit);
@@ -123,7 +139,7 @@ function Editor(props: { device: Device }) {
   return (
     <View>
       <Section title={`Configure: ${d.target.name}`} right={<Pill text={changed ? `${changed} bytes changed` : 'no changes'} tone={changed ? 'warn' : ''} />}>
-        <Buttons why={[writeBlocked]}>
+        <Buttons why={[writeBlocked, readBlocked]}>
           <Button title="Write" onPress={() => void d.writeConfiguration(edit, askAboutSpeech).then(() => bump((n) => n + 1))} blocked={writeBlocked} />
           <Button
             title="Revert"
@@ -135,7 +151,20 @@ function Editor(props: { device: Device }) {
               d.say(LogLevel.INFO, 'the configuration taken afresh from the sensor');
             }}
           />
+          <Button
+            title="Read from device"
+            kind="plain"
+            blocked={readBlocked}
+            onPress={() =>
+              void d.readConfiguration(changed, askToRead).then((verdict) => {
+                if (!verdict) return;
+                setNotes([]);
+                setRefused(null);
+              })
+            }
+          />
         </Buttons>
+        {image ? <Text style={{ color: image.tone === 'ok' ? t.ok : image.tone === 'err' ? t.err : t.warn }}>{image.text}</Text> : null}
         {d.f.configurationResult ? <Muted>Last write: {d.f.configurationResult}</Muted> : null}
         {d.f.firmwareChecks !== null ? <Muted>The firmware's checks changed {d.f.firmwareChecks} byte(s) of the edit.</Muted> : null}
         {refused ? <Text style={{ color: t.err }}>{refused}</Text> : null}
