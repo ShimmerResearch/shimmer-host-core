@@ -3058,13 +3058,14 @@ mod timeline_tests {
     const PER_MS: f64 = RTC_HZ / 1000.0;
 
     fn anchored(rwc_ticks: u64, sent_ms: f64, reply_ms: f64) -> Timeline {
-        let mut t = Timeline::default();
-        t.anchor = Some(TimelineAnchor {
-            rwc_ticks,
-            host_mid_ms: (sent_ms + reply_ms) / 2.0,
-            half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
-        });
-        t
+        Timeline {
+            anchor: Some(TimelineAnchor {
+                rwc_ticks,
+                host_mid_ms: (sent_ms + reply_ms) / 2.0,
+                half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
+            }),
+            ..Timeline::default()
+        }
     }
 
     #[test]

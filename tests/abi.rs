@@ -7004,7 +7004,7 @@ fn the_files_beside_a_data_file_refuse_what_they_cannot_read() {
         shimmer_host_core_file_records_free(r);
 
         // A header and one record: record 0 and record 1, and nothing beyond either.
-        let mut file = vec![0u8; 64 + 16];
+        let mut file = [0u8; 64 + 16];
         file[..8].copy_from_slice(b"SEVT\x01\x40\x10\x0A");
         file[64] = 3;
         file[65] = 0x80;

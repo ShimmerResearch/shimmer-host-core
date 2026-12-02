@@ -1540,6 +1540,7 @@ fn a_path_that_would_leave_the_hosts_folder_is_refused() {
 /// BLE link in 20-byte notifications: every call ends as it does when each frame comes whole. The
 /// free space, a listing over two pages, a refusal, a download with a block that fails its CRC,
 /// and a delete.
+#[allow(clippy::type_complexity)]
 #[test]
 fn how_the_reads_cut_the_replies_makes_no_difference() {
     let path = format!("{}/000", SESSION_DIR);

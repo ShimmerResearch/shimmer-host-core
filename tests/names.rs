@@ -793,6 +793,7 @@ fn a_platform_the_record_cannot_hold_is_refused() {
 /// What the Capture apps do in their names view (bindings/CAPTURE.md), which their recorded sensor
 /// answers: the names read; the Acme names written and read back; the reboot on disconnect armed;
 /// the stock names restored and read back. The record is read three times, each answer in turn.
+#[allow(clippy::type_complexity)]
 #[test]
 fn the_capture_apps_read_write_and_restore_the_names() {
     let (mut p, mut t, mut device) = shimmer3r("names_view");
