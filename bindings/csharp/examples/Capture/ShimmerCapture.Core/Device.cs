@@ -75,6 +75,7 @@ namespace ShimmerCapture
         private (long Ticks, double Time)? _latest;
         private OpenedFile? _opened;
         private ShimmerSession? _session;
+        private ShimmerSession? _warnedFor;
         private ReceptionStats _stats = new ReceptionStats();
         private IReadOnlyList<Channel> _channels = Array.Empty<Channel>();
         private (int? Timestamp, int? Arrival, int? Prr, int? Battery, int? Ticks) _index;
@@ -235,6 +236,12 @@ namespace ShimmerCapture
 
         /// <summary>The configuration the device holds.</summary>
         public byte[] DeviceConfiguration() => Session?.ConfigurationBytes ?? Array.Empty<byte>();
+
+        /// <summary>The device's hardware, firmware and expansion board, from the handshake; null before.</summary>
+        public DeviceIdentity? Identity() => Session?.DeviceIdentity;
+
+        /// <summary>What to tell a person about the device's calibrations, from the handshake (the library's); empty before.</summary>
+        public IReadOnlyList<CalibrationWarning> CalibrationWarnings() => Session?.CalibrationWarnings ?? Array.Empty<CalibrationWarning>();
 
         /// <summary>
         /// Writes an edit of the device's configuration: the firmware's own checks made on it first (what
@@ -762,6 +769,12 @@ namespace ShimmerCapture
                         _ring = new SampleRing((int)Math.Min(65536, (double.IsNaN(_f.RateHz) ? 128 : _f.RateHz) * 31));
                         _f.MacAddress = s.MacAddress;
                         logs.Add((LogLevel.Info, e.Message ?? ""));
+                        // The library's calibration warning, once per connection; the values stay as stored.
+                        if (!ReferenceEquals(_warnedFor, s) && Configure.StaleWarning(s.CalibrationWarnings) is { } stale)
+                        {
+                            _warnedFor = s;
+                            logs.Add((LogLevel.Warning, stale.Message));
+                        }
                         break;
                     case EventType.Sample:
                     {
