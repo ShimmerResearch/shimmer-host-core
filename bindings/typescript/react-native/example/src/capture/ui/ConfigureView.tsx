@@ -3,23 +3,38 @@
  * driver edits it, through the library's `Configuration`, taken from what the handshake read and
  * taken afresh after every configuration write and on Revert. Nothing reaches the device until Write,
  * which over Bluetooth makes the firmware's own checks on the edit first, and asks before an Audio
- * Recording that keeps raw audio.
+ * Recording that keeps raw audio. On a board with ExG the ExG card stands for its sensors and
+ * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { Configuration, Setting } from '@shimmerresearch/host-core';
 import { changedBytes, plainLabel } from '@shimmerresearch/host-core/capture';
 
 import { sensorName } from '../configure';
 import { errorText, type Device } from '../device';
+import {
+  exgBankHex,
+  exgChoices,
+  exgHeldModes,
+  exgHolds,
+  exgSettings,
+  hasExgCard,
+  heldSensorRows,
+  heldSettings,
+  listedSensors,
+  listedSettings,
+  rateLines,
+} from '../exgCard';
 import { LogLevel } from '../log';
 import { Button, Buttons, Choice, Field, Muted, Pill, Section, Toggle } from './controls';
-import { useTheme } from './theme';
+import { MONO, useTheme } from './theme';
 
-/** The device's configuration under edit, taken afresh when the device writes one. */
-function useEdit(d: Device): [Configuration | null, () => void] {
+/** The device's configuration under edit, taken afresh when the device writes one; `replace` puts
+ * another in its place (an ExG register bank edited). */
+function useEdit(d: Device): [Configuration | null, () => void, (next: Configuration) => void] {
   const ref = useRef<Configuration | null>(null);
   const [, setVersion] = useState(0);
   const take = (): void => {
@@ -27,12 +42,17 @@ function useEdit(d: Device): [Configuration | null, () => void] {
     ref.current = d.ready || d.streaming ? d.editConfiguration() : null;
     setVersion((n) => n + 1);
   };
+  const replace = (next: Configuration): void => {
+    ref.current?.close();
+    ref.current = next;
+    setVersion((n) => n + 1);
+  };
   // Taken again once the device has connected: the probes made as it connects decide its settings.
   const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(take, [key]);
   useEffect(() => () => ref.current?.close(), []);
-  return [ref.current, take];
+  return [ref.current, take, replace];
 }
 
 export function ConfigureView(props: { device: Device | null }) {
@@ -63,7 +83,7 @@ const askAboutSpeech = (question: string): Promise<boolean> =>
 function Editor(props: { device: Device }) {
   const t = useTheme();
   const d = props.device;
-  const [edit, take] = useEdit(d);
+  const [edit, take, replace] = useEdit(d);
   const [notes, setNotes] = useState<string[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [, bump] = useState(0);
@@ -76,22 +96,29 @@ function Editor(props: { device: Device }) {
     );
   }
 
-  /** An edit: a refused one says why and changes nothing. */
-  const change = (what: string, run: () => string[] | void): void => {
+  /** An edit: a refused one says why and changes nothing. True if it was taken. */
+  const change = (what: string, run: () => string[] | void): boolean => {
+    let taken = true;
     try {
       setNotes(run() ?? []);
       setRefused(null);
     } catch (e) {
+      taken = false;
       setNotes([]);
       setRefused(`${what}: ${errorText(e)}`);
       d.say(LogLevel.WARNING, `${what}: ${errorText(e)}`);
     }
     bump((n) => n + 1);
+    return taken;
   };
 
   const changed = changedBytes(d.deviceConfiguration, edit.bytes);
   const writeBlocked = d.f.busy ? `${d.f.busy} is under way` : !d.ready ? `the device is ${d.f.state}: Write needs it READY` : changed === 0 ? 'no changes to write' : null;
   const problems = edit.problems;
+  const card = hasExgCard(edit);
+  const heldRows = heldSensorRows(edit);
+  const rates = rateLines(edit);
+  const heldSet = heldSettings(edit);
 
   return (
     <View>
@@ -117,20 +144,135 @@ function Editor(props: { device: Device }) {
         {d.overUsb ? <Muted>Over USB the ExG registers go as configuration bytes; the changed 128-byte chunks are written and read back.</Muted> : null}
       </Section>
       <Section title="Sensors">
-        {edit.sensors.map((key) => (
+        {listedSensors(edit).map((key) => (
           <Toggle key={key} label={sensorName(key)} value={edit.sensorEnabled(key)} onChange={(on) => change(sensorName(key), () => edit.setSensorEnabled(key, on))} />
         ))}
+        {heldRows.map((h) => (
+          <View key={h.sensor} accessibilityLabel={`${h.name}: ${h.why}`}>
+            <Toggle label={h.name} value={false} onChange={() => undefined} disabled />
+            <Muted>{h.why}</Muted>
+          </View>
+        ))}
+        {rates.length ? (
+          <View style={styles.rates}>
+            {rates.map((r) => (
+              <Text key={r.sensor} style={[styles.small, { color: r.covers ? t.muted : t.warn }]}>
+                {r.text}
+              </Text>
+            ))}
+          </View>
+        ) : null}
       </Section>
+      {card ? (
+        <ExgCard
+          edit={edit}
+          onChange={change}
+          onBank={(chip, text) => change(`ExG chip ${chip + 1}'s registers`, () => replace(d.editExgBank(edit, chip, text)))}
+        />
+      ) : null}
       <Section title="Settings">
-        {edit.settings.map((st) => (
+        {listedSettings(edit).map((st) => (
           <SettingRow key={st.key} setting={st} edit={edit} onChange={change} />
+        ))}
+        {heldSet.map((h) => (
+          <View key={h.key} style={styles.setting}>
+            <Text style={[styles.settingLabel, { color: t.muted }]}>{h.name}</Text>
+            <Muted>Held: {h.why}</Muted>
+          </View>
         ))}
       </Section>
     </View>
   );
 }
 
-function SettingRow(props: { setting: Setting; edit: Configuration; onChange: (what: string, run: () => void) => void }) {
+/** The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+ * hold, the gain and resolution, and under Advanced the rest of the library's ExG settings and the
+ * two chips' register banks as hex. Every value is the edit's, so the card, the sensors and the banks
+ * agree. */
+function ExgCard(props: {
+  edit: Configuration;
+  onChange: (what: string, run: () => string[] | void) => boolean;
+  onBank: (chip: number, text: string) => boolean;
+}) {
+  const t = useTheme();
+  const { edit } = props;
+  const [advanced, setAdvanced] = useState(false);
+  const holds = exgHolds(edit);
+  const held = exgHeldModes(edit);
+  const settings = exgSettings(edit);
+  return (
+    <Section title="ECG/EMG (ExG)" right={<Pill text={holds.sensor ? 'on' : 'off'} tone={holds.sensor ? 'on' : ''} />}>
+      <View accessibilityRole="radiogroup">
+        {exgChoices(edit).map((m) => (
+          <Pressable
+            key={m.key || 'off'}
+            accessibilityRole="radio"
+            accessibilityLabel={`ExG ${m.label}`}
+            accessibilityState={{ checked: m.chosen }}
+            onPress={() => {
+              if (!m.chosen) props.onChange(`ExG ${m.label}`, () => edit.setExgMode(m.at));
+            }}
+            style={styles.radio}>
+            <Text style={{ color: m.chosen ? t.accent : t.text }}>
+              {m.chosen ? '◉' : '○'} {m.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <Muted>
+        The chips hold: {holds.label}.{held.map((h) => ` ${h.name}: ${h.why}`).join('')}
+      </Muted>
+      <View style={styles.exgFront}>
+        {settings.front.map((st) => (
+          <SettingRow key={st.key} setting={st} edit={edit} onChange={props.onChange} />
+        ))}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} onPress={() => setAdvanced(!advanced)} style={styles.radio}>
+        <Text style={{ color: t.accent }}>{advanced ? '▾' : '▸'} Advanced</Text>
+      </Pressable>
+      {advanced ? (
+        <View>
+          {settings.advanced.map((st) => (
+            <SettingRow key={st.key} setting={st} edit={edit} onChange={props.onChange} />
+          ))}
+          {[0, 1].map((chip) => (
+            <BankField key={chip} chip={chip} shown={exgBankHex(edit.bytes, chip)} onDone={(text) => props.onBank(chip, text)} />
+          ))}
+        </View>
+      ) : null}
+    </Section>
+  );
+}
+
+/** One chip's 10 register bytes as hex, editable; a refused edit puts back what the edit holds. */
+function BankField(props: { chip: number; shown: string; onDone: (text: string) => boolean }) {
+  const t = useTheme();
+  const [text, setText] = useState(props.shown);
+  useEffect(() => setText(props.shown), [props.shown]);
+  const done = (value: string): void => {
+    if (value.trim() === props.shown) return;
+    if (!props.onDone(value)) setText(props.shown);
+  };
+  const label = `Chip ${props.chip + 1} registers (configuration bytes ${10 + props.chip * 10}-${19 + props.chip * 10})`;
+  return (
+    <View style={styles.setting}>
+      <Text style={[styles.settingLabel, { color: t.muted }]}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={text}
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        onChangeText={setText}
+        onEndEditing={(e) => done(e.nativeEvent.text)}
+        onSubmitEditing={(e) => done(e.nativeEvent.text)}
+        style={[styles.bank, { color: t.text, borderColor: t.border, backgroundColor: t.background, fontFamily: MONO }]}
+      />
+    </View>
+  );
+}
+
+function SettingRow(props: { setting: Setting; edit: Configuration; onChange: (what: string, run: () => string[] | void) => boolean }) {
   const t = useTheme();
   const { setting: st, edit } = props;
   const label = plainLabel(st.label);
@@ -169,4 +311,9 @@ function SettingRow(props: { setting: Setting; edit: Configuration; onChange: (w
 const styles = StyleSheet.create({
   setting: { marginBottom: 10 },
   settingLabel: { fontSize: 12, marginBottom: 3 },
+  small: { fontSize: 12 },
+  rates: { marginTop: 6 },
+  radio: { paddingVertical: 5 },
+  exgFront: { marginTop: 8 },
+  bank: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6, fontSize: 14 },
 });
