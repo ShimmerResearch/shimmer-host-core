@@ -89,6 +89,21 @@ const fn choice(
         options,
         text: false,
         read_only: None,
+        rates_hz: &[],
+    }
+}
+
+/// A rate: a choice whose options are rates, each in Hz by its value (`Setting::rates_hz`). The
+/// labels are the Java driver's, which say the same; `tests` holds the two to each other.
+const fn rate(
+    key: &'static str,
+    label: &'static str,
+    options: &'static [(i64, &'static str)],
+    rates_hz: &'static [(i64, f64)],
+) -> Setting {
+    Setting {
+        rates_hz,
+        ..choice(key, label, options)
     }
 }
 
@@ -104,6 +119,7 @@ const fn fixed(
         options,
         text: false,
         read_only: Some("the part has one range"),
+        rates_hz: &[],
     }
 }
 
@@ -114,6 +130,7 @@ const fn text(key: &'static str, label: &'static str) -> Setting {
         options: &[],
         text: true,
         read_only: None,
+        rates_hz: &[],
     }
 }
 
@@ -131,7 +148,7 @@ static WR_ACCEL_RANGE_LSM303AH: Setting = choice(
     &[(0, "± 2g"), (2, "± 4g"), (3, "± 8g"), (1, "± 16g")],
 );
 /// SensorLSM303DLHC: code 8 is low-power mode's alone.
-static WR_ACCEL_RATE_LSM303DLHC: Setting = choice(
+static WR_ACCEL_RATE_LSM303DLHC: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -145,8 +162,9 @@ static WR_ACCEL_RATE_LSM303DLHC: Setting = choice(
         (7, "400.0Hz"),
         (9, "1344.0Hz"),
     ],
+    &[(1, 1.0), (2, 10.0), (3, 25.0), (4, 50.0), (5, 100.0), (6, 200.0), (7, 400.0), (9, 1344.0)],
 );
-static WR_ACCEL_RATE_LSM303DLHC_LOW_POWER: Setting = choice(
+static WR_ACCEL_RATE_LSM303DLHC_LOW_POWER: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -161,8 +179,9 @@ static WR_ACCEL_RATE_LSM303DLHC_LOW_POWER: Setting = choice(
         (8, "1620.0Hz"),
         (9, "5376.0Hz"),
     ],
+    &[(1, 1.0), (2, 10.0), (3, 25.0), (4, 50.0), (5, 100.0), (6, 200.0), (7, 400.0), (8, 1620.0), (9, 5376.0)],
 );
-static WR_ACCEL_RATE_LSM303AH: Setting = choice(
+static WR_ACCEL_RATE_LSM303AH: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -178,9 +197,10 @@ static WR_ACCEL_RATE_LSM303AH: Setting = choice(
         (9, "3200.0Hz"),
         (10, "6400.0Hz"),
     ],
+    &[(1, 12.5), (2, 25.0), (3, 50.0), (4, 100.0), (5, 200.0), (6, 400.0), (7, 800.0), (8, 1600.0), (9, 3200.0), (10, 6400.0)],
 );
 /// SensorLSM303AH: its low-power rates are codes 8-15.
-static WR_ACCEL_RATE_LSM303AH_LOW_POWER: Setting = choice(
+static WR_ACCEL_RATE_LSM303AH_LOW_POWER: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -194,8 +214,9 @@ static WR_ACCEL_RATE_LSM303AH_LOW_POWER: Setting = choice(
         (14, "400.0Hz"),
         (15, "800.0Hz"),
     ],
+    &[(8, 1.0), (9, 12.5), (10, 25.0), (11, 50.0), (12, 100.0), (13, 200.0), (14, 400.0), (15, 800.0)],
 );
-static WR_ACCEL_RATE_LIS2DW12: Setting = choice(
+static WR_ACCEL_RATE_LIS2DW12: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -210,8 +231,9 @@ static WR_ACCEL_RATE_LIS2DW12: Setting = choice(
         (8, "800.0Hz"),
         (9, "1600.0Hz"),
     ],
+    &[(1, 12.5), (2, 12.5), (3, 25.0), (4, 50.0), (5, 100.0), (6, 200.0), (7, 400.0), (8, 800.0), (9, 1600.0)],
 );
-static WR_ACCEL_RATE_LIS2DW12_LOW_POWER: Setting = choice(
+static WR_ACCEL_RATE_LIS2DW12_LOW_POWER: Setting = rate(
     "wr_accel_rate",
     "Wide Range Accel Rate",
     &[
@@ -226,6 +248,7 @@ static WR_ACCEL_RATE_LIS2DW12_LOW_POWER: Setting = choice(
         (8, "200.0Hz"),
         (9, "200.0Hz"),
     ],
+    &[(1, 1.6), (2, 12.5), (3, 25.0), (4, 50.0), (5, 100.0), (6, 200.0), (7, 200.0), (8, 200.0), (9, 200.0)],
 );
 static WR_ACCEL_LOW_POWER: Setting = choice(
     "wr_accel_low_power",
@@ -265,7 +288,7 @@ static IMU_RATE_MPU9X50: Setting = Setting {
 };
 /// SensorLSM6DSV: the rate of the gyro and the low-noise accel. The driver's codes run to 13 but
 /// its labels stop at 12, so 0-12 are offered.
-static IMU_RATE_LSM6DSV: Setting = choice(
+static IMU_RATE_LSM6DSV: Setting = rate(
     "imu_rate",
     "Gyro Sampling Rate",
     &[
@@ -283,6 +306,7 @@ static IMU_RATE_LSM6DSV: Setting = choice(
         (11, "3840.0Hz"),
         (12, "7680.0Hz"),
     ],
+    &[(1, 1.875), (2, 7.5), (3, 12.0), (4, 30.0), (5, 60.0), (6, 120.0), (7, 240.0), (8, 480.0), (9, 960.0), (10, 1920.0), (11, 3840.0), (12, 7680.0)],
 );
 /// SensorLSM303DLHC: there is no range 0.
 static MAG_RANGE_LSM303DLHC: Setting = choice(
@@ -300,7 +324,7 @@ static MAG_RANGE_LSM303DLHC: Setting = choice(
 );
 /// SensorLSM303AH and SensorLIS2MDL: one range.
 static MAG_RANGE_FIXED: Setting = fixed("mag_range", "Mag Range", &[(0, "+/- 49.152Ga")]);
-static MAG_RATE_LSM303DLHC: Setting = choice(
+static MAG_RATE_LSM303DLHC: Setting = rate(
     "mag_rate",
     "Mag Rate",
     &[
@@ -313,19 +337,22 @@ static MAG_RATE_LSM303DLHC: Setting = choice(
         (6, "75.0Hz"),
         (7, "220.0Hz"),
     ],
+    &[(0, 0.75), (1, 1.5), (2, 3.0), (3, 7.5), (4, 15.0), (5, 30.0), (6, 75.0), (7, 220.0)],
 );
-static MAG_RATE: Setting = choice(
+static MAG_RATE: Setting = rate(
     "mag_rate",
     "Mag Rate",
     &[(0, "10.0Hz"), (1, "20.0Hz"), (2, "50.0Hz"), (3, "100.0Hz")],
+    &[(0, 10.0), (1, 20.0), (2, 50.0), (3, 100.0)],
 );
 /// SensorADXL371: one range.
 static ALT_ACCEL_RANGE: Setting =
     fixed("alt_accel_range", "High G Accel Range", &[(0, "+/- 200g")]);
-static ALT_ACCEL_RATE: Setting = choice(
+static ALT_ACCEL_RATE: Setting = rate(
     "alt_accel_rate",
     "High G Accel Rate",
     &[(0, "320Hz"), (1, "640Hz"), (2, "1280Hz"), (3, "2560Hz")],
+    &[(0, 320.0), (1, 640.0), (2, 1280.0), (3, 2560.0)],
 );
 static ALT_MAG_RANGE: Setting = choice(
     "alt_mag_range",
@@ -338,7 +365,7 @@ static ALT_MAG_RANGE: Setting = choice(
     ],
 );
 /// SensorLIS3MDL: each code is a mode and a rate, so they are not in order.
-static ALT_MAG_RATE: Setting = choice(
+static ALT_MAG_RATE: Setting = rate(
     "alt_mag_rate",
     "Alternate Mag Rate",
     &[
@@ -350,6 +377,7 @@ static ALT_MAG_RATE: Setting = choice(
         (58, "20Hz"),
         (8, "10Hz"),
     ],
+    &[(1, 1000.0), (17, 560.0), (33, 300.0), (49, 155.0), (62, 80.0), (58, 20.0), (8, 10.0)],
 );
 static PRESSURE_RESOLUTION_BMP180: Setting = choice(
     "pressure_resolution",
@@ -1041,5 +1069,71 @@ pub(crate) fn wr_accel_rate(imu: Imu, on: bool, rate: f64, low_power: bool) -> u
             10,
             below,
         ),
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+
+    /// Every rate, as its Java label words it ("12.5Hz", or the same in markup), equals its value
+    /// in `rates_hz`; an option with no rate in its label ("Power-down") has none.
+    #[test]
+    fn each_rate_s_hz_is_its_label_s() {
+        for s in [
+            &WR_ACCEL_RATE_LSM303DLHC,
+            &WR_ACCEL_RATE_LSM303DLHC_LOW_POWER,
+            &WR_ACCEL_RATE_LSM303AH,
+            &WR_ACCEL_RATE_LSM303AH_LOW_POWER,
+            &WR_ACCEL_RATE_LIS2DW12,
+            &WR_ACCEL_RATE_LIS2DW12_LOW_POWER,
+            &IMU_RATE_LSM6DSV,
+            &MAG_RATE_LSM303DLHC,
+            &MAG_RATE,
+            &ALT_ACCEL_RATE,
+            &ALT_MAG_RATE,
+        ] {
+            assert!(!s.rates_hz.is_empty(), "{}", s.key);
+            for (value, label) in s.options {
+                let table = s.rates_hz.iter().find(|(v, _)| v == value).map(|(_, hz)| *hz);
+                assert_eq!(table, hz_of_label(label), "{} option {} ({})", s.key, value, label);
+            }
+            for (value, _) in s.rates_hz {
+                assert!(s.options.iter().any(|(v, _)| v == value), "{} {}", s.key, value);
+            }
+        }
+    }
+
+    #[test]
+    fn no_other_setting_has_rates() {
+        for s in [&BLUETOOTH_BAUD_RATE, &IMU_RATE_MPU9X50, &ACCEL_LN_RANGE, &MAG_RANGE_FIXED] {
+            assert!(s.rates_hz.is_empty(), "{}", s.key);
+        }
+    }
+
+    /// The hertz in a setting option's label ("102.4 Hz", or the same in markup), if it has one.
+    fn hz_of_label(label: &str) -> Option<f64> {
+        let mut plain = String::new();
+        let mut in_tag = false;
+        for c in label.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => plain.push(c),
+                _ => {}
+            }
+        }
+        let lower = plain.to_ascii_lowercase();
+        let end = lower.find("hz")?;
+        let before = plain[..end].trim_end();
+        let start = before
+            .char_indices()
+            .rfind(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        let number = &before[start..];
+        let digits = number.trim_start_matches('.');
+        (!digits.is_empty() && digits.chars().next().is_some_and(|c| c.is_ascii_digit()))
+            .then(|| digits.parse().ok())
+            .flatten()
     }
 }
