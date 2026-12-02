@@ -4,8 +4,8 @@
  * against the recorded sensor on USB. The test mode runs it on the native core.
  */
 
-import { FactoryTestOutcome, type LogAndStream } from '@shimmerresearch/logandstream';
-import { EVENTS_CSV_COLUMNS, askedText, factoryVerdict } from '@shimmerresearch/logandstream/capture';
+import { FactoryTestOutcome, type LogAndStream } from '@shimmerresearch/host-core';
+import { EVENTS_CSV_COLUMNS, askedText, factoryVerdict } from '@shimmerresearch/host-core/capture';
 
 import conformance from '../conformance.generated.json';
 import { clockDifference } from './clock';

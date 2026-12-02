@@ -41,7 +41,7 @@ On the code as it was, before any change:
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 331 of 331 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 432 passed; the HIL runners' 28 passed; Java Shimmer Capture's 61 passed, the new test among them |
 | Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 99 passed, the new test among them |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 527 passed on 3.14.5, and 527 on 3.10.5 |
+| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 527 passed on 3.14.5, and 527 on 3.10.5 |
 | Python, the app's check | `python examples/capture --check recorded` | PASS on 3.14.5 and on 3.10.5 |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 410, 28 and 4 passed |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 457 passed, 0 failed |

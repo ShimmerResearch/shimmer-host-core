@@ -15,14 +15,14 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{java_double, repo_text, same};
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     Sample, ACCEL_1, ADC, ALGO_HUB, GYRO_ACCEL2, HUB_PPG_COLUMNS_WARNING, LIGHT, LSM6DSV, PPG,
     SKIN_TEMP,
 };
-use shimmer_logandstream::verisense::data_file::{
+use shimmer_host_core::verisense::data_file::{
     read_data_file, recover_rtc, DataFile, Payload, Problem, Restart, RunStart,
 };
-use shimmer_logandstream::verisense::fields;
+use shimmer_host_core::verisense::fields;
 
 const REFERENCE: &str = "tests/data/java_verisense_files.txt";
 

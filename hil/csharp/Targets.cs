@@ -11,8 +11,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Win32;
-using ShimmerResearch.LogAndStream;
-using ShimmerResearch.LogAndStream.Ble;
+using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.Ble;
 
 namespace ShimmerHil
 {

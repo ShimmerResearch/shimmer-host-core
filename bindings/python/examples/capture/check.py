@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import CalibrationValues, FactoryTestOutcome, Format
-from shimmer_logandstream import ble as shimmer_ble
+from shimmer_host_core import CalibrationValues, FactoryTestOutcome, Format
+from shimmer_host_core import ble as shimmer_ble
 
 from configure import changed_bytes, sensor_name, write_edit
 from device import (RESULT_LED, RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, DeviceSession,

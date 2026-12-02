@@ -1,4 +1,4 @@
-/** What a host does around a Verisense, by the shimmer-logandstream library through its C ABI. */
+/** What a host does around a Verisense, by the shimmer-host-core library through its C ABI. */
 
 import type { Core, Handle } from "./core.ts";
 

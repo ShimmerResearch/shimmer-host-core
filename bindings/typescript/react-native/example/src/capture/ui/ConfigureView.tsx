@@ -9,8 +9,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
-import type { Configuration, Setting } from '@shimmerresearch/logandstream';
-import { changedBytes, plainLabel } from '@shimmerresearch/logandstream/capture';
+import type { Configuration, Setting } from '@shimmerresearch/host-core';
+import { changedBytes, plainLabel } from '@shimmerresearch/host-core/capture';
 
 import { sensorName } from '../configure';
 import { errorText, type Device } from '../device';

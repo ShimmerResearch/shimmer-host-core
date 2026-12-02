@@ -4,8 +4,8 @@
  * (`SerialLink`) and for the dock protocol over USB (`UsbSerialLink`, a Shimmer3R's USB-C port or a
  * dock's, or a base's two ports, `requestBasePort`). The package's `/web`, apart from what every platform shares.
  *
- *     import { ShimmerSession } from "@shimmerresearch/logandstream";
- *     import { BleLink, requestShimmer } from "@shimmerresearch/logandstream/web";
+ *     import { ShimmerSession } from "@shimmerresearch/host-core";
+ *     import { BleLink, requestShimmer } from "@shimmerresearch/host-core/web";
  *     const session = new ShimmerSession(lib, new BleLink(await requestShimmer()));
  */
 

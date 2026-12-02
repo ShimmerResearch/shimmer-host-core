@@ -1,8 +1,8 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "java",
-  "subject": "shimmer-logandstream: the Java binding's DockProtocol over USB",
+  "subject": "shimmer-host-core: the Java binding's DockProtocol over USB",
   "commit": "544b4950000000000000000000000000000000000",
   "library": {"version": "0.1.0", "abi": null},
   "os": "Mac OS X 26.6.2",

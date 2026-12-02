@@ -7,7 +7,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 String trace(String name, [String dir = 'traces']) => File('../../conformance/$dir/$name.trace').readAsStringSync();

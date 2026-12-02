@@ -8,7 +8,7 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
 
 /**
  * The configuration bytes the Java driver generates to write to a device, as the reference for
- * shimmer-logandstream's configuration writes (DEV-1256).
+ * shimmer-host-core's configuration writes (DEV-1256).
  *
  * For each device configuration in the input file, and each sampling rate, it builds the driver's
  * model as connecting would (the hardware and firmware version, the expansion board, then

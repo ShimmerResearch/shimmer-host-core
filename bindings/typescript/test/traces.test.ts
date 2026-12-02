@@ -3,8 +3,8 @@
  * TypeScript binding on the WebAssembly core: conformance/traces.ts, which the React Native example
  * app runs on the native core too.
  *
- * The module is target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm (cargo build
- * --release --target wasm32-unknown-unknown), or the file SHIMMER_LOGANDSTREAM_WASM names.
+ * The module is target/wasm32-unknown-unknown/release/shimmer_host_core.wasm (cargo build
+ * --release --target wasm32-unknown-unknown), or the file SHIMMER_HOST_CORE_WASM names.
  */
 
 import assert from "node:assert/strict";
@@ -21,8 +21,8 @@ const TRACES = new URL("conformance/traces/", root);
 
 export async function loadLibrary(): Promise<LogAndStream> {
   const path =
-    process.env.SHIMMER_LOGANDSTREAM_WASM ??
-    new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+    process.env.SHIMMER_HOST_CORE_WASM ??
+    new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
   return loadWasm(await readFile(path));
 }
 

@@ -20,7 +20,7 @@ These ran on the branch that was merged; its tree is the same as `a7ae467`'s.
 | Swift, `swift test` | 33 passed |
 | TypeScript, `npm test` | 286 passed |
 | React Native, `npm test` | 23 passed |
-| C#, `dotnet test tests/ShimmerResearch.LogAndStream.Tests` | 264 passed |
+| C#, `dotnet test tests/ShimmerResearch.HostCore.Tests` | 264 passed |
 | Dart, `dart test` | 233 passed |
 | Python, `pytest -q` | 317 passed |
 | Java and Android | **not run:** no JDK |

@@ -738,7 +738,7 @@ were not touched.
 |---|---|---|
 | 1 | Auto-reconnect after a BLE or Classic drop, with a banner, Cancel, and the stream, log or recording resumed. A drop mid-recording ends the recording here. The core has the policy (DEV-1484, `src/reconnect.rs`) but it is not in the C ABI | **Open.** Needs a C ABI change, then each binding, then the app |
 | 13 | The clock set while the sensor logs to its SD card (the streaming gate alone did not hold it) | **Closed**: held while it streams, logs or finishes a stop |
-| 41 | Distribution: the page needs `vendor/logandstream/` (the WebAssembly and its glue), built from a private repository; deploying it to shimmer-capture-web's URL publishes both | **Open**: a decision, not code |
+| 41 | Distribution: the page needs `vendor/host-core/` (the WebAssembly and its glue), built from a private repository; deploying it to shimmer-capture-web's URL publishes both | **Open**: a decision, not code |
 
 **Should close before the swap**
 

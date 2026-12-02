@@ -157,7 +157,7 @@ def test_every_item_passes_on_a_base6_with_two_held_slots(tmp_path):
 
     path = report.write(tmp_path / "out", Path(base_hil.HERE.parent), "offline")
     j = json.loads(path.read_text(encoding="utf-8"))
-    assert j["schema"] == "shimmer-logandstream-hil-report/1"
+    assert j["schema"] == "shimmer-host-core-hil-report/1"
     assert j["kind"] == "automated" and j["bench"] == "offline" and j["commit"]
     assert j["binding"] == "python" and j["os"] and j["operator"] == ""
     assert str(Path.home()) not in json.dumps(j)
@@ -236,7 +236,7 @@ def test_write_reports_its_item_not_covered():
     ("smart_dock_connect_base15", "Base15", 15, None),
 ])
 def test_base_connect_on_a_recorded_base(trace, name, slots, held):
-    from shimmer_logandstream import SmartDockProtocol
+    from shimmer_host_core import SmartDockProtocol
 
     report = Report()
     hil = BaseHil(lambda: TraceLink(trace, pace=0.0), lambda: None, report)

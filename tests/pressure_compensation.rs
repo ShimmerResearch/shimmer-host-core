@@ -7,7 +7,7 @@
 //! (CalibDetailsBmp390.main) with values computed by Bosch's floating-point compensation, which
 //! the Java follows.
 
-use shimmer_logandstream::sensors::{Bmp280, Bmp390};
+use shimmer_host_core::sensors::{Bmp280, Bmp390};
 
 fn close(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= tolerance

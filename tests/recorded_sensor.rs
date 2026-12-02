@@ -3,9 +3,9 @@
 //! checksum mode followed, memory written then read back, the clock, the red LED and the module's
 //! version after its update; and the test hooks.
 
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::if820_update::crc32;
-use shimmer_logandstream::recorded::{Action, Answers, RecordedSensor, Setting};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::if820_update::crc32;
+use shimmer_host_core::recorded::{Action, Answers, RecordedSensor, Setting};
 
 fn trace(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

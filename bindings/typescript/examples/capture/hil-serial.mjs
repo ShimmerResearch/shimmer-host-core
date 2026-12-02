@@ -49,7 +49,7 @@ import { parseArgs } from "node:util";
 // ---------------------------------------------------------------------------
 
 export const TRANSPORTS = ["usb", "base"];
-export const SCHEMA = "shimmer-logandstream-hil-report/1";
+export const SCHEMA = "shimmer-host-core-hil-report/1";
 /** Between two links of our own, as the Python HIL rests (hil/conftest.py SETTLE_S). */
 export const REST_MS = 8000;
 /** The battery a unit on the bench must read, as the Python HIL's smoke.quick (hil/README.md). */
@@ -217,7 +217,7 @@ export function buildReport({ transport, mock, commit, library, browser, os = `$
     schema: SCHEMA,
     kind: "automated",
     binding: "web",
-    subject: `shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Serial, ${transport === "base" ? "a multi-slot base" : "USB"}${mock ? ", the recorded sensor" : ""})`,
+    subject: `shimmer-host-core: Shimmer Capture (Rust) in Chrome (Web Serial, ${transport === "base" ? "a multi-slot base" : "USB"}${mock ? ", the recorded sensor" : ""})`,
     commit,
     library,
     browser,
@@ -436,7 +436,7 @@ async function main() {
   });
 
   await send("Page.navigate", { url: BASE });
-  await until(`typeof capture !== "undefined" && document.getElementById("libPill").textContent.startsWith("shimmer-logandstream ")`, 20000, "the page and its library");
+  await until(`typeof capture !== "undefined" && document.getElementById("libPill").textContent.startsWith("shimmer-host-core ")`, 20000, "the page and its library");
   const serial = await evaluate(`"serial" in navigator`);
   console.log(
     `${at()} ${browser.Browser}${MOCK ? " headless" : ""}; the page at ${BASE}; ${TRANSPORT === "usb" ? "USB" : "a multi-slot base"} over Web Serial` +
@@ -729,7 +729,7 @@ async function library() {
   try {
     const { loadWasm } = await import(new URL("bindings/typescript/dist/wasm.js", ROOT).href);
     const wasm =
-      process.env.SHIMMER_LOGANDSTREAM_WASM ?? fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", ROOT));
+      process.env.SHIMMER_HOST_CORE_WASM ?? fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", ROOT));
     const lib = await loadWasm(await readFile(wasm));
     return { version: lib.version, abi: lib.abiVersion, path: reportedPath(wasm) };
   } catch (e) {

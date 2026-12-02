@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     VerisenseCalibration,
     VerisenseDataBlock,
     VerisenseDataFile,
@@ -24,7 +24,7 @@ from shimmer_logandstream import (
 )
 
 VECTORS = Path(__file__).resolve().parents[3] / "conformance" / "verisense"
-HEADER = "shimmer-logandstream-verisense-vectors\t1"
+HEADER = "shimmer-host-core-verisense-vectors\t1"
 
 
 def bits(value: float) -> str:

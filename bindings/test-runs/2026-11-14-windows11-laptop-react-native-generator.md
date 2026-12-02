@@ -16,7 +16,7 @@ so the test that holds it to the header no longer fails on a Windows checkout's 
 
 | Suite | Command | Result |
 |---|---|---|
-| React Native, the package | `npm test`, with `SHIMMER_LOGANDSTREAM_WASM` set | 34 of 34, the generated-file check among them, on a fresh checkout |
+| React Native, the package | `npm test`, with `SHIMMER_HOST_CORE_WASM` set | 34 of 34, the generated-file check among them, on a fresh checkout |
 | The new test, on the old script | the same, with `scripts/generate-core.mjs` as on `92434f8` | 33 of 34: the new test fails, as it should |
 | The script from the command line | `node scripts/generate-core.mjs --check`; then the file emptied, `--check`, `npm run generate`, `--check` | exit 0 ("is what the header makes"); exit 1; written; exit 0, the file as committed |
 

@@ -16,7 +16,7 @@ import com.shimmerresearch.driverUtilities.UtilShimmer;
 import com.shimmerresearch.pcDriver.ShimmerPC;
 
 /**
- * The calibrations the Java driver writes, as the reference for shimmer-logandstream's calibration
+ * The calibrations the Java driver writes, as the reference for shimmer-host-core's calibration
  * writes (DEV-1256): the calibration dump (ShimmerDevice.calibByteDumpGenerate), the calibration
  * blocks of the configuration bytes (configBytesGenerate), and the real-time clock's encoding.
  *

@@ -24,8 +24,8 @@
 mod common;
 
 use common::same;
-use shimmer_logandstream::model::{DeviceModel, Format};
-use shimmer_logandstream::sensors::{exg_millivolts_per_count, exg_mode, ExgChip, ExgMode};
+use shimmer_host_core::model::{DeviceModel, Format};
+use shimmer_host_core::sensors::{exg_millivolts_per_count, exg_mode, ExgChip, ExgMode};
 
 const START_MS: u64 = 1790960000000;
 

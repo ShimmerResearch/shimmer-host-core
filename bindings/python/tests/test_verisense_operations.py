@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     ButtonLogging,
     ButtonMode,
     FactoryTestOutcome,
@@ -34,7 +34,7 @@ TRACES = ROOT / "conformance" / "traces"
 def header_defines() -> dict:
     """The C header's numeric and text #defines, by name."""
     defined = {}
-    for line in (ROOT / "include" / "shimmer_logandstream.h").read_text().splitlines():
+    for line in (ROOT / "include" / "shimmer_host_core.h").read_text().splitlines():
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define":
             value = fields[2].strip("()")
@@ -65,7 +65,7 @@ def ready_session() -> VerisenseSession:
 
 def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> None:
     defined = header_defines()
-    assert defined["SHIMMER_LOGANDSTREAM_ABI_VERSION"] == _native.ABI_VERSION == 36
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 36
     for t, name in (
         (VerisenseEventType.CALIBRATION, "CALIBRATION"),
         (VerisenseEventType.PPG_LED_TEST_FAILED, "PPG_LED_TEST_FAILED"),

@@ -11,7 +11,7 @@
 //! Not covered here: the Bluetooth module's version string, which the library does not read, and
 //! naming hardware other than a Shimmer3 or Shimmer3R, which the handshake refuses.
 
-use shimmer_logandstream::model::{DeviceModel, Imu, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::model::{DeviceModel, Imu, SHIMMER_3, SHIMMER_3R};
 
 /// A device at LogAndStream v1.01.016 with `board` fitted, or no board read at all.
 fn device(hardware: u8, board: Option<[u8; 3]>) -> DeviceModel {

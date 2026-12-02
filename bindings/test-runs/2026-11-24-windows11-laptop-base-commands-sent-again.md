@@ -24,7 +24,7 @@ What changed: `SmartDockProtocol` (`src/smart_dock.rs`) sends a command whose tr
 | WebAssembly | `node conformance/run_traces.mjs` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
 | TypeScript | `npm run typecheck`, `npm test` | typecheck clean, 471 of 471, **with a local fix not in this change** (below) |
 | Java | `gradlew test` | 448 of 448; `SmartDockProtocolTest` 5 of 5, its new test of a refusal taken on the second try among them |
-| C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release` | 425 of 425 |
+| C# | `dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release` | 425 of 425 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 546 passed, on 3.10 |
 | The offline HIL | `python -m pytest hil -q` | 66 passed, 8 skipped (they need a rig), 4 deselected. `test_base_offline.py` now waits for real: a silent base takes 22 s to fail, and a base that refuses three commands once or twice takes 8 s more |
 

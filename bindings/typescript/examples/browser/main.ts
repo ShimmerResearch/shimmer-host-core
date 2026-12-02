@@ -17,8 +17,8 @@ const log = (line: string): void => {
   logEl.scrollTop = logEl.scrollHeight;
 };
 
-const lib = await loadWasm(fetch("/shimmer_logandstream.wasm"));
-log(`shimmer-logandstream ${lib.version} (ABI ${lib.abiVersion}), as WebAssembly`);
+const lib = await loadWasm(fetch("/shimmer_host_core.wasm"));
+log(`shimmer-host-core ${lib.version} (ABI ${lib.abiVersion}), as WebAssembly`);
 if (!("bluetooth" in navigator)) {
   log("This browser has no Web Bluetooth: use Chrome or Edge.");
   connectButton.disabled = true;
@@ -101,7 +101,7 @@ csvButton.addEventListener("click", () => {
   const csv = [header.join(","), ...rows.map((r) => Array.from(r).join(","))].join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  link.download = "logandstream.csv";
+  link.download = "host-core.csv";
   link.click();
   URL.revokeObjectURL(link.href);
 });

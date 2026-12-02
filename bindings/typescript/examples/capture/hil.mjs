@@ -774,8 +774,8 @@ if (pageErrors.length) record("web.page_errors", "fail", pageErrors.slice(0, 3).
 async function library() {
   const { loadWasm } = await import(new URL("bindings/typescript/dist/wasm.js", ROOT).href);
   const wasm =
-    process.env.SHIMMER_LOGANDSTREAM_WASM ??
-    fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", ROOT));
+    process.env.SHIMMER_HOST_CORE_WASM ??
+    fileURLToPath(new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", ROOT));
   const lib = await loadWasm(await readFile(wasm));
   return { version: lib.version, abi: lib.abiVersion, path: reportedPath(wasm) };
 }
@@ -796,10 +796,10 @@ const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").sl
 const outDir = opts.out ?? fileURLToPath(new URL(`hil/out/${stamp}-web/`, ROOT));
 await mkdir(outDir, { recursive: true });
 const report = {
-  schema: "shimmer-logandstream-hil-report/1",
+  schema: "shimmer-host-core-hil-report/1",
   kind: "automated",
   binding: "web",
-  subject: `shimmer-logandstream: Shimmer Capture (Rust) in Chrome (${TRANSPORT === "classic" ? "Web Serial" : "Web Bluetooth"})`,
+  subject: `shimmer-host-core: Shimmer Capture (Rust) in Chrome (${TRANSPORT === "classic" ? "Web Serial" : "Web Bluetooth"})`,
   commit: await commit(),
   library: await library(),
   browser: browser.Browser,

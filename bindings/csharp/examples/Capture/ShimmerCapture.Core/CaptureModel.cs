@@ -8,8 +8,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using ShimmerResearch.LogAndStream;
-using ShimmerResearch.LogAndStream.Ble;
+using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.Ble;
 
 namespace ShimmerCapture
 {
@@ -36,7 +36,7 @@ namespace ShimmerCapture
         public CaptureModel(string? recordingFolder = null)
         {
             RecordingFolder = recordingFolder ?? DefaultFolder();
-            Say(LogLevel.Info, $"{RuntimeInformation.OSDescription}, .NET {Environment.Version}, shimmer-logandstream {Library.Version} (ABI {Library.AbiVersion})");
+            Say(LogLevel.Info, $"{RuntimeInformation.OSDescription}, .NET {Environment.Version}, shimmer-host-core {Library.Version} (ABI {Library.AbiVersion})");
             ListClassic();
         }
 
@@ -219,7 +219,7 @@ namespace ShimmerCapture
         /// <summary>The devices' figures, the platform and the library's version, for a bug report.</summary>
         public string Summary()
         {
-            var lines = new List<string> { $"Shimmer Capture (C#), {RuntimeInformation.OSDescription}, shimmer-logandstream {Library.Version} (ABI {Library.AbiVersion})" };
+            var lines = new List<string> { $"Shimmer Capture (C#), {RuntimeInformation.OSDescription}, shimmer-host-core {Library.Version} (ABI {Library.AbiVersion})" };
             foreach (var d in Devices)
             {
                 var f = d.Figures();

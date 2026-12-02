@@ -1,11 +1,11 @@
 // Serves the browser example on http://localhost:8080/browser/ (Web Bluetooth needs a secure
-// context, which localhost is), with the core built as WebAssembly at /shimmer_logandstream.wasm.
+// context, which localhost is), with the core built as WebAssembly at /shimmer_host_core.wasm.
 //
 //   npm run example:browser            (builds the example first)
 //   PORT=8081 node examples/serve.mjs
 //
-// The module is target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm, or the file
-// SHIMMER_LOGANDSTREAM_WASM names. Only for trying the example: it serves this folder to this
+// The module is target/wasm32-unknown-unknown/release/shimmer_host_core.wasm, or the file
+// SHIMMER_HOST_CORE_WASM names. Only for trying the example: it serves this folder to this
 // machine and nothing else.
 
 import { createReadStream } from "node:fs";
@@ -16,8 +16,8 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  fileURLToPath(new URL("../../../target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", import.meta.url));
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  fileURLToPath(new URL("../../../target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", import.meta.url));
 const port = Number(process.env.PORT ?? 8080);
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -29,7 +29,7 @@ const TYPES = {
 createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   let file;
-  if (path === "/shimmer_logandstream.wasm") file = wasm;
+  if (path === "/shimmer_host_core.wasm") file = wasm;
   else if (path === "/" || path === "/browser") file = null;
   else file = normalize(root + path.replace(/\/$/, "/index.html"));
   if (file === null) {

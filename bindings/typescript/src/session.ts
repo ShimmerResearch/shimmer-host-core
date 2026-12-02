@@ -2,7 +2,7 @@
  * One device on one link, through the protocol: the host every platform shares, so that an app
  * handles samples and states rather than bytes and timers.
  *
- *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));   // or new LogAndStream(core)
+ *     const lib = await loadWasm(fetch("shimmer_host_core.wasm"));   // or new LogAndStream(core)
  *     const link = new BleLink(await requestShimmer());   // a browser's: the package's /web
  *     const session = new ShimmerSession(lib, link, { onSample: (values) => ... });
  *     await session.start();             // opens the link, then the handshake; READY

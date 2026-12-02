@@ -8,7 +8,7 @@
  * from what each app does over USB.
  */
 
-import { TraceSensor, type LogAndStream } from '@shimmerresearch/logandstream';
+import { TraceSensor, type LogAndStream } from '@shimmerresearch/host-core';
 
 export const RECORDED_TRACES = [
   'events_and_audio_view',

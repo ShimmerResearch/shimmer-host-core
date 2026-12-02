@@ -10,7 +10,7 @@
 // for one holding only its default calibration. Units lying still, connected to nothing else.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 setvbuf(stdout, nil, _IOLBF, 0)  // each line as it comes, also into a pipe
 
@@ -236,7 +236,7 @@ guard !units.isEmpty else {
 let rank = ["pass": 0, "not_covered": 1, "fail": 2]
 var results: [String: (status: String, notes: [String], runs: Int)] = [:]
 let started = Date()
-print("shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, BLE")
+print("shimmer-host-core \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, BLE")
 
 for unit in units {
     // The items asked for; with none named, all but the opt-in configuration write.
@@ -291,10 +291,10 @@ let out = repository.appendingPathComponent("hil/out/\(stamp.string(from: starte
 let iso = ISO8601DateFormatter()
 let commit = git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untracked-files=no").isEmpty ? "" : "+dirty")
 let report: [String: Any] = [
-    "schema": "shimmer-logandstream-hil-report/1",
+    "schema": "shimmer-host-core-hil-report/1",
     "kind": "automated",
     "binding": "swift",
-    "subject": "shimmer-logandstream",
+    "subject": "shimmer-host-core",
     "commit": commit,
     "library": ["version": libraryVersion(), "abi": libraryAbiVersion(), "binding": "swift"],
     "os": "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",

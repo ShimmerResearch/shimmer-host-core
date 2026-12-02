@@ -1,5 +1,5 @@
 /**
- * The report, in the Python HIL's format (hil/conftest.py, `shimmer-logandstream-hil-report/1`):
+ * The report, in the Python HIL's format (hil/conftest.py, `shimmer-host-core-hil-report/1`):
  * an item is the worst of its runs, fail, then not_covered, then pass. The app logs it as one line,
  * `SHIMMER-HIL {...}`, which scripts/hil-android.mjs reads from logcat, adds the checkout's commit
  * to, and writes as hil/out/<time>-react-native/report.json.
@@ -34,7 +34,7 @@ export interface UnitEntry {
 }
 
 export interface Report {
-  schema: 'shimmer-logandstream-hil-report/1';
+  schema: 'shimmer-host-core-hil-report/1';
   kind: 'automated';
   binding: 'react-native';
   subject: string;

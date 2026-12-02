@@ -13,7 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "shimmer_logandstream.h"
+#include "shimmer_host_core.h"
 
 namespace shimmer {
 

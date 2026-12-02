@@ -26,7 +26,7 @@ never had the first, being written in TypeScript.
 ## Decision 1: the engine, a `Core` interface and a native module
 
 **Spike S1** asked whether the core as WebAssembly runs on React Native: does `typeof WebAssembly`
-give `"object"`, does `shimmer_logandstream.wasm` instantiate, do the conformance traces replay
+give `"object"`, does `shimmer_host_core.wasm` instantiate, do the conformance traces replay
 through the existing classes identically, and how fast. **It does not run.** On 2026-11-02, a new
 React Native 0.88.1 app (the community template), built for release so that its JavaScript is
 compiled to Hermes bytecode as a customer's app ships, on the Android 16 arm64 emulator:
@@ -46,7 +46,7 @@ the WebAssembly `Core` on React Native too, with nothing else changed. Throughpu
 to measure, now waits for the native module: S2 measures it.
 
 `Core` (`src/core.ts`) is the C ABI one to one, with values where it has pointers: each function
-named without its `shimmer_logandstream_` prefix (`protocolNew`, `receive`, `nextWrite`,
+named without its `shimmer_host_core_` prefix (`protocolNew`, `receive`, `nextWrite`,
 `configGet`, `sdDataFileReceive`), returning the code, handle or number C returns, and, where C
 fills a buffer or an out-parameter, the value itself: bytes and doubles as copies, strings decoded,
 null for NULL. Times are numbers (milliseconds, well inside 2^53), not BigInts, so that neither
@@ -94,8 +94,8 @@ ble-plx's own.
 
 | Package | What is in it |
 |---|---|
-| `@shimmerresearch/logandstream` | What every platform shares: the types, `Core`, `LogAndStreamProtocol`, `ShimmerSession`, `Configuration`, `SdDataFile`, `Link`, `TraceSensor`. The WebAssembly engine and the web links behind their own entry points (`/wasm`, `/web`), so that a React Native bundle does not carry them |
-| `@shimmerresearch/logandstream-react-native` | The native module and the core's libraries, the `ble-plx` link and its config plugin. Depends on the first; `react-native` and `react-native-ble-plx` as peer dependencies |
+| `@shimmerresearch/host-core` | What every platform shares: the types, `Core`, `LogAndStreamProtocol`, `ShimmerSession`, `Configuration`, `SdDataFile`, `Link`, `TraceSensor`. The WebAssembly engine and the web links behind their own entry points (`/wasm`, `/web`), so that a React Native bundle does not carry them |
+| `@shimmerresearch/host-core-react-native` | The native module and the core's libraries, the `ble-plx` link and its config plugin. Depends on the first; `react-native` and `react-native-ble-plx` as peer dependencies |
 
 The entry points are in. `.` is `src/index.ts`; `/wasm` is `src/wasm.ts`, `WasmCore` and
 `loadWasm(source)`, the library on it; `/web` is `src/web.ts`, `BleLink`, `SerialLink` and the

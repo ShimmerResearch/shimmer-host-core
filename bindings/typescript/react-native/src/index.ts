@@ -4,19 +4,19 @@
  * WebAssembly, so this is the `Core` an app there gives `LogAndStream`. And its BLE link, over
  * react-native-ble-plx (`BlePlxLink`), with the Bluetooth module's update channel.
  *
- *     import { ShimmerSession } from '@shimmerresearch/logandstream';
- *     import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/logandstream-react-native';
+ *     import { ShimmerSession } from '@shimmerresearch/host-core';
+ *     import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/host-core-react-native';
  *     const stop = scanForShimmers(new BleManager(), (device) => found.push(device));
  *     const session = new ShimmerSession(loadNative(), new BlePlxLink(device));
  */
 
-import { LogAndStream, type Core } from '@shimmerresearch/logandstream';
+import { LogAndStream, type Core } from '@shimmerresearch/host-core';
 
-import NativeShimmerLogAndStream from './NativeShimmerLogAndStream';
+import NativeShimmerHostCore from './NativeShimmerHostCore';
 
 /** A new `Core` over the native module: every handle it makes is its own. */
 export function nativeCore(): Core {
-  return NativeShimmerLogAndStream.createCore() as Core;
+  return NativeShimmerHostCore.createCore() as Core;
 }
 
 /** The library on the native core: `new LogAndStream(nativeCore())`. Throws if the core linked in has

@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-session-trace	1
+shimmer-host-core-verisense-session-trace	1
 call	connect	1000
 write	0	130000
 event	state	CONNECTING

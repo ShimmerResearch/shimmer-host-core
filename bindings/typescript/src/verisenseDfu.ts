@@ -1,5 +1,5 @@
 /** A Verisense's firmware update, the buttonless entry into its bootloader, and the attempts a host
- * makes, run by the shimmer-logandstream library through its C ABI. */
+ * makes, run by the shimmer-host-core library through its C ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";
 
@@ -111,7 +111,7 @@ export class VerisenseDfu {
       whole(options.objectAttempts ?? 0, "object attempts"),
       whole(options.requestTimeoutMs ?? 0, "a request timeout"),
     );
-    if (!this.d) throw new Error("the shimmer-logandstream library could not make the update");
+    if (!this.d) throw new Error("the shimmer-host-core library could not make the update");
   }
 
   /** The link is open: the attempt starts. */
@@ -203,7 +203,7 @@ export class VerisenseDfu {
           },
         });
       } else {
-        throw new Error(`unknown DFU step ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown DFU step ${kind} from the shimmer-host-core library`);
       }
     }
     return steps;

@@ -16,7 +16,7 @@ root=$(cd ../../.. && pwd)
 what=${1:-all}
 
 mkdir -p core/include
-cp "$root/include/shimmer_logandstream.h" core/include/
+cp "$root/include/shimmer_host_core.h" core/include/
 
 if [ "$what" = android ] || [ "$what" = all ]; then
     ndk=${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.1.12297006}
@@ -29,7 +29,7 @@ if [ "$what" = android ] || [ "$what" = all ]; then
         abi=${pair%%:*}
         target=${pair#*:}
         mkdir -p "core/android/$abi"
-        cp "$root/target/$target/release/libshimmer_logandstream.a" "core/android/$abi/"
+        cp "$root/target/$target/release/libshimmer_host_core.a" "core/android/$abi/"
     done
 fi
 
@@ -37,7 +37,7 @@ if [ "$what" = ios ] || [ "$what" = all ]; then
     sh "$root/bindings/swift/build-xcframework.sh"
     rm -rf core/ios
     mkdir -p core/ios
-    cp -R "$root/bindings/swift/build/CShimmerLogAndStream.xcframework" core/ios/
+    cp -R "$root/bindings/swift/build/CShimmerHostCore.xcframework" core/ios/
 fi
 
 echo "built the core into $package/core ($what)"

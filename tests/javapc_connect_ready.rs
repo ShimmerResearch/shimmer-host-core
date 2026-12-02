@@ -20,9 +20,9 @@ mod common;
 use std::collections::VecDeque;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::DeviceStatus;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::DeviceStatus;
+use shimmer_host_core::protocol::{
     Event, State, GET_CALIB_DUMP_COMMAND, INSTREAM_CMD_RESPONSE, SET_RWC_COMMAND, STATUS_RESPONSE,
 };
 

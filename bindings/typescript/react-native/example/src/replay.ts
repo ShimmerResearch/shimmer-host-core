@@ -6,8 +6,8 @@
  * native core's own rules (checks.ts).
  */
 
-import { LogAndStream, type Core } from '@shimmerresearch/logandstream';
-import { nativeCore } from '@shimmerresearch/logandstream-react-native';
+import { LogAndStream, type Core } from '@shimmerresearch/host-core';
+import { nativeCore } from '@shimmerresearch/host-core-react-native';
 
 import { apiTests } from '../../../test/conformance/api.ts';
 import type { Equal } from '../../../test/conformance/common.ts';

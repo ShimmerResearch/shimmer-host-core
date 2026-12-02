@@ -10,10 +10,10 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::framing::{DataPacketFramer, Frame};
-use shimmer_logandstream::model::Format;
-use shimmer_logandstream::protocol::{Event, State, START_STREAMING_COMMAND};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::model::Format;
+use shimmer_host_core::protocol::{Event, State, START_STREAMING_COMMAND};
 
 const START_MS: u64 = 1790960000000;
 const ACK: u8 = 0xFF;

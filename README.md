@@ -1,4 +1,4 @@
-# shimmer-logandstream
+# shimmer-host-core
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers every LogAndStream release on
@@ -27,7 +27,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 - **Samples are numbers.** When the handshake completes, the core declares the channels (the Java
   driver's names, units and order, each calibrated and then raw). Each sample is then one double
   per channel, the same in every language.
-- **One C ABI** (`include/shimmer_logandstream.h`) for every language. Writes and events are drained by
+- **One C ABI** (`include/shimmer_host_core.h`) for every language. Writes and events are drained by
   polling, so there are no callbacks and no shared structs; panics never cross it; lengths are
   `uint32_t` everywhere; the ABI has a version.
 - **Conformance traces** (`conformance/`): recorded runs of the core, every call and everything it
@@ -50,15 +50,15 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; in the C ABI from 33) |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
 | `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
-| `src/ffi.rs`, `include/shimmer_logandstream.h` | The C ABI |
+| `src/ffi.rs`, `include/shimmer_host_core.h` | The C ABI |
 | `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
 | `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and LogAndStream Capture (BLE and Bluetooth Classic) |
 | `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
 | `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; LogAndStream Capture, an example app (`capture/`) |
-| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.LogAndStream.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); for Verisense, the session, its firmware update, its calibration and its utilities, not yet its messages, configuration, data or files classes |
-| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerLogAndStreamBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
+| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.HostCore.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); for Verisense, the session, its firmware update, its calibration and its utilities, not yet its messages, configuration, data or files classes |
+| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerHostCoreBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
 | `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`; a build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`); a BLE link for Flutter (`ble/`, over universal_ble); Shimmer Capture in Flutter (`capture/`) |
 | `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
 | `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it |
@@ -696,7 +696,7 @@ handlers (`Comms/shimmer_dock_usart.c`) with the recorded units' identity and co
 they differ, the library follows the firmware: an empty Bluetooth module version is an empty text
 (the driver throws), a memory reply of another length than asked is refused (the driver takes it),
 and each factory test suite has its own time (the driver gives every suite 60 s). Through the C ABI
-(17) it is a handle of its own (`shimmer_logandstream_dock_*`), fed and drained as a protocol is:
+(17) it is a handle of its own (`shimmer_host_core_dock_*`), fed and drained as a protocol is:
 its events are the protocol's kinds where they are the same thing (the battery, the clock, the
 factory test's result), and two of its own, the expansion board memory a read gave and each
 request's DOCK_RESULT, by `DockRequest`'s and `DockOutcome`'s fixed codes. The configuration it read
@@ -730,7 +730,7 @@ the slot is spoken to by a new `DockProtocol` there, and `dock.rs` is unchanged
 (`docs/SD_NAMES_AND_DOCK.md`, "Multi-slot docks"). `tests/smart_dock.rs` holds every command to the
 Java code's bytes and reads every answer as its listener does, and runs a scripted Base6 with
 Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. Through the
-C ABI (18) it is a handle of its own (`shimmer_logandstream_smart_dock_*`), fed and drained as the
+C ABI (18) it is a handle of its own (`shimmer_host_core_smart_dock_*`), fed and drained as the
 dock's is: its events are the protocol's kinds where they are the same thing, and four of its own
 (the slots that hold a Shimmer, the slot routed, the base's restart, and each request's
 BASE_RESULT, by `BaseRequest`'s and `BaseOutcome`'s fixed codes); `smart_dock_base` and
@@ -759,7 +759,7 @@ have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
 `unsupported` allows a Shimmer3R on LogAndStream v1.01.022 or later. `module_version` and
 `update_available` read the IF820's banner and offer an image only to an older one.
 `tests/if820_update.rs` drives it against a module scripted after the service; 17 traces carry it to
-every binding. Through the C ABI it is a handle of its own (`shimmer_logandstream_if820_update_*`),
+every binding. Through the C ABI it is a handle of its own (`shimmer_host_core_if820_update_*`),
 fed what a link's update channel reports and drained of its steps, with `if820_unsupported`,
 `if820_module_version` and `if820_update_available`. The BLE links of TypeScript (Web Bluetooth),
 Swift (CoreBluetooth) and Python (bleak) reach the service, and their sessions run the update
@@ -797,7 +797,7 @@ carries are refused unsent. On v0.5.4 and later `configure` is `write_configurat
 release: the rate set in its settings, the bytes taken as its settings, the registers put in them
 (`older_shimmer3_v0_5_3_commands_refused` records the rate and the registers written so, and whole
 configuration bytes that change what no command carries refused unsent). Through C ABI 21, in every binding:
-`shimmer_logandstream_configure`, and `config_new_from_older_device` for the settings to edit.
+`shimmer_host_core_configure`, and `config_new_from_older_device` for the settings to edit.
 
 Checked against a device scripted after the firmware (`tests/older_firmware_*.rs`); not yet run on
 such a device. BtStream and SDLog, separate firmwares, are refused, and are not planned: this library
@@ -1477,9 +1477,9 @@ another file of that name could be put. Each looks, in order:
 
 | Binding | Where it looks |
 |---|---|
-| Java | `SHIMMER_LOGANDSTREAM_LIBRARY` (the file, or its folder); each folder in `jna.library.path`; the copy in its jar, in JNA's folder for the platform (e.g. `win32-x86-64/`), unpacked by JNA; and, only when its classes are a checkout's build output (an IDE), that checkout's `target/release`. On Android, the AAR's own copy, which Android's linker finds in the app's library folder |
-| C# | `SHIMMER_LOGANDSTREAM_LIBRARY`; the application's native folders (beside it, and a package's `runtimes/<rid>/native/`); and, in a checkout, `target/release` (`bindings/csharp/README.md`) |
-| Python | `SHIMMER_LOGANDSTREAM_LIBRARY`; the package's `lib/`; and, only when it runs from a checkout's `bindings/python/src`, that checkout's `target/release` (`bindings/python/README.md`) |
+| Java | `SHIMMER_HOST_CORE_LIBRARY` (the file, or its folder); each folder in `jna.library.path`; the copy in its jar, in JNA's folder for the platform (e.g. `win32-x86-64/`), unpacked by JNA; and, only when its classes are a checkout's build output (an IDE), that checkout's `target/release`. On Android, the AAR's own copy, which Android's linker finds in the app's library folder |
+| C# | `SHIMMER_HOST_CORE_LIBRARY`; the application's native folders (beside it, and a package's `runtimes/<rid>/native/`); and, in a checkout, `target/release` (`bindings/csharp/README.md`) |
+| Python | `SHIMMER_HOST_CORE_LIBRARY`; the package's `lib/`; and, only when it runs from a checkout's `bindings/python/src`, that checkout's `target/release` (`bindings/python/README.md`) |
 
 The Swift package links the core statically; Dart's build hook bundles the library it built by its
 path; TypeScript and React Native are given the WebAssembly module, or carry the core in the app.

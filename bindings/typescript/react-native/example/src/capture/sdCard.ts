@@ -8,7 +8,7 @@
  * this does the folders and the files.
  */
 
-import { ShimmerSession, type LogAndStream, type SdEntry } from '@shimmerresearch/logandstream';
+import { ShimmerSession, type LogAndStream, type SdEntry } from '@shimmerresearch/host-core';
 import {
   fmtBytes,
   importStamp,
@@ -22,7 +22,7 @@ import {
   sdParent,
   sdUnverified,
   type SdFile,
-} from '@shimmerresearch/logandstream/capture';
+} from '@shimmerresearch/host-core/capture';
 
 import { NOT_OVER_USB, type Device } from './device';
 import { ByteFile, inside, join, readBytes, sizeOf } from './files';

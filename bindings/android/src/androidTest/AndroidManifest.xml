@@ -12,7 +12,7 @@
         <!-- LiveDeviceTest's screen: with location allowed only while in use, Android delivers
              scan results only to an app with a screen in the foreground. -->
         <activity
-            android:name="com.shimmerresearch.logandstream.LiveDeviceTest$Screen"
+            android:name="com.shimmerresearch.hostcore.LiveDeviceTest$Screen"
             android:exported="false" />
     </application>
 </manifest>

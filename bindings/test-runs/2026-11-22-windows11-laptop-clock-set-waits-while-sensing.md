@@ -43,7 +43,7 @@ at once while sensing.
 | Python | `python -m pytest` in `bindings/python` | 537 passed |
 | Python's offline HIL | `python -m pytest hil`, from the repository root | 65 passed, 8 skipped (they need hardware), 4 deselected |
 | Python Capture | `python examples/capture --check recorded` and `--check recorded-usb` | Both passed: 42 and 13 steps, the clock read and set among the first |
-| C# and Capture | `dotnet test` in `bindings/csharp` | LogAndStream.Tests 417, ShimmerCapture.Tests 28, UiTests 4: all passed |
+| C# and Capture | `dotnet test` in `bindings/csharp` | HostCore.Tests 417, ShimmerCapture.Tests 28, UiTests 4: all passed |
 | Java | `gradlew test checkJar captureTest hilTest` | 439, 60 and 28 passed, and checkJar |
 | Java Capture | `gradlew runCapture -PcaptureArgs="--check recorded"`, then `"--check recorded-usb"` | 46 of 46 steps, and 19 of 19 |
 | Android Capture's JVM tests | `gradlew :capture:testDebugUnitTest -PnativeDir=<target/release> -x :cargoNdk`, with `ANDROID_HOME` set to the SDK | 98 passed, `RecordedSensorTest` 9 and `CaptureCheckJvmTest` 1 among them |

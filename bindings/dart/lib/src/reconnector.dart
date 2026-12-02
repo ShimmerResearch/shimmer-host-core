@@ -11,7 +11,7 @@ import 'native.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerReconnector>)>>(
-    shimmer_logandstream_reconnector_free,
+    shimmer_host_core_reconnector_free,
   ).cast(),
 );
 
@@ -131,13 +131,13 @@ final class Reconnector implements Finalizable {
   /// A reconnect with the core's default policy, the link lost at [monotonicMs]: tries at 1 s, then
   /// 2, 4, 8 and every 15 s after that, each allowed 30 s, a 5 s settle after an abandoned try, until
   /// cancelled.
-  Reconnector(int monotonicMs) : this._(afterAbiCheck(() => shimmer_logandstream_reconnector_new(monotonicMs)));
+  Reconnector(int monotonicMs) : this._(afterAbiCheck(() => shimmer_host_core_reconnector_new(monotonicMs)));
 
   /// A reconnect with [policy], the link lost at [monotonicMs].
   Reconnector.withPolicy(ReconnectPolicy policy, int monotonicMs)
     : this._(
         afterAbiCheck(
-          () => shimmer_logandstream_reconnector_new_with_policy(
+          () => shimmer_host_core_reconnector_new_with_policy(
             policy.initialDelayMs,
             policy.retryDelayMs,
             policy.backoffFactor,
@@ -152,7 +152,7 @@ final class Reconnector implements Finalizable {
       );
 
   Reconnector._(this._r) {
-    if (_r == nullptr) throw StateError('the shimmer-logandstream library could not make a reconnect');
+    if (_r == nullptr) throw StateError('the shimmer-host-core library could not make a reconnect');
     _finalizer.attach(this, _r.cast(), detach: this);
   }
 
@@ -162,7 +162,7 @@ final class Reconnector implements Finalizable {
   void dispose() {
     if (_r == nullptr) return;
     _finalizer.detach(this);
-    shimmer_logandstream_reconnector_free(_r);
+    shimmer_host_core_reconnector_free(_r);
     _r = nullptr;
   }
 
@@ -173,23 +173,23 @@ final class Reconnector implements Finalizable {
 
   /// The monotonic time has reached [nextDeadline]: a try that is due starts, one that overran is
   /// abandoned.
-  List<ReconnectAction> tick(int monotonicMs) => _actions(shimmer_logandstream_reconnector_tick(_handle, monotonicMs));
+  List<ReconnectAction> tick(int monotonicMs) => _actions(shimmer_host_core_reconnector_tick(_handle, monotonicMs));
 
   /// Try [attempt] connected and finished its handshake.
   List<ReconnectAction> attemptSucceeded(int attempt, int monotonicMs) =>
-      _actions(shimmer_logandstream_reconnector_attempt_succeeded(_handle, attempt, monotonicMs));
+      _actions(shimmer_host_core_reconnector_attempt_succeeded(_handle, attempt, monotonicMs));
 
   /// Try [attempt] failed, or, once abandoned, has unwound.
   List<ReconnectAction> attemptFailed(int attempt, int monotonicMs) =>
-      _actions(shimmer_logandstream_reconnector_attempt_failed(_handle, attempt, monotonicMs));
+      _actions(shimmer_host_core_reconnector_attempt_failed(_handle, attempt, monotonicMs));
 
   /// The host stops reconnecting: a try under way is abandoned, and the reconnect ends cancelled.
-  List<ReconnectAction> cancel() => _actions(shimmer_logandstream_reconnector_cancel(_handle));
+  List<ReconnectAction> cancel() => _actions(shimmer_host_core_reconnector_cancel(_handle));
 
   /// When to call [tick] next, on the monotonic clock; null when nothing is due (a try under way
   /// that has not overrun, or the reconnect over).
   int? get nextDeadline {
-    final d = shimmer_logandstream_reconnector_next_deadline(_handle);
+    final d = shimmer_host_core_reconnector_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
@@ -200,11 +200,11 @@ final class Reconnector implements Finalizable {
       final count = a<Uint32>();
       final out = <ReconnectAction>[];
       for (
-        var kind = shimmer_logandstream_reconnector_next_action(r);
+        var kind = shimmer_host_core_reconnector_next_action(r);
         kind != SHIMMER_RECONNECT_ACTION_NONE;
-        kind = shimmer_logandstream_reconnector_next_action(r)
+        kind = shimmer_host_core_reconnector_next_action(r)
       ) {
-        final v = doublesOf(shimmer_logandstream_reconnector_action_values(r, count), count.value);
+        final v = doublesOf(shimmer_host_core_reconnector_action_values(r, count), count.value);
         double at(int i) => i < v.length ? v[i] : double.nan;
         int n(int i) => at(i).isFinite ? at(i).truncate() : 0;
         out.add(switch (kind) {
@@ -256,7 +256,7 @@ StreamResumeAction planStreamResume({
 }) {
   checkAbi();
   int after(bool? known) => known == null ? -1 : (known ? 1 : 0);
-  final code = shimmer_logandstream_plan_stream_resume(
+  final code = shimmer_host_core_plan_stream_resume(
     streamingBefore ? 1 : 0,
     sdLoggingBefore ? 1 : 0,
     after(streamingAfter),

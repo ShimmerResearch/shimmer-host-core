@@ -35,7 +35,7 @@ of it (`checkJar` loads the jar with JNA alone).
 HIL's (`hil/test_*.py`, `hil/checks.py`, ported to `Checks.java`): loss and rate by gaps in the
 unit's own timestamps, repeats, silence on the link, the accel at rest. Each item prints PASS, FAIL
 or NOT_COVERED with its note; the report is the Python HIL's format
-(`shimmer-logandstream-hil-report/1`), with the unit, its firmware and the commit, in
+(`shimmer-host-core-hil-report/1`), with the unit, its firmware and the commit, in
 `hil/out/<time>-java/report.json`, with a log per item in `logs/`. It exits 1 if an item failed,
 2 for arguments it does not take.
 

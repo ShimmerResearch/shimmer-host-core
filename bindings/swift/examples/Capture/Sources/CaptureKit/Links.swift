@@ -3,7 +3,7 @@
 // moves bytes; the library does the rest.
 
 import Foundation
-import ShimmerLogAndStreamBLE
+import ShimmerHostCoreBLE
 
 public enum Transport: String, Sendable {
     case ble = "BLE"

@@ -6,7 +6,7 @@
 //! The reference is the Java driver: TimestampUnwrap and ShimmerObject.resetCalibratedTimeStamp
 //! for the unwrap, and ShimmerObject.calculateTrialPacketLoss for Packet_Reception_Rate_Trial.
 
-use shimmer_logandstream::model::{DeviceModel, Format, SHIMMER_3R};
+use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3R};
 
 const TICKS_24: u32 = 1 << 24;
 

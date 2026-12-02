@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { TraceSensor } from "@shimmerresearch/logandstream";
-import { loadWasm } from "@shimmerresearch/logandstream/wasm";
+import { TraceSensor } from "@shimmerresearch/host-core";
+import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 import {
   effectiveRateHz,
@@ -42,12 +42,12 @@ function steady(rateHz: number, n: number, start = 0): Stream {
 }
 
 test("the launch link: the unit, the opt-ins, the items and the numbers", () => {
-  assert.ok(isHilLink("logandstream://hil?unit=Shimmer3R-2F31"));
-  assert.ok(isHilLink("logandstream://hil"));
-  assert.ok(!isHilLink("logandstream://test"));
-  assert.ok(!isHilLink("logandstream://hilly"));
+  assert.ok(isHilLink("hostcore://hil?unit=Shimmer3R-2F31"));
+  assert.ok(isHilLink("hostcore://hil"));
+  assert.ok(!isHilLink("hostcore://test"));
+  assert.ok(!isHilLink("hostcore://hilly"));
   assert.ok(!isHilLink(null));
-  assert.deepEqual(parseHilLink("logandstream://hil?unit=Shimmer3R-2F31"), {
+  assert.deepEqual(parseHilLink("hostcore://hil?unit=Shimmer3R-2F31"), {
     unit: "Shimmer3R-2F31",
     write: false,
     long: false,
@@ -55,15 +55,15 @@ test("the launch link: the unit, the opt-ins, the items and the numbers", () => 
     accelToleranceMs2: 1,
     settleS: 8,
   });
-  const o = parseHilLink("logandstream://hil?unit=Shimmer3-3E36&write=1&long=true&items=stream.rest%2C%20smoke.quick&accel=1.5&settle=0");
+  const o = parseHilLink("hostcore://hil?unit=Shimmer3-3E36&write=1&long=true&items=stream.rest%2C%20smoke.quick&accel=1.5&settle=0");
   assert.equal(o.write, true);
   assert.equal(o.long, true);
   assert.deepEqual(o.items, ["stream.rest", "smoke.quick"]);
   assert.equal(o.accelToleranceMs2, 1.5);
   assert.equal(o.settleS, 0);
-  assert.equal(parseHilLink("logandstream://hil?unit=X&write=0").write, false);
-  assert.throws(() => parseHilLink("logandstream://hil"), /names no unit/);
-  assert.throws(() => parseHilLink("logandstream://hil?unit=X&accel=lots"), /not a number/);
+  assert.equal(parseHilLink("hostcore://hil?unit=X&write=0").write, false);
+  assert.throws(() => parseHilLink("hostcore://hil"), /names no unit/);
+  assert.throws(() => parseHilLink("hostcore://hil?unit=X&accel=lots"), /not a number/);
 });
 
 test("the rate a unit samples at: a Shimmer3R's odd divider samples a tick early (DEV-1238)", () => {
@@ -148,7 +148,7 @@ test("an item is the worst of its runs: fail, then not_covered, then pass", () =
 
 function report(results: Report["results"]): Report {
   return {
-    schema: "shimmer-logandstream-hil-report/1",
+    schema: "shimmer-host-core-hil-report/1",
     kind: "automated",
     binding: "react-native",
     subject: "test",
@@ -180,10 +180,10 @@ test("the report line fits a log entry: the longest notes are cut, and it parses
 
 test("the host script: its arguments as a launch link, the report and progress found in logcat, and the report finished", () => {
   const a = parse(["--unit", "Shimmer3R-2F31"]);
-  assert.equal(a.url, "logandstream://hil?unit=Shimmer3R-2F31");
+  assert.equal(a.url, "hostcore://hil?unit=Shimmer3R-2F31");
   assert.equal(a.timeoutMs, 10 * 60000);
   const b = parse(["--unit", "Shimmer3-3E36", "--write", "--long", "--items", "stream.rest", "--accel-tolerance", "1.5", "--settle", "8"]);
-  assert.equal(b.url, "logandstream://hil?unit=Shimmer3-3E36&write=1&long=1&items=stream.rest&accel=1.5&settle=8");
+  assert.equal(b.url, "hostcore://hil?unit=Shimmer3-3E36&write=1&long=1&items=stream.rest&accel=1.5&settle=8");
   assert.deepEqual(parseHilLink(b.url), {
     unit: "Shimmer3-3E36",
     write: true,
@@ -222,7 +222,7 @@ test("the host script: its arguments as a launch link, the report and progress f
 test("the plan: the quick items run, the opt-ins and what this runner lacks are not_covered, saying why", () => {
   const plan = (link: string) =>
     new Hil(parseHilLink(link), { lib: null as never, link: () => { throw new Error("no link"); }, log: () => undefined, os: "" }).plan();
-  const quick = plan("logandstream://hil?unit=X");
+  const quick = plan("hostcore://hil?unit=X");
   const ran = quick.filter((p) => p.run !== null).map((p) => p.id);
   assert.deepEqual(ran, ["smoke.quick", "stream.rest", "stream.in_stream", "link.data_rate", "link.reconnect_loop"]);
   const why = Object.fromEntries(quick.filter((p) => p.run === null).map((p) => [p.id, p.why]));
@@ -232,11 +232,11 @@ test("the plan: the quick items run, the opt-ins and what this runner lacks are 
   for (const id of Object.keys(NOT_COVERED)) assert.ok(id in why, id);
   assert.equal(quick.length, ITEMS.length + Object.keys(NOT_COVERED).length);
 
-  const all = plan("logandstream://hil?unit=X&write=1&long=1");
+  const all = plan("hostcore://hil?unit=X&write=1&long=1");
   assert.ok(all.find((p) => p.id === "config.sampling_rate")!.run);
   assert.ok(all.find((p) => p.id === "stream.rollover")!.run);
 
-  const chosen = plan("logandstream://hil?unit=X&items=stream.rest,classic.idle_start,nonsense");
+  const chosen = plan("hostcore://hil?unit=X&items=stream.rest,classic.idle_start,nonsense");
   assert.deepEqual(chosen.map((p) => [p.id, p.run !== null]), [
     ["stream.rest", true],
     ["classic.idle_start", false],
@@ -246,8 +246,8 @@ test("the plan: the quick items run, the opt-ins and what this runner lacks are 
 
 test("the runner on the recorded sensor: smoke.quick passes through ShimmerSession, and the report says so", async () => {
   const wasm =
-    process.env.SHIMMER_LOGANDSTREAM_WASM ??
-    new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+    process.env.SHIMMER_HOST_CORE_WASM ??
+    new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
   const lib = await loadWasm(await readFile(wasm));
   const traces = await Promise.all(
     ["shimmer3r_session", "battery_read_on_demand_while_ready"].map((n) =>
@@ -255,7 +255,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
     ),
   );
   const lines: string[] = [];
-  const hil = new Hil(parseHilLink("logandstream://hil?unit=Shimmer3R&items=smoke.quick,classic.idle_start&settle=0"), {
+  const hil = new Hil(parseHilLink("hostcore://hil?unit=Shimmer3R&items=smoke.quick,classic.idle_start&settle=0"), {
     lib,
     link: () => new TraceSensor(lib, traces),
     log: (line) => lines.push(line),
@@ -274,7 +274,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
   assert.equal(r.bench, "unnamed");
   assert.equal(r.operator, "");
 
-  const none = new Hil(parseHilLink("logandstream://hil?unit=Shimmer3R&items=stream.rest"), {
+  const none = new Hil(parseHilLink("hostcore://hil?unit=Shimmer3R&items=stream.rest"), {
     lib,
     link: () => new TraceSensor(lib, traces),
     log: () => undefined,

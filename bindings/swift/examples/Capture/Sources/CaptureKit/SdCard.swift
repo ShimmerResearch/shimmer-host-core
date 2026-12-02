@@ -8,7 +8,7 @@
 
 import Combine
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 /// A file to download, with its size on the card.
 public struct SdFile: Equatable, Sendable {

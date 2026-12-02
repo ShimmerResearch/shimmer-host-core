@@ -1,5 +1,5 @@
 // The values the protocol, a configuration and an SD data file give: states, events, channels and
-// what each event's values mean, as the C ABI (include/shimmer_logandstream.h) defines them.
+// what each event's values mean, as the C ABI (include/shimmer_host_core.h) defines them.
 
 import 'dart:typed_data';
 

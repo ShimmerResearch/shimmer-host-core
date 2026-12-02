@@ -25,10 +25,10 @@ mod verisense_layout;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::repo_text;
-use shimmer_logandstream::verisense::operational_config::{
+use shimmer_host_core::verisense::operational_config::{
     self, OperationalConfig, LENGTH, LENGTH_BASIC,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const REFERENCE: &str = "tests/data/java_verisense_settings.txt";
 const DEVICES: &str = "tests/data/verisense_operational_config_devices.txt";

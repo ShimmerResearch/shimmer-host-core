@@ -13,7 +13,7 @@ import time
 
 from checks import Stream
 from links import BLE, CLASSIC, Target, make_link
-from shimmer_logandstream import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
+from shimmer_host_core import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
 
 
 class HostError(Exception):

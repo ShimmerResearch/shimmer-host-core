@@ -1882,7 +1882,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - ShimmerLogAndStreamReactNative (0.1.0):
+  - ShimmerHostCoreReactNative (0.1.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2001,7 +2001,7 @@ DEPENDENCIES:
   - "ReactNativeFs (from `../node_modules/@dr.pogodin/react-native-fs`)"
   - "RNCClipboard (from `../node_modules/@react-native-clipboard/clipboard`)"
   - RNSVG (from `../node_modules/react-native-svg`)
-  - ShimmerLogAndStreamReactNative (from `../..`)
+  - ShimmerHostCoreReactNative (from `../..`)
   - SocketRocket (from `build/rndeps-facades/SocketRocket`)
   - Yoga (from `build/rncore-facades/Yoga`)
 
@@ -2189,7 +2189,7 @@ EXTERNAL SOURCES:
     :path: "../node_modules/@react-native-clipboard/clipboard"
   RNSVG:
     :path: "../node_modules/react-native-svg"
-  ShimmerLogAndStreamReactNative:
+  ShimmerHostCoreReactNative:
     :path: "../.."
   SocketRocket:
     :path: build/rndeps-facades/SocketRocket
@@ -2287,7 +2287,7 @@ SPEC CHECKSUMS:
   ReactNativeFs: c0b2d8faaa402ae3224aa2c098aec9212fdc392e
   RNCClipboard: efcb0fcabe40529a32cb0c75fcef4f9c73052c2e
   RNSVG: c35beed3dcf6fd14b50ca1fc0d4214a17ec5334d
-  ShimmerLogAndStreamReactNative: 5072ffc5cbf249531133bbf8c807ceeeb1727797
+  ShimmerHostCoreReactNative: 5072ffc5cbf249531133bbf8c807ceeeb1727797
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 

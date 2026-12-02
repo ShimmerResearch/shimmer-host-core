@@ -1,15 +1,15 @@
 # The TypeScript binding on React Native
 
-`@shimmerresearch/logandstream-react-native`: the core as a native module, under the TypeScript
+`@shimmerresearch/host-core-react-native`: the core as a native module, under the TypeScript
 binding's classes. React Native's engine, Hermes, runs no WebAssembly (`../REACT_NATIVE.md`, spike
 S1), so an app there gives `LogAndStream` this `Core` instead of `WasmCore`, and the rest of the
 binding (`ShimmerSession`, `Configuration`, `SdDataFile`, the Verisense classes, `TraceSensor`, the
-types) is the same code as on the web, from `@shimmerresearch/logandstream`.
+types) is the same code as on the web, from `@shimmerresearch/host-core`.
 
 ```ts
 import { BleManager } from 'react-native-ble-plx';
-import { ShimmerSession } from '@shimmerresearch/logandstream';
-import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/logandstream-react-native';
+import { ShimmerSession } from '@shimmerresearch/host-core';
+import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/host-core-react-native';
 
 const lib = loadNative();          // new LogAndStream(nativeCore())
 const stop = scanForShimmers(new BleManager(), (device) => found.push(device));
@@ -51,7 +51,7 @@ template. React Native's codegen cannot type a `Uint8Array`, so the module has o
 the C ABI. Each takes and returns what `WasmCore` does, so the classes see the same values:
 
 - **Generated from the header.** `scripts/generate-core.mjs` writes `cpp/NativeCoreFunctions.cpp`
-  from `include/shimmer_logandstream.h`: each C function's name as `Core` has it, and its arguments
+  from `include/shimmer_host_core.h`: each C function's name as `Core` has it, and its arguments
   and result converted by their C types (`cpp/NativeCoreSupport.h`). Run `npm run generate` when the
   header changes; `npm test` fails until it is.
 - **Handles are numbers from a table, never pointers.** On Android arm64 a heap pointer carries a tag
@@ -72,7 +72,7 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
 | `src/` | The JavaScript side: the codegen spec, `nativeCore()` and `loadNative()`; the BLE link (`blePlx.ts`) and base64 |
 | `cpp/` | The native module: the Turbo Module, the support layer, and the generated functions |
 | `android/CMakeLists.txt`, `react-native.config.js` | Android: the app's CMake build takes the module |
-| `ios/OnLoad.mm`, `ShimmerLogAndStreamReactNative.podspec` | iOS: the module's registration, and its pod |
+| `ios/OnLoad.mm`, `ShimmerHostCoreReactNative.podspec` | iOS: the module's registration, and its pod |
 | `scripts/` | The generator, and the core's build |
 | `test/core.test.ts` | The generated functions held to the header and to `Core` |
 | `test/blePlx.test.ts` | The BLE link held to `bindings/HOST.md`'s rules, against a stand-in for a ble-plx device |

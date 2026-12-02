@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The React Native HIL on Android: opens the example app, already installed on the one phone adb
- * has, as logandstream://hil?unit=..., waits for the report line it logs (`SHIMMER-HIL {...}`),
+ * has, as hostcore://hil?unit=..., waits for the report line it logs (`SHIMMER-HIL {...}`),
  * and writes it, with this checkout's commit, to hil/out/<time>-react-native/report.json. Prints
  * the app's progress lines as they come and PASS, FAIL or NOT_COVERED per item; exits 1 if any item
  * failed, 2 if no report came.
@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
-const APP = "shimmerresearch.logandstreamreactnative.example";
+const APP = "shimmerresearch.hostcorereactnative.example";
 const REPORT = "SHIMMER-HIL ";
 const LOG = "SHIMMER-HIL-LOG ";
 const ROOT = new URL("../../../../../", import.meta.url);
@@ -49,7 +49,7 @@ export function parse(argv) {
   if (values.settle) query.push(`settle=${encodeURIComponent(values.settle)}`);
   // The quick items take about 4 minutes; a write adds 2, the 10-minute stream 11.
   const minutes = 10 + (values.write ? 5 : 0) + (values.long ? 12 : 0);
-  return { url: `logandstream://hil?${query.join("&")}`, timeoutMs: minutes * 60000, out: values.out ?? null };
+  return { url: `hostcore://hil?${query.join("&")}`, timeoutMs: minutes * 60000, out: values.out ?? null };
 }
 
 /** The report in logcat's text, or null if it has not come: the last `SHIMMER-HIL {` line's JSON. */

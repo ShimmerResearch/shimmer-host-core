@@ -5,8 +5,8 @@
  * drives a device the same way.
  */
 
-import { type LogAndStream } from '@shimmerresearch/logandstream';
-import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/logandstream-react-native';
+import { type LogAndStream } from '@shimmerresearch/host-core';
+import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { Device, errorText, type Target } from './device';
 import { formatted, type ReceptionPoint } from './figures';
@@ -70,7 +70,7 @@ export class CaptureModel {
     this.folder = options.folder ?? appFolder;
     this.recorded = { id: 'recorded', name: 'Shimmer3R (recorded)', transport: 'Recorded', makeLink: () => recordedSensor(lib, options.traces) };
     this.recordedUsb = { id: 'recorded-usb', name: 'Shimmer3R (recorded, USB)', transport: 'USB', makeLink: () => recordedUsbSensor(lib, options.traces) };
-    this.say(LogLevel.INFO, `${options.platform ?? 'React Native'}, shimmer-logandstream ${lib.version} (C ABI ${lib.abiVersion})`);
+    this.say(LogLevel.INFO, `${options.platform ?? 'React Native'}, shimmer-host-core ${lib.version} (C ABI ${lib.abiVersion})`);
     this.timers = [setInterval(() => this.changed(), 250), setInterval(() => this.endWindows(), 1000)];
   }
 
@@ -274,7 +274,7 @@ export class CaptureModel {
   /** The devices' figures, the platform and the library's version, for a bug report. */
   summary(): string {
     const lines = [
-      `Shimmer Capture (React Native), ${this.options.platform ?? 'React Native'}, shimmer-logandstream ${this.lib.version} (C ABI ${this.lib.abiVersion})`,
+      `Shimmer Capture (React Native), ${this.options.platform ?? 'React Native'}, shimmer-host-core ${this.lib.version} (C ABI ${this.lib.abiVersion})`,
     ];
     for (const d of this.devices) {
       const f = d.figures();

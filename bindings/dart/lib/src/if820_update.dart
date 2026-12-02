@@ -9,7 +9,7 @@ import 'native.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerIf820Update>)>>(
-    shimmer_logandstream_if820_update_free,
+    shimmer_host_core_if820_update_free,
   ).cast(),
 );
 
@@ -104,8 +104,8 @@ final class If820Finished extends If820Step {
 final class If820Update implements Finalizable {
   /// An update with [image]; [firstChunk] 0 for 512 bytes.
   If820Update(List<int> image, {int firstChunk = 0})
-    : _u = using((a) => shimmer_logandstream_if820_update_new(bytesIn(a, image), image.length, firstChunk)) {
-    if (_u == nullptr) throw StateError('the shimmer-logandstream library could not make a module update');
+    : _u = using((a) => shimmer_host_core_if820_update_new(bytesIn(a, image), image.length, firstChunk)) {
+    if (_u == nullptr) throw StateError('the shimmer-host-core library could not make a module update');
     _finalizer.attach(this, _u.cast(), detach: this);
   }
 
@@ -115,7 +115,7 @@ final class If820Update implements Finalizable {
   void dispose() {
     if (_u == nullptr) return;
     _finalizer.detach(this);
-    shimmer_logandstream_if820_update_free(_u);
+    shimmer_host_core_if820_update_free(_u);
     _u = nullptr;
   }
 
@@ -124,16 +124,16 @@ final class If820Update implements Finalizable {
     return _u;
   }
 
-  List<If820Step> start(int monotonicMs) => _steps(shimmer_logandstream_if820_update_start(_handle, monotonicMs));
+  List<If820Step> start(int monotonicMs) => _steps(shimmer_host_core_if820_update_start(_handle, monotonicMs));
 
   List<If820Step> opened(int attempt, If820Service service, int monotonicMs) => _steps(
-    shimmer_logandstream_if820_update_opened(_handle, attempt, service == If820Service.secure ? 1 : 0, monotonicMs),
+    shimmer_host_core_if820_update_opened(_handle, attempt, service == If820Service.secure ? 1 : 0, monotonicMs),
   );
 
   /// [transient]: the link's or the stack's trouble, not a device without the service.
   List<If820Step> openFailed(int attempt, String why, {required bool transient, required int monotonicMs}) => _steps(
     using(
-      (a) => shimmer_logandstream_if820_update_open_failed(
+      (a) => shimmer_host_core_if820_update_open_failed(
         _handle,
         attempt,
         stringIn(a, why),
@@ -144,24 +144,24 @@ final class If820Update implements Finalizable {
   );
 
   List<If820Step> written(int id, bool ok, int monotonicMs) =>
-      _steps(shimmer_logandstream_if820_update_written(_handle, id, ok ? 1 : 0, monotonicMs));
+      _steps(shimmer_host_core_if820_update_written(_handle, id, ok ? 1 : 0, monotonicMs));
 
   /// A status byte the control point notified.
   List<If820Step> status(int status, int monotonicMs) =>
-      _steps(shimmer_logandstream_if820_update_status(_handle, status, monotonicMs));
+      _steps(shimmer_host_core_if820_update_status(_handle, status, monotonicMs));
 
   /// A loss the update did not ask for.
   List<If820Step> linkLost(int monotonicMs) =>
-      _steps(shimmer_logandstream_if820_update_link_lost(_handle, monotonicMs));
+      _steps(shimmer_host_core_if820_update_link_lost(_handle, monotonicMs));
 
   /// ABORT before VERIFY; after it the update runs to its end.
-  List<If820Step> cancel(int monotonicMs) => _steps(shimmer_logandstream_if820_update_cancel(_handle, monotonicMs));
+  List<If820Step> cancel(int monotonicMs) => _steps(shimmer_host_core_if820_update_cancel(_handle, monotonicMs));
 
-  List<If820Step> tick(int monotonicMs) => _steps(shimmer_logandstream_if820_update_tick(_handle, monotonicMs));
+  List<If820Step> tick(int monotonicMs) => _steps(shimmer_host_core_if820_update_tick(_handle, monotonicMs));
 
   /// When to call [tick] next; null for none.
   int? get nextDeadline {
-    final d = shimmer_logandstream_if820_update_next_deadline(_handle);
+    final d = shimmer_host_core_if820_update_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
@@ -172,14 +172,14 @@ final class If820Update implements Finalizable {
       final count = a<Uint32>();
       final out = <If820Step>[];
       for (
-        var kind = shimmer_logandstream_if820_update_next_step(u);
+        var kind = shimmer_host_core_if820_update_next_step(u);
         kind != SHIMMER_IF820_STEP_NONE;
-        kind = shimmer_logandstream_if820_update_next_step(u)
+        kind = shimmer_host_core_if820_update_next_step(u)
       ) {
-        final v = doublesOf(shimmer_logandstream_if820_update_step_values(u, count), count.value);
+        final v = doublesOf(shimmer_host_core_if820_update_step_values(u, count), count.value);
         double at(int i) => i < v.length ? v[i] : double.nan;
         int n(int i) => at(i).isFinite ? at(i).truncate() : 0;
-        final text = string(shimmer_logandstream_if820_update_step_text(u)) ?? '';
+        final text = string(shimmer_host_core_if820_update_step_text(u)) ?? '';
         out.add(switch (kind) {
           SHIMMER_IF820_STEP_OPEN => If820Open(n(0)),
           SHIMMER_IF820_STEP_RECONNECT => If820Reconnect(n(0)),
@@ -187,7 +187,7 @@ final class If820Update implements Finalizable {
           SHIMMER_IF820_STEP_WRITE => If820Write(
             n(0),
             at(1) == 1,
-            bytesOf(shimmer_logandstream_if820_update_step_bytes(u, count), count.value),
+            bytesOf(shimmer_host_core_if820_update_step_bytes(u, count), count.value),
           ),
           SHIMMER_IF820_STEP_PROGRESS => If820Progress(n(0), n(1)),
           SHIMMER_IF820_STEP_STATUS => If820Status(text),
@@ -216,4 +216,4 @@ final class If820Update implements Finalizable {
 /// Whether an image of version [latest] is an update for the module whose
 /// `readBluetoothModuleVersion` text is [banner] (only for an older IF820).
 bool if820UpdateAvailable({required String banner, required String latest}) =>
-    using((a) => shimmer_logandstream_if820_update_available(stringIn(a, banner), stringIn(a, latest))) == 1;
+    using((a) => shimmer_host_core_if820_update_available(stringIn(a, banner), stringIn(a, latest))) == 1;

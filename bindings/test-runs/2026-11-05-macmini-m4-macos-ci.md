@@ -22,7 +22,7 @@ The commands are `ci.yml`'s macOS steps, as written, unless the table says other
 | Python: `examples/capture --self-test`, off-screen | passed |
 | Swift: `build-xcframework.sh`, iOS and Simulator builds, the HIL runner, Capture's `swift test` (16), its iOS build and its Xcode project | all passed |
 | Swift: `swift test` | **failed:** 27 of 28 passed. See finding 1 |
-| Swift: the tests **run** on the iOS 26.5 Simulator (`xcodebuild test -scheme ShimmerLogAndStream-Package`). CI only compiles them | 28 passed, once finding 1 was fixed |
+| Swift: the tests **run** on the iOS 26.5 Simulator (`xcodebuild test -scheme ShimmerHostCore-Package`). CI only compiles them | 28 passed, once finding 1 was fixed |
 | Dart: `dart analyze --fatal-infos` | **failed:** 997 issues. See finding 2 |
 | Dart: `tool/ffigen.dart`, then `git diff --exit-code lib/src/native.dart` | **failed:** see finding 3 |
 | Dart: `dart test` (run on its own, past the failures) | 228 passed |

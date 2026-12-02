@@ -10,8 +10,8 @@
 // it, the red LED shows in its status, and each connection starts with no link checksum.
 
 import Foundation
-import ShimmerLogAndStream
-import ShimmerLogAndStreamBLE
+import ShimmerHostCore
+import ShimmerHostCoreBLE
 
 public final class RecordedSensor: Link, @unchecked Sendable {
     /// The traces the spec names, in order, the first that recorded a write answering it. The factory
@@ -49,7 +49,7 @@ public final class RecordedSensor: Link, @unchecked Sendable {
 
     /// The device it answers as, the package's: it lasts across this link's connections, and its
     /// test hooks (hold, fail next, push, drop) and update options are its.
-    public let device: ShimmerLogAndStream.RecordedSensor
+    public let device: ShimmerHostCore.RecordedSensor
 
     private let lock = NSLock()
     /// The connection open, or the last one.
@@ -60,7 +60,7 @@ public final class RecordedSensor: Link, @unchecked Sendable {
     /// traces.
     public init(traces: [String]) {
         do {
-            device = try ShimmerLogAndStream.RecordedSensor(traces: traces, name: Target.recorded.name)
+            device = try ShimmerHostCore.RecordedSensor(traces: traces, name: Target.recorded.name)
         } catch {
             preconditionFailure("the recorded sensor's traces: \(error)")
         }

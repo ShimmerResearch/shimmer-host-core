@@ -30,9 +30,9 @@ allowed only while in use, Android hands scan results only to an app in the fore
 Then, with the units lying still and connected to nothing else:
 
 ```
-adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.capture.HilTest \
+adb shell am instrument -w -r -e class com.shimmerresearch.hostcore.capture.HilTest \
     -e hilUnit Shimmer3R-2F31,Shimmer3-3E36:2 -e hilCommit $(git rev-parse HEAD) \
-    com.shimmerresearch.logandstream.capture.test/androidx.test.runner.AndroidJUnitRunner
+    com.shimmerresearch.hostcore.capture.test/androidx.test.runner.AndroidJUnitRunner
 hil/android/pull.sh
 ```
 

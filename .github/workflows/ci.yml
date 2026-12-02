@@ -56,7 +56,7 @@ jobs:
       - name: C# - replay the traces, test the API and the session, and Shimmer Capture's check against the recorded sensor
         working-directory: bindings/csharp
         run: |
-          dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release
+          dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release
           dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release
       - name: C# - Shimmer Capture's Avalonia window, built and driven headless against the recorded sensor
         working-directory: bindings/csharp
@@ -75,15 +75,15 @@ jobs:
       - name: Python - build a wheel with this platform's library, and load it on its own
         working-directory: bindings/python
         run: |
-          mkdir -p src/shimmer_logandstream/lib
-          for f in shimmer_logandstream.dll libshimmer_logandstream.so libshimmer_logandstream.dylib; do
-            if [ -f "../../target/release/$f" ]; then cp "../../target/release/$f" src/shimmer_logandstream/lib/; fi
+          mkdir -p src/shimmer_host_core/lib
+          for f in shimmer_host_core.dll libshimmer_host_core.so libshimmer_host_core.dylib; do
+            if [ -f "../../target/release/$f" ]; then cp "../../target/release/$f" src/shimmer_host_core/lib/; fi
           done
           python -m pip wheel . -w dist --no-deps
           python -m venv "$RUNNER_TEMP/wheel-check"
           py="$RUNNER_TEMP/wheel-check/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/wheel-check/Scripts/python"
           "$py" -m pip install dist/*.whl
-          cd "$RUNNER_TEMP" && "$py" -m shimmer_logandstream
+          cd "$RUNNER_TEMP" && "$py" -m shimmer_host_core
       - uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.os }}
@@ -132,10 +132,10 @@ jobs:
         run: |
           ls -R ../../natives
           ./gradlew jar checkJar -Pnatives=../../natives --console=plain
-          unzip -l build/libs/*.jar | grep -E 'shimmer_logandstream'
+          unzip -l build/libs/*.jar | grep -E 'shimmer_host_core'
       - uses: actions/upload-artifact@v7
         with:
-          name: shimmer-logandstream-java
+          name: shimmer-host-core-java
           path: bindings/java/build/libs/*.jar
 
   wasm:
@@ -196,11 +196,11 @@ jobs:
         run: ./gradlew assembleRelease :capture:assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         with:
-          name: shimmer-logandstream-android
+          name: shimmer-host-core-android
           path: bindings/android/build/outputs/aar/*.aar
       - uses: actions/upload-artifact@v7
         with:
-          name: logandstream-capture-apk
+          name: host-core-capture-apk
           path: bindings/android/capture/build/outputs/apk/debug/capture-debug.apk
       - name: Let the emulator use KVM
         run: |

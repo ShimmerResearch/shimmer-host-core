@@ -43,7 +43,7 @@ SETTLE_S = 8.0
 RECOVER_S = 180.0
 # Between rounds of trying a silent unit's links.
 PROBE_EVERY_S = 10.0
-LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
+LIBRARY = {"win32": "shimmer_host_core.dll", "darwin": "libshimmer_host_core.dylib"}
 
 
 # --- The bench --------------------------------------------------------------------------------
@@ -111,7 +111,7 @@ def pytest_addoption(parser):
     g.addoption("--rig", default=os.environ.get("HIL_RIG", str(HERE / "rig.toml")),
                 help="the bench file (default hil/rig.toml, or $HIL_RIG)")
     g.addoption("--checkout", default=str(HERE.parent),
-                help="the shimmer-logandstream checkout under test: its Python binding, its "
+                help="the shimmer-host-core checkout under test: its Python binding, its "
                      "capture app's links, and its target/release library (default this one)")
     g.addoption("--unit", action="append", default=[], help="only this unit (repeatable)")
     g.addoption("--transport", action="append", default=[], help="only ble, classic or usb")
@@ -125,8 +125,8 @@ def pytest_configure(config):
     checkout = Path(config.getoption("--checkout")).resolve()
     python = checkout / "bindings" / "python"
     sys.path[:0] = [str(python / "src"), str(python / "examples" / "capture")]
-    library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_logandstream.so")
-    os.environ.setdefault("SHIMMER_LOGANDSTREAM_LIBRARY", str(library))
+    library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_host_core.so")
+    os.environ.setdefault("SHIMMER_HOST_CORE_LIBRARY", str(library))
     bench, units, settle_s = load_rig(Path(config.getoption("--rig")), os.environ.get("HIL_USB_PORT", ""))
     out = Path(config.getoption("--out") or HERE / "out" / dt.datetime.now().strftime("%Y%m%d-%H%M%S-python"))
     config.hil = Session(bench, units, checkout, out, settle_s)
@@ -330,17 +330,17 @@ class Session:
 
     def report(self) -> dict:
         import record  # hil/record.py, beside this file
-        import shimmer_logandstream as sls
-        from shimmer_logandstream import _native
+        import shimmer_host_core as sls
+        from shimmer_host_core import _native
 
         return {
-            "schema": "shimmer-logandstream-hil-report/1",
+            "schema": "shimmer-host-core-hil-report/1",
             "kind": "automated",
             "binding": "python",
-            "subject": "shimmer-logandstream",
+            "subject": "shimmer-host-core",
             "commit": self.commit(),
             "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
-                        "path": record.reported_path(os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY"),
+                        "path": record.reported_path(os.environ.get("SHIMMER_HOST_CORE_LIBRARY"),
                                                      self.checkout)},
             "os": platform.platform(terse=True),
             "bench": self.bench,
@@ -404,7 +404,7 @@ def pytest_sessionfinish(session):
     (hil.out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     tr = session.config.pluginmanager.get_plugin("terminalreporter")
     if tr:
-        tr.write_sep("=", "shimmer-logandstream HIL")
+        tr.write_sep("=", "shimmer-host-core HIL")
         for r in report["results"]:
             tr.write_line(f"{r['status'].upper():12} {r['id']}")
         tr.write_line(f"report: {hil.out / 'report.json'}")

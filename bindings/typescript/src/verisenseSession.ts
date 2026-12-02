@@ -1,5 +1,5 @@
 /** A Verisense on one link, and whether a host tries its connection again, by the
- * shimmer-logandstream library through its C ABI. */
+ * shimmer-host-core library through its C ABI. */
 
 import { ERROR_ARGUMENT, check, type Core, type Handle } from "./core.ts";
 import { monotonicMs, nameOf, type FactoryTestOutcome, type State } from "./types.ts";
@@ -436,7 +436,7 @@ export class VerisenseSession {
           complete: v(1) === 1,
           message: message(),
         });
-      } else throw new Error(`unknown Verisense session event ${kind} from the shimmer-logandstream library`);
+      } else throw new Error(`unknown Verisense session event ${kind} from the shimmer-host-core library`);
     }
     return { writes, events };
   }

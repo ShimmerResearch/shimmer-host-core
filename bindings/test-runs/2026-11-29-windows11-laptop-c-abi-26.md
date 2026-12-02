@@ -34,7 +34,7 @@ header's comments changed.
 | Java | `gradlew test` | 452 of 452 (339 trace replays) |
 | Java: the jar, Capture and the HIL runners | `gradlew checkJar captureTest hilTest` | checkJar passed; Java Shimmer Capture's tests 61 of 61, the HIL runners' tests 28 of 28 |
 | Java Shimmer Capture's checks | `gradlew runCapture -PcaptureArgs="--check recorded"`, then `"--check recorded-usb"` | 46 of 46 steps, and 19 of 19 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 429 of 429, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | HostCore.Tests 429 of 429, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 550 passed, on 3.10 |
 | Python's offline HIL | `python -m pytest hil -q`, from the repository root | 67 passed, 8 skipped (they need a rig), 4 deselected |
 | Python Capture | `python examples/capture --check recorded` and `--check recorded-usb` (in `bindings/python`, the binding's `src` on `PYTHONPATH`) | both passed: 42 and 13 steps |
@@ -100,7 +100,7 @@ waited out its 10 s before the fix and passes after it. No trace changed.
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` (in `bindings/typescript`) | typecheck and build clean, 481 of 481 |
 | React Native, the package's tests | `node scripts/generate-core.mjs`, then `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` regenerated unchanged, 40 of 40. `npm ci` does not apply: the package has no lock file |
 | Python | `python -m pytest -q -p no:cacheprovider` (in `bindings/python`) | 550 passed, on 3.10 |
-| C# | `dotnet test` (in `bindings/csharp`) | LogAndStream.Tests 429 of 429, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test` (in `bindings/csharp`) | HostCore.Tests 429 of 429, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Java | `gradlew test --rerun-tasks` | 452 of 452 |
 
 **Not run:** Dart and Swift (no toolchain here; only their documentation changed), the Java jar,

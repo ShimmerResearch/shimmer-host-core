@@ -26,7 +26,7 @@ What changed, in the core and the C ABI:
 | TypeScript | `npm run typecheck`, `npm test` | typecheck clean, 471 of 471 |
 | React Native (Node, the package's tests) | `node scripts/generate-core.mjs`, then `--check`, then `npm test` | the generated functions gained the four calls; `--check` clean; 40 of 40 |
 | Java | `gradlew test -PnativeDir=<the GNU build>` | 448 of 448, `VerisenseVectorsTest` 9 of 9 |
-| C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests` | 425 of 425 |
+| C# | `dotnet test tests/ShimmerResearch.HostCore.Tests` | 425 of 425 |
 | Python | `python -m pytest -q tests` (in `bindings/python`) | 546 passed, on 3.10 |
 
 **Not run:**
@@ -52,7 +52,7 @@ What changed:
 |---|---|---|
 | Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 109 suites, 1,793 passed, 0 failed; `verisense_algorithm_hub` 16 of 16 |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 336 of 336 traces and 9 of 9 Verisense vector files replayed identically (ABI 26) |
-| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set to that build | typecheck and build clean, 471 of 471 |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_HOST_CORE_WASM` set to that build | typecheck and build clean, 471 of 471 |
 | React Native | `node scripts/generate-core.mjs`, then `--check` | the generated file unchanged; `--check` clean |
 
 **Not run:** Java, C#, Python, Swift, Dart, Android and the React Native package's tests. Each passes the C ABI's value through unchanged, and their own edits are doc comments. The rule's value changes only for an SR68-9 or later on firmware before v1.04.023 or at 0.0.0, which no vector file holds, so the vectors replayed the same.
@@ -71,8 +71,8 @@ What changed: main's C ABI 26 (the bytes the protocol last read), 27 (the factor
 | Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 112 suites, 1,843 passed, 0 failed; `verisense_algorithm_hub` 16 of 16, the 21 `verisense_*` targets 521 |
 | C library | `cargo build --release` | built |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <the .wasm>` | 356 of 356 traces and 9 of 9 Verisense vector files replayed identically (ABI 29) |
-| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set to that build | typecheck and build clean, 504 of 504 |
-| React Native (Node, the package's tests) | `node scripts/generate-core.mjs`, then `--check`, then `npm test` with `SHIMMER_LOGANDSTREAM_WASM` set | the generated file regenerated (478 functions); `--check` clean; 40 of 40. `npm ci` refused: the package has no `package-lock.json` |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` with `SHIMMER_HOST_CORE_WASM` set to that build | typecheck and build clean, 504 of 504 |
+| React Native (Node, the package's tests) | `node scripts/generate-core.mjs`, then `--check`, then `npm test` with `SHIMMER_HOST_CORE_WASM` set | the generated file regenerated (478 functions); `--check` clean; 40 of 40. `npm ci` refused: the package has no `package-lock.json` |
 | Java | `gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the MSVC build>` | 469 of 469, `VerisenseVectorsTest` 9 of 9; `checkJar` passed; Capture's tests 61 of 61; the HIL runners' 28 of 28 |
 | C# | `dotnet test` (in `bindings/csharp`) | 446 of 446; Capture 29 of 29, its UI tests 4 of 4 |
 | Python | `python -m pytest -q -p no:cacheprovider` (in `bindings/python`) | 573 passed, on 3.10 |

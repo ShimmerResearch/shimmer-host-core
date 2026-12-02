@@ -19,7 +19,7 @@ from typing import Optional
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     AbandonReason,
     ButtonLogging,
     ButtonMode,
@@ -64,18 +64,18 @@ from shimmer_logandstream import (
 )
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
-HEADER = "shimmer-logandstream-trace\t1"
-SD_HEADER = "shimmer-logandstream-sd-trace\t1"
-IF820_HEADER = "shimmer-logandstream-if820-trace\t1"
-DOCK_HEADER = "shimmer-logandstream-dock-trace\t1"
-SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1"
-SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1"
-FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1"
-FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1"
-VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1"
-VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1"
-BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1"
-RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1"
+HEADER = "shimmer-host-core-trace\t1"
+SD_HEADER = "shimmer-host-core-sd-trace\t1"
+IF820_HEADER = "shimmer-host-core-if820-trace\t1"
+DOCK_HEADER = "shimmer-host-core-dock-trace\t1"
+SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1"
+SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1"
+FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1"
+FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1"
+VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1"
+VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1"
+BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1"
+RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1"
 
 
 def bits(value: float) -> str:

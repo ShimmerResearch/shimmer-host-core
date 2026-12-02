@@ -13,12 +13,12 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::calibration::CalibrationDump;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{
+use shimmer_host_core::calibration::CalibrationDump;
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{
     SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::protocol::{
     rtc_bytes, Event, Output, State, CONFIG_CHUNK_PAUSE_MS, CONFIG_LAST_CHUNK_PAUSE_MS,
     DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, GET_RWC_COMMAND, INQUIRY_COMMAND,
     RWC_RESPONSE, SET_CALIB_DUMP_COMMAND, SET_RWC_COMMAND, START_STREAMING_COMMAND,

@@ -2,7 +2,7 @@
 // Swift, Python and TypeScript apps count them), so that the apps compare; and the figures of a
 // row of the device table.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'clock.dart';
 

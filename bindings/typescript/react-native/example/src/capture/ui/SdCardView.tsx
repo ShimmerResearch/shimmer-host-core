@@ -8,7 +8,7 @@
 
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { fmtBytes, fmtDuration, localMinute, sdChild } from '@shimmerresearch/logandstream/capture';
+import { fmtBytes, fmtDuration, localMinute, sdChild } from '@shimmerresearch/host-core/capture';
 
 import type { Device } from '../device';
 import type { SdCard } from '../sdCard';

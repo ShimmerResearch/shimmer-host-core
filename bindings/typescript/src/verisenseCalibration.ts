@@ -1,4 +1,4 @@
-/** A Verisense's calibration blob, by the shimmer-logandstream library through its C ABI. */
+/** A Verisense's calibration blob, by the shimmer-host-core library through its C ABI. */
 
 import { ERROR_REFUSED, check, type Core, type Handle } from "./core.ts";
 import type { VerisenseBoard } from "./verisense.ts";

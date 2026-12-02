@@ -1,5 +1,5 @@
 """LogAndStream Capture: Shimmer3 and Shimmer3R devices over BLE or Bluetooth Classic, several at
-once, through shimmer-logandstream. It does what bindings/CAPTURE.md says every binding's Capture
+once, through shimmer-host-core. It does what bindings/CAPTURE.md says every binding's Capture
 app does.
 
     pip install -e .[capture]

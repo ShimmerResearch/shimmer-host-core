@@ -25,7 +25,7 @@ failed there, run again.
 | What | Command | Result |
 |---|---|---|
 | Swift: the binding's tests, on macOS | `swift test` | 37 passed |
-| Swift: the binding's tests, on the iOS Simulator | `xcodebuild test -scheme ShimmerLogAndStream-Package` | 32 passed |
+| Swift: the binding's tests, on the iOS Simulator | `xcodebuild test -scheme ShimmerHostCore-Package` | 32 passed |
 | Swift Capture's check | `swift test` in `examples/Capture` | 16 passed |
 | Swift HIL, BLE | `swift build -c release` in `hil/swift-ble` | builds |
 | Flutter Capture | `flutter analyze --fatal-infos`, `flutter test` | no issues; 3 passed |

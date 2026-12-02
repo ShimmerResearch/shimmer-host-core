@@ -13,16 +13,16 @@ import { readFile, readdir } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-import { EventType } from "@shimmerresearch/logandstream";
-import { loadWasm } from "@shimmerresearch/logandstream/wasm";
+import { EventType } from "@shimmerresearch/host-core";
+import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
 const modules: Record<string, URL> = {
   "@dr.pogodin/react-native-fs": new URL("stubs/react-native-fs.ts", import.meta.url),
   "react-native": new URL("stubs/react-native.ts", import.meta.url),
-  "@shimmerresearch/logandstream/capture": new URL("../../src/capture.ts", import.meta.url),
-  "@shimmerresearch/logandstream-react-native": new URL("stubs/logandstream-react-native.ts", import.meta.url),
+  "@shimmerresearch/host-core/capture": new URL("../../src/capture.ts", import.meta.url),
+  "@shimmerresearch/host-core-react-native": new URL("stubs/logandstream-react-native.ts", import.meta.url),
 };
 /** The conformance bundle the app's check imports (scripts/bundle-conformance.mjs writes it for the
  * app): every trace, by its file name. */
@@ -57,7 +57,7 @@ const capture = await import("../../src/capture.ts");
 const fs = await import("./stubs/react-native-fs.ts");
 
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 const FOLDER = "/documents/Shimmer Capture/check";

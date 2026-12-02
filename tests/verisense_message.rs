@@ -16,9 +16,9 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::repo_text;
-use shimmer_logandstream::verisense::message::*;
-use shimmer_logandstream::verisense::payloads::TimePayload;
-use shimmer_logandstream::verisense::FirmwareVersion;
+use shimmer_host_core::verisense::message::*;
+use shimmer_host_core::verisense::payloads::TimePayload;
+use shimmer_host_core::verisense::FirmwareVersion;
 
 const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
 

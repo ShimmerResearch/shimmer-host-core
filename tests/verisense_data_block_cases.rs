@@ -8,14 +8,14 @@
 mod common;
 
 use common::same;
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     decode_data_block, decode_stream_payload, hub_ppg_columns_warning, is_continuous,
     light_rate_hz, Adc, DataBlock, DataConfig, DataState, Light, Lis2dw12, Lsm6ds3, Lsm6dsv, Ppg,
     SkinTemperature, ACCEL_1, ADC, ALGO_HUB, BIOZ, FLICKER, GYRO_ACCEL2, HUB_PPG_COLUMNS_WARNING,
     LIGHT, LSM6DSV, PPG, SKIN_TEMP,
 };
-use shimmer_logandstream::verisense::operational_config::OperationalConfig;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::operational_config::OperationalConfig;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 fn firmware(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
     FirmwareVersion {

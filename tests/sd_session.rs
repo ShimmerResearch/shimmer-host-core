@@ -18,9 +18,9 @@
 mod common;
 
 use common::trace::TracedSdSession;
-use shimmer_logandstream::model::{Format, SD_SYNC_NOT_SUPPORTED, SENSOR_MPU9X50_GYRO};
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_session::{session_files, SdSession};
+use shimmer_host_core::model::{Format, SD_SYNC_NOT_SUPPORTED, SENSOR_MPU9X50_GYRO};
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_session::{session_files, SdSession};
 
 // The header's sensor bits, bytes 3-7 (ShimmerObject.SDLogHeader).
 const ACCEL_LN: u64 = 1 << 7;

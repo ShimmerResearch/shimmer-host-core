@@ -1,10 +1,10 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "web",
-  "subject": "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Bluetooth)",
+  "subject": "shimmer-host-core: Shimmer Capture (Rust) in Chrome (Web Bluetooth)",
   "commit": "8eb8d52d060566340cc6f3d6db51956b62c5e37d+dirty",
-  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/shimmer_logandstream.wasm"},
+  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/shimmer_host_core.wasm"},
   "os": "Windows_NT 10.0.26200",
   "browser": "Chrome/157.0.8103.38",
   "bench": "unnamed",

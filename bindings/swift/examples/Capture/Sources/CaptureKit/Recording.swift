@@ -4,7 +4,7 @@
 // a row of units, then a row per sample; RFC 4180 cells, CRLF.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 /// A value as the CSV writes it, as JavaScript writes a number (Number.prototype.toString): the
 /// shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an

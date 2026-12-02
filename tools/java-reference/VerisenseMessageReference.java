@@ -34,7 +34,7 @@ import com.shimmerresearch.verisense.payloaddesign.VerisenseTimeDetails;
 
 /**
  * The Verisense BLE messages and payloads as the Java driver handles them, as the reference for
- * shimmer-logandstream's verisense::message and verisense::payloads (DEV-1381). It prints:
+ * shimmer-host-core's verisense::message and verisense::payloads (DEV-1381). It prints:
  * <ul>
  * <li>COMMAND, PROPERTY, LOOKUPCOMMAND, LOOKUPPROPERTY, DEBUGMODE, STREAMINGCOMMAND: the header's
  * nibbles (VerisenseMessage.VERISENSE_COMMAND and VERISENSE_PROPERTY, their header bytes and

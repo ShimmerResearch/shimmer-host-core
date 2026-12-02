@@ -5,7 +5,7 @@
 // question Write asks before raw audio is recorded; the list saved as CSV; and an event file, a WAV
 // or a fingerprint file opened from this host, read by the library.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'recording.dart';
 

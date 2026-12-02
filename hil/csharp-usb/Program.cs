@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--write"))
 {
@@ -76,10 +76,10 @@ uint? abi = null;
 try { libraryVersion = Library.Version; abi = Library.AbiVersion; } catch (Exception e) { libraryVersion = e.Message; }
 var report = new Dictionary<string, object?>
 {
-    ["schema"] = "shimmer-logandstream-hil-report/1",
+    ["schema"] = "shimmer-host-core-hil-report/1",
     ["kind"] = "automated",
     ["binding"] = "csharp",
-    ["subject"] = "shimmer-logandstream: the C# binding's DockProtocol over USB",
+    ["subject"] = "shimmer-host-core: the C# binding's DockProtocol over USB",
     ["commit"] = Commit(root),
     ["library"] = new Dictionary<string, object?> { ["version"] = libraryVersion, ["abi"] = abi },
     ["os"] = RuntimeInformation.OSDescription,

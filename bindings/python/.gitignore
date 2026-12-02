@@ -5,4 +5,4 @@ dist/
 __pycache__/
 .pytest_cache/
 # The native library a wheel carries, copied in before building.
-src/shimmer_logandstream/lib/
+src/shimmer_host_core/lib/

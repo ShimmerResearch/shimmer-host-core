@@ -14,9 +14,9 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::DeviceStatus;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::DeviceStatus;
+use shimmer_host_core::protocol::{
     Event, Output, State, GET_DAUGHTER_CARD_ID_COMMAND, GET_FW_VERSION_COMMAND,
     GET_INFOMEM_COMMAND, GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND, SETTLE_MS,
 };

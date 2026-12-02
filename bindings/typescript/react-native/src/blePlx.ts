@@ -23,7 +23,7 @@ import {
   type GattDevice,
   type GattService,
   type OpenOptions,
-} from '@shimmerresearch/logandstream';
+} from '@shimmerresearch/host-core';
 
 import { fromBase64, toBase64 } from './base64.ts';
 

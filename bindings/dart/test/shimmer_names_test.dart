@@ -2,7 +2,7 @@
 // units advertise: a Shimmer3R the same name both ways, with its serial service; a Shimmer3 its stock
 // BLE name, S3BLE-XXXX, while its device name is its Classic one.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -31,7 +31,7 @@ an item failed (2 for a usage error).
 | `--bench <name>`, `--out <dir>` | The report's bench name, and where it goes |
 
 **What it needs.** Windows 10 (19041) or later, .NET 8 or later, and the core built in this checkout
-(`target/release/shimmer_logandstream.dll`, or `SHIMMER_LOGANDSTREAM_LIBRARY`). For Classic, the unit
+(`target/release/shimmer_host_core.dll`, or `SHIMMER_HOST_CORE_LIBRARY`). For Classic, the unit
 paired in Windows; BLE needs no pairing. The unit lying still, and connected to nothing else: a
 Shimmer holds one link at a time, so close Consensys and every other HIL first.
 

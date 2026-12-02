@@ -23,7 +23,7 @@ NEAR_S = 1.0  # how long after a round its replies' cost can show
 @pytest.mark.quick
 @pytest.mark.hil("stream.in_stream_overlap")
 def test_in_stream_overlap(case, host_run):
-    from shimmer_logandstream import LogAndStreamProtocol
+    from shimmer_host_core import LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "read_battery"):
         pytest.skip("not_covered: the library under test cannot read the battery or status on demand (DEV-1268)")

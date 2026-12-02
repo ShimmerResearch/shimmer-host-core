@@ -12,12 +12,12 @@
 //! Not covered here: SDLog firmware, which wrote something else at byte 224, and hardware other
 //! than a Shimmer3 or Shimmer3R; the library refuses both files.
 
-use shimmer_logandstream::model::{
+use shimmer_host_core::model::{
     DeviceModel, Format, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP390,
     PRESSURE_SENSOR_BMP581, SHIMMER_3, SHIMMER_3R,
 };
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 // --- The SD header's pressure sensor ID (SdHeaderPressureSensorId) ----------------------------
 

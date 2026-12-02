@@ -26,8 +26,8 @@
       "status" : "pass"
     }
   ],
-  "schema" : "shimmer-logandstream-hil-report/1",
-  "subject" : "shimmer-logandstream",
+  "schema" : "shimmer-host-core-hil-report/1",
+  "subject" : "shimmer-host-core",
   "units" : [
     {
       "firmware" : "v1.01.005",

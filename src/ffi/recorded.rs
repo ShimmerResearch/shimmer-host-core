@@ -61,7 +61,7 @@ fn input(r: *mut ShimmerRecordedSensor, f: impl FnOnce(&mut RecordedSensor) -> V
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_new() -> *mut ShimmerRecordedSensor {
+pub extern "C" fn shimmer_host_core_recorded_new() -> *mut ShimmerRecordedSensor {
     Box::into_raw(Box::new(ShimmerRecordedSensor {
         sensor: RecordedSensor::new(),
         actions: VecDeque::new(),
@@ -72,10 +72,10 @@ pub extern "C" fn shimmer_logandstream_recorded_new() -> *mut ShimmerRecordedSen
 }
 
 /// # Safety
-/// `r` must come from `shimmer_logandstream_recorded_new` and not be used afterwards. Null is
+/// `r` must come from `shimmer_host_core_recorded_new` and not be used afterwards. Null is
 /// ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_free(r: *mut ShimmerRecordedSensor) {
+pub unsafe extern "C" fn shimmer_host_core_recorded_free(r: *mut ShimmerRecordedSensor) {
     if !r.is_null() {
         drop(Box::from_raw(r));
     }
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_free(r: *mut ShimmerRecor
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_add_trace(
+pub unsafe extern "C" fn shimmer_host_core_recorded_add_trace(
     r: *mut ShimmerRecordedSensor,
     text: *const c_char,
 ) -> i32 {
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_add_trace(
 
 /// What it answers: SHIMMER_RECORDED_LOGANDSTREAM to _VERISENSE, or 0 before a trace.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_answers(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_answers(r: *mut ShimmerRecordedSensor) -> i32 {
     with(r, 0, |r| match r.sensor.answers() {
         None => 0,
         Some(Answers::LogAndStream) => SHIMMER_RECORDED_LOGANDSTREAM,
@@ -115,7 +115,7 @@ pub extern "C" fn shimmer_logandstream_recorded_answers(r: *mut ShimmerRecordedS
 /// A SHIMMER_RECORDED_ setting: MIN_REPLY_MS, UPDATE_STALL_ABOVE, UPDATE_BYTE_DELAY_MS,
 /// UPDATE_LATE_RESTART or UPDATE_REFUSE_VERIFY; SHIMMER_ERROR_ARGUMENT for another.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_set_option(
+pub extern "C" fn shimmer_host_core_recorded_set_option(
     r: *mut ShimmerRecordedSensor,
     option: i32,
     value: u64,
@@ -139,7 +139,7 @@ pub extern "C" fn shimmer_logandstream_recorded_set_option(
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_set_version_after_update(
+pub unsafe extern "C" fn shimmer_host_core_recorded_set_version_after_update(
     r: *mut ShimmerRecordedSensor,
     text: *const c_char,
 ) -> i32 {
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_set_version_after_update(
 
 /// A link opens.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_open(
+pub extern "C" fn shimmer_host_core_recorded_open(
     r: *mut ShimmerRecordedSensor,
     monotonic_ms: u64,
 ) -> i32 {
@@ -166,7 +166,7 @@ pub extern "C" fn shimmer_logandstream_recorded_open(
 
 /// 1 while a link is open, else 0.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_is_open(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_is_open(r: *mut ShimmerRecordedSensor) -> i32 {
     with(r, 0, |r| i32::from(r.sensor.is_open()))
 }
 
@@ -175,7 +175,7 @@ pub extern "C" fn shimmer_logandstream_recorded_is_open(r: *mut ShimmerRecordedS
 /// # Safety
 /// `data` must point at `len` readable bytes, or be null with a length of 0.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_write(
+pub unsafe extern "C" fn shimmer_host_core_recorded_write(
     r: *mut ShimmerRecordedSensor,
     data: *const u8,
     len: u32,
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_write(
 
 /// The host delivered the SEND with this id.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_sent(r: *mut ShimmerRecordedSensor, id: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_sent(r: *mut ShimmerRecordedSensor, id: u32) -> i32 {
     input(r, |s| {
         s.sent(id);
         Vec::new()
@@ -207,7 +207,7 @@ pub extern "C" fn shimmer_logandstream_recorded_sent(r: *mut ShimmerRecordedSens
 
 /// The host closed the link: a CANCEL.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_close(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_close(r: *mut ShimmerRecordedSensor) -> i32 {
     input(r, RecordedSensor::close)
 }
 
@@ -217,7 +217,7 @@ pub extern "C" fn shimmer_logandstream_recorded_close(r: *mut ShimmerRecordedSen
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_drop(
+pub unsafe extern "C" fn shimmer_host_core_recorded_drop(
     r: *mut ShimmerRecordedSensor,
     reason: *const c_char,
 ) -> i32 {
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_drop(
 /// # Safety
 /// `prefix` must point at `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_hold(
+pub unsafe extern "C" fn shimmer_host_core_recorded_hold(
     r: *mut ShimmerRecordedSensor,
     prefix: *const u8,
     len: u32,
@@ -244,13 +244,13 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_hold(
 
 /// How many writes a hold holds.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_held(r: *mut ShimmerRecordedSensor, hold: u32) -> u32 {
+pub extern "C" fn shimmer_host_core_recorded_held(r: *mut ShimmerRecordedSensor, hold: u32) -> u32 {
     with(r, 0, |r| r.sensor.held(hold) as u32)
 }
 
 /// Ends a hold: each write it held answered, as if just made, unless its link has ended.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_release(
+pub extern "C" fn shimmer_host_core_recorded_release(
     r: *mut ShimmerRecordedSensor,
     hold: u32,
     monotonic_ms: u64,
@@ -264,7 +264,7 @@ pub extern "C" fn shimmer_logandstream_recorded_release(
 /// # Safety
 /// `prefix` and `reply` must point at their lengths of readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_fail_next(
+pub unsafe extern "C" fn shimmer_host_core_recorded_fail_next(
     r: *mut ShimmerRecordedSensor,
     prefix: *const u8,
     prefix_len: u32,
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_fail_next(
 /// # Safety
 /// `data` must point at `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_push(
+pub unsafe extern "C" fn shimmer_host_core_recorded_push(
     r: *mut ShimmerRecordedSensor,
     data: *const u8,
     len: u32,
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_push(
 
 /// The module update channel opens: an UPDATE_OPENED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_update_open(
+pub extern "C" fn shimmer_host_core_recorded_update_open(
     r: *mut ShimmerRecordedSensor,
     monotonic_ms: u64,
 ) -> i32 {
@@ -312,7 +312,7 @@ pub extern "C" fn shimmer_logandstream_recorded_update_open(
 
 /// The module update channel opens again after a stall, its transfer kept: an UPDATE_OPENED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_update_reconnect(
+pub extern "C" fn shimmer_host_core_recorded_update_reconnect(
     r: *mut ShimmerRecordedSensor,
     monotonic_ms: u64,
 ) -> i32 {
@@ -325,7 +325,7 @@ pub extern "C" fn shimmer_logandstream_recorded_update_reconnect(
 /// # Safety
 /// `data` must point at `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_update_write(
+pub unsafe extern "C" fn shimmer_host_core_recorded_update_write(
     r: *mut ShimmerRecordedSensor,
     to_data: i32,
     data: *const u8,
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_update_write(
 
 /// The module update channel closes.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_update_close(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_update_close(r: *mut ShimmerRecordedSensor) -> i32 {
     input(r, |s| {
         s.update_close();
         Vec::new()
@@ -349,7 +349,7 @@ pub extern "C" fn shimmer_logandstream_recorded_update_close(r: *mut ShimmerReco
 
 /// The next action, SHIMMER_RECORDED_ACTION_*: NONE when there is none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_next_action(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_next_action(r: *mut ShimmerRecordedSensor) -> i32 {
     with(r, SHIMMER_RECORDED_ACTION_NONE, |r| {
         r.current = r.actions.pop_front();
         r.current_text = match &r.current {
@@ -371,7 +371,7 @@ pub extern "C" fn shimmer_logandstream_recorded_next_action(r: *mut ShimmerRecor
 
 /// A SEND's id, which the host reports with recorded_sent once it delivers it; 0 for another.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_action_id(r: *mut ShimmerRecordedSensor) -> u32 {
+pub extern "C" fn shimmer_host_core_recorded_action_id(r: *mut ShimmerRecordedSensor) -> u32 {
     with(r, 0, |r| match &r.current {
         Some(Action::Send { id, .. }) => *id,
         _ => 0,
@@ -381,7 +381,7 @@ pub extern "C" fn shimmer_logandstream_recorded_action_id(r: *mut ShimmerRecorde
 /// How long after the call that produced it the action is carried out, in ms: a SEND,
 /// DROP_AFTER or UPDATE_ action's; 0 for another.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_action_after_ms(r: *mut ShimmerRecordedSensor) -> u64 {
+pub extern "C" fn shimmer_host_core_recorded_action_after_ms(r: *mut ShimmerRecordedSensor) -> u64 {
     with(r, 0, |r| match &r.current {
         Some(
             Action::Send { after_ms, .. }
@@ -399,7 +399,7 @@ pub extern "C" fn shimmer_logandstream_recorded_action_after_ms(r: *mut ShimmerR
 /// # Safety
 /// `len` must be null or point at a writable uint32_t.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_recorded_action_bytes(
+pub unsafe extern "C" fn shimmer_host_core_recorded_action_bytes(
     r: *mut ShimmerRecordedSensor,
     len: *mut u32,
 ) -> *const u8 {
@@ -415,13 +415,13 @@ pub unsafe extern "C" fn shimmer_logandstream_recorded_action_bytes(
 
 /// A LOST's or DROP_AFTER's reason; empty for another action.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_action_text(r: *mut ShimmerRecordedSensor) -> *const c_char {
+pub extern "C" fn shimmer_host_core_recorded_action_text(r: *mut ShimmerRecordedSensor) -> *const c_char {
     with(r, ptr::null(), |r| r.current_text.as_ptr())
 }
 
 /// An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_recorded_action_status(r: *mut ShimmerRecordedSensor) -> i32 {
+pub extern "C" fn shimmer_host_core_recorded_action_status(r: *mut ShimmerRecordedSensor) -> i32 {
     with(r, -1, |r| match &r.current {
         Some(Action::UpdateStatus { status, .. }) => i32::from(*status),
         _ => -1,

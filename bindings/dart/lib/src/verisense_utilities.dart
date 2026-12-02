@@ -54,20 +54,20 @@ abstract final class VerisenseUtilities {
   /// The six-digit PIN a unit with no passkey set pairs with, from its ID ([uniqueId], trimmed, a
   /// leading "Verisense-" dropped). Throws [Refused] unless at least 8 hex digits are left.
   static String pairingPin(String uniqueId) => _withMessages(
-    (m, a) => _given(m, shimmer_logandstream_verisense_pairing_pin(m, stringIn(a, uniqueId)), 'a unique ID'),
+    (m, a) => _given(m, shimmer_host_core_verisense_pairing_pin(m, stringIn(a, uniqueId)), 'a unique ID'),
   );
 
   /// The fixed passkey of passkey ID "01"; null for any other.
   static String? defaultPasskeyForId(String passkeyId) {
     checkAbi();
-    return using((a) => string(shimmer_logandstream_verisense_default_passkey(stringIn(a, passkeyId))));
+    return using((a) => string(shimmer_host_core_verisense_default_passkey(stringIn(a, passkeyId))));
   }
 
   /// An advertised name's parts; null for a name that is not one (fewer than three parts, or one
   /// empty).
   static VerisenseAdvertisedName? parseAdvertisedName(String name) => _withMessages((m, a) {
     final n = stringIn(a, name);
-    String? part(int i) => _maybe(m, shimmer_logandstream_verisense_advertised_name_part(m, n, i));
+    String? part(int i) => _maybe(m, shimmer_host_core_verisense_advertised_name_part(m, n, i));
     final prefix = part(0);
     if (prefix == null) return null;
     return VerisenseAdvertisedName(prefix, part(1) ?? '', part(2) ?? '');
@@ -77,7 +77,7 @@ abstract final class VerisenseUtilities {
   static String? buildAdvertisedName(String prefix, String passkeyId, String uniqueId) => _withMessages(
     (m, a) => _maybe(
       m,
-      shimmer_logandstream_verisense_build_advertised_name(
+      shimmer_host_core_verisense_build_advertised_name(
         m,
         stringIn(a, prefix),
         stringIn(a, passkeyId),
@@ -89,12 +89,12 @@ abstract final class VerisenseUtilities {
   /// The MAC ID at the end of an advertised name: the last four hex digits of its last part, upper
   /// case; null where it has fewer.
   static String? macIdFromName(String name) =>
-      _withMessages((m, a) => _maybe(m, shimmer_logandstream_verisense_mac_id_from_name(m, stringIn(a, name))));
+      _withMessages((m, a) => _maybe(m, shimmer_host_core_verisense_mac_id_from_name(m, stringIn(a, name))));
 
   /// The tag a host puts in a device's file names: the last four hex digits anywhere in an ID or a
   /// name, upper case; empty where it has fewer.
   static String deviceFileTag(String idOrName) => _withMessages(
-    (m, a) => _given(m, shimmer_logandstream_verisense_device_file_tag(m, stringIn(a, idOrName)), 'an ID or a name'),
+    (m, a) => _given(m, shimmer_host_core_verisense_device_file_tag(m, stringIn(a, idOrName)), 'an ID or a name'),
   );
 
   /// A synced binary file's name, yyMMdd_HHmmss_00000.bin. [firstPayloadIndex]: 0 to 65535.
@@ -102,7 +102,7 @@ abstract final class VerisenseUtilities {
     final what = 'a first payload index of 0 to 65535, not $firstPayloadIndex';
     _fits([firstPayloadIndex], what);
     return _withMessages(
-      (m, a) => _given(m, shimmer_logandstream_verisense_binary_file_name(m, uploadTimeMs, firstPayloadIndex), what),
+      (m, a) => _given(m, shimmer_host_core_verisense_binary_file_name(m, uploadTimeMs, firstPayloadIndex), what),
     );
   }
 
@@ -112,7 +112,7 @@ abstract final class VerisenseUtilities {
     final what = 'a calibration CRC of 0 to 65535, not $calibrationCrc';
     _fits([calibrationCrc], what);
     return _withMessages(
-      (m, a) => _given(m, shimmer_logandstream_verisense_calibration_file_name(m, readTimeMs, calibrationCrc), what),
+      (m, a) => _given(m, shimmer_host_core_verisense_calibration_file_name(m, readTimeMs, calibrationCrc), what),
     );
   }
 
@@ -124,7 +124,7 @@ abstract final class VerisenseUtilities {
     return _withMessages(
       (m, a) => _given(
         m,
-        shimmer_logandstream_verisense_parsed_csv_file_name(m, startTimeMs, stringIn(a, dataSource), firstPayloadIndex),
+        shimmer_host_core_verisense_parsed_csv_file_name(m, startTimeMs, stringIn(a, dataSource), firstPayloadIndex),
         what,
       ),
     );
@@ -138,7 +138,7 @@ abstract final class VerisenseUtilities {
         final ids = (stringIn(a, trialId), stringIn(a, participantId), stringIn(a, sensorUniqueId));
         return [
           for (var i = 0; i < 3; i++)
-            _given(m, shimmer_logandstream_verisense_sensor_folder(m, ids.$1, ids.$2, ids.$3, i), 'a folder'),
+            _given(m, shimmer_host_core_verisense_sensor_folder(m, ids.$1, ids.$2, ids.$3, i), 'a folder'),
         ];
       });
 
@@ -150,7 +150,7 @@ abstract final class VerisenseUtilities {
     return _withMessages(
       (m, a) => _given(
         m,
-        shimmer_logandstream_verisense_duplicate_file_name(m, stringIn(a, fileName), duplicateIndex),
+        shimmer_host_core_verisense_duplicate_file_name(m, stringIn(a, fileName), duplicateIndex),
         what,
       ),
     );
@@ -167,7 +167,7 @@ abstract final class VerisenseUtilities {
     return _withMessages(
       (m, a) => _given(
         m,
-        shimmer_logandstream_verisense_next_available_file_name(
+        shimmer_host_core_verisense_next_available_file_name(
           m,
           stringIn(a, fileName),
           bytesIn(a, names),
@@ -188,7 +188,7 @@ abstract final class VerisenseUtilities {
         '$hardwareMajor, $hardwareMinor, $hardwareInternal and $statusValue';
     _fits([hardwareMajor, hardwareMinor, hardwareInternal, statusValue], what);
     final text = string(
-      shimmer_logandstream_verisense_charger_status_text(hardwareMajor, hardwareMinor, hardwareInternal, statusValue),
+      shimmer_host_core_verisense_charger_status_text(hardwareMajor, hardwareMinor, hardwareInternal, statusValue),
     );
     return text ?? (throw InvalidArgument(what));
   }
@@ -198,18 +198,18 @@ abstract final class VerisenseUtilities {
     final what = 'a firmware version of 0 to 255, 0 to 255 and 0 to 65535, not $major.$minor.$internal';
     _fits([major, minor, internal], what);
     return _withMessages(
-      (m, a) => _given(m, shimmer_logandstream_verisense_firmware_version_text(m, major, minor, internal), what),
+      (m, a) => _given(m, shimmer_host_core_verisense_firmware_version_text(m, major, minor, internal), what),
     );
   }
 
   /// [f] with a messages handle of its own, freed after, and an arena for its arguments.
   static R _withMessages<R>(R Function(Pointer<ShimmerVerisenseMessages> m, Arena a) f) {
-    final m = afterAbiCheck(shimmer_logandstream_verisense_new);
-    if (m == nullptr) throw StateError("the shimmer-logandstream library could not make a Verisense's messages");
+    final m = afterAbiCheck(shimmer_host_core_verisense_new);
+    if (m == nullptr) throw StateError("the shimmer-host-core library could not make a Verisense's messages");
     try {
       return using((a) => f(m, a));
     } finally {
-      shimmer_logandstream_verisense_free(m);
+      shimmer_host_core_verisense_free(m);
     }
   }
 
@@ -217,7 +217,7 @@ abstract final class VerisenseUtilities {
   /// where it refused.
   static String? _maybe(Pointer<ShimmerVerisenseMessages> m, Pointer<Char> text) {
     if (text != nullptr) return string(text);
-    final why = string(shimmer_logandstream_verisense_refusal(m)) ?? '';
+    final why = string(shimmer_host_core_verisense_refusal(m)) ?? '';
     if (why.isNotEmpty) throw Refused(why);
     return null;
   }

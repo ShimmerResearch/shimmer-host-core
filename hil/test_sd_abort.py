@@ -34,14 +34,14 @@ ORDER = {"ack": "an ACK first", "status": "the closing frame first", "": "neithe
 @pytest.mark.quick
 @pytest.mark.hil("sd.abort")
 def test_sd_abort(case, host_run):
-    from shimmer_logandstream import LogAndStreamProtocol
+    from shimmer_host_core import LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "sd_abort"):
         pytest.skip("not_covered: the library under test has no SD file transfer")
 
     async def scenario(h):
         from host import HostError
-        from shimmer_logandstream import EventType, State
+        from shimmer_host_core import EventType, State
 
         def results(before):
             return [e.sd for e in h.events[before:] if e.type is EventType.SD_RESULT]

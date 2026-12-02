@@ -15,7 +15,7 @@ import {
   type Event,
   type Link,
   type LogAndStream,
-} from '@shimmerresearch/logandstream';
+} from '@shimmerresearch/host-core';
 
 import { failures, figures, newStream, summary, timelineFaults, wraps, type Stream } from './checks.ts';
 import type { HilOptions } from './options.ts';
@@ -438,10 +438,10 @@ export class Hil {
   /** The report so far, of a run started at `started` (Date.now()). */
   report(started: number): Report {
     return {
-      schema: 'shimmer-logandstream-hil-report/1',
+      schema: 'shimmer-host-core-hil-report/1',
       kind: 'automated',
       binding: 'react-native',
-      subject: 'shimmer-logandstream: React Native (ShimmerSession over react-native-ble-plx)',
+      subject: 'shimmer-host-core: React Native (ShimmerSession over react-native-ble-plx)',
       commit: 'unknown',
       library: { version: this.deps.lib.version, abi: this.deps.lib.abiVersion, path: null },
       os: this.deps.os,

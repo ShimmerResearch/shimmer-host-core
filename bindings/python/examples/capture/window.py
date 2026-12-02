@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shimmer_logandstream import CalibrationValues, Configuration, Format, library_version
+from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
 
 from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name, write_edit
 from device import (
@@ -202,7 +202,7 @@ class CaptureWindow(QMainWindow):
         self._timers()
         self._list_classic()
         self.log(None, f"{platform.platform()}, Python {platform.python_version()}, "
-                       f"shimmer-logandstream {library_version()}")
+                       f"shimmer-host-core {library_version()}")
 
     # --- Layout ----------------------------------------------------------------------------------
 
@@ -1647,7 +1647,7 @@ class CaptureWindow(QMainWindow):
 
     def summary(self) -> str:
         lines = [f"LogAndStream Capture, {time.strftime('%Y-%m-%d %H:%M:%S')}",
-                 f"{platform.platform()}, Python {platform.python_version()}, shimmer-logandstream "
+                 f"{platform.platform()}, Python {platform.python_version()}, shimmer-host-core "
                  f"{library_version()}, bleak {_version('bleak')}, pyserial {_version('pyserial')}"]
         for s in self.sessions:
             line = f"{s.name} [{s.link.description}] {s.state}"

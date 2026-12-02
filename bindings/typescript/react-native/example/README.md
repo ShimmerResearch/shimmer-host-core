@@ -3,7 +3,7 @@
 The React Native package's example app is Shimmer Capture (`bindings/CAPTURE.md`), on the package
 alone. It connects Shimmers found over BLE (`BlePlxLink`, `scanForShimmers`), several at once, or the
 recorded sensor, which answers from the conformance traces, over Bluetooth or over USB. What it
-computes and writes is the TypeScript binding's own (`@shimmerresearch/logandstream/capture`), as the
+computes and writes is the TypeScript binding's own (`@shimmerresearch/host-core/capture`), as the
 web's Capture page's is. Its logic is laid out as the Flutter app's (`bindings/dart/capture/lib/kit`),
 so that the two compare.
 
@@ -28,14 +28,14 @@ so that the two compare.
 - **A multi-slot dock (Base6, Base15):** the base view is to come. The binding has `SmartDockProtocol` (C ABI 18), and the test mode replays the smart dock traces.
 - **Link options:** the connection priority and the PHY on Android. The Link figure shows the transport and the MTU.
 
-**The test mode** opens as `logandstream://test`. It runs on the native core what the TypeScript binding's Node tests run on the WebAssembly one: every conformance trace and Verisense vector file, and the shared tests. Then it runs the native module's checks. Then it runs this app's check (`src/capture/check.ts`) through the same model and devices the screen drives, as `CAPTURE.md` asks:
+**The test mode** opens as `hostcore://test`. It runs on the native core what the TypeScript binding's Node tests run on the WebAssembly one: every conformance trace and Verisense vector file, and the shared tests. Then it runs the native module's checks. Then it runs this app's check (`src/capture/check.ts`) through the same model and devices the screen drives, as `CAPTURE.md` asks:
 - **Over Bluetooth:** connect and handshake, battery and status, a device already connected only chosen, and a stream recorded to CSV and checked (its names, units and rows). Then the plot's ring and the Reception chart. Then the event markers and audio view, as the recorded sensor holds it: both probes yes; Button Mode, Record TTL Input and Audio Recording set, the firmware's checks changing nothing, written and read back; a write that keeps raw audio asked about, declined, and nothing written; the markers on, the inputs' state and a press and its release listed, none lost, and none drawn on the plot (it is not streaming); both statuses read; the markers off; the list saved as CSV; a WAV, a fingerprint file, a file the library refuses and an event file opened. Then the sampling rate, the configuration edited and written, and a calibration written. Then SD logging and the SD configuration file, the names (read, the Acme names previewed and written, the reboot armed, the stock restored), and the SD card (down to a session, both files downloaded under `<stamp>/<MAC>/` and verified, the session's 2 event files left on the card, then deleted with their folders; then, with the backup layout off, another session's two files each with its event file, WAV and fingerprint file, eight verified at their paths on the card, deleted in that order with their folders under `data/`, `events/` and `audio/`). Then the data-rate test, the factory test's chips suite and its report saved, the Bluetooth module and the MAC, the clock read and set, the red LED twice, and the clock drift over 3 samples, saved. Last, the module's update with a 1300-byte image (the session ends as the module restarts), and connect again.
 - **Over USB:** connect (the MAC, the rate from the configuration), and what the dock protocol cannot do greyed out, saying why (the event markers and audio among it). Then the battery, the clock read and set, the Bluetooth module, the configuration written, the names read, written and restored, the chips suite and its report, and the clock drift.
 - **Two devices at once:** the recorded sensor over Bluetooth beside the one on USB, with Start all, Stop all, Disconnect all and Remove ended.
 
 The test mode shows the result and logs it a line at a time, each starting `SHIMMER-REPLAY` (each Capture step by name). `scripts/replay-android.sh` and `replay-ios.sh` read those lines. The same check runs in Node too, on the WebAssembly core, with the app's files in memory (the package's `npm test`, `../test/`).
 
-**The HIL mode** opens as `logandstream://hil?unit=Shimmer3R-2F31`. It runs the HIL suite's items
+**The HIL mode** opens as `hostcore://hil?unit=Shimmer3R-2F31`. It runs the HIL suite's items
 (`hil/README.md`) on a real Shimmer3 or Shimmer3R over BLE, through the TypeScript binding's
 `ShimmerSession` over `BlePlxLink`, with the Python HIL's ids, definitions and limits (its checks are
 ported in `src/hil/checks.ts`). It finds the unit by the start of its BLE name, rests 8 s between

@@ -22,8 +22,8 @@ let package = Package(
         .executableTarget(
             name: "ShimmerHIL",
             dependencies: [
-                .product(name: "ShimmerLogAndStream", package: "swift"),
-                .product(name: "ShimmerLogAndStreamBLE", package: "swift"),
+                .product(name: "ShimmerHostCore", package: "swift"),
+                .product(name: "ShimmerHostCoreBLE", package: "swift"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [

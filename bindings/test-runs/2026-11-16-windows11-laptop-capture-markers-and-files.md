@@ -26,7 +26,7 @@ which every recorded sensor plays after `sd_card_browsed`; no existing trace cha
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 330 of 330 traces and 9 of 9 Verisense vector files replayed identically (ABI 23) |
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 431 passed; the HIL runners' 28 passed; Java Shimmer Capture's 58 passed (48 before), its check against the recorded sensor among them; the jar loads ABI 23 |
 | Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 97 passed (84 before), the check against the recorded sensor among them |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 522 passed on 3.14.5, and 522 on 3.10.5 (503 before) |
+| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 522 passed on 3.14.5, and 522 on 3.10.5 (503 before) |
 | Python, the app's check | `python examples/capture --check recorded` | PASS on 3.14.5 and on 3.10.5, both SD card passes among its steps |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 409, 27 and 4 passed (Capture's 18 and the UI's 3 before) |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 456 passed, 0 failed |

@@ -25,8 +25,8 @@ import { BASE_SERIAL_REQUEST_OPTIONS } from "../src/web.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const recordedBase = async () =>
   new TraceSensor(lib, [await readFile(new URL("conformance/traces/smart_dock_capture_view.trace", root), "utf8")], {
@@ -34,7 +34,7 @@ const recordedBase = async () =>
   });
 
 test("each of the base's codes is the header's", async () => {
-  const header = await readFile(new URL("include/shimmer_logandstream.h", root), "utf8");
+  const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
   const defined = (name: string) => Number(header.match(new RegExp(`^#define ${name} (\\d+)`, "m"))?.[1]);
   const codes: [string, number][] = [
     ["SHIMMER_EVENT_OCCUPANCY", EventType.OCCUPANCY],

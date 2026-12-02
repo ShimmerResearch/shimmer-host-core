@@ -1,8 +1,8 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "android",
-  "subject": "shimmer-logandstream: the Android binding over BLE, in LogAndStream Capture",
+  "subject": "shimmer-host-core: the Android binding over BLE, in LogAndStream Capture",
   "commit": "unknown",
   "library": {
     "version": "0.1.0",

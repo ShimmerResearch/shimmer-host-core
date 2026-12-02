@@ -7,10 +7,10 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::configure::{corrected_sampling_rate, Configuration};
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{DeviceModel, SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::configure::{corrected_sampling_rate, Configuration};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{DeviceModel, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::protocol::{
     Event, Output, State, CONFIG_LAST_CHUNK_PAUSE_MS, SET_INFOMEM_COMMAND,
 };
 

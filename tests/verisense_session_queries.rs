@@ -22,13 +22,13 @@ use std::collections::HashSet;
 
 use common::trace::TracedVerisenseSession;
 
-use shimmer_logandstream::verisense::calibration::CalibrationBlob;
-use shimmer_logandstream::verisense::message::{encode, header, Command, Property};
-use shimmer_logandstream::verisense::payloads::{
+use shimmer_host_core::verisense::calibration::CalibrationBlob;
+use shimmer_host_core::verisense::message::{encode, header, Command, Property};
+use shimmer_host_core::verisense::payloads::{
     BleLinkParameters, ProductionConfig, StatusPayload, TimePayload,
 };
-use shimmer_logandstream::verisense::session::*;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::session::*;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const START: u64 = 1000;
 /// The sensor's clock at START: 2026-11-20 10:00:00, on the clock a host sets it to.

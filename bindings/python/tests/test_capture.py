@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, TraceLink
 
-from shimmer_logandstream import DeviceStatus, EventRecord, SdEntry, State
+from shimmer_host_core import DeviceStatus, EventRecord, SdEntry, State
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))

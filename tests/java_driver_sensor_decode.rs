@@ -12,11 +12,11 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::model::{
+use shimmer_host_core::model::{
     DeviceModel, Format, SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS3MDL_MAG_ALT,
 };
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 const REFERENCE: &str = "tests/data/java_sensor_decode.txt";
 const START_MS: u64 = 1790960000000;
@@ -172,7 +172,7 @@ fn check(c: &Case, channels: &[(String, String, String)], samples: &[Vec<f64>]) 
     }
 }
 
-fn columns_of(channels: &[shimmer_logandstream::model::Channel]) -> Vec<(String, String, String)> {
+fn columns_of(channels: &[shimmer_host_core::model::Channel]) -> Vec<(String, String, String)> {
     channels
         .iter()
         .filter(|ch| !PLOT.contains(&ch.name))

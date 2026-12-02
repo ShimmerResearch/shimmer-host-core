@@ -2,7 +2,7 @@
 
 The Shimmer LogAndStream protocol and device model, and the SD data file reader, from the core
 built as WebAssembly: for browsers, workers and Node. The module needs no imports, so the same
-`shimmer_logandstream.wasm` runs everywhere. The API is the Python binding's, in TypeScript's
+`shimmer_host_core.wasm` runs everywhere. The API is the Python binding's, in TypeScript's
 spelling: `LogAndStreamProtocol`, `SdDataFile`, the same events and the same values.
 
 The classes reach the core through `Core` (`src/core.ts`): the C ABI one to one, with values where
@@ -12,24 +12,24 @@ React Native's, which has no WebAssembly, is a native module: the package in `re
 (`REACT_NATIVE.md`).
 
 The package has three entry points, so that an app carries only what its platform runs:
-- `@shimmerresearch/logandstream`: what every platform shares. The protocol, the session
+- `@shimmerresearch/host-core`: what every platform shares. The protocol, the session
   (`ShimmerSession`, `src/session.ts`) and `HOST.md`'s link (`src/link.ts`), the configuration, the
   SD data file reader, the Verisense classes, `TraceSensor`, the types and `Core`.
-- `@shimmerresearch/logandstream/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
-- `@shimmerresearch/logandstream/capture`: what Shimmer Capture computes and writes, apart from how
+- `@shimmerresearch/host-core/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
+- `@shimmerresearch/host-core/capture`: what Shimmer Capture computes and writes, apart from how
   it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
   data-rate test's steady rate, the factory test's verdict, the clock-drift fit, the SD download's
   check and the files written beside a data file that go with it, and the event markers and audio
   view (the list, the markers on the plot, the CSV, the files opened). The web's Capture page and
   React Native's use it.
-- `@shimmerresearch/logandstream/web`: the browser's links, `BleLink` with `requestShimmer` (Web
+- `@shimmerresearch/host-core/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
 ```ts
-import { EventType, State } from "@shimmerresearch/logandstream";
-import { loadWasm } from "@shimmerresearch/logandstream/wasm";
+import { EventType, State } from "@shimmerresearch/host-core";
+import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
-const lib = await loadWasm(fetch("shimmer_logandstream.wasm")); // Node: readFile(path)
+const lib = await loadWasm(fetch("shimmer_host_core.wasm")); // Node: readFile(path)
 const p = lib.protocol();
 let out = p.connect();              // once the link is open
 out = p.receive(notification);      // every chunk of bytes from the device
@@ -168,8 +168,8 @@ are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`), which Rea
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts
-import { ShimmerSession } from "@shimmerresearch/logandstream";
-import { BleLink, requestShimmer } from "@shimmerresearch/logandstream/web";
+import { ShimmerSession } from "@shimmerresearch/host-core";
+import { BleLink, requestShimmer } from "@shimmerresearch/host-core/web";
 
 const link = new BleLink(await requestShimmer());   // from a click: the browser's chooser
 const session = new ShimmerSession(lib, link, { onSample: (values) => show(values) });
@@ -234,8 +234,8 @@ new link from a factory the page gives it, the tries timed by the library's `Rec
 below), and what was running put back once the link is back.
 
 ```ts
-import { ReconnectingSession } from "@shimmerresearch/logandstream";
-import { bleLinkFactory, requestShimmer } from "@shimmerresearch/logandstream/web";
+import { ReconnectingSession } from "@shimmerresearch/host-core";
+import { bleLinkFactory, requestShimmer } from "@shimmerresearch/host-core/web";
 
 const rs = new ReconnectingSession(lib, bleLinkFactory(await requestShimmer()), {
   onSample: (values) => show(values),
@@ -586,8 +586,8 @@ npm run build     # dist/: the package, JavaScript with its type declarations
 ```
 
 The tests run the TypeScript directly (Node 22.18 or later), against
-`target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm`, or the file
-`SHIMMER_LOGANDSTREAM_WASM` names. Each replays every trace in `conformance/traces` and must
+`target/wasm32-unknown-unknown/release/shimmer_host_core.wasm`, or the file
+`SHIMMER_HOST_CORE_WASM` names. Each replays every trace in `conformance/traces` and must
 reproduce it exactly, as every binding does. The replays and the tests that do not load the module themselves are in
 `test/conformance`, written for any engine and with no Node in them: the React Native example app
 runs the same ones on the native core.

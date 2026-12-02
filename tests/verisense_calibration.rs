@@ -8,17 +8,17 @@
 mod common;
 
 use common::same;
-use shimmer_logandstream::verisense::calibration::{
+use shimmer_host_core::verisense::calibration::{
     calibration_sensors, crc, firmware_has_blob, CalibrationBlob, CalibrationBlock, ImuCalibration,
     FIRMWARE_WITH_BLOB, FORMAT_VERSION, IMU_BYTES, LIS2DW12_ACCEL, LIS2MDL_MAG, LSM6DS3_ACCEL,
     LSM6DS3_GYRO, LSM6DSV_ACCEL, LSM6DSV_GYRO,
 };
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     decode_data_block, decode_logged_block, decode_stream_payload, DataBlock, DataConfig,
     DataState, Lis2dw12, Lsm6ds3, Lsm6dsv, ACCEL_1, GYRO_ACCEL2, LSM6DSV,
 };
-use shimmer_logandstream::verisense::operational_config::{self, OperationalConfig};
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::operational_config::{self, OperationalConfig};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 fn firmware(major: u8, minor: u8, internal: u16) -> FirmwareVersion {
     FirmwareVersion {

@@ -6,8 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using ShimmerResearch.LogAndStream;
-using ShimmerResearch.LogAndStream.Ble;
+using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.Ble;
 
 namespace ShimmerHil
 {

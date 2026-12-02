@@ -16,17 +16,17 @@ mod common;
 
 use common::trace::TracedVerisenseSession;
 
-use shimmer_logandstream::factory_test::{
+use shimmer_host_core::factory_test::{
     FactoryTestOutcome, FactoryTestVerdict, FACTORY_TEST_ICS, FACTORY_TEST_MAIN,
 };
-use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport;
-use shimmer_logandstream::verisense::factory_test_run::{
+use shimmer_host_core::verisense::factory_test_report::FactoryTestReport;
+use shimmer_host_core::verisense::factory_test_run::{
     REPORT_DRAIN_MS, REPORT_QUIET_MIN_MS, REPORT_QUIET_MS,
 };
-use shimmer_logandstream::verisense::message::{encode, Command, Property};
-use shimmer_logandstream::verisense::payloads::ProductionConfig;
-use shimmer_logandstream::verisense::session::*;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::message::{encode, Command, Property};
+use shimmer_host_core::verisense::payloads::ProductionConfig;
+use shimmer_host_core::verisense::session::*;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const START: &str =
     "//**************************** TEST START ************************************//\r\n";

@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from shimmer_logandstream import ble
-from shimmer_logandstream.ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink
+from shimmer_host_core import ble
+from shimmer_host_core.ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink
 
 
 @pytest.fixture(autouse=True)
@@ -149,7 +149,7 @@ _CYSPP = "65333333-a115-11e2-9e9a-0800200ca100"
 
 
 def test_a_shimmer3r_is_a_shimmer_by_its_name_or_its_service():
-    from shimmer_logandstream import is_shimmer
+    from shimmer_host_core import is_shimmer
 
     assert is_shimmer("Shimmer3R-86F8-BLE", "Shimmer3R-86F8-BLE", [_CYSPP])
     assert is_shimmer("Shimmer3R-86F8-BLE", None)
@@ -158,7 +158,7 @@ def test_a_shimmer3r_is_a_shimmer_by_its_name_or_its_service():
 
 
 def test_a_shimmer3_advertising_its_stock_ble_name_is_a_shimmer():
-    from shimmer_logandstream import is_shimmer
+    from shimmer_host_core import is_shimmer
 
     # What a Shimmer3 (RN4678) advertises: its stock BLE name, and no service.
     assert is_shimmer("S3BLE-BE69", "Shimmer3-BE69", [])
@@ -167,7 +167,7 @@ def test_a_shimmer3_advertising_its_stock_ble_name_is_a_shimmer():
 
 
 def test_other_devices_are_not_shimmers():
-    from shimmer_logandstream import is_shimmer
+    from shimmer_host_core import is_shimmer
 
     assert not is_shimmer("Polar H10 1234", None)
     assert not is_shimmer(None, None)
@@ -175,7 +175,7 @@ def test_other_devices_are_not_shimmers():
 
 
 def test_a_name_asked_for_matches_either_name():
-    from shimmer_logandstream import matches_name
+    from shimmer_host_core import matches_name
 
     assert matches_name("Shimmer3-BE69", "S3BLE-BE69", "Shimmer3-BE69")
     assert matches_name("S3BLE-BE69", "S3BLE-BE69", None)
@@ -184,7 +184,7 @@ def test_a_name_asked_for_matches_either_name():
 
 
 def test_a_scan_lists_the_device_name_first():
-    from shimmer_logandstream import shown_name
+    from shimmer_host_core import shown_name
 
     assert shown_name("S3BLE-BE69", "Shimmer3-BE69") == "Shimmer3-BE69"
     assert shown_name("S3BLE-BE69", None) == "S3BLE-BE69"

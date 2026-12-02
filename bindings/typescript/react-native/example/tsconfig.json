@@ -3,21 +3,21 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "customConditions": [
-      "shimmerresearch-logandstream-react-native-source",
+      "shimmerresearch-host-core-react-native-source",
       "react-native-strict-api"
     ],
     "noEmit": true,
     "paths": {
-      "@shimmerresearch/logandstream": [
+      "@shimmerresearch/host-core": [
         "../../src/index.ts"
       ],
-      "@shimmerresearch/logandstream-react-native": [
+      "@shimmerresearch/host-core-react-native": [
         "../src/index.ts"
       ],
       "react-native": [
         "./node_modules/react-native/types_generated/index.d.ts"
       ],
-      "@shimmerresearch/logandstream/capture": [
+      "@shimmerresearch/host-core/capture": [
         "../../src/capture.ts"
       ]
     },

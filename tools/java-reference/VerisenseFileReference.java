@@ -46,7 +46,7 @@ import com.shimmerresearch.verisense.payloaddesign.UtilCsvSplitting;
 
 /**
  * The binary files a Verisense logs, as ASM_PC's file parser reads them, as the reference for
- * shimmer-logandstream's verisense::data_file (DEV-1381).
+ * shimmer-host-core's verisense::data_file (DEV-1381).
  *
  * <pre>
  * java -cp &lt;the driver's classpath&gt;;&lt;ASM_PC's VerisenseDriver classes&gt;;. VerisenseFileReference &lt;scratch folder&gt;

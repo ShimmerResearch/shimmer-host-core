@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::framing::{DataPacketFramer, Frame};
 
 /// Both devices' default configuration: 3-byte timestamp + 10 channels x 2 bytes; checksums on.
 const PACKET_SIZE: usize = 23;

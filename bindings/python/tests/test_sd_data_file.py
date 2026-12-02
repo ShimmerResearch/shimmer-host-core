@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import EventType, Format, SdDataFile, SdDataFileError
+from shimmer_host_core import EventType, Format, SdDataFile, SdDataFileError
 
 SD = Path(__file__).resolve().parents[3] / "tests" / "data" / "sd"
 

@@ -1,4 +1,4 @@
-/** SD data files, read by the shimmer-logandstream library through its C ABI. */
+/** SD data files, read by the shimmer-host-core library through its C ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";
 import { EventType, Format, nameOf, type CalibrationWarning, type Channel, type Event } from "./types.ts";
@@ -158,7 +158,7 @@ export class SdDataFile {
       } else if (kind === EventType.ERROR) {
         error = text;
       } else {
-        throw new Error(`unknown event kind ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown event kind ${kind} from the shimmer-host-core library`);
       }
     }
     if (error !== null) throw new SdDataFileError(error, events);

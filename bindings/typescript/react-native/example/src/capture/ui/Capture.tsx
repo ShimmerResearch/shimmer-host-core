@@ -8,8 +8,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { BleManager } from 'react-native-ble-plx';
 
-import type { LogAndStream } from '@shimmerresearch/logandstream';
-import type { BlePlxManager } from '@shimmerresearch/logandstream-react-native';
+import type { LogAndStream } from '@shimmerresearch/host-core';
+import type { BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import conformance from '../../conformance.generated.json';
 import { CaptureModel } from '../model';

@@ -1,6 +1,6 @@
 # shimmer-host-core
 
-The `shimmer-logandstream` library: one implementation of the Shimmer LogAndStream protocol and
+The `shimmer-host-core` library: one implementation of the Shimmer LogAndStream protocol and
 device model, written in Rust. It sits behind one C ABI and has a binding for each language. It is
 meant to replace the hand-written host APIs over time. Until an API has moved onto it, that API is
 still its own implementation.
@@ -51,9 +51,9 @@ them through its own API and must reproduce every line, on every OS.
 
 ## The C ABI
 
-`include/shimmer_logandstream.h` is the interface every binding loads.
+`include/shimmer_host_core.h` is the interface every binding loads.
 
-- **The header carries the version.** `SHIMMER_LOGANDSTREAM_ABI_VERSION` is bumped by each phase,
+- **The header carries the version.** `SHIMMER_HOST_CORE_ABI_VERSION` is bumped by each phase,
   which only adds calls.
 - **Each binding refuses a library with a version other than its own.** The check lives in Java's
   `NativeLibrary.java`, Python's `_native.py`, TypeScript's `src/core.ts` and C#'s `Library.cs`.

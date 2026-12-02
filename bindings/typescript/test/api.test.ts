@@ -10,8 +10,8 @@ import { loadWasm } from "../src/wasm.ts";
 import { apiTests } from "./conformance/api.ts";
 
 const path =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  new URL("../../../target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", import.meta.url);
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  new URL("../../../target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", import.meta.url);
 const bytes = await readFile(path);
 
 test("loads from bytes, a compiled module or a fetch's response", async () => {

@@ -6,7 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 /// A value as the CSV writes it, as JavaScript writes a number (Number.prototype.toString): the
 /// shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an

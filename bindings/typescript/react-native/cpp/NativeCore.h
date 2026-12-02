@@ -1,4 +1,4 @@
-// The core's C ABI (include/shimmer_logandstream.h) as the `Core` the TypeScript binding's classes
+// The core's C ABI (include/shimmer_host_core.h) as the `Core` the TypeScript binding's classes
 // call (bindings/typescript/src/core.ts): a plain JavaScript object with a JSI function for each C
 // function, named as `Core` names it, taking and returning values where C has pointers.
 //

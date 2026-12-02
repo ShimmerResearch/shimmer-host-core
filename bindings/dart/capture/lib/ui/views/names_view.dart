@@ -3,7 +3,7 @@
 // disconnect armed.
 
 import 'package:flutter/material.dart';
-import 'package:shimmer_logandstream/shimmer_logandstream.dart' hide State;
+import 'package:shimmer_host_core/shimmer_host_core.dart' hide State;
 
 import '../../kit/capture_model.dart';
 import '../../kit/device.dart';

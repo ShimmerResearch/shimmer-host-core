@@ -16,13 +16,13 @@
 //! The Java's headers leave everything they do not set at 0, the calibration blocks included, where
 //! the other SD tests here fill the blocks with 0xFF: a block of zeros is blank too.
 
-use shimmer_logandstream::calibration::SD_HEADER;
-use shimmer_logandstream::model::{
+use shimmer_host_core::calibration::SD_HEADER;
+use shimmer_host_core::model::{
     Format, PRESSURE_SENSOR_BMP390, PRESSURE_SENSOR_BMP581, SENSOR_LSM6DSV_ACCEL_LN, SHIMMER_3,
     SHIMMER_3R,
 };
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 /// The header both Java tests write, Shimmer3 or Shimmer3R, as LogAndStream writes it: the
 /// sampling divider, the hardware and firmware, a MAC, trial 1 of one Shimmer, the expansion board,

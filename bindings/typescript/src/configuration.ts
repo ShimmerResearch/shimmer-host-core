@@ -1,4 +1,4 @@
-/** A device's configuration under edit, by the shimmer-logandstream library through its C ABI. */
+/** A device's configuration under edit, by the shimmer-host-core library through its C ABI. */
 
 import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
@@ -262,8 +262,8 @@ export class Configuration {
       throw new RangeError(this.core.configMessage(this.handle()) ?? "refused");
     }
     if (code === ERROR_INTERNAL) {
-      throw new Error("the shimmer-logandstream library failed internally; this Configuration can no longer be used");
+      throw new Error("the shimmer-host-core library failed internally; this Configuration can no longer be used");
     }
-    if (code < 0) throw new Error(`the shimmer-logandstream library refused the call (${code})`);
+    if (code < 0) throw new Error(`the shimmer-host-core library refused the call (${code})`);
   }
 }

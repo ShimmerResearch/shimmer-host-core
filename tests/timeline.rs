@@ -12,9 +12,9 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{TimelineSource, TimelineState, ESTIMATE_WINDOW_MS};
-use shimmer_logandstream::protocol::{Event, Output, State, RWC_RESPONSE};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{TimelineSource, TimelineState, ESTIMATE_WINDOW_MS};
+use shimmer_host_core::protocol::{Event, Output, State, RWC_RESPONSE};
 
 const START_MS: u64 = 1790960000000;
 const PER_MS: f64 = 32.768;

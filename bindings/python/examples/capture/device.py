@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     CalibrationValues,
     Configuration,
     DockProtocol,

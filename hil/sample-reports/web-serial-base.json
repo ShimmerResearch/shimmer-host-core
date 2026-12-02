@@ -1,13 +1,13 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "web",
-  "subject": "shimmer-logandstream: Shimmer Capture (Rust) in Chrome (Web Serial, a multi-slot base)",
+  "subject": "shimmer-host-core: Shimmer Capture (Rust) in Chrome (Web Serial, a multi-slot base)",
   "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
   "library": {
     "version": "0.1.0",
     "abi": 19,
-    "path": "target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm"
+    "path": "target/wasm32-unknown-unknown/release/shimmer_host_core.wasm"
   },
   "browser": "Chrome/141.0.7390.55",
   "os": "Windows_NT 10.0.26200",

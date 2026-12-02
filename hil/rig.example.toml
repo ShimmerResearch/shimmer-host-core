@@ -1,4 +1,4 @@
-# The bench, for shimmer-logandstream's hardware-in-the-loop suite (hil/). Copy to hil/rig.toml
+# The bench, for shimmer-host-core's hardware-in-the-loop suite (hil/). Copy to hil/rig.toml
 # (git-ignored), or keep it anywhere and point --rig or $HIL_RIG at it.
 #
 # The same format as the firmware HIL's rig.toml (log-and-stream-common Test/hil), so one bench

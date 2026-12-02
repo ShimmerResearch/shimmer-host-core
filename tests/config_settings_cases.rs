@@ -12,16 +12,16 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::configure::{Configuration, Setting};
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{
+use shimmer_host_core::configure::{Configuration, Setting};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{
     Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM6DSV_ACCEL_LN,
     SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::protocol::{
     Event, Output, State, GET_INFOMEM_COMMAND, INQUIRY_COMMAND, SET_INFOMEM_COMMAND,
 };
-use shimmer_logandstream::settings::DEFAULT_TRIAL_NAME;
+use shimmer_host_core::settings::DEFAULT_TRIAL_NAME;
 
 const START_MS: u64 = 1790960000000;
 

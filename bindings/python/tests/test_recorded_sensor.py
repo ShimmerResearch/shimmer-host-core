@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, trace_text
 
-from shimmer_logandstream import RecordedSensor, Session, SessionError, State, TraceSensor, _native
+from shimmer_host_core import RecordedSensor, Session, SessionError, State, TraceSensor, _native
 
 FAST = 0.1
 LIBRARY_TRACES = TRACES.parent / "library-traces"
@@ -49,7 +49,7 @@ async def opened(link: TraceSensor):
 
 
 def test_the_recorded_codes_are_the_header_s() -> None:
-    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_logandstream.h").read_text()
+    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
     for line in header.splitlines():
         fields = line.split()

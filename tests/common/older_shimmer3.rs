@@ -8,8 +8,8 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::protocol::{Output, State};
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::protocol::{Output, State};
 
 use super::Traced;
 

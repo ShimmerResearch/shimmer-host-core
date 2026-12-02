@@ -1,11 +1,11 @@
-# shimmer-logandstream for Python
+# shimmer-host-core for Python
 
 The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
-model behind it, from the shimmer-logandstream library: the same implementation as every other language, loaded
-with `ctypes` through its C ABI (`include/shimmer_logandstream.h`). No dependencies; Python 3.9 on.
+model behind it, from the shimmer-host-core library: the same implementation as every other language, loaded
+with `ctypes` through its C ABI (`include/shimmer_host_core.h`). No dependencies; Python 3.9 on.
 
 ```python
-from shimmer_logandstream import EventType, LogAndStreamProtocol
+from shimmer_host_core import EventType, LogAndStreamProtocol
 
 with LogAndStreamProtocol() as p:
     out = p.connect()                    # once the link is open
@@ -66,7 +66,7 @@ The files the same firmware logs to its SD card are read by `SdDataFile`, as Con
 in chunks so that a long file need not be held in memory:
 
 ```python
-from shimmer_logandstream import EventType, SdDataFile, SdDataFileError
+from shimmer_host_core import EventType, SdDataFile, SdDataFileError
 
 with SdDataFile() as f, open("000", "rb") as file:
     while chunk := file.read(1 << 16):
@@ -102,7 +102,7 @@ reads every payload the same way, as named fields (`parse_payload`: a `Verisense
 operational configuration, on the board and firmware the production configuration gives:
 
 ```python
-from shimmer_logandstream import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
+from shimmer_host_core import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
 
 with VerisenseMessages() as m:
     p = m.parse_payload(VerisensePayloadKind.PRODUCTION_CONFIG, production_payload)
@@ -131,7 +131,7 @@ logged into its `payloads` (each with its `fields` and `blocks`) and its `proble
 before its clock was set their real-world time:
 
 ```python
-from shimmer_logandstream import VerisenseDataFile, VerisenseDataStream
+from shimmer_host_core import VerisenseDataFile, VerisenseDataStream
 
 with VerisenseDataStream(c) as s:
     block = s.decode(stream_payload)               # a STREAMING message's payload
@@ -371,11 +371,11 @@ The module `verisense_utilities` does what a host does around a Verisense as eve
 `firmware_version_text`. Where the library refuses, they raise `ValueError` with its reason.
 
 The transport is the host's. Over BLE, the package has one: `BleLink`, through bleak (`pip install
-shimmer-logandstream[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
+shimmer-host-core[ble]`; Windows, macOS, Linux). And `Session` runs the whole host on a link, for
 code that is not asyncio, such as a test station's script:
 
 ```python
-from shimmer_logandstream import Session
+from shimmer_host_core import Session
 
 with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBluetooth UUID); returns READY
     print(s.identity)                         # the device, firmware, sampling rate and packet size
@@ -709,7 +709,7 @@ Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 
 The package loads the library by its full path, never by name, so that the system's search (the
 working folder, PATH) cannot supply another file of that name. It looks in
-`SHIMMER_LOGANDSTREAM_LIBRARY` (the file or its directory), then inside the package (`lib/`, where a
+`SHIMMER_HOST_CORE_LIBRARY` (the file or its directory), then inside the package (`lib/`, where a
 wheel carries it), then, only when the package runs from this checkout's `bindings/python/src` (not
 once installed), in the checkout's `target/release`.
 
@@ -725,7 +725,7 @@ by name; `tests/test_recorded_sensor.py` holds this binding's side of the record
 the state it keeps across links, its module update channel), and `BleLink`'s tests run it against a
 stand-in for bleak's client. None needs a device.
 
-A wheel is one platform's: copy that platform's library into `src/shimmer_logandstream/lib/`, then
+A wheel is one platform's: copy that platform's library into `src/shimmer_host_core/lib/`, then
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
-loads each from a clean environment (`python -m shimmer_logandstream` prints which library it
+loads each from a clean environment (`python -m shimmer_host_core` prints which library it
 loaded).

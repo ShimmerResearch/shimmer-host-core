@@ -16,11 +16,11 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::calibration::{
+use shimmer_host_core::calibration::{
     is_stale_kxtc9_default, CalibrationWarning, RADIO_DUMP, SD_HEADER, STALE_LN_ACCEL_DEFAULT_WARNING,
 };
-use shimmer_logandstream::model::{DeviceModel, SENSOR_ANALOG_ACCEL};
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::model::{DeviceModel, SENSOR_ANALOG_ACCEL};
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 const START_MS: u64 = 1790960000000;
 

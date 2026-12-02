@@ -1,4 +1,4 @@
-shimmer-logandstream-reconnect-trace	1
+shimmer-host-core-reconnect-trace	1
 new	1000	2000	2	15000	30000	5000	-1	-1	0
 call	tick	1000
 action	start	1

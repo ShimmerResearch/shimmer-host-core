@@ -4,7 +4,7 @@
 // figures, files, panels and event markers as the spec defines them.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 import Testing
 
 @testable import CaptureKit

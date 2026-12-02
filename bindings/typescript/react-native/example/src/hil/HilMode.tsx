@@ -1,5 +1,5 @@
 /**
- * The example app's HIL mode, opened as logandstream://hil?unit=Shimmer3R-2F31 (./options.ts): the
+ * The example app's HIL mode, opened as hostcore://hil?unit=Shimmer3R-2F31 (./options.ts): the
  * HIL's items (./runner.ts) on a real unit over BLE, through `ShimmerSession` over `BlePlxLink`. It
  * scans for the unit by name, runs the items, and logs each step as a `SHIMMER-HIL-LOG` line and
  * the report as one `SHIMMER-HIL` line, which scripts/hil-android.mjs reads from logcat. Nothing
@@ -10,8 +10,8 @@ import { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BleManager } from 'react-native-ble-plx';
 
-import type { LogAndStream } from '@shimmerresearch/logandstream';
-import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/logandstream-react-native';
+import type { LogAndStream } from '@shimmerresearch/host-core';
+import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { bluetoothGranted } from '../capture/ui/Capture';
 import { parseHilLink } from './options.ts';

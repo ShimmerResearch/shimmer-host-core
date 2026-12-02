@@ -8,7 +8,7 @@
 
 import 'dart:io';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'configure.dart';
 import 'device.dart';

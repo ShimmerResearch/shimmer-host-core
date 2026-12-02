@@ -10,9 +10,9 @@
 //!
 //! Not covered here: the 2-byte counter of older firmware, which the library refuses.
 
-use shimmer_logandstream::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 const TICKS_24: i64 = 1 << 24;
 /// 65 ticks of the 32768 Hz clock a sample: 504.123 Hz, the rate of the customer's recording the

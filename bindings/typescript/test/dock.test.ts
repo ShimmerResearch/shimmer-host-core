@@ -21,8 +21,8 @@ import {
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
 

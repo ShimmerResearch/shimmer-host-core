@@ -19,12 +19,12 @@ its four outside actions pinned to commits; CI stays disabled. The library is un
 
 ## The defect, on `99f964d` as it stood
 
-A decoy library named `shimmer_logandstream.dll`, whose `shimmer_logandstream_abi_version` returns
+A decoy library named `shimmer_host_core.dll`, whose `shimmer_host_core_abi_version` returns
 999, built for the check and kept outside the repository:
 
 | Binding | How it was run | Result |
 |---|---|---|
-| Java | the jar alone (`NativeLibraryCheck`), no `SHIMMER_LOGANDSTREAM_LIBRARY`, from the decoy's folder | the decoy loaded: "ABI version 999, this binding needs 23" |
+| Java | the jar alone (`NativeLibraryCheck`), no `SHIMMER_HOST_CORE_LIBRARY`, from the decoy's folder | the decoy loaded: "ABI version 999, this binding needs 23" |
 | Java | the same, from another folder, with the decoy's folder on PATH | the decoy loaded |
 | C# | an app referencing the binding, no variable, from the decoy's folder | `ABI 999` |
 | C# | the same, with the decoy's folder on PATH | `ABI 999` |
@@ -44,9 +44,9 @@ A decoy library named `shimmer_logandstream.dll`, whose `shimmer_logandstream_ab
 |---|---|---|
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 431 passed; the HIL runners' 28; Java Shimmer Capture's 60; the jar alone loads its own copy, ABI 23 |
 | Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build> -x :cargoNdk` | 98 passed, the check against the recorded sensor among them |
-| C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless), with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 409, 27 and 4 passed |
+| C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless), with `SHIMMER_HOST_CORE_LIBRARY` set | 409, 27 and 4 passed |
 | C# | the same without the variable: the library found as the checkout's `target/release` | 409, 27 and 4 passed |
-| Python | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 525 passed on 3.14.5, and 525 on 3.10.5 |
+| Python | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 525 passed on 3.14.5, and 525 on 3.10.5 |
 | Python | the same without the variable: the checkout's `target/release` | 525 passed on 3.14.5, and 525 on 3.10.5 |
 | `tools/ble-device-test` | `cargo check`, its `shimmerble` dependency fetched from a local copy of the public Java driver's repository at the branch's head | compiles; `Cargo.lock` records the repository's address and commit `58f97654` |
 | CI's workflow | parsed as YAML | 8 jobs, `permissions: contents: read`, 4 of its 26 `uses` pinned to a commit |

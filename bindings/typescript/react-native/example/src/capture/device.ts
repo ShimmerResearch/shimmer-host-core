@@ -20,7 +20,7 @@ import {
   type LogAndStream,
   type Link,
   type ModuleUpdateResult,
-} from '@shimmerresearch/logandstream';
+} from '@shimmerresearch/host-core';
 import {
   factoryVerdict,
   FACTORY_SUITES,
@@ -29,7 +29,7 @@ import {
   rawTimestampAt,
   writeChecked,
   type OpenedFile,
-} from '@shimmerresearch/logandstream/capture';
+} from '@shimmerresearch/host-core/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { deviceFileName, join, writeText } from './files';

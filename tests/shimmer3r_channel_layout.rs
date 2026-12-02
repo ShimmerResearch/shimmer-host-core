@@ -19,7 +19,7 @@
 //! The values on 0x14-0x19 are in tests/sensor_decode_cases.rs and
 //! tests/java_driver_sensor_decode.rs.
 
-use shimmer_logandstream::model::{DeviceModel, Format, Sample};
+use shimmer_host_core::model::{DeviceModel, Format, Sample};
 
 const START_MS: u64 = 1790960000000;
 const SHIMMER_3: u8 = 3;

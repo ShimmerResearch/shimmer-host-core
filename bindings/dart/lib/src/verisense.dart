@@ -156,14 +156,14 @@ final class VerisenseDropped extends VerisenseReceived {
 
 final _messagesFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseMessages>)>>(
-    shimmer_logandstream_verisense_free,
+    shimmer_host_core_verisense_free,
   ).cast(),
 );
 
 /// One link's messages: requests built, notifications joined into messages, payloads read.
 final class VerisenseMessages implements Finalizable {
-  VerisenseMessages() : _m = afterAbiCheck(shimmer_logandstream_verisense_new) {
-    if (_m == nullptr) throw StateError("the shimmer-logandstream library could not make a Verisense's messages");
+  VerisenseMessages() : _m = afterAbiCheck(shimmer_host_core_verisense_new) {
+    if (_m == nullptr) throw StateError("the shimmer-host-core library could not make a Verisense's messages");
     _messagesFinalizer.attach(this, _m.cast(), detach: this);
   }
 
@@ -173,7 +173,7 @@ final class VerisenseMessages implements Finalizable {
   void dispose() {
     if (_m == nullptr) return;
     _messagesFinalizer.detach(this);
-    shimmer_logandstream_verisense_free(_m);
+    shimmer_host_core_verisense_free(_m);
     _m = nullptr;
   }
 
@@ -211,20 +211,20 @@ final class VerisenseMessages implements Finalizable {
   /// A notification as it arrived (or a chunk of a USB serial port): what it completed, in order.
   List<VerisenseReceived> receive(List<int> notification) {
     final m = _handle;
-    _check(using((a) => shimmer_logandstream_verisense_receive(m, bytesIn(a, notification), notification.length)));
+    _check(using((a) => shimmer_host_core_verisense_receive(m, bytesIn(a, notification), notification.length)));
     return using((a) {
       final count = a<Uint32>();
       final received = <VerisenseReceived>[];
       for (
-        var kind = shimmer_logandstream_verisense_next_received(m);
+        var kind = shimmer_host_core_verisense_next_received(m);
         kind != SHIMMER_VERISENSE_RECEIVED_NONE;
-        kind = shimmer_logandstream_verisense_next_received(m)
+        kind = shimmer_host_core_verisense_next_received(m)
       ) {
         if (kind == SHIMMER_VERISENSE_RECEIVED_MESSAGE) {
-          final payload = bytesOf(shimmer_logandstream_verisense_received_payload(m, count), count.value);
-          received.add(VerisenseMessage(shimmer_logandstream_verisense_received_header(m) & 0xff, payload));
+          final payload = bytesOf(shimmer_host_core_verisense_received_payload(m, count), count.value);
+          received.add(VerisenseMessage(shimmer_host_core_verisense_received_header(m) & 0xff, payload));
         } else {
-          received.add(VerisenseDropped(shimmer_logandstream_verisense_received_dropped(m)));
+          received.add(VerisenseDropped(shimmer_host_core_verisense_received_dropped(m)));
         }
       }
       return received;
@@ -233,22 +233,22 @@ final class VerisenseMessages implements Finalizable {
 
   /// Drops a message not yet finished: call it as each request is written, so that a reply no
   /// longer awaited cannot take the next reply's bytes.
-  void reset() => _check(shimmer_logandstream_verisense_reset(_handle));
+  void reset() => _check(shimmer_host_core_verisense_reset(_handle));
 
   /// Reads a message's payload. Throws [Refused] with why for one shorter than the firmware ever
   /// sends, or of a shape it never sends.
   VerisensePayload parsePayload(VerisensePayloadKind kind, List<int> payload) {
     final m = _handle;
     _check(
-      using((a) => shimmer_logandstream_verisense_parse_payload(m, kind.code, bytesIn(a, payload), payload.length)),
+      using((a) => shimmer_host_core_verisense_parse_payload(m, kind.code, bytesIn(a, payload), payload.length)),
     );
     final records = List.generate(
-      shimmer_logandstream_verisense_payload_record_count(m),
+      shimmer_host_core_verisense_payload_record_count(m),
       (r) => verisenseRecordOf(
-        shimmer_logandstream_verisense_payload_field_count(m, r),
-        (i) => shimmer_logandstream_verisense_payload_field_key(m, r, i),
-        (i) => shimmer_logandstream_verisense_payload_field_number(m, r, i),
-        (i) => shimmer_logandstream_verisense_payload_field_text(m, r, i),
+        shimmer_host_core_verisense_payload_field_count(m, r),
+        (i) => shimmer_host_core_verisense_payload_field_key(m, r, i),
+        (i) => shimmer_host_core_verisense_payload_field_number(m, r, i),
+        (i) => shimmer_host_core_verisense_payload_field_text(m, r, i),
       ),
     );
     return VerisensePayload(kind, records.firstOrNull ?? const VerisenseRecord([]), records.skip(1).toList());
@@ -257,22 +257,22 @@ final class VerisenseMessages implements Finalizable {
   /// Whether a data response's payload passes its CRC: answer it with WRITE_LOGGED_DATA_ACK if it
   /// does, WRITE_LOGGED_DATA_NACK if not.
   static bool crcCheck(List<int> payload) =>
-      using((a) => shimmer_logandstream_verisense_crc_check(bytesIn(a, payload), payload.length)) == 1;
+      using((a) => shimmer_host_core_verisense_crc_check(bytesIn(a, payload), payload.length)) == 1;
 
   Uint8List _build(VerisenseRequest request, int timeMs, List<int> data) {
     final m = _handle;
     _check(
-      using((a) => shimmer_logandstream_verisense_request(m, request.code, timeMs, bytesIn(a, data), data.length)),
+      using((a) => shimmer_host_core_verisense_request(m, request.code, timeMs, bytesIn(a, data), data.length)),
     );
     return using((a) {
       final count = a<Uint32>();
-      return bytesOf(shimmer_logandstream_verisense_request_bytes(m, count), count.value);
+      return bytesOf(shimmer_host_core_verisense_request_bytes(m, count), count.value);
     });
   }
 
   void _check(int code) {
     if (code == SHIMMER_ERROR_REFUSED) {
-      throw Refused(string(shimmer_logandstream_verisense_refusal(_handle)) ?? '');
+      throw Refused(string(shimmer_host_core_verisense_refusal(_handle)) ?? '');
     }
     core.check(code);
   }
@@ -297,7 +297,7 @@ final class VerisenseBoard {
 
 final _configFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseConfig>)>>(
-    shimmer_logandstream_verisense_config_free,
+    shimmer_host_core_verisense_config_free,
   ).cast(),
 );
 
@@ -311,7 +311,7 @@ final class VerisenseOperationalConfig implements Finalizable {
   /// that are not one.
   VerisenseOperationalConfig(List<int> data, VerisenseBoard board)
     : _c = using(
-        (a) => shimmer_logandstream_verisense_config_new(
+        (a) => shimmer_host_core_verisense_config_new(
           board.hardwareMajor,
           board.hardwareMinor,
           board.firmwareMajor,
@@ -336,7 +336,7 @@ final class VerisenseOperationalConfig implements Finalizable {
   void dispose() {
     if (_c == nullptr) return;
     _configFinalizer.detach(this);
-    shimmer_logandstream_verisense_config_free(_c);
+    shimmer_host_core_verisense_config_free(_c);
     _c = nullptr;
   }
 
@@ -348,23 +348,23 @@ final class VerisenseOperationalConfig implements Finalizable {
   /// The bytes as edited, 92 or more.
   Uint8List get bytes => using((a) {
     final count = a<Uint32>();
-    return bytesOf(shimmer_logandstream_verisense_config_bytes(_handle, count), count.value);
+    return bytesOf(shimmer_host_core_verisense_config_bytes(_handle, count), count.value);
   });
 
   /// The settings this board and firmware have.
   List<Setting> get settings {
     final c = _handle;
-    return List.generate(shimmer_logandstream_verisense_config_setting_count(c), (i) {
+    return List.generate(shimmer_host_core_verisense_config_setting_count(c), (i) {
       final options = List.generate(
-        shimmer_logandstream_verisense_config_setting_option_count(c, i),
+        shimmer_host_core_verisense_config_setting_option_count(c, i),
         (j) => SettingOption(
-          shimmer_logandstream_verisense_config_setting_option_value(c, i, j),
-          string(shimmer_logandstream_verisense_config_setting_option_label(c, i, j)) ?? '',
+          shimmer_host_core_verisense_config_setting_option_value(c, i, j),
+          string(shimmer_host_core_verisense_config_setting_option_label(c, i, j)) ?? '',
         ),
       );
       return Setting(
-        key: string(shimmer_logandstream_verisense_config_setting_key(c, i)) ?? '',
-        label: string(shimmer_logandstream_verisense_config_setting_label(c, i)) ?? '',
+        key: string(shimmer_host_core_verisense_config_setting_key(c, i)) ?? '',
+        label: string(shimmer_host_core_verisense_config_setting_label(c, i)) ?? '',
         isText: false,
         readOnly: null,
         options: options,
@@ -374,24 +374,24 @@ final class VerisenseOperationalConfig implements Finalizable {
 
   int get(String key) => using((a) {
     final value = a<Int64>();
-    _check(shimmer_logandstream_verisense_config_get(_handle, stringIn(a, key), value));
+    _check(shimmer_host_core_verisense_config_get(_handle, stringIn(a, key), value));
     return value.value;
   });
 
   /// Writes a setting into its field alone, a value past the field's limits held to them.
   List<String> set(String key, int value) {
-    using((a) => _check(shimmer_logandstream_verisense_config_set(_handle, stringIn(a, key), value)));
+    using((a) => _check(shimmer_host_core_verisense_config_set(_handle, stringIn(a, key), value)));
     return _notes();
   }
 
   /// The sensors this board can turn on.
   List<String> get sensors => List.generate(
-    shimmer_logandstream_verisense_config_sensor_count(_handle),
-    (i) => string(shimmer_logandstream_verisense_config_sensor_key(_handle, i)) ?? '',
+    shimmer_host_core_verisense_config_sensor_count(_handle),
+    (i) => string(shimmer_host_core_verisense_config_sensor_key(_handle, i)) ?? '',
   );
 
   bool sensorEnabled(String key) {
-    final on = using((a) => shimmer_logandstream_verisense_config_sensor_enabled(_handle, stringIn(a, key)));
+    final on = using((a) => shimmer_host_core_verisense_config_sensor_enabled(_handle, stringIn(a, key)));
     if (on < 0) throw Refused('this board has no sensor $key');
     return on == 1;
   }
@@ -400,7 +400,7 @@ final class VerisenseOperationalConfig implements Finalizable {
   /// sensor sharing it.
   List<String> setSensorEnabled(String key, bool on) {
     using(
-      (a) => _check(shimmer_logandstream_verisense_config_set_sensor_enabled(_handle, stringIn(a, key), on ? 1 : 0)),
+      (a) => _check(shimmer_host_core_verisense_config_set_sensor_enabled(_handle, stringIn(a, key), on ? 1 : 0)),
     );
     return _notes();
   }
@@ -408,28 +408,28 @@ final class VerisenseOperationalConfig implements Finalizable {
   /// Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
   /// on): a Pulse+ from revision 9 on every firmware released so far, where the board offers the hub
   /// (`algo_hub`, from firmware v1.04.023) (C ABI 29).
-  bool get ppgNeedsAlgorithmHub => shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(_handle) == 1;
+  bool get ppgNeedsAlgorithmHub => shimmer_host_core_verisense_config_ppg_needs_algorithm_hub(_handle) == 1;
 
   /// What in the bytes as they are leaves the algorithm hub sending nothing, or the PPG empty or
   /// saturated: each issue's key (`ppg_without_algorithm_hub`, `algorithm_report_mode_off`,
   /// `algorithm_afe_off`) and what it means. Nothing is changed: show them, and let the user decide
   /// (C ABI 29).
   List<({String key, String message})> algorithmHubIssues() => List.generate(
-    shimmer_logandstream_verisense_config_issue_count(_handle),
+    shimmer_host_core_verisense_config_issue_count(_handle),
     (i) => (
-      key: string(shimmer_logandstream_verisense_config_issue_key(_handle, i)) ?? '',
-      message: string(shimmer_logandstream_verisense_config_issue(_handle, i)) ?? '',
+      key: string(shimmer_host_core_verisense_config_issue_key(_handle, i)) ?? '',
+      message: string(shimmer_host_core_verisense_config_issue(_handle, i)) ?? '',
     ),
   );
 
   List<String> _notes() => List.generate(
-    shimmer_logandstream_verisense_config_note_count(_handle),
-    (i) => string(shimmer_logandstream_verisense_config_note(_handle, i)) ?? '',
+    shimmer_host_core_verisense_config_note_count(_handle),
+    (i) => string(shimmer_host_core_verisense_config_note(_handle, i)) ?? '',
   );
 
   void _check(int code) {
     if (code == SHIMMER_ERROR_REFUSED) {
-      throw Refused(string(shimmer_logandstream_verisense_config_refusal(_handle)) ?? '');
+      throw Refused(string(shimmer_host_core_verisense_config_refusal(_handle)) ?? '');
     }
     core.check(code);
   }
@@ -488,23 +488,23 @@ VerisenseRecord verisenseRecordOf(
 
 VerisenseDataBlock _block(Pointer<ShimmerVerisenseBlock> b) => using((a) {
   final fields = verisenseRecordOf(
-    shimmer_logandstream_verisense_block_field_count(b),
-    (i) => shimmer_logandstream_verisense_block_field_key(b, i),
-    (i) => shimmer_logandstream_verisense_block_field_number(b, i),
-    (i) => shimmer_logandstream_verisense_block_field_text(b, i),
+    shimmer_host_core_verisense_block_field_count(b),
+    (i) => shimmer_host_core_verisense_block_field_key(b, i),
+    (i) => shimmer_host_core_verisense_block_field_number(b, i),
+    (i) => shimmer_host_core_verisense_block_field_text(b, i),
   );
   final channels = List.generate(
-    shimmer_logandstream_verisense_block_channel_count(b),
+    shimmer_host_core_verisense_block_channel_count(b),
     (i) => VerisenseDataChannel(
-      string(shimmer_logandstream_verisense_block_channel_name(b, i)) ?? '',
-      string(shimmer_logandstream_verisense_block_channel_units(b, i)) ?? '',
-      shimmer_logandstream_verisense_block_channel_has_raw(b, i) == 1,
+      string(shimmer_host_core_verisense_block_channel_name(b, i)) ?? '',
+      string(shimmer_host_core_verisense_block_channel_units(b, i)) ?? '',
+      shimmer_host_core_verisense_block_channel_has_raw(b, i) == 1,
     ),
   );
   final count = a<Uint32>();
-  final times = doublesOf(shimmer_logandstream_verisense_block_times(b, count), count.value);
-  final calibrated = doublesOf(shimmer_logandstream_verisense_block_calibrated(b, count), count.value);
-  final raw = doublesOf(shimmer_logandstream_verisense_block_raw(b, count), count.value);
+  final times = doublesOf(shimmer_host_core_verisense_block_times(b, count), count.value);
+  final calibrated = doublesOf(shimmer_host_core_verisense_block_calibrated(b, count), count.value);
+  final raw = doublesOf(shimmer_host_core_verisense_block_raw(b, count), count.value);
   final n = times.length;
   List<List<double>> byChannel(List<double> v) => List.generate(channels.length, (c) => v.sublist(c * n, (c + 1) * n));
   return VerisenseDataBlock(fields, channels, times, byChannel(calibrated), byChannel(raw));
@@ -512,7 +512,7 @@ VerisenseDataBlock _block(Pointer<ShimmerVerisenseBlock> b) => using((a) {
 
 final _streamFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseStream>)>>(
-    shimmer_logandstream_verisense_stream_free,
+    shimmer_host_core_verisense_stream_free,
   ).cast(),
 );
 
@@ -521,8 +521,8 @@ final _streamFinalizer = NativeFinalizer(
 final class VerisenseDataStream implements Finalizable {
   /// From an operational configuration: a copy of its sensors, board and firmware.
   VerisenseDataStream(VerisenseOperationalConfig config)
-    : _s = shimmer_logandstream_verisense_stream_new(config._handle) {
-    if (_s == nullptr) throw StateError('the shimmer-logandstream library could not make a stream');
+    : _s = shimmer_host_core_verisense_stream_new(config._handle) {
+    if (_s == nullptr) throw StateError('the shimmer-host-core library could not make a stream');
     _streamFinalizer.attach(this, _s.cast(), detach: this);
   }
 
@@ -532,7 +532,7 @@ final class VerisenseDataStream implements Finalizable {
   void dispose() {
     if (_s == nullptr) return;
     _streamFinalizer.detach(this);
-    shimmer_logandstream_verisense_stream_free(_s);
+    shimmer_host_core_verisense_stream_free(_s);
     _s = nullptr;
   }
 
@@ -540,19 +540,19 @@ final class VerisenseDataStream implements Finalizable {
   /// default where it has no block at the sensor's range; null for the defaults again (C ABI 20).
   void setCalibration(VerisenseCalibration? calibration) {
     final s = _s == nullptr ? throw StateError('this stream has been disposed of') : _s;
-    core.check(shimmer_logandstream_verisense_stream_set_calibration(s, calibration?._handle ?? nullptr));
+    core.check(shimmer_host_core_verisense_stream_set_calibration(s, calibration?._handle ?? nullptr));
   }
 
   /// A STREAMING message's payload, decoded. Throws [Refused] with why for one the core cannot
   /// decode.
   VerisenseDataBlock decode(List<int> payload) {
     final s = _s == nullptr ? throw StateError('this stream has been disposed of') : _s;
-    final code = using((a) => shimmer_logandstream_verisense_stream_decode(s, bytesIn(a, payload), payload.length));
+    final code = using((a) => shimmer_host_core_verisense_stream_decode(s, bytesIn(a, payload), payload.length));
     if (code == SHIMMER_ERROR_REFUSED) {
-      throw Refused(string(shimmer_logandstream_verisense_stream_refusal(s)) ?? '');
+      throw Refused(string(shimmer_host_core_verisense_stream_refusal(s)) ?? '');
     }
     core.check(code);
-    return _block(shimmer_logandstream_verisense_stream_block(s));
+    return _block(shimmer_host_core_verisense_stream_block(s));
   }
 }
 
@@ -583,49 +583,49 @@ final class VerisenseDataFilePayload {
 }
 
 List<VerisenseDataFile> _files(List<List<int>> files, {required bool recover, VerisenseCalibration? calibration}) {
-  final f = afterAbiCheck(shimmer_logandstream_verisense_files_new);
-  if (f == nullptr) throw StateError('the shimmer-logandstream library could not make a files handle');
+  final f = afterAbiCheck(shimmer_host_core_verisense_files_new);
+  if (f == nullptr) throw StateError('the shimmer-host-core library could not make a files handle');
   try {
-    if (calibration != null) core.check(shimmer_logandstream_verisense_files_set_calibration(f, calibration._handle));
+    if (calibration != null) core.check(shimmer_host_core_verisense_files_set_calibration(f, calibration._handle));
     for (final file in files) {
-      using((a) => shimmer_logandstream_verisense_files_read(f, bytesIn(a, file), file.length));
+      using((a) => shimmer_host_core_verisense_files_read(f, bytesIn(a, file), file.length));
     }
-    if (recover) shimmer_logandstream_verisense_files_recover_rtc(f);
-    return List.generate(shimmer_logandstream_verisense_files_count(f), (i) {
+    if (recover) shimmer_host_core_verisense_files_recover_rtc(f);
+    return List.generate(shimmer_host_core_verisense_files_count(f), (i) {
       final payloads = List.generate(
-        shimmer_logandstream_verisense_files_payload_count(f, i),
+        shimmer_host_core_verisense_files_payload_count(f, i),
         (p) => VerisenseDataFilePayload(
           verisenseRecordOf(
-            shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
-            (k) => shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
-            (k) => shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
-            (k) => shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+            shimmer_host_core_verisense_files_payload_field_count(f, i, p),
+            (k) => shimmer_host_core_verisense_files_payload_field_key(f, i, p, k),
+            (k) => shimmer_host_core_verisense_files_payload_field_number(f, i, p, k),
+            (k) => shimmer_host_core_verisense_files_payload_field_text(f, i, p, k),
           ),
           List.generate(
-            shimmer_logandstream_verisense_files_block_count(f, i, p),
-            (b) => _block(shimmer_logandstream_verisense_files_block(f, i, p, b)),
+            shimmer_host_core_verisense_files_block_count(f, i, p),
+            (b) => _block(shimmer_host_core_verisense_files_block(f, i, p, b)),
           ),
         ),
       );
       final problems = List.generate(
-        shimmer_logandstream_verisense_files_problem_count(f, i),
+        shimmer_host_core_verisense_files_problem_count(f, i),
         (k) => verisenseRecordOf(
-          shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
-          (j) => shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
-          (j) => shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
-          (j) => shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+          shimmer_host_core_verisense_files_problem_field_count(f, i, k),
+          (j) => shimmer_host_core_verisense_files_problem_field_key(f, i, k, j),
+          (j) => shimmer_host_core_verisense_files_problem_field_number(f, i, k, j),
+          (j) => shimmer_host_core_verisense_files_problem_field_text(f, i, k, j),
         ),
       );
       return VerisenseDataFile(payloads, problems);
     });
   } finally {
-    shimmer_logandstream_verisense_files_free(f);
+    shimmer_host_core_verisense_files_free(f);
   }
 }
 
 final _calibrationFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseCalibration>)>>(
-    shimmer_logandstream_verisense_calibration_free,
+    shimmer_host_core_verisense_calibration_free,
   ).cast(),
 );
 
@@ -640,17 +640,17 @@ final _calibrationFinalizer = NativeFinalizer(
 ///
 /// Its native memory is freed by [dispose], or when it is garbage collected.
 final class VerisenseCalibration implements Finalizable {
-  VerisenseCalibration._() : _c = afterAbiCheck(shimmer_logandstream_verisense_calibration_new) {
-    if (_c == nullptr) throw StateError('the shimmer-logandstream library could not make a calibration');
+  VerisenseCalibration._() : _c = afterAbiCheck(shimmer_host_core_verisense_calibration_new) {
+    if (_c == nullptr) throw StateError('the shimmer-host-core library could not make a calibration');
     _calibrationFinalizer.attach(this, _c.cast(), detach: this);
   }
 
   /// Reads a blob as the device gave it. Throws [Refused] with why where its lengths do not add up.
   factory VerisenseCalibration(List<int> blob) {
     final c = VerisenseCalibration._();
-    final code = using((a) => shimmer_logandstream_verisense_calibration_parse(c._c, bytesIn(a, blob), blob.length));
+    final code = using((a) => shimmer_host_core_verisense_calibration_parse(c._c, bytesIn(a, blob), blob.length));
     if (code == SHIMMER_ERROR_REFUSED) {
-      final reason = string(shimmer_logandstream_verisense_calibration_refusal(c._c)) ?? '';
+      final reason = string(shimmer_host_core_verisense_calibration_refusal(c._c)) ?? '';
       c.dispose();
       throw Refused(reason);
     }
@@ -663,7 +663,7 @@ final class VerisenseCalibration implements Finalizable {
   factory VerisenseCalibration.seed(VerisenseBoard board) {
     final c = VerisenseCalibration._();
     core.check(
-      shimmer_logandstream_verisense_calibration_seed(
+      shimmer_host_core_verisense_calibration_seed(
         c._c,
         board.hardwareMajor,
         board.hardwareMinor,
@@ -692,20 +692,20 @@ final class VerisenseCalibration implements Finalizable {
   void dispose() {
     if (_c == nullptr) return;
     _calibrationFinalizer.detach(this);
-    shimmer_logandstream_verisense_calibration_free(_c);
+    shimmer_host_core_verisense_calibration_free(_c);
     _c = nullptr;
   }
 
   /// The blob's bytes, as the device holds them and takes them back.
   Uint8List get bytes => using((a) {
     final count = a<Uint32>();
-    final b = shimmer_logandstream_verisense_calibration_bytes(_handle, count);
+    final b = shimmer_host_core_verisense_calibration_bytes(_handle, count);
     return bytesOf(b, count.value);
   });
 
   VerisenseCalibrationHeader get header => using((a) {
     final count = a<Uint32>();
-    final v = doublesOf(shimmer_logandstream_verisense_calibration_values(_handle, count), count.value);
+    final v = doublesOf(shimmer_host_core_verisense_calibration_values(_handle, count), count.value);
     int at(int i) => i < v.length ? v[i].toInt() : 0;
     return VerisenseCalibrationHeader(
       formatVersion: at(0),
@@ -723,9 +723,9 @@ final class VerisenseCalibration implements Finalizable {
   List<VerisenseCalibrationBlock> get blocks => using((a) {
     final c = _handle;
     final count = a<Uint32>();
-    return List.generate(shimmer_logandstream_verisense_calibration_block_count(c), (i) {
-      final v = doublesOf(shimmer_logandstream_verisense_calibration_block_values(c, i, count), count.value);
-      final data = bytesOf(shimmer_logandstream_verisense_calibration_block_data(c, i, count), count.value);
+    return List.generate(shimmer_host_core_verisense_calibration_block_count(c), (i) {
+      final v = doublesOf(shimmer_host_core_verisense_calibration_block_values(c, i, count), count.value);
+      final data = bytesOf(shimmer_host_core_verisense_calibration_block_data(c, i, count), count.value);
       return VerisenseCalibrationBlock(
         sensorId: v[0].toInt(),
         range: v[1].toInt(),
@@ -742,7 +742,7 @@ final class VerisenseCalibration implements Finalizable {
     if (range < 0) return null;
     return using((a) {
       final count = a<Uint32>();
-      final values = shimmer_logandstream_verisense_calibration_imu(_handle, sensorId, range, count);
+      final values = shimmer_host_core_verisense_calibration_imu(_handle, sensorId, range, count);
       if (values == nullptr) return null;
       final v = doublesOf(values, count.value);
       return VerisenseImuCalibration(v.sublist(0, 3), v.sublist(3, 6), v.sublist(6, 15));
@@ -753,22 +753,22 @@ final class VerisenseCalibration implements Finalizable {
   /// device logs carries.
   static int crc(List<int> blob) {
     core.checkAbi();
-    return using((a) => shimmer_logandstream_verisense_calibration_crc(bytesIn(a, blob), blob.length)) & 0xFFFF;
+    return using((a) => shimmer_host_core_verisense_calibration_crc(bytesIn(a, blob), blob.length)) & 0xFFFF;
   }
 
   /// The calibration sensors a board's blob holds, in the blob's order.
   static List<int> sensors(int hardwareMajor, int hardwareMinor) {
     core.checkAbi();
     return List.generate(
-      shimmer_logandstream_verisense_calibration_sensor_count(hardwareMajor, hardwareMinor),
-      (i) => shimmer_logandstream_verisense_calibration_sensor(hardwareMajor, hardwareMinor, i),
+      shimmer_host_core_verisense_calibration_sensor_count(hardwareMajor, hardwareMinor),
+      (i) => shimmer_host_core_verisense_calibration_sensor(hardwareMajor, hardwareMinor, i),
     );
   }
 
   /// Whether this firmware has the blob (from v2.00.004).
   static bool firmwareHasBlob(int major, int minor, int internal) {
     core.checkAbi();
-    return shimmer_logandstream_verisense_calibration_firmware_has_blob(major, minor, internal) == 1;
+    return shimmer_host_core_verisense_calibration_firmware_has_blob(major, minor, internal) == 1;
   }
 }
 

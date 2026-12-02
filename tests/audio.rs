@@ -21,13 +21,13 @@ mod common;
 
 use common::companion_files::*;
 use common::*;
-use shimmer_logandstream::audio::*;
-use shimmer_logandstream::configure::Configuration;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{DeviceStatus, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::protocol::{Event, Output, State, GET_STATUS_COMMAND};
-use shimmer_logandstream::sd_data_file::SdDataFile;
-use shimmer_logandstream::sd_transfer::{
+use shimmer_host_core::audio::*;
+use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{DeviceStatus, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::protocol::{Event, Output, State, GET_STATUS_COMMAND};
+use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::sd_transfer::{
     companion_kind_of, companion_path, data_path_for_companion, CompanionKind, COMPANION_KINDS,
 };
 
@@ -618,7 +618,7 @@ fn silence_says_the_firmware_does_not_record_audio_and_the_link_carries_on() {
     assert_eq!(p.state(), State::Ready);
 }
 
-use shimmer_logandstream::protocol::AUDIO_PROBE_TIMEOUT_MS;
+use shimmer_host_core::protocol::AUDIO_PROBE_TIMEOUT_MS;
 
 #[test]
 fn the_status_is_asked_for_only_once_the_device_has_said_it_records_audio() {
@@ -829,7 +829,7 @@ fn what_is_not_a_fingerprint_file_is_refused() {
     assert_eq!(FILE_HEADER_LENGTH, 512);
 }
 
-fn keys_of(record: &shimmer_logandstream::verisense::fields::Record) -> Vec<&'static str> {
+fn keys_of(record: &shimmer_host_core::verisense::fields::Record) -> Vec<&'static str> {
     record.iter().map(|(key, _)| *key).collect()
 }
 
@@ -861,7 +861,7 @@ const IDENTITY_KEYS: [&str; 21] = [
 /// header alone, with the file's length, and with the file's bytes), and each that is refused.
 #[test]
 fn wav_headers_are_read_into_a_record_of_named_fields() {
-    use shimmer_logandstream::verisense::fields::Value;
+    use shimmer_host_core::verisense::fields::Value;
     let mut files = TracedFileRecords::new("file_records_audio_wav_headers");
 
     let closed = files.audio_wav_header(&wav_header(&sample()), 0).unwrap();
@@ -938,7 +938,7 @@ fn wav_headers_are_read_into_a_record_of_named_fields() {
 /// chunk is cut short, one with bytes after its header that are no chunk, and each refused.
 #[test]
 fn fingerprint_files_are_read_into_records_of_named_fields() {
-    use shimmer_logandstream::verisense::fields::Value;
+    use shimmer_host_core::verisense::fields::Value;
     let mut files = TracedFileRecords::new("file_records_audio_fingerprint_files");
 
     let info = Info {

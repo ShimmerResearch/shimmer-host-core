@@ -12,8 +12,8 @@ mod common;
 
 use common::older_shimmer3::*;
 use common::*;
-use shimmer_logandstream::configure::Configuration;
-use shimmer_logandstream::protocol::{Event, Output, State};
+use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::protocol::{Event, Output, State};
 
 const START_MS: u64 = 1790960000000;
 

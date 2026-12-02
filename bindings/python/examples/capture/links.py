@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import TraceSensor
-from shimmer_logandstream import ble as shimmer_ble
+from shimmer_host_core import TraceSensor
+from shimmer_host_core import ble as shimmer_ble
 
 BLE = "BLE"
 CLASSIC = "Classic"
@@ -113,7 +113,7 @@ async def _windows_held_devices() -> list[Target]:
 
 
 class BleLink(shimmer_ble.BleLink):
-    """A Shimmer over BLE: the package's link (shimmer_logandstream.ble), to a target from the
+    """A Shimmer over BLE: the package's link (shimmer_host_core.ble), to a target from the
     scan, which finds the device's serial service by its UUID."""
 
     transport = BLE

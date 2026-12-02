@@ -3,7 +3,7 @@
 // read back, the stock names restored, and the reboot on disconnect armed. The library does the
 // record; this holds the fields.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'device.dart';
 

@@ -16,23 +16,23 @@ use std::path::PathBuf;
 
 use common::trace::{bits, check_file, hex};
 use common::{java_double, repo_text};
-use shimmer_logandstream::verisense::calibration::{
+use shimmer_host_core::verisense::calibration::{
     self as vc, CalibrationBlob, CalibrationBlock, ImuCalibration, FORMAT_VERSION,
 };
-use shimmer_logandstream::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
-use shimmer_logandstream::verisense::data_file::{
+use shimmer_host_core::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
+use shimmer_host_core::verisense::data_file::{
     read_data_file, read_data_file_calibrated, recover_rtc, DataFile,
 };
-use shimmer_logandstream::verisense::dfu;
-use shimmer_logandstream::verisense::fields::{self, Columns, PayloadKind, Record, Value};
-use shimmer_logandstream::verisense::message::{
+use shimmer_host_core::verisense::dfu;
+use shimmer_host_core::verisense::fields::{self, Columns, PayloadKind, Record, Value};
+use shimmer_host_core::verisense::message::{
     self as vm, Command, Message, MessageAssembler, Property, Received,
 };
-use shimmer_logandstream::verisense::operational_config::OperationalConfig;
-use shimmer_logandstream::verisense::payloads::{LogEvent, ProductionConfig, TimePayload};
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::operational_config::OperationalConfig;
+use shimmer_host_core::verisense::payloads::{LogEvent, ProductionConfig, TimePayload};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
-const VECTORS_HEADER: &str = "shimmer-logandstream-verisense-vectors\t1";
+const VECTORS_HEADER: &str = "shimmer-host-core-verisense-vectors\t1";
 
 const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
 const DEVICES: &str = "tests/data/verisense_operational_config_devices.txt";
@@ -1821,9 +1821,9 @@ impl Vectors {
 /// `tests/verisense_utilities.rs`.
 #[test]
 fn a_hosts_utilities_are_written_as_vectors() {
-    use shimmer_logandstream::verisense::file_names::*;
-    use shimmer_logandstream::verisense::identity::*;
-    use shimmer_logandstream::verisense::payloads::{charger_chip, charger_status_text};
+    use shimmer_host_core::verisense::file_names::*;
+    use shimmer_host_core::verisense::identity::*;
+    use shimmer_host_core::verisense::payloads::{charger_chip, charger_status_text};
 
     let mut v = Vectors::new("utilities");
     for id in [

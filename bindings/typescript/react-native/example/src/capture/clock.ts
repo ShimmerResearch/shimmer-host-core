@@ -3,7 +3,7 @@
  * over many, fitted by least squares (the binding's driftSlope).
  */
 
-import { driftSlope } from '@shimmerresearch/logandstream/capture';
+import { driftSlope } from '@shimmerresearch/host-core/capture';
 
 /** The device's clock read once, with this host's at the middle of the round trip. */
 export interface ClockReading {

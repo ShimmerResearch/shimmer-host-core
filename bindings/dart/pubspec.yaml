@@ -1,7 +1,7 @@
-name: shimmer_logandstream
+name: shimmer_host_core
 description: >-
   The Shimmer LogAndStream protocol (Shimmer3 and Shimmer3R) and the device model behind it, from
-  the shimmer-logandstream library, for Dart and Flutter, through its C ABI.
+  the shimmer-host-core library, for Dart and Flutter, through its C ABI.
 version: 0.1.0
 # Private: the build hook builds the core from this checkout (../../), so an app depends on this
 # package by its path, or by git with `path: bindings/dart`.

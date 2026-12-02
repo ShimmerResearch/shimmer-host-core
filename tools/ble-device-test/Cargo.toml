@@ -2,7 +2,7 @@
 name = "ble-device-test"
 version = "0.1.0"
 edition = "2021"
-description = "shimmer-logandstream driving a real Shimmer over BLE on Windows (development tool)"
+description = "shimmer-host-core driving a real Shimmer over BLE on Windows (development tool)"
 publish = false
 
 # Not part of CI. The BLE transport is the Java driver's `shimmerble` crate, which is so far only on
@@ -11,7 +11,7 @@ publish = false
 # `[patch."https://github.com/ShimmerResearch/Shimmer-Java-Android-API"]` with
 # `shimmerble = { path = "<that checkout>/ShimmerBLENativeLib" }` to a `.cargo/config.toml` of your own.
 [dependencies]
-shimmer-logandstream = { path = "../.." }
+shimmer-host-core = { path = "../.." }
 shimmerble = { git = "https://github.com/ShimmerResearch/Shimmer-Java-Android-API", branch = "DEV-1132_native_ble" }
 uuid = "1"
 

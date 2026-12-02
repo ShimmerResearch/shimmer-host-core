@@ -19,7 +19,7 @@ import com.shimmerresearch.sensors.SensorEXG;
 
 /**
  * What the Java driver makes of the ExG chips' configuration (configuration bytes 10-29, and the
- * ExG enable bits in bytes 3 and 5), as the reference for shimmer-logandstream's ExG settings
+ * ExG enable bits in bytes 3 and 5), as the reference for shimmer-host-core's ExG settings
  * (DEV-1256).
  *
  * Each device is built as connecting would build it (the hardware and firmware version, the

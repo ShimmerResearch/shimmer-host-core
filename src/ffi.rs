@@ -1,10 +1,10 @@
 //! The C ABI: the one interface every language binds (Java, Python, C#, Swift, JavaScript through
-//! WebAssembly). `include/shimmer_logandstream.h` declares it and is the reference for binding
+//! WebAssembly). `include/shimmer_host_core.h` declares it and is the reference for binding
 //! authors; keep the two in step, and raise `ABI_VERSION` on any change a binding would notice.
 //!
 //! Three kinds of handle: a protocol, one per Bluetooth link; an SD data file reader, one per
 //! file; and a configuration under edit, whose bytes a protocol then writes. The host feeds each with the input calls, and after each call drains what it produced:
-//! for a protocol every write (`shimmer_logandstream_next_write`), then for both every event
+//! for a protocol every write (`shimmer_host_core_next_write`), then for both every event
 //! (`next_event` and the `event_` accessors). Nothing calls back into the host, and nothing here
 //! blocks or keeps time. A handle is not thread-safe: one thread at a time.
 //!
@@ -203,7 +203,7 @@ pub const SHIMMER_ERROR_ARGUMENT: i32 = -1;
 /// A bug in the core: this handle can no longer be used.
 pub const SHIMMER_ERROR_INTERNAL: i32 = -2;
 /// A configuration change refused: no such setting or sensor, a read-only setting, a value it
-/// does not take. `shimmer_logandstream_config_message` says why. From ABI 11, also a Verisense
+/// does not take. `shimmer_host_core_config_message` says why. From ABI 11, also a Verisense
 /// request or payload refused (`verisense_refusal` says why), and a Verisense operational
 /// configuration change refused (`verisense_config_refusal`); from ABI 12, a streamed data payload
 /// refused (`verisense_stream_refusal`).
@@ -232,7 +232,7 @@ pub const SHIMMER_EVENT_NAMES_RESULT: i32 = 18;
 /// the next part, no values. The parts, joined in order, are the FACTORY_TEST_RESULT's text.
 pub const SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT: i32 = 42;
 
-/// What `shimmer_logandstream_device` returns.
+/// What `shimmer_host_core_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
 pub const SHIMMER_DEVICE_FIRMWARE_IDENTIFIER: i32 = 2;
 pub const SHIMMER_DEVICE_FIRMWARE_MAJOR: i32 = 3;
@@ -242,7 +242,7 @@ pub const SHIMMER_DEVICE_EXPANSION_BOARD_ID: i32 = 6;
 pub const SHIMMER_DEVICE_EXPANSION_BOARD_REVISION: i32 = 7;
 pub const SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL: i32 = 8;
 
-/// The requests `shimmer_logandstream_verisense_request` builds, each as the
+/// The requests `shimmer_host_core_verisense_request` builds, each as the
 /// `verisense::message` function of the same name.
 pub const SHIMMER_VERISENSE_REQUEST_READ_STATUS: i32 = 1;
 pub const SHIMMER_VERISENSE_REQUEST_READ_STATUS2: i32 = 2;
@@ -273,12 +273,12 @@ pub const SHIMMER_VERISENSE_REQUEST_WRITE_ERASE_LOGGED_DATA: i32 = 25;
 /// v3 into it (`verisense_usb_dfu_refused` reads its answer).
 pub const SHIMMER_VERISENSE_REQUEST_WRITE_DFU_MODE: i32 = 26;
 
-/// What `shimmer_logandstream_verisense_next_received` returns.
+/// What `shimmer_host_core_verisense_next_received` returns.
 pub const SHIMMER_VERISENSE_RECEIVED_NONE: i32 = 0;
 pub const SHIMMER_VERISENSE_RECEIVED_MESSAGE: i32 = 1;
 pub const SHIMMER_VERISENSE_RECEIVED_DROPPED: i32 = 2;
 
-/// The payloads `shimmer_logandstream_verisense_parse_payload` reads, in the order of
+/// The payloads `shimmer_host_core_verisense_parse_payload` reads, in the order of
 /// `PayloadKind::ALL`.
 pub const SHIMMER_VERISENSE_PAYLOAD_STATUS: i32 = 1;
 pub const SHIMMER_VERISENSE_PAYLOAD_PRODUCTION_CONFIG: i32 = 2;
@@ -555,7 +555,7 @@ fn format_code(channels: &[Channel], i: u32) -> i32 {
 }
 
 /// One link's protocol, and what it has produced but the host has not yet drained.
-pub struct ShimmerLogAndStream {
+pub struct ShimmerHostCore {
     protocol: LogAndStreamProtocol,
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
@@ -606,7 +606,7 @@ trait Handle {
     fn poisoned(&mut self) -> &mut bool;
 }
 
-impl Handle for ShimmerLogAndStream {
+impl Handle for ShimmerHostCore {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
@@ -706,7 +706,7 @@ fn state_code(state: State) -> i32 {
     }
 }
 
-impl ShimmerLogAndStream {
+impl ShimmerHostCore {
     fn queue(&mut self, out: Output) {
         self.writes.extend(out.writes);
         self.events.extend(out.events, self.protocol.channels());
@@ -733,7 +733,7 @@ fn with<H: Handle, R>(p: *mut H, on_error: R, f: impl FnOnce(&mut H) -> R) -> R 
 }
 
 /// For the input calls: queues the output, and reports what happened.
-fn input(p: *mut ShimmerLogAndStream, f: impl FnOnce(&mut LogAndStreamProtocol) -> Output) -> i32 {
+fn input(p: *mut ShimmerHostCore, f: impl FnOnce(&mut LogAndStreamProtocol) -> Output) -> i32 {
     if p.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -773,20 +773,20 @@ unsafe fn bytes<'a>(data: *const u8, len: u32) -> Option<&'a [u8]> {
 // --- The library ------------------------------------------------------------------------------
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_abi_version() -> u32 {
+pub extern "C" fn shimmer_host_core_abi_version() -> u32 {
     ABI_VERSION
 }
 
 /// The core's version, e.g. "0.1.0".
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_version() -> *const c_char {
+pub extern "C" fn shimmer_host_core_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
 }
 
 /// A buffer of `len` bytes in the library's memory, for hosts that must place input there
-/// (WebAssembly). Free it with `shimmer_logandstream_buffer_free` and the same length.
+/// (WebAssembly). Free it with `shimmer_host_core_buffer_free` and the same length.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_buffer_alloc(len: u32) -> *mut u8 {
+pub extern "C" fn shimmer_host_core_buffer_alloc(len: u32) -> *mut u8 {
     let mut buf = Vec::<u8>::with_capacity((len as usize).max(1));
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
@@ -794,9 +794,9 @@ pub extern "C" fn shimmer_logandstream_buffer_alloc(len: u32) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` and `len` must come from one `shimmer_logandstream_buffer_alloc` call, freed once.
+/// `ptr` and `len` must come from one `shimmer_host_core_buffer_alloc` call, freed once.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_buffer_free(ptr: *mut u8, len: u32) {
+pub unsafe extern "C" fn shimmer_host_core_buffer_free(ptr: *mut u8, len: u32) {
     if !ptr.is_null() {
         drop(Vec::from_raw_parts(ptr, 0, (len as usize).max(1)));
     }
@@ -805,8 +805,8 @@ pub unsafe extern "C" fn shimmer_logandstream_buffer_free(ptr: *mut u8, len: u32
 // --- A protocol's life ------------------------------------------------------------------------
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
-    Box::into_raw(Box::new(ShimmerLogAndStream {
+pub extern "C" fn shimmer_host_core_new() -> *mut ShimmerHostCore {
+    Box::into_raw(Box::new(ShimmerHostCore {
         protocol: LogAndStreamProtocol::new(),
         writes: VecDeque::new(),
         current_write: Vec::new(),
@@ -835,9 +835,9 @@ pub extern "C" fn shimmer_logandstream_new() -> *mut ShimmerLogAndStream {
 }
 
 /// # Safety
-/// `p` must come from `shimmer_logandstream_new` and not be used afterwards. Null is ignored.
+/// `p` must come from `shimmer_host_core_new` and not be used afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_free(p: *mut ShimmerLogAndStream) {
+pub unsafe extern "C" fn shimmer_host_core_free(p: *mut ShimmerHostCore) {
     if !p.is_null() {
         drop(Box::from_raw(p));
     }
@@ -847,8 +847,8 @@ pub unsafe extern "C" fn shimmer_logandstream_free(p: *mut ShimmerLogAndStream) 
 
 /// Call once the link is open.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_connect(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_connect(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -860,8 +860,8 @@ pub extern "C" fn shimmer_logandstream_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_receive(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_receive(
+    p: *mut ShimmerHostCore,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -873,10 +873,10 @@ pub unsafe extern "C" fn shimmer_logandstream_receive(
     input(p, |p| p.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_logandstream_next_deadline` is due (it does no harm to call it more often).
+/// Call when `shimmer_host_core_next_deadline` is due (it does no harm to call it more often).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_tick(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_tick(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -884,8 +884,8 @@ pub extern "C" fn shimmer_logandstream_tick(
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_start_streaming(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_start_streaming(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -893,8 +893,8 @@ pub extern "C" fn shimmer_logandstream_start_streaming(
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_stop_streaming(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_stop_streaming(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -904,8 +904,8 @@ pub extern "C" fn shimmer_logandstream_stop_streaming(
 /// Runs the firmware's data-rate test for `duration_ms`, from READY: DATA_RATE_PROGRESS events
 /// while it runs, then one DATA_RATE_RESULT, and READY again.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_start_data_rate_test(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_start_data_rate_test(
+    p: *mut ShimmerHostCore,
     duration_ms: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -919,8 +919,8 @@ pub extern "C" fn shimmer_logandstream_start_data_rate_test(
 /// back and taken in, then INITIALISED (the channels may have changed), one CONFIGURATION_RESULT,
 /// and READY again.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_sampling_rate(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_sampling_rate(
+    p: *mut ShimmerHostCore,
     rate_hz: f64,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -931,14 +931,14 @@ pub extern "C" fn shimmer_logandstream_set_sampling_rate(
 }
 
 /// Writes configuration bytes the host built, from READY: the device's whole configuration
-/// (`shimmer_logandstream_configuration`) with the host's changes in it. Written, read back and
+/// (`shimmer_host_core_configuration`) with the host's changes in it. Written, read back and
 /// reported as `set_sampling_rate`; bytes of another length fail the protocol.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_configuration(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_configuration(
+    p: *mut ShimmerHostCore,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -960,8 +960,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_configuration(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_exg_registers(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_exg_registers(
+    p: *mut ShimmerHostCore,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -985,8 +985,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_exg_registers(
 /// `offset` and `sensitivity` must each point at 3 readable doubles, `alignment` at 9; they need
 /// not be aligned (a WebAssembly host's buffer from `buffer_alloc` may not be).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_calibration(
+    p: *mut ShimmerHostCore,
     sensor_id: u32,
     range: u32,
     offset: *const f64,
@@ -1032,8 +1032,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_calibration_dump(
+    p: *mut ShimmerHostCore,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -1049,8 +1049,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration_dump(
 
 /// Reads the device's clock, from READY: a REAL_TIME_CLOCK event when the reply comes.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_real_time_clock(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_real_time_clock(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1061,8 +1061,8 @@ pub extern "C" fn shimmer_logandstream_read_real_time_clock(
 
 /// Sets the device's clock to `wall_ms`, from READY, as the handshake sets it.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_real_time_clock(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_real_time_clock(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1074,8 +1074,8 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock(
 /// ABI 27: sets the device's clock to `at_ms` milliseconds since the Unix epoch, from READY, as
 /// set_real_time_clock sets it to `wall_ms` (`LogAndStreamProtocol::set_real_time_clock_at`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_real_time_clock_at(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_real_time_clock_at(
+    p: *mut ShimmerHostCore,
     at_ms: u64,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1088,8 +1088,8 @@ pub extern "C" fn shimmer_logandstream_set_real_time_clock_at(
 /// ABI 27: asks for the channels again, from READY (INQUIRY): CONFIGURING, then READY,
 /// INITIALISED and one COMMAND_RESULT (0x01) (`LogAndStreamProtocol::inquire`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_inquire(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_inquire(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1100,8 +1100,8 @@ pub extern "C" fn shimmer_logandstream_inquire(
 /// then READY and one COMMAND_RESULT (0x9A), complete if a whole dump is now held
 /// (`LogAndStreamProtocol::read_calibration_dump`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_calibration_dump(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_calibration_dump(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1114,7 +1114,7 @@ pub extern "C" fn shimmer_logandstream_read_calibration_dump(
 /// logging start from READY: `on` 0 never, any other value as the Java driver does (the default).
 /// Sends nothing, and takes effect at the next of those (`LogAndStreamProtocol::set_auto_clock`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_auto_clock(p: *mut ShimmerLogAndStream, on: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_set_auto_clock(p: *mut ShimmerHostCore, on: i32) -> i32 {
     input(p, |p| {
         p.set_auto_clock(on != 0);
         Output::default()
@@ -1124,7 +1124,7 @@ pub extern "C" fn shimmer_logandstream_set_auto_clock(p: *mut ShimmerLogAndStrea
 /// ABI 27: 1 if the core sets the device's clock on its own, 0 if not, -1 for a null handle
 /// (`LogAndStreamProtocol::auto_clock`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_auto_clock(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_auto_clock(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.auto_clock()))
 }
 
@@ -1134,8 +1134,8 @@ pub extern "C" fn shimmer_logandstream_auto_clock(p: *mut ShimmerLogAndStream) -
 /// inquiry), so a host sets it before `connect`. Sends nothing
 /// (`LogAndStreamProtocol::set_sensor_clock_time`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_sensor_clock_time(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_sensor_clock_time(
+    p: *mut ShimmerHostCore,
     on: i32,
 ) -> i32 {
     input(p, |p| {
@@ -1146,7 +1146,7 @@ pub extern "C" fn shimmer_logandstream_set_sensor_clock_time(
 
 /// ABI 32: 1 if a stream gets the RealTime channel, 0 if not, -1 for a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_sensor_clock_time(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.sensor_clock_time()))
 }
 
@@ -1162,8 +1162,8 @@ pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndSt
 /// # Safety
 /// `count` must be null or point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_timeline_values(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_timeline_values(
+    p: *mut ShimmerHostCore,
     count: *mut u32,
 ) -> *const f64 {
     let values = with(p, None, |p| {
@@ -1189,8 +1189,8 @@ pub unsafe extern "C" fn shimmer_logandstream_timeline_values(
 /// Starts logging to the device's SD card, from READY, as the Java driver's startSDLogging: a
 /// LOGGING_RESULT when the device has answered (or not), not complete when it refused (NACK).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_start_logging(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_start_logging(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1199,8 +1199,8 @@ pub extern "C" fn shimmer_logandstream_start_logging(
 
 /// Stops logging to the device's SD card, from READY: as start_logging.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_stop_logging(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_stop_logging(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1212,8 +1212,8 @@ pub extern "C" fn shimmer_logandstream_stop_logging(
 /// STREAMING), and its ACK is taken for logging too. The device's status says whether it logs.
 /// Refused (NACK), it starts nothing: READY again, with one LOGGING_RESULT, not complete.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_start_streaming_and_logging(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_start_streaming_and_logging(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1226,8 +1226,8 @@ pub extern "C" fn shimmer_logandstream_start_streaming_and_logging(
 /// while streaming it goes as stop_streaming goes; from READY it stops logging alone, ending with
 /// one LOGGING_RESULT as stop_logging does.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_stop_streaming_and_logging(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_stop_streaming_and_logging(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1241,8 +1241,8 @@ pub extern "C" fn shimmer_logandstream_stop_streaming_and_logging(
 /// sensing is not sent the test, which ends refused, a DISCARDED event saying why; an unanswered
 /// read does not stop it. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_start_factory_test(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_start_factory_test(
+    p: *mut ShimmerHostCore,
     suite: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1258,8 +1258,8 @@ pub extern "C" fn shimmer_logandstream_start_factory_test(
 /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion: a
 /// COMMAND_RESULT when the reply comes, its text the module's.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_bluetooth_module_version(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_bluetooth_module_version(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1271,8 +1271,8 @@ pub extern "C" fn shimmer_logandstream_read_bluetooth_module_version(
 /// Flips the red LED, from READY or while streaming, as the Java driver's toggleLed: a
 /// COMMAND_RESULT when the device has acknowledged it (or not).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_toggle_led(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_toggle_led(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1282,8 +1282,8 @@ pub extern "C" fn shimmer_logandstream_toggle_led(
 /// Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG): a
 /// COMMAND_RESULT when the device has answered (or not).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_update_sd_log_config(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_update_sd_log_config(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1296,8 +1296,8 @@ pub extern "C" fn shimmer_logandstream_update_sd_log_config(
 /// among the packets; in another state than READY or STREAMING, it is read once the device is
 /// READY or streaming again. A read already on its way is not asked for twice.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_battery(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_battery(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1306,8 +1306,8 @@ pub extern "C" fn shimmer_logandstream_read_battery(
 
 /// Reads the device's status now: a STATUS event when the reply comes. As read_battery.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_status(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_status(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1319,8 +1319,8 @@ pub extern "C" fn shimmer_logandstream_read_status(
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_link_lost(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_link_lost(
+    p: *mut ShimmerHostCore,
     reason: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1343,8 +1343,8 @@ pub unsafe extern "C" fn shimmer_logandstream_link_lost(
 /// ends with one at once, not complete, saying why, and nothing is sent. A mode that is not a byte
 /// is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_crc_mode(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_crc_mode(
+    p: *mut ShimmerHostCore,
     mode: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1361,7 +1361,7 @@ pub extern "C" fn shimmer_logandstream_set_crc_mode(
 /// 2 (the handshake turns 1 on where the firmware keeps it, or the mode set_handshake_crc_mode
 /// chose). -1 for a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_crc_mode(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.crc_mode()))
 }
 
@@ -1375,8 +1375,8 @@ pub extern "C" fn shimmer_logandstream_crc_mode(p: *mut ShimmerLogAndStream) -> 
 /// (`LogAndStreamProtocol::set_handshake_crc_mode`). Sends nothing. A mode above 2 is
 /// SHIMMER_ERROR_ARGUMENT, the setting left as it was.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_handshake_crc_mode(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_handshake_crc_mode(
+    p: *mut ShimmerHostCore,
     mode: u32,
 ) -> i32 {
     let Some(mode) = u8::try_from(mode).ok().filter(|mode| *mode <= 2) else {
@@ -1396,7 +1396,7 @@ pub extern "C" fn shimmer_logandstream_set_handshake_crc_mode(
 /// ABI 28: the checksum mode the handshake turns on, as set_handshake_crc_mode left it: 0, 1 or 2;
 /// -1 for a null handle (`LogAndStreamProtocol::handshake_crc_mode`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_handshake_crc_mode(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_handshake_crc_mode(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.handshake_crc_mode()))
 }
 
@@ -1404,7 +1404,7 @@ pub extern "C" fn shimmer_logandstream_handshake_crc_mode(p: *mut ShimmerLogAndS
 /// packets and in-stream replies, each dropped, and replies to commands, reported but not
 /// enforced. A damaged frame counts once. 0 with checksums off, when nothing is checked.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_crc_failures(p: *mut ShimmerLogAndStream) -> u64 {
+pub extern "C" fn shimmer_host_core_crc_failures(p: *mut ShimmerHostCore) -> u64 {
     with(p, 0, |p| p.protocol.crc_failures())
 }
 
@@ -1414,8 +1414,8 @@ pub extern "C" fn shimmer_logandstream_crc_failures(p: *mut ShimmerLogAndStream)
 /// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
 /// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_configuration(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_configuration(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1436,8 +1436,8 @@ pub extern "C" fn shimmer_logandstream_read_configuration(
 /// # Safety
 /// `sensors` must point at `sensors_len` readable bytes (it may be null if `sensors_len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_running_settings(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_running_settings(
+    p: *mut ShimmerHostCore,
     rate_hz: f64,
     sensors: *const u8,
     sensors_len: u32,
@@ -1481,8 +1481,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_running_settings(
 /// refused it while logging) and READY. Refused unsent, with its CONFIGURATION_RESULT, on a
 /// Shimmer3 before LogAndStream v0.6.7.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_update_calibration_dump(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_update_calibration_dump(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1497,8 +1497,8 @@ pub extern "C" fn shimmer_logandstream_update_calibration_dump(
 /// configuration, or of no bytes, fails the protocol and is not sent; a firmware without the
 /// configuration memory ends with a COMMAND_RESULT at once, not complete.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_configuration_memory(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_configuration_memory(
+    p: *mut ShimmerHostCore,
     offset: u32,
     length: u32,
     monotonic_ms: u64,
@@ -1519,8 +1519,8 @@ pub extern "C" fn shimmer_logandstream_read_configuration_memory(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_configuration_memory(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_configuration_memory(
+    p: *mut ShimmerHostCore,
     offset: u32,
     data: *const u8,
     len: u32,
@@ -1542,8 +1542,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_configuration_memory(
 /// protocol and is not sent; a firmware without the commands (a Shimmer3 before LogAndStream
 /// v1.00.003) ends with a COMMAND_RESULT at once, not complete.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_expansion_board_memory(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_expansion_board_memory(
+    p: *mut ShimmerHostCore,
     offset: u32,
     length: u32,
     monotonic_ms: u64,
@@ -1563,8 +1563,8 @@ pub extern "C" fn shimmer_logandstream_read_expansion_board_memory(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_expansion_board_memory(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_expansion_board_memory(
+    p: *mut ShimmerHostCore,
     offset: u32,
     data: *const u8,
     len: u32,
@@ -1590,8 +1590,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_expansion_board_memory(
 /// at once, not complete, saying why, and nothing is sent. A value that is not a byte is
 /// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_write_expansion_board(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_write_expansion_board(
+    p: *mut ShimmerHostCore,
     board_id: u32,
     revision: u32,
     special_revision: u32,
@@ -1641,13 +1641,13 @@ fn sr_boards(hardware: u32) -> &'static [(BoardChoice, CString, CString)] {
 /// sensor boards otherwise, never a dock or the Span (log-and-stream-common
 /// `docs/SHIMMER3_BOARD_REVISIONS.md`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sr_board_count(hardware: u32) -> u32 {
+pub extern "C" fn shimmer_host_core_sr_board_count(hardware: u32) -> u32 {
     sr_boards(hardware).len() as u32
 }
 
 /// Board `i`'s SR number (its ID), in SR order; -1 out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sr_board_id(hardware: u32, i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_sr_board_id(hardware: u32, i: u32) -> i32 {
     sr_boards(hardware)
         .get(i as usize)
         .map_or(-1, |(c, _, _)| i32::from(c.id))
@@ -1656,7 +1656,7 @@ pub extern "C" fn shimmer_logandstream_sr_board_id(hardware: u32, i: u32) -> i32
 /// Board `i`'s name, e.g. "ECG/EMG/Resp" (ShimmerVerDetails.mMapOfShimmerHardware); null out of
 /// range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sr_board_name(hardware: u32, i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_sr_board_name(hardware: u32, i: u32) -> *const c_char {
     sr_boards(hardware)
         .get(i as usize)
         .map_or(ptr::null(), |(_, name, _)| name.as_ptr())
@@ -1665,7 +1665,7 @@ pub extern "C" fn shimmer_logandstream_sr_board_name(hardware: u32, i: u32) -> *
 /// Board `i`'s label, e.g. "ECG/EMG/Resp (SR47)", as Consensys lists the boards; null out of
 /// range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sr_board_label(hardware: u32, i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_sr_board_label(hardware: u32, i: u32) -> *const c_char {
     sr_boards(hardware)
         .get(i as usize)
         .map_or(ptr::null(), |(_, _, label)| label.as_ptr())
@@ -1678,8 +1678,8 @@ pub extern "C" fn shimmer_logandstream_sr_board_label(hardware: u32, i: u32) -> 
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_memory_read(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_memory_read(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -1704,8 +1704,8 @@ pub unsafe extern "C" fn shimmer_logandstream_memory_read(
 /// # Safety
 /// `count` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_memory_read_values(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_memory_read_values(
+    p: *mut ShimmerHostCore,
     count: *mut u32,
 ) -> *const f64 {
     let Some(count) = count.as_mut() else {
@@ -1734,8 +1734,8 @@ pub unsafe extern "C" fn shimmer_logandstream_memory_read_values(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_configure(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_configure(
+    p: *mut ShimmerHostCore,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -1751,8 +1751,8 @@ pub unsafe extern "C" fn shimmer_logandstream_configure(
 
 /// The SD card's free and total space (sd_free_space): an SD_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_free_space(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_sd_free_space(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1764,8 +1764,8 @@ pub extern "C" fn shimmer_logandstream_sd_free_space(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_list_directory(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_list_directory(
+    p: *mut ShimmerHostCore,
     path: *const c_char,
     start: u32,
     monotonic_ms: u64,
@@ -1784,8 +1784,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_list_directory(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_file_info(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_file_info(
+    p: *mut ShimmerHostCore,
     path: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1801,8 +1801,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_file_info(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_delete(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_delete(
+    p: *mut ShimmerHostCore,
     path: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1818,8 +1818,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_delete(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_download(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_download(
+    p: *mut ShimmerHostCore,
     path: *const c_char,
     offset: u64,
     monotonic_ms: u64,
@@ -1835,8 +1835,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_download(
 
 /// Stops a download under way; nothing if none is.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_abort(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_sd_abort(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1845,14 +1845,14 @@ pub extern "C" fn shimmer_logandstream_sd_abort(
 
 /// The current SD_RESULT's entries: a listing's, or a file's details' one; 0 for another event.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_entry_count(p: *mut ShimmerLogAndStream) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_entry_count(p: *mut ShimmerHostCore) -> u32 {
     with(p, 0, |p| p.events.current_sd_names.len() as u32)
 }
 
 /// Entry `i`'s name (a listing's) or path (a file's details'); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_entry_name(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_sd_entry_name(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| {
@@ -1870,8 +1870,8 @@ pub extern "C" fn shimmer_logandstream_sd_entry_name(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_entry_values(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_entry_values(
+    p: *mut ShimmerHostCore,
     i: u32,
     count: *mut u32,
 ) -> *const f64 {
@@ -1898,8 +1898,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_entry_values(
 /// # Safety
 /// `card_path` and `import_stamp` must be null or NUL-terminated strings.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_backup_path(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_backup_path(
+    p: *mut ShimmerHostCore,
     card_path: *const c_char,
     import_stamp: *const c_char,
 ) -> *const c_char {
@@ -1922,8 +1922,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_backup_path(
 
 /// Reads the device's name record (read_names): a NAMES_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_names(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_names(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1935,8 +1935,8 @@ pub extern "C" fn shimmer_logandstream_read_names(
 /// # Safety
 /// Each name must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_write_names(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_write_names(
+    p: *mut ShimmerHostCore,
     bt_classic: *const c_char,
     ble: *const c_char,
     usb_product: *const c_char,
@@ -1960,8 +1960,8 @@ pub unsafe extern "C" fn shimmer_logandstream_write_names(
 
 /// Writes this hardware's stock names (restore_stock_names): a NAMES_RESULT once read back.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_restore_stock_names(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_restore_stock_names(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -1970,8 +1970,8 @@ pub extern "C" fn shimmer_logandstream_restore_stock_names(
 
 /// Arms (`arm` non-zero) or disarms the reboot on disconnect: a COMMAND_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_reboot_on_disconnect(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_reboot_on_disconnect(
+    p: *mut ShimmerHostCore,
     arm: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -1984,7 +1984,7 @@ pub extern "C" fn shimmer_logandstream_set_reboot_on_disconnect(
 /// A name of the record last read (SHIMMER_NAME_*), as far as it could be read; null before a
 /// record has been read, or for another field.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_names(p: *mut ShimmerLogAndStream, field: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_names(p: *mut ShimmerHostCore, field: u32) -> *const c_char {
     with(p, ptr::null(), |p| {
         let (Some(record), Some(f)) = (p.protocol.names(), NameField::from_index(field)) else {
             return ptr::null();
@@ -1996,13 +1996,13 @@ pub extern "C" fn shimmer_logandstream_names(p: *mut ShimmerLogAndStream, field:
 
 /// 1 if the record last read is one the firmware takes, 0 if not, -1 before one has been read.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_names_valid(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_names_valid(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| p.protocol.names().map_or(-1, |r| i32::from(r.valid)))
 }
 
 /// The most characters of a name this device carries; -1 for another field.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_name_limit(p: *mut ShimmerLogAndStream, field: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_name_limit(p: *mut ShimmerHostCore, field: u32) -> i32 {
     with(p, -1, |p| {
         NameField::from_index(field).map_or(-1, |f| {
             names::name_limit(f, known_hardware(&p.protocol)) as i32
@@ -2016,8 +2016,8 @@ pub extern "C" fn shimmer_logandstream_name_limit(p: *mut ShimmerLogAndStream, f
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_name_problem(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_name_problem(
+    p: *mut ShimmerHostCore,
     field: u32,
     text: *const c_char,
 ) -> *const c_char {
@@ -2042,8 +2042,8 @@ pub unsafe extern "C" fn shimmer_logandstream_name_problem(
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_name_preview(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_name_preview(
+    p: *mut ShimmerHostCore,
     field: u32,
     text: *const c_char,
 ) -> *const c_char {
@@ -2061,7 +2061,7 @@ pub unsafe extern "C" fn shimmer_logandstream_name_preview(
 /// This hardware's stock name `field` (a Shimmer3's before the handshake); null for another field.
 /// Valid until the next of these name calls.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_stock_name(p: *mut ShimmerLogAndStream, field: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_stock_name(p: *mut ShimmerHostCore, field: u32) -> *const c_char {
     with(p, ptr::null(), |p| match NameField::from_index(field) {
         Some(f) => {
             let stock = names::stock_names(p.protocol.model().hardware_version);
@@ -2083,7 +2083,7 @@ fn known_hardware(p: &LogAndStreamProtocol) -> Option<u8> {
 /// DISCONNECTED 0, CONNECTING 1, READY 2, STARTING 3, STREAMING 4, STOPPING 5, FAILED 6, TESTING 7,
 /// CONFIGURING 8, FACTORY_TESTING 9, TRANSFERRING 10; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_state(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_state(p: *mut ShimmerHostCore) -> i32 {
     if p.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -2094,7 +2094,7 @@ pub extern "C" fn shimmer_logandstream_state(p: *mut ShimmerLogAndStream) -> i32
 
 /// When to call `tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_next_deadline(p: *mut ShimmerLogAndStream) -> i64 {
+pub extern "C" fn shimmer_host_core_next_deadline(p: *mut ShimmerHostCore) -> i64 {
     with(p, -1, |p| {
         p.protocol.next_deadline().map_or(-1, |d| d as i64)
     })
@@ -2102,13 +2102,13 @@ pub extern "C" fn shimmer_logandstream_next_deadline(p: *mut ShimmerLogAndStream
 
 /// The sampling rate in Hz, from the handshake; NaN before.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sampling_rate(p: *mut ShimmerLogAndStream) -> f64 {
+pub extern "C" fn shimmer_host_core_sampling_rate(p: *mut ShimmerHostCore) -> f64 {
     with(p, f64::NAN, |p| p.protocol.sampling_rate())
 }
 
 /// How many values each sample has; 0 until the handshake has read the channel list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_channel_count(p: *mut ShimmerLogAndStream) -> u32 {
+pub extern "C" fn shimmer_host_core_channel_count(p: *mut ShimmerHostCore) -> u32 {
     with(p, 0, |p| p.protocol.channels().len() as u32)
 }
 
@@ -2118,8 +2118,8 @@ pub extern "C" fn shimmer_logandstream_channel_count(p: *mut ShimmerLogAndStream
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_configuration(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_configuration(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     if len.is_null() {
@@ -2161,8 +2161,8 @@ fn held_bytes(bytes: Option<&[u8]>, held: &mut Vec<u8>, len: &mut u32) -> *const
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_calibration_dump(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_calibration_dump(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -2186,8 +2186,8 @@ pub unsafe extern "C" fn shimmer_logandstream_calibration_dump(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_inquiry_response(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_inquiry_response(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -2206,8 +2206,8 @@ pub unsafe extern "C" fn shimmer_logandstream_inquiry_response(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_inquiry_channel_ids(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_inquiry_channel_ids(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -2233,8 +2233,8 @@ pub unsafe extern "C" fn shimmer_logandstream_inquiry_channel_ids(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_status_bytes(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_status_bytes(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -2251,7 +2251,7 @@ pub unsafe extern "C" fn shimmer_logandstream_status_bytes(
 /// while a GET_STATUS is awaited is its reply, one that arrives when none is awaited is pushed
 /// (`LogAndStreamProtocol::status_pushed`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_status_pushed(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_status_pushed(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| match p.protocol.status_pushed() {
         Some(pushed) => i32::from(pushed),
         None => -1,
@@ -2262,8 +2262,8 @@ pub extern "C" fn shimmer_logandstream_status_pushed(p: *mut ShimmerLogAndStream
 /// address and the SD configuration-file flag, for the device's layout (a Shimmer3's or a
 /// Shimmer3R's). 0 before the handshake says which device this is.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_rewritten_range_count(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_rewritten_range_count(
+    p: *mut ShimmerHostCore,
 ) -> u32 {
     with(p, 0, |p| {
         p.protocol.model().config_rewritten_bytes().len() as u32
@@ -2272,8 +2272,8 @@ pub extern "C" fn shimmer_logandstream_config_rewritten_range_count(
 
 /// Run `i` of those bytes: its first byte's offset in the configuration; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_rewritten_range_start(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_rewritten_range_start(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> i32 {
     with(p, -1, |p| rewritten_range(p, i, |r| r.start as i32))
@@ -2281,8 +2281,8 @@ pub extern "C" fn shimmer_logandstream_config_rewritten_range_start(
 
 /// Run `i` of those bytes: how many bytes it covers; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_rewritten_range_length(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_rewritten_range_length(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> i32 {
     with(p, -1, |p| rewritten_range(p, i, |r| r.length as i32))
@@ -2292,15 +2292,15 @@ pub extern "C" fn shimmer_logandstream_config_rewritten_range_length(
 /// a read-back that differs from what was written only in them is not a fault; -1 if `i` is out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_rewritten_range_mask(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_rewritten_range_mask(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> i32 {
     with(p, -1, |p| rewritten_range(p, i, |r| i32::from(r.mask)))
 }
 
 fn rewritten_range(
-    p: &ShimmerLogAndStream,
+    p: &ShimmerHostCore,
     i: u32,
     f: impl FnOnce(&crate::model::RewrittenBytes) -> i32,
 ) -> i32 {
@@ -2315,7 +2315,7 @@ fn rewritten_range(
 /// expansion board. -1 before it has read the configuration (the last of them), or for an unknown
 /// item.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_device(p: *mut ShimmerLogAndStream, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_device(p: *mut ShimmerHostCore, item: i32) -> i32 {
     with(p, -1, |p| {
         let m = p.protocol.model();
         if m.config.is_empty() {
@@ -2341,7 +2341,7 @@ pub extern "C" fn shimmer_logandstream_device(p: *mut ShimmerLogAndStream, item:
 /// configuration, and for a unit not provisioned (all 0xFF). Valid until the next call to this
 /// function.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_mac_address(p: *mut ShimmerLogAndStream) -> *const c_char {
+pub extern "C" fn shimmer_host_core_mac_address(p: *mut ShimmerHostCore) -> *const c_char {
     with(p, ptr::null(), |p| match p.protocol.model().mac_address() {
         Some(mac) => {
             p.current_mac_address = c_string(&mac);
@@ -2358,7 +2358,7 @@ pub extern "C" fn shimmer_logandstream_mac_address(p: *mut ShimmerLogAndStream) 
 /// and the configuration's blocks for the ranges in use) over each sensor's defaults. 0 before the
 /// handshake. It lists them afresh; the other calibration_ functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_count(p: *mut ShimmerLogAndStream) -> u32 {
+pub extern "C" fn shimmer_host_core_calibration_count(p: *mut ShimmerHostCore) -> u32 {
     with(p, 0, |p| {
         p.calibrations = if p.protocol.model().channels().is_empty() {
             Vec::new()
@@ -2372,8 +2372,8 @@ pub extern "C" fn shimmer_logandstream_calibration_count(p: *mut ShimmerLogAndSt
 /// Calibration `i`'s sensor ID, the calibration dump's, as write_calibration takes it; -1 if out
 /// of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_sensor_id(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_sensor_id(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> i32 {
     with(p, -1, |p| {
@@ -2385,8 +2385,8 @@ pub extern "C" fn shimmer_logandstream_calibration_sensor_id(
 
 /// Calibration `i`'s range, as write_calibration takes it; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_range(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_range(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> i32 {
     with(p, -1, |p| {
@@ -2399,8 +2399,8 @@ pub extern "C" fn shimmer_logandstream_calibration_range(
 /// Calibration `i`'s sensor, as config_sensor_key names it ("accel_ln", "gyro", "accel_wr", "mag",
 /// "alt_accel", "alt_mag"); null if out of range. Valid until the next calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_sensor_key(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_sensor_key(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
@@ -2415,8 +2415,8 @@ pub extern "C" fn shimmer_logandstream_calibration_sensor_key(
 /// Calibration `i`'s range, as the configuration's range setting labels it ("+/- 250dps", "± 2g");
 /// null if out of range. Valid until the next calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_range_label(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_range_label(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
@@ -2438,8 +2438,8 @@ pub extern "C" fn shimmer_logandstream_calibration_range_label(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_calibration_values(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_calibration_values(
+    p: *mut ShimmerHostCore,
     i: u32,
     count: *mut u32,
 ) -> *const f64 {
@@ -2472,8 +2472,8 @@ fn calibration_values(c: &CalibrationView) -> Vec<f64> {
 
 /// Channel `i`'s name, e.g. "Accel_LN_X"; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_channel_name(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_channel_name(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| p.events.channel_name(i))
@@ -2481,8 +2481,8 @@ pub extern "C" fn shimmer_logandstream_channel_name(
 
 /// Channel `i`'s units, e.g. "m/(s^2)"; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_channel_units(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_channel_units(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| p.events.channel_units(i))
@@ -2490,7 +2490,7 @@ pub extern "C" fn shimmer_logandstream_channel_units(
 
 /// Channel `i`'s format: 0 calibrated, 1 raw (as the device sent it); -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_channel_format(p: *mut ShimmerLogAndStream, i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_channel_format(p: *mut ShimmerHostCore, i: u32) -> i32 {
     with(p, -1, |p| format_code(p.protocol.channels(), i))
 }
 
@@ -2503,8 +2503,8 @@ pub extern "C" fn shimmer_logandstream_channel_format(p: *mut ShimmerLogAndStrea
 /// from what the handshake read, so 0 before it; the other calibration_warning_ functions read
 /// that list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_warning_count(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_warning_count(
+    p: *mut ShimmerHostCore,
 ) -> u32 {
     with(p, 0, |p| {
         p.calibration_warnings = p.protocol.model().calibration_warnings();
@@ -2515,8 +2515,8 @@ pub extern "C" fn shimmer_logandstream_calibration_warning_count(
 /// Warning `i`'s key, as calibration_warning_count last found them, stable for a host to tell them
 /// apart ("stale_ln_accel_default"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_warning_key(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_warning_key(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::key))
@@ -2524,8 +2524,8 @@ pub extern "C" fn shimmer_logandstream_calibration_warning_key(
 
 /// Warning `i`'s message, what to tell a person; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_calibration_warning(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_calibration_warning(
+    p: *mut ShimmerHostCore,
     i: u32,
 ) -> *const c_char {
     with(p, ptr::null(), |p| warning_text(&p.calibration_warnings, i, CalibrationWarning::message))
@@ -2548,8 +2548,8 @@ fn warning_text(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_next_write(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_next_write(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     if len.is_null() {
@@ -2569,13 +2569,13 @@ pub unsafe extern "C" fn shimmer_logandstream_next_write(
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_...`), or
 /// `SHIMMER_EVENT_NONE` if there is none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_next_event(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_next_event(p: *mut ShimmerHostCore) -> i32 {
     with(p, SHIMMER_EVENT_NONE, |p| p.events.next())
 }
 
-/// The current STATE_CHANGED event's new state (as `shimmer_logandstream_state`); -1 otherwise.
+/// The current STATE_CHANGED event's new state (as `shimmer_host_core_state`); -1 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_event_state(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_event_state(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| match &p.events.current {
         Some(Event::StateChanged(s)) => state_code(*s),
         _ => -1,
@@ -2586,7 +2586,7 @@ pub extern "C" fn shimmer_logandstream_event_state(p: *mut ShimmerLogAndStream) 
 /// LINK_LOST's reason, DATA_RATE_RESULT's figures or why the test ended early,
 /// CONFIGURATION_RESULT's message, and BATTERY's and STATUS's summary. Null for other events.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_event_text(p: *mut ShimmerLogAndStream) -> *const c_char {
+pub extern "C" fn shimmer_host_core_event_text(p: *mut ShimmerHostCore) -> *const c_char {
     with(p, ptr::null(), |p| p.events.text())
 }
 
@@ -2603,8 +2603,8 @@ pub extern "C" fn shimmer_logandstream_event_text(p: *mut ShimmerLogAndStream) -
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_event_values(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_event_values(
+    p: *mut ShimmerHostCore,
     count: *mut u32,
 ) -> *const f64 {
     let Some(count) = count.as_mut() else {
@@ -2620,8 +2620,8 @@ pub unsafe extern "C" fn shimmer_logandstream_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_event_packet(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_event_packet(
+    p: *mut ShimmerHostCore,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -2636,15 +2636,15 @@ pub unsafe extern "C" fn shimmer_logandstream_event_packet(
 // A configuration handle edits a device's configuration bytes as the Java driver changes them
 // (`configure::Configuration`): settings by name, sensors on and off with the driver's rules, the
 // sampling rate. Nothing reaches the device until the host writes the bytes
-// (`shimmer_logandstream_write_configuration`). The settings and their options can change with an
+// (`shimmer_host_core_write_configuration`). The settings and their options can change with an
 // edit (a rate's options follow the low-power mode): read them by index after the edit.
 
 /// The configuration a connected device holds, as its handshake read it, to edit; null before the
-/// handshake has read it. Free it with `shimmer_logandstream_config_free`; it does not depend on
+/// handshake has read it. Free it with `shimmer_host_core_config_free`; it does not depend on
 /// the protocol afterwards.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_new_from_device(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_new_from_device(
+    p: *mut ShimmerHostCore,
 ) -> *mut ShimmerConfiguration {
     with(p, ptr::null_mut(), |p| {
         Configuration::of(p.protocol.model()).map_or(ptr::null_mut(), ShimmerConfiguration::new)
@@ -2653,13 +2653,13 @@ pub extern "C" fn shimmer_logandstream_config_new_from_device(
 
 /// The settings a connected Shimmer3 before LogAndStream v0.5.4 holds, which has no configuration
 /// memory, as its handshake read them by their own commands, in the configuration's layout, to
-/// edit and write with `shimmer_logandstream_configure`: only the settings and sensors a command
+/// edit and write with `shimmer_host_core_configure`: only the settings and sensors a command
 /// carries are offered. Null before the handshake has read them, and on a release with
 /// configuration memory (`config_new_from_device` is its configuration). Free it with
-/// `shimmer_logandstream_config_free`.
+/// `shimmer_host_core_config_free`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_new_from_older_device(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_new_from_older_device(
+    p: *mut ShimmerHostCore,
 ) -> *mut ShimmerConfiguration {
     with(p, ptr::null_mut(), |p| {
         Configuration::of_older(p.protocol.model())
@@ -2669,13 +2669,13 @@ pub extern "C" fn shimmer_logandstream_config_new_from_older_device(
 
 /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
 /// device with this hardware version, firmware version and expansion board (as
-/// `shimmer_logandstream_device` gives them), to edit; null for bytes too short to be a
+/// `shimmer_host_core_device` gives them), to edit; null for bytes too short to be a
 /// configuration, or hardware or firmware the library does not support.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_new(
+pub unsafe extern "C" fn shimmer_host_core_config_new(
     hardware: u32,
     firmware_major: u32,
     firmware_minor: u32,
@@ -2719,9 +2719,9 @@ pub unsafe extern "C" fn shimmer_logandstream_config_new(
 /// Frees a configuration handle; null is ignored.
 ///
 /// # Safety
-/// `c` must be null or a handle from `shimmer_logandstream_config_new*`, not yet freed.
+/// `c` must be null or a handle from `shimmer_host_core_config_new*`, not yet freed.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_free(c: *mut ShimmerConfiguration) {
+pub unsafe extern "C" fn shimmer_host_core_config_free(c: *mut ShimmerConfiguration) {
     if !c.is_null() {
         drop(Box::from_raw(c));
     }
@@ -2733,7 +2733,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_free(c: *mut ShimmerConfigu
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_bytes(
+pub unsafe extern "C" fn shimmer_host_core_config_bytes(
     c: *mut ShimmerConfiguration,
     len: *mut u32,
 ) -> *const u8 {
@@ -2749,14 +2749,14 @@ pub unsafe extern "C" fn shimmer_logandstream_config_bytes(
 
 /// The sampling rate the bytes hold, in Hz.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_sampling_rate(c: *mut ShimmerConfiguration) -> f64 {
+pub extern "C" fn shimmer_host_core_config_sampling_rate(c: *mut ShimmerConfiguration) -> f64 {
     with(c, f64::NAN, |c| c.config.sampling_rate())
 }
 
 /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
 /// to, and every sensor's own rate re-derived from it.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_set_sampling_rate(
+pub extern "C" fn shimmer_host_core_config_set_sampling_rate(
     c: *mut ShimmerConfiguration,
     rate_hz: f64,
 ) -> i32 {
@@ -2771,13 +2771,13 @@ pub extern "C" fn shimmer_logandstream_config_set_sampling_rate(
 
 /// How many settings this configuration has (those its hardware, firmware and board carry).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_setting_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| c.config.settings().len() as u32)
 }
 
 /// Setting `i`'s name (e.g. "gyro_range"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_key(
+pub extern "C" fn shimmer_host_core_config_setting_key(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -2791,7 +2791,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_key(
 
 /// Setting `i`'s label, as the Java driver names it; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_label(
+pub extern "C" fn shimmer_host_core_config_setting_label(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -2805,7 +2805,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_label(
 
 /// 1 if setting `i` is text (a name: `get_text`, `set_text`), 0 if a number; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_is_text(
+pub extern "C" fn shimmer_host_core_config_setting_is_text(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> i32 {
@@ -2819,7 +2819,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_is_text(
 
 /// Why setting `i` can be read but not set; null if it can be set, or is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_read_only(
+pub extern "C" fn shimmer_host_core_config_setting_read_only(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -2839,7 +2839,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_read_only(
 /// How many values setting `i` takes, where it is a choice; 0 for a number or text, or out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_option_count(
+pub extern "C" fn shimmer_host_core_config_setting_option_count(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> u32 {
@@ -2853,7 +2853,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_option_count(
 
 /// Option `j` of setting `i`: its value; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_option_value(
+pub extern "C" fn shimmer_host_core_config_setting_option_value(
     c: *mut ShimmerConfiguration,
     i: u32,
     j: u32,
@@ -2869,7 +2869,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_option_value(
 
 /// Option `j` of setting `i`: its label, as the Java driver's; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_setting_option_label(
+pub extern "C" fn shimmer_host_core_config_setting_option_label(
     c: *mut ShimmerConfiguration,
     i: u32,
     j: u32,
@@ -2892,7 +2892,7 @@ pub extern "C" fn shimmer_logandstream_config_setting_option_label(
 /// # Safety
 /// `key` must be a NUL-terminated string; `value` must point at a writable i64.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_get(
+pub unsafe extern "C" fn shimmer_host_core_config_get(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
     value: *mut i64,
@@ -2918,7 +2918,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_get(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_set(
+pub unsafe extern "C" fn shimmer_host_core_config_set(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
     value: i64,
@@ -2941,7 +2941,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_get_text(
+pub unsafe extern "C" fn shimmer_host_core_config_get_text(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
 ) -> *const c_char {
@@ -2962,7 +2962,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_get_text(
 /// # Safety
 /// `key` and `text` must be NUL-terminated strings.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_set_text(
+pub unsafe extern "C" fn shimmer_host_core_config_set_text(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
     text: *const c_char,
@@ -2981,13 +2981,13 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set_text(
 
 /// How many sensors this configuration's device can turn on.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_sensor_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_sensor_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| c.config.sensors().len() as u32)
 }
 
 /// Sensor `i`'s name (e.g. "gyro", "ecg"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_sensor_key(
+pub extern "C" fn shimmer_host_core_config_sensor_key(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -3004,7 +3004,7 @@ pub extern "C" fn shimmer_logandstream_config_sensor_key(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_sensor_enabled(
+pub unsafe extern "C" fn shimmer_host_core_config_sensor_enabled(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
 ) -> i32 {
@@ -3023,7 +3023,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_sensor_enabled(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_set_sensor_enabled(
+pub unsafe extern "C" fn shimmer_host_core_config_set_sensor_enabled(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
     on: i32,
@@ -3048,13 +3048,13 @@ pub unsafe extern "C" fn shimmer_logandstream_config_set_sensor_enabled(
 
 /// How many notes the last sensor change made.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_note_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_note_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| c.notes.len() as u32)
 }
 
 /// Note `i` of the last sensor change; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_note(
+pub extern "C" fn shimmer_host_core_config_note(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -3067,7 +3067,7 @@ pub extern "C" fn shimmer_logandstream_config_note(
 /// board lacks, an IMU slower than the sampling rate); each is then `config_problem`, until the
 /// next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_problem_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_problem_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| {
         c.problems = c.config.problems().iter().map(|p| c_string(p)).collect();
         c.problems.len() as u32
@@ -3076,7 +3076,7 @@ pub extern "C" fn shimmer_logandstream_config_problem_count(c: *mut ShimmerConfi
 
 /// Problem `i`, as `config_problem_count` last found them; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_problem(
+pub extern "C" fn shimmer_host_core_config_problem(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -3096,7 +3096,7 @@ pub extern "C" fn shimmer_logandstream_config_problem(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_sensor_unavailable(
+pub unsafe extern "C" fn shimmer_host_core_config_sensor_unavailable(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
 ) -> *const c_char {
@@ -3115,13 +3115,13 @@ pub unsafe extern "C" fn shimmer_logandstream_config_sensor_unavailable(
 /// How many ExG modes this device has (ECG, EMG, test signal and so on, in a picker's order); 0
 /// for a device without ExG.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_exg_mode_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_exg_mode_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| c.config.exg_modes().len() as u32)
 }
 
 /// ExG mode `i`'s label ("ECG", "EMG", "Test signal"...); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_exg_mode_label(
+pub extern "C" fn shimmer_host_core_config_exg_mode_label(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -3133,7 +3133,7 @@ pub extern "C" fn shimmer_logandstream_config_exg_mode_label(
 
 /// ExG mode `i`'s sensor key (the one `config_set_sensor_enabled` takes); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_exg_mode_sensor(
+pub extern "C" fn shimmer_host_core_config_exg_mode_sensor(
     c: *mut ShimmerConfiguration,
     i: u32,
 ) -> *const c_char {
@@ -3145,7 +3145,7 @@ pub extern "C" fn shimmer_logandstream_config_exg_mode_sensor(
 
 /// The ExG mode the chips are in: its index, or -1 for none (and for a device without ExG).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_exg_mode(c: *mut ShimmerConfiguration) -> i32 {
+pub extern "C" fn shimmer_host_core_config_exg_mode(c: *mut ShimmerConfiguration) -> i32 {
     with(c, -1, |c| c.config.exg_mode().map_or(-1, |i| i as i32))
 }
 
@@ -3154,7 +3154,7 @@ pub extern "C" fn shimmer_logandstream_config_exg_mode(c: *mut ShimmerConfigurat
 /// turned off with it, so two are never on together. What else it changed is in the notes
 /// (`config_note_count`). Refused for an index the device does not have.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_set_exg_mode(
+pub extern "C" fn shimmer_host_core_config_set_exg_mode(
     c: *mut ShimmerConfiguration,
     i: i32,
 ) -> i32 {
@@ -3181,7 +3181,7 @@ pub extern "C" fn shimmer_logandstream_config_set_exg_mode(
 /// How many rows of rates there are: each enabled sensor that has a rate of its own, the gyroscope,
 /// the wide-range accelerometer and the magnetometer, against the sampling rate.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_rate_row_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_config_rate_row_count(c: *mut ShimmerConfiguration) -> u32 {
     with(c, 0, |c| c.config.rate_rows().len() as u32)
 }
 
@@ -3193,7 +3193,7 @@ pub extern "C" fn shimmer_logandstream_config_rate_row_count(c: *mut ShimmerConf
 /// # Safety
 /// `sensor`, `hz` and `covers` must point at writable storage.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_rate_row(
+pub unsafe extern "C" fn shimmer_host_core_config_rate_row(
     c: *mut ShimmerConfiguration,
     i: u32,
     sensor: *mut *const c_char,
@@ -3229,7 +3229,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_rate_row(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_config_setting_gate(
+pub unsafe extern "C" fn shimmer_host_core_config_setting_gate(
     c: *mut ShimmerConfiguration,
     key: *const c_char,
 ) -> *const c_char {
@@ -3244,7 +3244,7 @@ pub unsafe extern "C" fn shimmer_logandstream_config_setting_gate(
 
 /// Why the last change was refused (SHIMMER_ERROR_REFUSED); empty after one that was not.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_message(
+pub extern "C" fn shimmer_host_core_config_message(
     c: *mut ShimmerConfiguration,
 ) -> *const c_char {
     with(c, ptr::null(), |c| c.message.as_ptr())
@@ -3253,7 +3253,7 @@ pub extern "C" fn shimmer_logandstream_config_message(
 // --- SD data files ----------------------------------------------------------------------------
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_new() -> *mut ShimmerSdDataFile {
+pub extern "C" fn shimmer_host_core_sd_data_file_new() -> *mut ShimmerSdDataFile {
     Box::into_raw(Box::new(ShimmerSdDataFile {
         file: SdDataFile::new(),
         events: Events::default(),
@@ -3263,10 +3263,10 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_new() -> *mut ShimmerSdDataF
 }
 
 /// # Safety
-/// `f` must come from `shimmer_logandstream_sd_data_file_new` and not be used afterwards. Null
+/// `f` must come from `shimmer_host_core_sd_data_file_new` and not be used afterwards. Null
 /// is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_free(f: *mut ShimmerSdDataFile) {
+pub unsafe extern "C" fn shimmer_host_core_sd_data_file_free(f: *mut ShimmerSdDataFile) {
     if !f.is_null() {
         drop(Box::from_raw(f));
     }
@@ -3277,7 +3277,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_free(f: *mut ShimmerS
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_receive(
+pub unsafe extern "C" fn shimmer_host_core_sd_data_file_receive(
     f: *mut ShimmerSdDataFile,
     data: *const u8,
     len: u32,
@@ -3290,13 +3290,13 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_receive(
 
 /// The end of the file: reports what was left over.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_finish(f: *mut ShimmerSdDataFile) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_data_file_finish(f: *mut ShimmerSdDataFile) -> i32 {
     file_input(f, |f| f.finish())
 }
 
 /// The sampling rate in Hz, from the header; NaN before.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_sampling_rate(
+pub extern "C" fn shimmer_host_core_sd_data_file_sampling_rate(
     f: *mut ShimmerSdDataFile,
 ) -> f64 {
     with(f, f64::NAN, |f| f.file.model().sampling_rate)
@@ -3304,13 +3304,13 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_sampling_rate(
 
 /// Records read so far, including those dropped.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_records(f: *mut ShimmerSdDataFile) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_data_file_records(f: *mut ShimmerSdDataFile) -> u32 {
     with(f, 0, |f| f.file.records() as u32)
 }
 
 /// Records dropped because the firmware never stamped them.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_dropped_records(
+pub extern "C" fn shimmer_host_core_sd_data_file_dropped_records(
     f: *mut ShimmerSdDataFile,
 ) -> u32 {
     with(f, 0, |f| f.file.dropped_records() as u32)
@@ -3318,7 +3318,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_dropped_records(
 
 /// How many values each sample has; 0 until the header has been read.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_channel_count(
+pub extern "C" fn shimmer_host_core_sd_data_file_channel_count(
     f: *mut ShimmerSdDataFile,
 ) -> u32 {
     with(f, 0, |f| f.file.channels().len() as u32)
@@ -3326,7 +3326,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_channel_count(
 
 /// Channel `i`'s name; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_channel_name(
+pub extern "C" fn shimmer_host_core_sd_data_file_channel_name(
     f: *mut ShimmerSdDataFile,
     i: u32,
 ) -> *const c_char {
@@ -3335,7 +3335,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_channel_name(
 
 /// Channel `i`'s units; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_channel_units(
+pub extern "C" fn shimmer_host_core_sd_data_file_channel_units(
     f: *mut ShimmerSdDataFile,
     i: u32,
 ) -> *const c_char {
@@ -3344,7 +3344,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_channel_units(
 
 /// Channel `i`'s format: 0 calibrated, 1 raw; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_channel_format(
+pub extern "C" fn shimmer_host_core_sd_data_file_channel_format(
     f: *mut ShimmerSdDataFile,
     i: u32,
 ) -> i32 {
@@ -3354,13 +3354,13 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_channel_format(
 /// Makes the next event current and returns its kind: INITIALISED, SAMPLE, ERROR or DISCARDED;
 /// `SHIMMER_EVENT_NONE` if there is none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_next_event(f: *mut ShimmerSdDataFile) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_data_file_next_event(f: *mut ShimmerSdDataFile) -> i32 {
     with(f, SHIMMER_EVENT_NONE, |f| f.events.next())
 }
 
 /// The current event's text, UTF-8: INITIALISED's summary, ERROR's and DISCARDED's message.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_event_text(
+pub extern "C" fn shimmer_host_core_sd_data_file_event_text(
     f: *mut ShimmerSdDataFile,
 ) -> *const c_char {
     with(f, ptr::null(), |f| f.events.text())
@@ -3371,7 +3371,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_event_text(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_event_values(
+pub unsafe extern "C" fn shimmer_host_core_sd_data_file_event_values(
     f: *mut ShimmerSdDataFile,
     count: *mut u32,
 ) -> *const f64 {
@@ -3387,7 +3387,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_data_file_event_packet(
+pub unsafe extern "C" fn shimmer_host_core_sd_data_file_event_packet(
     f: *mut ShimmerSdDataFile,
     len: *mut u32,
 ) -> *const u8 {
@@ -3435,7 +3435,7 @@ fn session_input(p: *mut ShimmerSdSession, f: impl FnOnce(&mut SdSession) -> Vec
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_new() -> *mut ShimmerSdSession {
+pub extern "C" fn shimmer_host_core_sd_session_new() -> *mut ShimmerSdSession {
     Box::into_raw(Box::new(ShimmerSdSession {
         session: SdSession::new(),
         events: Events::default(),
@@ -3446,10 +3446,10 @@ pub extern "C" fn shimmer_logandstream_sd_session_new() -> *mut ShimmerSdSession
 }
 
 /// # Safety
-/// `s` must come from `shimmer_logandstream_sd_session_new` and not be used afterwards. Null is
+/// `s` must come from `shimmer_host_core_sd_session_new` and not be used afterwards. Null is
 /// ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_free(s: *mut ShimmerSdSession) {
+pub unsafe extern "C" fn shimmer_host_core_sd_session_free(s: *mut ShimmerSdSession) {
     if !s.is_null() {
         drop(Box::from_raw(s));
     }
@@ -3466,7 +3466,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_session_free(s: *mut ShimmerSdS
 /// # Safety
 /// `names` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_choose_files(
+pub unsafe extern "C" fn shimmer_host_core_sd_session_choose_files(
     s: *mut ShimmerSdSession,
     names: *const c_char,
 ) -> i32 {
@@ -3499,7 +3499,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_session_choose_files(
 
 /// The `i`th file the last `sd_session_choose_files` chose; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_file_name(
+pub extern "C" fn shimmer_host_core_sd_session_file_name(
     s: *mut ShimmerSdSession,
     i: u32,
 ) -> *const c_char {
@@ -3510,7 +3510,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_file_name(
 
 /// Why the last `sd_session_choose_files` was refused; empty after one that was not.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_refusal(
+pub extern "C" fn shimmer_host_core_sd_session_refusal(
     s: *mut ShimmerSdSession,
 ) -> *const c_char {
     with(s, ptr::null(), |s| s.refusal.as_ptr())
@@ -3523,7 +3523,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_refusal(
 /// # Safety
 /// `name` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_start_file(
+pub unsafe extern "C" fn shimmer_host_core_sd_session_start_file(
     s: *mut ShimmerSdSession,
     name: *const c_char,
 ) -> i32 {
@@ -3539,7 +3539,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_session_start_file(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_receive(
+pub unsafe extern "C" fn shimmer_host_core_sd_session_receive(
     s: *mut ShimmerSdSession,
     data: *const u8,
     len: u32,
@@ -3553,43 +3553,43 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_session_receive(
 /// The end of the open file: reports what was left over. A file holding only its header, or
 /// nothing, adds nothing.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_finish_file(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_session_finish_file(s: *mut ShimmerSdSession) -> i32 {
     session_input(s, |s| s.finish_file())
 }
 
 /// The end of the session: finishes the open file, then an ERROR if no file held a sample.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_finish(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_session_finish(s: *mut ShimmerSdSession) -> i32 {
     session_input(s, |s| s.finish())
 }
 
 /// The sampling rate in Hz, from the headers; NaN before.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_sampling_rate(s: *mut ShimmerSdSession) -> f64 {
+pub extern "C" fn shimmer_host_core_sd_session_sampling_rate(s: *mut ShimmerSdSession) -> f64 {
     with(s, f64::NAN, |s| s.session.model().sampling_rate)
 }
 
 /// Records read in the session's files so far, including those dropped.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_records(s: *mut ShimmerSdSession) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_session_records(s: *mut ShimmerSdSession) -> u32 {
     with(s, 0, |s| s.session.records() as u32)
 }
 
 /// Records dropped because the firmware never stamped them, in all the session's files.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_dropped_records(s: *mut ShimmerSdSession) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_session_dropped_records(s: *mut ShimmerSdSession) -> u32 {
     with(s, 0, |s| s.session.dropped_records() as u32)
 }
 
 /// How many values each sample has, the same in every file; 0 until INITIALISED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_channel_count(s: *mut ShimmerSdSession) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_session_channel_count(s: *mut ShimmerSdSession) -> u32 {
     with(s, 0, |s| s.session.channels().len() as u32)
 }
 
 /// Channel `i`'s name; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_channel_name(
+pub extern "C" fn shimmer_host_core_sd_session_channel_name(
     s: *mut ShimmerSdSession,
     i: u32,
 ) -> *const c_char {
@@ -3598,7 +3598,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_channel_name(
 
 /// Channel `i`'s units; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_channel_units(
+pub extern "C" fn shimmer_host_core_sd_session_channel_units(
     s: *mut ShimmerSdSession,
     i: u32,
 ) -> *const c_char {
@@ -3607,7 +3607,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_channel_units(
 
 /// Channel `i`'s format: 0 calibrated, 1 raw; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_channel_format(
+pub extern "C" fn shimmer_host_core_sd_session_channel_format(
     s: *mut ShimmerSdSession,
     i: u32,
 ) -> i32 {
@@ -3617,13 +3617,13 @@ pub extern "C" fn shimmer_logandstream_sd_session_channel_format(
 /// Makes the next event current and returns its kind: INITIALISED, SAMPLE, ERROR or DISCARDED;
 /// `SHIMMER_EVENT_NONE` if there is none. An ERROR or DISCARDED about one file names it.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_next_event(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_session_next_event(s: *mut ShimmerSdSession) -> i32 {
     with(s, SHIMMER_EVENT_NONE, |s| s.events.next())
 }
 
 /// The current event's text, UTF-8: INITIALISED's summary, ERROR's and DISCARDED's message.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_event_text(
+pub extern "C" fn shimmer_host_core_sd_session_event_text(
     s: *mut ShimmerSdSession,
 ) -> *const c_char {
     with(s, ptr::null(), |s| s.events.text())
@@ -3634,7 +3634,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_event_text(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_event_values(
+pub unsafe extern "C" fn shimmer_host_core_sd_session_event_values(
     s: *mut ShimmerSdSession,
     count: *mut u32,
 ) -> *const f64 {
@@ -3650,7 +3650,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_session_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_session_event_packet(
+pub unsafe extern "C" fn shimmer_host_core_sd_session_event_packet(
     s: *mut ShimmerSdSession,
     len: *mut u32,
 ) -> *const u8 {
@@ -3833,7 +3833,7 @@ fn field_text(record: Option<&CRecord>, i: u32) -> *const c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_new() -> *mut ShimmerVerisenseMessages {
+pub extern "C" fn shimmer_host_core_verisense_new() -> *mut ShimmerVerisenseMessages {
     Box::into_raw(Box::new(ShimmerVerisenseMessages {
         assembler: MessageAssembler::new(),
         received: VecDeque::new(),
@@ -3847,10 +3847,10 @@ pub extern "C" fn shimmer_logandstream_verisense_new() -> *mut ShimmerVerisenseM
 }
 
 /// # Safety
-/// `m` must come from `shimmer_logandstream_verisense_new` and not be used afterwards. Null is
+/// `m` must come from `shimmer_host_core_verisense_new` and not be used afterwards. Null is
 /// ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_free(m: *mut ShimmerVerisenseMessages) {
+pub unsafe extern "C" fn shimmer_host_core_verisense_free(m: *mut ShimmerVerisenseMessages) {
     if !m.is_null() {
         drop(Box::from_raw(m));
     }
@@ -3868,7 +3868,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_free(m: *mut ShimmerVeri
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_request(
+pub unsafe extern "C" fn shimmer_host_core_verisense_request(
     m: *mut ShimmerVerisenseMessages,
     request: i32,
     time_ms: i64,
@@ -3904,7 +3904,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_request(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_request_bytes(
+pub unsafe extern "C" fn shimmer_host_core_verisense_request_bytes(
     m: *mut ShimmerVerisenseMessages,
     len: *mut u32,
 ) -> *const u8 {
@@ -3928,7 +3928,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_request_bytes(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_receive(
+pub unsafe extern "C" fn shimmer_host_core_verisense_receive(
     m: *mut ShimmerVerisenseMessages,
     data: *const u8,
     len: u32,
@@ -3950,7 +3950,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_receive(
 /// each request is written, so that a reply no longer awaited does not take the next reply's
 /// bytes. What was already received and not drained stays.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_reset(m: *mut ShimmerVerisenseMessages) -> i32 {
+pub extern "C" fn shimmer_host_core_verisense_reset(m: *mut ShimmerVerisenseMessages) -> i32 {
     if m.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -3964,7 +3964,7 @@ pub extern "C" fn shimmer_logandstream_verisense_reset(m: *mut ShimmerVerisenseM
 /// (`verisense_received_header`, `verisense_received_payload`), SHIMMER_VERISENSE_RECEIVED_DROPPED
 /// (`verisense_received_dropped`), or SHIMMER_VERISENSE_RECEIVED_NONE when there is none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_next_received(
+pub extern "C" fn shimmer_host_core_verisense_next_received(
     m: *mut ShimmerVerisenseMessages,
 ) -> i32 {
     with(m, SHIMMER_VERISENSE_RECEIVED_NONE, |m| {
@@ -3980,7 +3980,7 @@ pub extern "C" fn shimmer_logandstream_verisense_next_received(
 /// The current message's header byte (its command in the high nibble, its property in the low);
 /// -1 if the current is not a message.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_received_header(
+pub extern "C" fn shimmer_host_core_verisense_received_header(
     m: *mut ShimmerVerisenseMessages,
 ) -> i32 {
     with(m, -1, |m| match &m.current {
@@ -3995,7 +3995,7 @@ pub extern "C" fn shimmer_logandstream_verisense_received_header(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_received_payload(
+pub unsafe extern "C" fn shimmer_host_core_verisense_received_payload(
     m: *mut ShimmerVerisenseMessages,
     len: *mut u32,
 ) -> *const u8 {
@@ -4015,7 +4015,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_received_payload(
 /// How many bytes the current DROPPED skipped: bytes that could start no message the device
 /// sends, or that started a stream message whose CRC failed. 0 if the current is not DROPPED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_received_dropped(
+pub extern "C" fn shimmer_host_core_verisense_received_dropped(
     m: *mut ShimmerVerisenseMessages,
 ) -> u32 {
     with(m, 0, |m| match m.current {
@@ -4033,7 +4033,7 @@ pub extern "C" fn shimmer_logandstream_verisense_received_dropped(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_parse_payload(
+pub unsafe extern "C" fn shimmer_host_core_verisense_parse_payload(
     m: *mut ShimmerVerisenseMessages,
     kind: i32,
     data: *const u8,
@@ -4067,7 +4067,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_parse_payload(
 /// How many records the payload last read has: 1 and one for each of its entries; 0 if it was
 /// refused, or before any.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_payload_record_count(
+pub extern "C" fn shimmer_host_core_verisense_payload_record_count(
     m: *mut ShimmerVerisenseMessages,
 ) -> u32 {
     with(m, 0, |m| m.records.len() as u32)
@@ -4075,7 +4075,7 @@ pub extern "C" fn shimmer_logandstream_verisense_payload_record_count(
 
 /// How many fields record `record` has; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_payload_field_count(
+pub extern "C" fn shimmer_host_core_verisense_payload_field_count(
     m: *mut ShimmerVerisenseMessages,
     record: u32,
 ) -> u32 {
@@ -4087,7 +4087,7 @@ pub extern "C" fn shimmer_logandstream_verisense_payload_field_count(
 /// Field `i` of record `record`: its name (e.g. "battery_level_millivolts"), the same in every
 /// release and binding; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_payload_field_key(
+pub extern "C" fn shimmer_host_core_verisense_payload_field_key(
     m: *mut ShimmerVerisenseMessages,
     record: u32,
     i: u32,
@@ -4099,7 +4099,7 @@ pub extern "C" fn shimmer_logandstream_verisense_payload_field_key(
 
 /// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_payload_field_number(
+pub extern "C" fn shimmer_host_core_verisense_payload_field_number(
     m: *mut ShimmerVerisenseMessages,
     record: u32,
     i: u32,
@@ -4111,7 +4111,7 @@ pub extern "C" fn shimmer_logandstream_verisense_payload_field_number(
 
 /// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_payload_field_text(
+pub extern "C" fn shimmer_host_core_verisense_payload_field_text(
     m: *mut ShimmerVerisenseMessages,
     record: u32,
     i: u32,
@@ -4124,7 +4124,7 @@ pub extern "C" fn shimmer_logandstream_verisense_payload_field_text(
 /// Why the last request or payload was refused (SHIMMER_ERROR_REFUSED); empty after one that was
 /// not.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_refusal(
+pub extern "C" fn shimmer_host_core_verisense_refusal(
     m: *mut ShimmerVerisenseMessages,
 ) -> *const c_char {
     with(m, ptr::null(), |m| m.refusal.as_ptr())
@@ -4138,7 +4138,7 @@ pub extern "C" fn shimmer_logandstream_verisense_refusal(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_crc_check(
+pub unsafe extern "C" fn shimmer_host_core_verisense_crc_check(
     data: *const u8,
     len: u32,
 ) -> i32 {
@@ -4160,7 +4160,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_crc_check(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_new(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_new(
     hardware_major: u32,
     hardware_minor: u32,
     firmware_major: u32,
@@ -4210,9 +4210,9 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_new(
 /// Frees an operational configuration handle; null is ignored.
 ///
 /// # Safety
-/// `c` must be null or a handle from `shimmer_logandstream_verisense_config_new`, not yet freed.
+/// `c` must be null or a handle from `shimmer_host_core_verisense_config_new`, not yet freed.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_free(
     c: *mut ShimmerVerisenseConfig,
 ) {
     if !c.is_null() {
@@ -4226,7 +4226,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_free(
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_bytes(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_bytes(
     c: *mut ShimmerVerisenseConfig,
     len: *mut u32,
 ) -> *const u8 {
@@ -4243,7 +4243,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_bytes(
 /// How many settings this configuration has (those its board and firmware offer). Every one is a
 /// number, and can be set.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_count(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_count(
     c: *mut ShimmerVerisenseConfig,
 ) -> u32 {
     with(c, 0, |c| c.config.settings().len() as u32)
@@ -4251,7 +4251,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_count(
 
 /// Setting `i`'s name (e.g. "accel1_rate"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_key(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_key(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4265,7 +4265,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_key(
 
 /// Setting `i`'s label, for display; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_label(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_label(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4279,7 +4279,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_label(
 
 /// How many values setting `i` takes, where it is a choice; 0 for a number, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_count(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_option_count(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> u32 {
@@ -4293,7 +4293,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_count(
 
 /// Option `j` of setting `i`: its value; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_value(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_option_value(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
     j: u32,
@@ -4310,7 +4310,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_value(
 /// Option `j` of setting `i`: its label, worded as the firmware's documentation words it; null if
 /// out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_label(
+pub extern "C" fn shimmer_host_core_verisense_config_setting_option_label(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
     j: u32,
@@ -4333,7 +4333,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_setting_option_label(
 /// # Safety
 /// `key` must be a NUL-terminated string; `value` must point at a writable i64.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_get(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_get(
     c: *mut ShimmerVerisenseConfig,
     key: *const c_char,
     value: *mut i64,
@@ -4365,7 +4365,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_get(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_set(
     c: *mut ShimmerVerisenseConfig,
     key: *const c_char,
     value: i64,
@@ -4384,7 +4384,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set(
 
 /// How many sensors this configuration's board can turn on.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_sensor_count(
+pub extern "C" fn shimmer_host_core_verisense_config_sensor_count(
     c: *mut ShimmerVerisenseConfig,
 ) -> u32 {
     with(c, 0, |c| c.config.sensors().len() as u32)
@@ -4392,7 +4392,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_sensor_count(
 
 /// Sensor `i`'s name (e.g. "accel1", "gsr"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_sensor_key(
+pub extern "C" fn shimmer_host_core_verisense_config_sensor_key(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4409,7 +4409,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_sensor_key(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_sensor_enabled(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_sensor_enabled(
     c: *mut ShimmerVerisenseConfig,
     key: *const c_char,
 ) -> i32 {
@@ -4429,7 +4429,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_sensor_enabled(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set_sensor_enabled(
+pub unsafe extern "C" fn shimmer_host_core_verisense_config_set_sensor_enabled(
     c: *mut ShimmerVerisenseConfig,
     key: *const c_char,
     on: i32,
@@ -4449,7 +4449,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_config_set_sensor_enable
 /// How many notes the last change (`verisense_config_set` or `verisense_config_set_sensor_enabled`)
 /// made, one for each other change it made; none after a refusal.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_note_count(
+pub extern "C" fn shimmer_host_core_verisense_config_note_count(
     c: *mut ShimmerVerisenseConfig,
 ) -> u32 {
     with(c, 0, |c| c.notes.len() as u32)
@@ -4457,7 +4457,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_note_count(
 
 /// Note `i` of the last change; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_note(
+pub extern "C" fn shimmer_host_core_verisense_config_note(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4468,7 +4468,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_note(
 
 /// Why the last change, or read, was refused (SHIMMER_ERROR_REFUSED); empty after one that was not.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_refusal(
+pub extern "C" fn shimmer_host_core_verisense_config_refusal(
     c: *mut ShimmerVerisenseConfig,
 ) -> *const c_char {
     with(c, ptr::null(), |c| c.refusal.as_ptr())
@@ -4479,7 +4479,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_refusal(
 /// released so far, where the board offers the hub (`algo_hub`, from firmware v1.04.023). 0 if not,
 /// and for a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(
+pub extern "C" fn shimmer_host_core_verisense_config_ppg_needs_algorithm_hub(
     c: *mut ShimmerVerisenseConfig,
 ) -> i32 {
     with(c, 0, |c| i32::from(c.config.ppg_needs_algorithm_hub()))
@@ -4489,7 +4489,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(
 /// PPG empty or saturated (`OperationalConfig::algorithm_hub_issues`), found afresh by this call and
 /// kept for `verisense_config_issue_key` and `verisense_config_issue`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_issue_count(
+pub extern "C" fn shimmer_host_core_verisense_config_issue_count(
     c: *mut ShimmerVerisenseConfig,
 ) -> u32 {
     with(c, 0, |c| {
@@ -4500,7 +4500,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_issue_count(
 
 /// Issue `i`'s key, as `verisense_config_issue_count` last found them; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_issue_key(
+pub extern "C" fn shimmer_host_core_verisense_config_issue_key(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4512,7 +4512,7 @@ pub extern "C" fn shimmer_logandstream_verisense_config_issue_key(
 
 /// Issue `i`'s message, what it means and what to set; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_config_issue(
+pub extern "C" fn shimmer_host_core_verisense_config_issue(
     c: *mut ShimmerVerisenseConfig,
     i: u32,
 ) -> *const c_char {
@@ -4672,7 +4672,7 @@ fn doubles(values: &[f64], count: &mut u32) -> *const f64 {
 /// unusable configuration. One per stream: what each block carries to the next (the minutes the
 /// ticks have wrapped, the battery's charge, each sensor's last block) starts afresh with each.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_stream_new(
+pub extern "C" fn shimmer_host_core_verisense_stream_new(
     config: *mut ShimmerVerisenseConfig,
 ) -> *mut ShimmerVerisenseStream {
     with(config, ptr::null_mut(), |c| {
@@ -4687,10 +4687,10 @@ pub extern "C" fn shimmer_logandstream_verisense_stream_new(
 }
 
 /// # Safety
-/// `s` must come from `shimmer_logandstream_verisense_stream_new` and not be used afterwards, nor
+/// `s` must come from `shimmer_host_core_verisense_stream_new` and not be used afterwards, nor
 /// its blocks. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_stream_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_stream_free(
     s: *mut ShimmerVerisenseStream,
 ) {
     if !s.is_null() {
@@ -4708,7 +4708,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_stream_free(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_stream_decode(
+pub unsafe extern "C" fn shimmer_host_core_verisense_stream_decode(
     s: *mut ShimmerVerisenseStream,
     data: *const u8,
     len: u32,
@@ -4741,7 +4741,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_stream_decode(
 /// The block the last payload was decoded into, to read with the `verisense_block_` calls; null
 /// before any, or if the last was refused. Valid until the next `verisense_stream_decode`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_stream_block(
+pub extern "C" fn shimmer_host_core_verisense_stream_block(
     s: *mut ShimmerVerisenseStream,
 ) -> *mut ShimmerVerisenseBlock {
     with(s, ptr::null_mut(), |s| {
@@ -4751,7 +4751,7 @@ pub extern "C" fn shimmer_logandstream_verisense_stream_block(
 
 /// Why the last payload was refused (SHIMMER_ERROR_REFUSED); empty after one that was not.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_stream_refusal(
+pub extern "C" fn shimmer_host_core_verisense_stream_refusal(
     s: *mut ShimmerVerisenseStream,
 ) -> *const c_char {
     with(s, ptr::null(), |s| s.refusal.as_ptr())
@@ -4760,7 +4760,7 @@ pub extern "C" fn shimmer_logandstream_verisense_stream_refusal(
 // --- The files a Verisense logs --------------------------------------------------------------------
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_new() -> *mut ShimmerVerisenseFiles {
+pub extern "C" fn shimmer_host_core_verisense_files_new() -> *mut ShimmerVerisenseFiles {
     Box::into_raw(Box::new(ShimmerVerisenseFiles {
         bytes: Vec::new(),
         files: Vec::new(),
@@ -4770,10 +4770,10 @@ pub extern "C" fn shimmer_logandstream_verisense_files_new() -> *mut ShimmerVeri
 }
 
 /// # Safety
-/// `f` must come from `shimmer_logandstream_verisense_files_new` and not be used afterwards, nor
+/// `f` must come from `shimmer_host_core_verisense_files_new` and not be used afterwards, nor
 /// its blocks. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_files_free(f: *mut ShimmerVerisenseFiles) {
+pub unsafe extern "C" fn shimmer_host_core_verisense_files_free(f: *mut ShimmerVerisenseFiles) {
     if !f.is_null() {
         drop(Box::from_raw(f));
     }
@@ -4786,7 +4786,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_files_free(f: *mut Shimm
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_files_read(
+pub unsafe extern "C" fn shimmer_host_core_verisense_files_read(
     f: *mut ShimmerVerisenseFiles,
     data: *const u8,
     len: u32,
@@ -4810,7 +4810,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_files_read(
 /// real-world time from a later payload of the same boot, and those that cannot are each a
 /// CLOCK_NOT_RECOVERED problem. A file read after this is read alone, until this is called again.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_recover_rtc(
+pub extern "C" fn shimmer_host_core_verisense_files_recover_rtc(
     f: *mut ShimmerVerisenseFiles,
 ) -> i32 {
     if f.is_null() {
@@ -4828,13 +4828,13 @@ pub extern "C" fn shimmer_logandstream_verisense_files_recover_rtc(
 
 /// How many files have been read.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_count(f: *mut ShimmerVerisenseFiles) -> u32 {
+pub extern "C" fn shimmer_host_core_verisense_files_count(f: *mut ShimmerVerisenseFiles) -> u32 {
     with(f, 0, |f| f.files.len() as u32)
 }
 
 /// How many payloads file `file` was read into; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_payload_count(
+pub extern "C" fn shimmer_host_core_verisense_files_payload_count(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
 ) -> u32 {
@@ -4848,7 +4848,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_payload_count(
 /// How many fields payload `payload` of file `file` has (`fields::logged_payload`); 0 if out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_count(
+pub extern "C" fn shimmer_host_core_verisense_files_payload_field_count(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4861,7 +4861,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_count(
 
 /// Field `i` of a payload: its name (e.g. "start_time_ms"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_key(
+pub extern "C" fn shimmer_host_core_verisense_files_payload_field_key(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4874,7 +4874,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_key(
 
 /// Field `i` of a payload, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_number(
+pub extern "C" fn shimmer_host_core_verisense_files_payload_field_number(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4887,7 +4887,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_number(
 
 /// Field `i` of a payload, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_text(
+pub extern "C" fn shimmer_host_core_verisense_files_payload_field_text(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4900,7 +4900,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_payload_field_text(
 
 /// How many blocks of a payload were decoded; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_block_count(
+pub extern "C" fn shimmer_host_core_verisense_files_block_count(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4914,7 +4914,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_block_count(
 /// Block `block` of a payload, to read with the `verisense_block_` calls; null if out of range.
 /// Valid until the next `verisense_files_read` or `verisense_files_recover_rtc`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_block(
+pub extern "C" fn shimmer_host_core_verisense_files_block(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     payload: u32,
@@ -4931,7 +4931,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_block(
 
 /// How many problems file `file` has (`fields::problem`); 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_problem_count(
+pub extern "C" fn shimmer_host_core_verisense_files_problem_count(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
 ) -> u32 {
@@ -4944,7 +4944,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_problem_count(
 
 /// How many fields problem `problem` of file `file` has; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_count(
+pub extern "C" fn shimmer_host_core_verisense_files_problem_field_count(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     problem: u32,
@@ -4956,7 +4956,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_count(
 
 /// Field `i` of a problem: its name (e.g. "kind"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_key(
+pub extern "C" fn shimmer_host_core_verisense_files_problem_field_key(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     problem: u32,
@@ -4967,7 +4967,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_key(
 
 /// Field `i` of a problem, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_number(
+pub extern "C" fn shimmer_host_core_verisense_files_problem_field_number(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     problem: u32,
@@ -4978,7 +4978,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_number(
 
 /// Field `i` of a problem, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_text(
+pub extern "C" fn shimmer_host_core_verisense_files_problem_field_text(
     f: *mut ShimmerVerisenseFiles,
     file: u32,
     problem: u32,
@@ -4992,7 +4992,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_problem_field_text(
 /// How many fields the block has: a streamed block's `fields::data_block`, a file's
 /// `fields::logged_block`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_field_count(
+pub extern "C" fn shimmer_host_core_verisense_block_field_count(
     b: *mut ShimmerVerisenseBlock,
 ) -> u32 {
     with(b, 0, |b| b.fields.len() as u32)
@@ -5000,7 +5000,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_field_count(
 
 /// Field `i` of the block: its name (e.g. "end_time_ms"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_field_key(
+pub extern "C" fn shimmer_host_core_verisense_block_field_key(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> *const c_char {
@@ -5009,7 +5009,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_field_key(
 
 /// Field `i` of the block, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_field_number(
+pub extern "C" fn shimmer_host_core_verisense_block_field_number(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> f64 {
@@ -5018,7 +5018,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_field_number(
 
 /// Field `i` of the block, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_field_text(
+pub extern "C" fn shimmer_host_core_verisense_block_field_text(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> *const c_char {
@@ -5027,7 +5027,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_field_text(
 
 /// How many channels the block's samples hold, in the order they first hold them.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_channel_count(
+pub extern "C" fn shimmer_host_core_verisense_block_channel_count(
     b: *mut ShimmerVerisenseBlock,
 ) -> u32 {
     with(b, 0, |b| b.channels.len() as u32)
@@ -5035,7 +5035,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_channel_count(
 
 /// Channel `i`'s name, the Java driver's (e.g. "Accel1_X"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_channel_name(
+pub extern "C" fn shimmer_host_core_verisense_block_channel_name(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> *const c_char {
@@ -5048,7 +5048,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_channel_name(
 
 /// Channel `i`'s calibrated units, the Java driver's (e.g. "m/(s^2)"); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_channel_units(
+pub extern "C" fn shimmer_host_core_verisense_block_channel_units(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> *const c_char {
@@ -5062,7 +5062,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_channel_units(
 /// 1 if the block holds channel `i`'s raw values, 0 for a channel the driver computes (the
 /// battery's charge, the illuminance); -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_block_channel_has_raw(
+pub extern "C" fn shimmer_host_core_verisense_block_channel_has_raw(
     b: *mut ShimmerVerisenseBlock,
     i: u32,
 ) -> i32 {
@@ -5080,7 +5080,7 @@ pub extern "C" fn shimmer_logandstream_verisense_block_channel_has_raw(
 /// # Safety
 /// `count` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_block_times(
+pub unsafe extern "C" fn shimmer_host_core_verisense_block_times(
     b: *mut ShimmerVerisenseBlock,
     count: *mut u32,
 ) -> *const f64 {
@@ -5098,7 +5098,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_block_times(
 /// # Safety
 /// `count` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_block_calibrated(
+pub unsafe extern "C" fn shimmer_host_core_verisense_block_calibrated(
     b: *mut ShimmerVerisenseBlock,
     count: *mut u32,
 ) -> *const f64 {
@@ -5115,7 +5115,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_block_calibrated(
 /// # Safety
 /// `count` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_block_raw(
+pub unsafe extern "C" fn shimmer_host_core_verisense_block_raw(
     b: *mut ShimmerVerisenseBlock,
     count: *mut u32,
 ) -> *const f64 {
@@ -5172,7 +5172,7 @@ impl Handle for ShimmerIf820Update {
 /// # Safety
 /// `image` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_new(
+pub unsafe extern "C" fn shimmer_host_core_if820_update_new(
     image: *const u8,
     len: u32,
     first_chunk: u32,
@@ -5205,10 +5205,10 @@ pub unsafe extern "C" fn shimmer_logandstream_if820_update_new(
 }
 
 /// # Safety
-/// `u` must come from `shimmer_logandstream_if820_update_new` and not be used afterwards. Null is
+/// `u` must come from `shimmer_host_core_if820_update_new` and not be used afterwards. Null is
 /// ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_free(u: *mut ShimmerIf820Update) {
+pub unsafe extern "C" fn shimmer_host_core_if820_update_free(u: *mut ShimmerIf820Update) {
     if !u.is_null() {
         drop(Box::from_raw(u));
     }
@@ -5233,7 +5233,7 @@ fn update_input(
 
 /// Opens the service. An update of an empty image ends here.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_start(
+pub extern "C" fn shimmer_host_core_if820_update_start(
     u: *mut ShimmerIf820Update,
     monotonic_ms: u64,
 ) -> i32 {
@@ -5259,7 +5259,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_start(
 
 /// The channel is open for this attempt: on the plain service, or (`secure` 1) the secure one.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_opened(
+pub extern "C" fn shimmer_host_core_if820_update_opened(
     u: *mut ShimmerIf820Update,
     attempt: u32,
     secure: u32,
@@ -5275,7 +5275,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_opened(
 /// # Safety
 /// `why` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_open_failed(
+pub unsafe extern "C" fn shimmer_host_core_if820_update_open_failed(
     u: *mut ShimmerIf820Update,
     attempt: u32,
     why: *const c_char,
@@ -5288,7 +5288,7 @@ pub unsafe extern "C" fn shimmer_logandstream_if820_update_open_failed(
 
 /// The write `id` ended: taken (`ok` 1) or failed.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_written(
+pub extern "C" fn shimmer_host_core_if820_update_written(
     u: *mut ShimmerIf820Update,
     id: u32,
     ok: u32,
@@ -5299,7 +5299,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_written(
 
 /// A status the control point notified (its one byte).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_status(
+pub extern "C" fn shimmer_host_core_if820_update_status(
     u: *mut ShimmerIf820Update,
     status: u32,
     monotonic_ms: u64,
@@ -5312,7 +5312,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_status(
 
 /// The link went, not at the update's asking.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_link_lost(
+pub extern "C" fn shimmer_host_core_if820_update_link_lost(
     u: *mut ShimmerIf820Update,
     monotonic_ms: u64,
 ) -> i32 {
@@ -5321,16 +5321,16 @@ pub extern "C" fn shimmer_logandstream_if820_update_link_lost(
 
 /// Stops it before VERIFY; after VERIFY it runs to its end.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_cancel(
+pub extern "C" fn shimmer_host_core_if820_update_cancel(
     u: *mut ShimmerIf820Update,
     monotonic_ms: u64,
 ) -> i32 {
     update_input(u, |up| up.cancel(monotonic_ms))
 }
 
-/// The time has come (`shimmer_logandstream_if820_update_next_deadline`).
+/// The time has come (`shimmer_host_core_if820_update_next_deadline`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_tick(
+pub extern "C" fn shimmer_host_core_if820_update_tick(
     u: *mut ShimmerIf820Update,
     monotonic_ms: u64,
 ) -> i32 {
@@ -5339,7 +5339,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_tick(
 
 /// When to tick, on the monotonic clock; -1 for no deadline.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_next_deadline(u: *mut ShimmerIf820Update) -> i64 {
+pub extern "C" fn shimmer_host_core_if820_update_next_deadline(u: *mut ShimmerIf820Update) -> i64 {
     with(u, -1, |u| {
         u.update
             .as_ref()
@@ -5352,7 +5352,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_next_deadline(u: *mut Shimme
 /// Makes the next step current and returns its kind (`SHIMMER_IF820_STEP_*`); NONE if there is
 /// none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_next_step(u: *mut ShimmerIf820Update) -> i32 {
+pub extern "C" fn shimmer_host_core_if820_update_next_step(u: *mut ShimmerIf820Update) -> i32 {
     with(u, SHIMMER_IF820_STEP_NONE, |u| {
         u.current_text = CString::default();
         u.current_values.clear();
@@ -5413,7 +5413,7 @@ pub extern "C" fn shimmer_logandstream_if820_update_next_step(u: *mut ShimmerIf8
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_step_values(
+pub unsafe extern "C" fn shimmer_host_core_if820_update_step_values(
     u: *mut ShimmerIf820Update,
     count: *mut u32,
 ) -> *const f64 {
@@ -5435,7 +5435,7 @@ pub unsafe extern "C" fn shimmer_logandstream_if820_update_step_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_step_bytes(
+pub unsafe extern "C" fn shimmer_host_core_if820_update_step_bytes(
     u: *mut ShimmerIf820Update,
     len: *mut u32,
 ) -> *const u8 {
@@ -5454,7 +5454,7 @@ pub unsafe extern "C" fn shimmer_logandstream_if820_update_step_bytes(
 
 /// The current STATUS's text or FINISHED's message, UTF-8; null for other steps.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_update_step_text(
+pub extern "C" fn shimmer_host_core_if820_update_step_text(
     u: *mut ShimmerIf820Update,
 ) -> *const c_char {
     with(u, ptr::null(), |u| {
@@ -5470,8 +5470,8 @@ pub extern "C" fn shimmer_logandstream_if820_update_step_text(
 /// LogAndStream v1.01.022 or later). Before the handshake, the device is not known. Valid until the
 /// next of these update calls.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_if820_unsupported(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_if820_unsupported(
+    p: *mut ShimmerHostCore,
 ) -> *const c_char {
     with(p, ptr::null(), |p| {
         let model = p.protocol.model();
@@ -5497,8 +5497,8 @@ pub extern "C" fn shimmer_logandstream_if820_unsupported(
 /// # Safety
 /// `banner` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_module_version(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_if820_module_version(
+    p: *mut ShimmerHostCore,
     banner: *const c_char,
 ) -> *const c_char {
     let Some(banner) = host_str(banner) else {
@@ -5519,7 +5519,7 @@ pub unsafe extern "C" fn shimmer_logandstream_if820_module_version(
 /// # Safety
 /// `banner` and `latest` must be null or NUL-terminated strings.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_if820_update_available(
+pub unsafe extern "C" fn shimmer_host_core_if820_update_available(
     banner: *const c_char,
     latest: *const c_char,
 ) -> i32 {
@@ -5671,7 +5671,7 @@ fn dock_input(d: *mut ShimmerDock, f: impl FnOnce(&mut DockProtocol) -> DockOutp
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_new() -> *mut ShimmerDock {
+pub extern "C" fn shimmer_host_core_dock_new() -> *mut ShimmerDock {
     Box::into_raw(Box::new(ShimmerDock {
         dock: DockProtocol::new(),
         writes: VecDeque::new(),
@@ -5696,9 +5696,9 @@ pub extern "C" fn shimmer_logandstream_dock_new() -> *mut ShimmerDock {
 }
 
 /// # Safety
-/// `d` must come from `shimmer_logandstream_dock_new` and not be used afterwards. Null is ignored.
+/// `d` must come from `shimmer_host_core_dock_new` and not be used afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_free(d: *mut ShimmerDock) {
+pub unsafe extern "C" fn shimmer_host_core_dock_free(d: *mut ShimmerDock) {
     if !d.is_null() {
         drop(Box::from_raw(d));
     }
@@ -5708,7 +5708,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_free(d: *mut ShimmerDock) {
 /// versions and its expansion board) and reads its configuration; INITIALISED and READY, or an
 /// ERROR and FAILED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_connect(
+pub extern "C" fn shimmer_host_core_dock_connect(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5721,7 +5721,7 @@ pub extern "C" fn shimmer_logandstream_dock_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_receive(
+pub unsafe extern "C" fn shimmer_host_core_dock_receive(
     d: *mut ShimmerDock,
     data: *const u8,
     len: u32,
@@ -5734,9 +5734,9 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_receive(
     dock_input(d, |d| d.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_logandstream_dock_next_deadline` is due.
+/// Call when `shimmer_host_core_dock_next_deadline` is due.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_tick(
+pub extern "C" fn shimmer_host_core_dock_tick(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5750,7 +5750,7 @@ pub extern "C" fn shimmer_logandstream_dock_tick(
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_link_lost(
+pub unsafe extern "C" fn shimmer_host_core_dock_link_lost(
     d: *mut ShimmerDock,
     reason: *const c_char,
     monotonic_ms: u64,
@@ -5768,7 +5768,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_link_lost(
 
 /// READ BAT VALUE: a BATTERY, then a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_battery(
+pub extern "C" fn shimmer_host_core_dock_read_battery(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5778,7 +5778,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_battery(
 
 /// READ CURR_LOCAL_TIME: a REAL_TIME_CLOCK, then a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_real_time_clock(
+pub extern "C" fn shimmer_host_core_dock_read_real_time_clock(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5790,7 +5790,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_real_time_clock(
 
 /// WRITE RTC_CFG_TIME, the wall clock when it is sent: a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_set_real_time_clock(
+pub extern "C" fn shimmer_host_core_dock_set_real_time_clock(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5802,7 +5802,7 @@ pub extern "C" fn shimmer_logandstream_dock_set_real_time_clock(
 
 /// Reads the configuration again: a DOCK_RESULT, the bytes then `dock_configuration`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_configuration(
+pub extern "C" fn shimmer_host_core_dock_read_configuration(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5818,7 +5818,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_configuration(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_write_configuration(
+pub unsafe extern "C" fn shimmer_host_core_dock_write_configuration(
     d: *mut ShimmerDock,
     data: *const u8,
     len: u32,
@@ -5839,7 +5839,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_write_configuration(
 /// A write takes the setting as it is when it is called. Sends nothing
 /// (`DockProtocol::set_clock_with_configuration`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_set_clock_with_configuration(
+pub extern "C" fn shimmer_host_core_dock_set_clock_with_configuration(
     d: *mut ShimmerDock,
     on: i32,
 ) -> i32 {
@@ -5852,7 +5852,7 @@ pub extern "C" fn shimmer_logandstream_dock_set_clock_with_configuration(
 /// ABI 31: 1 if a configuration write sets the device's clock first, 0 if not, -1 for a null
 /// handle (`DockProtocol::clock_with_configuration`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_clock_with_configuration(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_clock_with_configuration(d: *mut ShimmerDock) -> i32 {
     with(d, -1, |d| i32::from(d.dock.clock_with_configuration()))
 }
 
@@ -5860,7 +5860,7 @@ pub extern "C" fn shimmer_logandstream_dock_clock_with_configuration(d: *mut Shi
 /// EXPANSION_BOARD_MEMORY, then a DOCK_RESULT. A range outside offsets 0 to 2031, or of no bytes,
 /// fails the protocol; an offset that is not 16 bits is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_expansion_board_memory(
+pub extern "C" fn shimmer_host_core_dock_read_expansion_board_memory(
     d: *mut ShimmerDock,
     offset: u32,
     length: u32,
@@ -5882,7 +5882,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_expansion_board_memory(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_write_expansion_board_memory(
+pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_memory(
     d: *mut ShimmerDock,
     offset: u32,
     data: *const u8,
@@ -5901,7 +5901,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_write_expansion_board_memory(
 
 /// READ RADIO_BLUETOOTH BT_FW_VER: a DOCK_RESULT, complete with the module's text.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_bluetooth_module_version(
+pub extern "C" fn shimmer_host_core_dock_read_bluetooth_module_version(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5914,7 +5914,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_bluetooth_module_version(
 /// Runs the factory self-test's suite: FACTORY_TESTING, then a FACTORY_TEST_RESULT with the
 /// report, as over Bluetooth. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_start_factory_test(
+pub extern "C" fn shimmer_host_core_dock_start_factory_test(
     d: *mut ShimmerDock,
     suite: u32,
     monotonic_ms: u64,
@@ -5931,7 +5931,7 @@ pub extern "C" fn shimmer_logandstream_dock_start_factory_test(
 /// READ RTC_CFG_TIME, the time the device's clock was last set to (ABI 21): a DOCK_RESULT, its
 /// text the time; then `dock_clock_set_time`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_read_clock_set_time(
+pub extern "C" fn shimmer_host_core_dock_read_clock_set_time(
     d: *mut ShimmerDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -5944,7 +5944,7 @@ pub extern "C" fn shimmer_logandstream_dock_read_clock_set_time(
 /// The time the device's clock was last set to, in milliseconds since 1970, as
 /// `dock_read_clock_set_time` last read it; NaN before (ABI 21).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_clock_set_time(d: *mut ShimmerDock) -> f64 {
+pub extern "C" fn shimmer_host_core_dock_clock_set_time(d: *mut ShimmerDock) -> f64 {
     with(d, f64::NAN, |d| {
         d.dock.clock_set_time().map_or(f64::NAN, |ms| ms as f64)
     })
@@ -5958,7 +5958,7 @@ pub extern "C" fn shimmer_logandstream_dock_clock_set_time(d: *mut ShimmerDock) 
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_write_expansion_board_id(
+pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_id(
     d: *mut ShimmerDock,
     offset: u32,
     data: *const u8,
@@ -5980,7 +5980,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_write_expansion_board_id(
 /// before LogAndStream v1.00.027, are not sent it: the DOCK_RESULT is SHIMMER_DOCK_BAD_COMMAND at
 /// once, saying why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_enter_bootloader(
+pub extern "C" fn shimmer_host_core_dock_enter_bootloader(
     d: *mut ShimmerDock,
     seconds: u32,
     monotonic_ms: u64,
@@ -6001,7 +6001,7 @@ pub extern "C" fn shimmer_logandstream_dock_enter_bootloader(
 /// the page read back is not the one written, and SHIMMER_DOCK_BAD_ARGUMENT at once, nothing sent,
 /// for an ID of 0 or 255. A value that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_write_expansion_board(
+pub extern "C" fn shimmer_host_core_dock_write_expansion_board(
     d: *mut ShimmerDock,
     board_id: u32,
     revision: u32,
@@ -6017,9 +6017,9 @@ pub extern "C" fn shimmer_logandstream_dock_write_expansion_board(
     })
 }
 
-/// The state, as `shimmer_logandstream_state` gives a protocol's; or an error code.
+/// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_state(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_state(d: *mut ShimmerDock) -> i32 {
     if d.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -6028,14 +6028,14 @@ pub extern "C" fn shimmer_logandstream_dock_state(d: *mut ShimmerDock) -> i32 {
 
 /// When to call `dock_tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_next_deadline(d: *mut ShimmerDock) -> i64 {
+pub extern "C" fn shimmer_host_core_dock_next_deadline(d: *mut ShimmerDock) -> i64 {
     with(d, -1, |d| d.dock.next_deadline().map_or(-1, |t| t as i64))
 }
 
 /// The MAC the device answered READ MAC with: 12 upper-case hex digits in the order sent. Null
 /// until then. Valid until the next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_mac_address(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_dock_mac_address(d: *mut ShimmerDock) -> *const c_char {
     with(d, ptr::null(), |d| match d.dock.mac_address() {
         Some(mac) => {
             d.current_mac_address = c_string(mac);
@@ -6051,7 +6051,7 @@ pub extern "C" fn shimmer_logandstream_dock_mac_address(d: *mut ShimmerDock) -> 
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_configuration(
+pub unsafe extern "C" fn shimmer_host_core_dock_configuration(
     d: *mut ShimmerDock,
     len: *mut u32,
 ) -> *const u8 {
@@ -6070,10 +6070,10 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_configuration(
     })
 }
 
-/// A `SHIMMER_DEVICE_` item, as `shimmer_logandstream_device` gives a protocol's: -1 before the
+/// A `SHIMMER_DEVICE_` item, as `shimmer_host_core_device` gives a protocol's: -1 before the
 /// configuration is read, or for an unknown item.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_device(d: *mut ShimmerDock, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_device(d: *mut ShimmerDock, item: i32) -> i32 {
     with(d, -1, |d| {
         let m = d.dock.model();
         if m.config.is_empty() {
@@ -6096,9 +6096,9 @@ pub extern "C" fn shimmer_logandstream_dock_device(d: *mut ShimmerDock, item: i3
 
 /// The configuration the docked device holds, as last read, to edit, as
 /// `config_new_from_device` gives a protocol's; null before it is read. Free it with
-/// `shimmer_logandstream_config_free`.
+/// `shimmer_host_core_config_free`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_new_from_dock(
+pub extern "C" fn shimmer_host_core_config_new_from_dock(
     d: *mut ShimmerDock,
 ) -> *mut ShimmerConfiguration {
     with(d, ptr::null_mut(), |d| {
@@ -6115,7 +6115,7 @@ pub extern "C" fn shimmer_logandstream_config_new_from_dock(
 /// `dock_connect` (or `dock_read_configuration`) has read it. It lists them afresh; the other
 /// dock_calibration_ functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_count(d: *mut ShimmerDock) -> u32 {
+pub extern "C" fn shimmer_host_core_dock_calibration_count(d: *mut ShimmerDock) -> u32 {
     with(d, 0, |d| {
         d.calibrations = if d.dock.model().config.is_empty() {
             Vec::new()
@@ -6129,7 +6129,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_count(d: *mut ShimmerDoc
 /// Calibration `i`'s sensor ID, as `calibration_sensor_id` gives a connection's; -1 if out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_id(
+pub extern "C" fn shimmer_host_core_dock_calibration_sensor_id(
     d: *mut ShimmerDock,
     i: u32,
 ) -> i32 {
@@ -6142,7 +6142,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_id(
 
 /// Calibration `i`'s range, as `calibration_range` gives a connection's; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_range(d: *mut ShimmerDock, i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_calibration_range(d: *mut ShimmerDock, i: u32) -> i32 {
     with(d, -1, |d| {
         d.calibrations
             .get(i as usize)
@@ -6153,7 +6153,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_range(d: *mut ShimmerDoc
 /// Calibration `i`'s sensor, as `calibration_sensor_key` names it; null if out of range. Valid
 /// until the next dock_calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_key(
+pub extern "C" fn shimmer_host_core_dock_calibration_sensor_key(
     d: *mut ShimmerDock,
     i: u32,
 ) -> *const c_char {
@@ -6169,7 +6169,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_key(
 /// Calibration `i`'s range, as `calibration_range_label` labels it; null if out of range. Valid
 /// until the next dock_calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_range_label(
+pub extern "C" fn shimmer_host_core_dock_calibration_range_label(
     d: *mut ShimmerDock,
     i: u32,
 ) -> *const c_char {
@@ -6188,7 +6188,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_range_label(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_calibration_values(
+pub unsafe extern "C" fn shimmer_host_core_dock_calibration_values(
     d: *mut ShimmerDock,
     i: u32,
     count: *mut u32,
@@ -6211,7 +6211,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_calibration_values(
 /// gives a connection's: found afresh by this call from the configuration's blocks, so 0 before
 /// the configuration is read. The other dock_calibration_warning_ functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_warning_count(d: *mut ShimmerDock) -> u32 {
+pub extern "C" fn shimmer_host_core_dock_calibration_warning_count(d: *mut ShimmerDock) -> u32 {
     with(d, 0, |d| {
         d.calibration_warnings = d.dock.model().calibration_warnings();
         d.calibration_warnings.len() as u32
@@ -6220,7 +6220,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_warning_count(d: *mut Sh
 
 /// Warning `i`'s key, as dock_calibration_warning_count last found them; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_warning_key(
+pub extern "C" fn shimmer_host_core_dock_calibration_warning_key(
     d: *mut ShimmerDock,
     i: u32,
 ) -> *const c_char {
@@ -6229,7 +6229,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_warning_key(
 
 /// Warning `i`'s message, what to tell a person; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_calibration_warning(
+pub extern "C" fn shimmer_host_core_dock_calibration_warning(
     d: *mut ShimmerDock,
     i: u32,
 ) -> *const c_char {
@@ -6240,7 +6240,7 @@ pub extern "C" fn shimmer_logandstream_dock_calibration_warning(
 /// as `config_rewritten_range_count` gives a connection's. 0 before `dock_connect` has read the
 /// device's versions.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_count(
+pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_count(
     d: *mut ShimmerDock,
 ) -> u32 {
     with(d, 0, |d| d.dock.model().config_rewritten_bytes().len() as u32)
@@ -6248,7 +6248,7 @@ pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_count(
 
 /// Run `i`'s first byte's offset in the configuration; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_start(
+pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_start(
     d: *mut ShimmerDock,
     i: u32,
 ) -> i32 {
@@ -6257,7 +6257,7 @@ pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_start(
 
 /// Run `i`'s length in bytes; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_length(
+pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_length(
     d: *mut ShimmerDock,
     i: u32,
 ) -> i32 {
@@ -6267,7 +6267,7 @@ pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_length(
 /// Run `i`'s bits of each byte that are the firmware's (0xFF the whole byte); -1 if `i` is out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_mask(
+pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_mask(
     d: *mut ShimmerDock,
     i: u32,
 ) -> i32 {
@@ -6291,7 +6291,7 @@ fn dock_rewritten_range(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_next_write(
+pub unsafe extern "C" fn shimmer_host_core_dock_next_write(
     d: *mut ShimmerDock,
     len: *mut u32,
 ) -> *const u8 {
@@ -6311,13 +6311,13 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_next_write(
 
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_...`), or NONE.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_next_event(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_next_event(d: *mut ShimmerDock) -> i32 {
     with(d, SHIMMER_EVENT_NONE, |d| d.next_event())
 }
 
 /// The current STATE_CHANGED event's new state; -1 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_event_state(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_event_state(d: *mut ShimmerDock) -> i32 {
     with(d, -1, |d| match &d.current {
         Some(DockEvent::StateChanged(s)) => state_code(*s),
         _ => -1,
@@ -6327,7 +6327,7 @@ pub extern "C" fn shimmer_logandstream_dock_event_state(d: *mut ShimmerDock) -> 
 /// The current event's text: INITIALISED's summary, ERROR's and DISCARDED's message, LINK_LOST's
 /// reason, BATTERY's summary, DOCK_RESULT's text and FACTORY_TEST_RESULT's report. Null for others.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_event_text(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_dock_event_text(d: *mut ShimmerDock) -> *const c_char {
     with(d, ptr::null(), |d| {
         d.current_text.as_ref().map_or(ptr::null(), |t| t.as_ptr())
     })
@@ -6340,7 +6340,7 @@ pub extern "C" fn shimmer_logandstream_dock_event_text(d: *mut ShimmerDock) -> *
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_event_values(
+pub unsafe extern "C" fn shimmer_host_core_dock_event_values(
     d: *mut ShimmerDock,
     count: *mut u32,
 ) -> *const f64 {
@@ -6362,7 +6362,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_event_bytes(
+pub unsafe extern "C" fn shimmer_host_core_dock_event_bytes(
     d: *mut ShimmerDock,
     len: *mut u32,
 ) -> *const u8 {
@@ -6389,7 +6389,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_event_bytes(
 /// Why this device's firmware has no name record (as `read_names` refuses over Bluetooth); null
 /// if it has one, and before the device is identified. Valid until the next of these name calls.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_names_unsupported(
+pub extern "C" fn shimmer_host_core_dock_names_unsupported(
     d: *mut ShimmerDock,
 ) -> *const c_char {
     with(d, ptr::null(), |d| {
@@ -6419,7 +6419,7 @@ pub extern "C" fn shimmer_logandstream_dock_names_unsupported(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_read_names(
+pub unsafe extern "C" fn shimmer_host_core_dock_read_names(
     d: *mut ShimmerDock,
     data: *const u8,
     len: u32,
@@ -6438,7 +6438,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_read_names(
 /// A name of the record `dock_read_names` last read (SHIMMER_NAME_*), as far as it could be read;
 /// null before one is read, or for another field. Valid until the next call to it for that field.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_names(
+pub extern "C" fn shimmer_host_core_dock_names(
     d: *mut ShimmerDock,
     field: u32,
 ) -> *const c_char {
@@ -6454,7 +6454,7 @@ pub extern "C" fn shimmer_logandstream_dock_names(
 /// Why the record `dock_read_names` last read is not valid; null if it is, or before one is read.
 /// Valid until the next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_names_problem(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_dock_names_problem(d: *mut ShimmerDock) -> *const c_char {
     with(d, ptr::null(), |d| {
         match d.names.as_ref().and_then(|r| r.problem.as_deref()) {
             Some(why) => {
@@ -6474,7 +6474,7 @@ pub extern "C" fn shimmer_logandstream_dock_names_problem(d: *mut ShimmerDock) -
 /// # Safety
 /// The names must be null or NUL-terminated strings, and `len` a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_build_names(
+pub unsafe extern "C" fn shimmer_host_core_dock_build_names(
     d: *mut ShimmerDock,
     bt_classic: *const c_char,
     ble: *const c_char,
@@ -6520,7 +6520,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_build_names(
 
 /// The most characters of a name this device carries, as `name_limit`; -1 for another field.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_name_limit(d: *mut ShimmerDock, field: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_dock_name_limit(d: *mut ShimmerDock, field: u32) -> i32 {
     with(d, -1, |d| {
         let hardware = d.known_hardware();
         NameField::from_index(field).map_or(-1, |f| names::name_limit(f, hardware) as i32)
@@ -6533,7 +6533,7 @@ pub extern "C" fn shimmer_logandstream_dock_name_limit(d: *mut ShimmerDock, fiel
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_name_problem(
+pub unsafe extern "C" fn shimmer_host_core_dock_name_problem(
     d: *mut ShimmerDock,
     field: u32,
     text: *const c_char,
@@ -6559,7 +6559,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_name_problem(
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_dock_name_preview(
+pub unsafe extern "C" fn shimmer_host_core_dock_name_preview(
     d: *mut ShimmerDock,
     field: u32,
     text: *const c_char,
@@ -6578,7 +6578,7 @@ pub unsafe extern "C" fn shimmer_logandstream_dock_name_preview(
 /// This hardware's stock name `field` (a Shimmer3's before the device is identified), as
 /// `stock_name`; null for another field. Valid until the next of these name calls.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_dock_stock_name(
+pub extern "C" fn shimmer_host_core_dock_stock_name(
     d: *mut ShimmerDock,
     field: u32,
 ) -> *const c_char {
@@ -6709,7 +6709,7 @@ fn smart_dock_input(
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_new() -> *mut ShimmerSmartDock {
+pub extern "C" fn shimmer_host_core_smart_dock_new() -> *mut ShimmerSmartDock {
     Box::into_raw(Box::new(ShimmerSmartDock {
         base: SmartDockProtocol::new(),
         writes: VecDeque::new(),
@@ -6723,10 +6723,10 @@ pub extern "C" fn shimmer_logandstream_smart_dock_new() -> *mut ShimmerSmartDock
 }
 
 /// # Safety
-/// `b` must come from `shimmer_logandstream_smart_dock_new` and not be used afterwards. Null is
+/// `b` must come from `shimmer_host_core_smart_dock_new` and not be used afterwards. Null is
 /// ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_smart_dock_free(b: *mut ShimmerSmartDock) {
+pub unsafe extern "C" fn shimmer_host_core_smart_dock_free(b: *mut ShimmerSmartDock) {
     if !b.is_null() {
         drop(Box::from_raw(b));
     }
@@ -6736,7 +6736,7 @@ pub unsafe extern "C" fn shimmer_logandstream_smart_dock_free(b: *mut ShimmerSma
 /// Base6's), then SDQ$. An OCCUPANCY, READY and INITIALISED, its text naming the base; or an
 /// ERROR and FAILED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_connect(
+pub extern "C" fn shimmer_host_core_smart_dock_connect(
     b: *mut ShimmerSmartDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -6749,7 +6749,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_smart_dock_receive(
+pub unsafe extern "C" fn shimmer_host_core_smart_dock_receive(
     b: *mut ShimmerSmartDock,
     data: *const u8,
     len: u32,
@@ -6762,10 +6762,10 @@ pub unsafe extern "C" fn shimmer_logandstream_smart_dock_receive(
     smart_dock_input(b, |b| b.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_logandstream_smart_dock_next_deadline` is due: a command unanswered, a
+/// Call when `shimmer_host_core_smart_dock_next_deadline` is due: a command unanswered, a
 /// command to send again, or a slot settled.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_tick(
+pub extern "C" fn shimmer_host_core_smart_dock_tick(
     b: *mut ShimmerSmartDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -6779,7 +6779,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_tick(
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_smart_dock_link_lost(
+pub unsafe extern "C" fn shimmer_host_core_smart_dock_link_lost(
     b: *mut ShimmerSmartDock,
     reason: *const c_char,
     monotonic_ms: u64,
@@ -6797,7 +6797,7 @@ pub unsafe extern "C" fn shimmer_logandstream_smart_dock_link_lost(
 
 /// SDQ$: an OCCUPANCY, then a BASE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_read_occupancy(
+pub extern "C" fn shimmer_host_core_smart_dock_read_occupancy(
     b: *mut ShimmerSmartDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -6807,7 +6807,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_read_occupancy(
 
 /// SDP$: an ACTIVE_SLOT, then a BASE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_read_active_slot(
+pub extern "C" fn shimmer_host_core_smart_dock_read_active_slot(
     b: *mut ShimmerSmartDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -6821,7 +6821,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_read_active_slot(
 /// not have fails the protocol; a slot that is not a byte, or another access, is
 /// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_select_slot(
+pub extern "C" fn shimmer_host_core_smart_dock_select_slot(
     b: *mut ShimmerSmartDock,
     slot: u32,
     access: i32,
@@ -6843,7 +6843,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_select_slot(
 
 /// SDD$, routing no slot: an ACTIVE_SLOT of none, then a BASE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_disconnect_all_slots(
+pub extern "C" fn shimmer_host_core_smart_dock_disconnect_all_slots(
     b: *mut ShimmerSmartDock,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -6853,9 +6853,9 @@ pub extern "C" fn shimmer_logandstream_smart_dock_disconnect_all_slots(
     })
 }
 
-/// The state, as `shimmer_logandstream_state` gives a protocol's; or an error code.
+/// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_state(b: *mut ShimmerSmartDock) -> i32 {
+pub extern "C" fn shimmer_host_core_smart_dock_state(b: *mut ShimmerSmartDock) -> i32 {
     if b.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -6864,7 +6864,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_state(b: *mut ShimmerSmartDock
 
 /// When to call `smart_dock_tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_next_deadline(b: *mut ShimmerSmartDock) -> i64 {
+pub extern "C" fn shimmer_host_core_smart_dock_next_deadline(b: *mut ShimmerSmartDock) -> i64 {
     with(b, -1, |b| b.base.next_deadline().map_or(-1, |t| t as i64))
 }
 
@@ -6872,7 +6872,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_next_deadline(b: *mut ShimmerS
 /// _FIRMWARE_IDENTIFIER, _FIRMWARE_MAJOR, _FIRMWARE_MINOR or _FIRMWARE_INTERNAL; -1 before it is
 /// read, or for another item.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_base(b: *mut ShimmerSmartDock, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_smart_dock_base(b: *mut ShimmerSmartDock, item: i32) -> i32 {
     with(b, -1, |b| match b.base.version() {
         None => -1,
         Some(v) => match item {
@@ -6888,7 +6888,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_base(b: *mut ShimmerSmartDock,
 
 /// How many slots the base has: 15 or 6 once identified, else 0; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_slot_count(b: *mut ShimmerSmartDock) -> i32 {
+pub extern "C" fn shimmer_host_core_smart_dock_slot_count(b: *mut ShimmerSmartDock) -> i32 {
     if b.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -6902,7 +6902,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_slot_count(b: *mut ShimmerSmar
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_smart_dock_next_write(
+pub unsafe extern "C" fn shimmer_host_core_smart_dock_next_write(
     b: *mut ShimmerSmartDock,
     len: *mut u32,
 ) -> *const u8 {
@@ -6922,13 +6922,13 @@ pub unsafe extern "C" fn shimmer_logandstream_smart_dock_next_write(
 
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_...`), or NONE.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_next_event(b: *mut ShimmerSmartDock) -> i32 {
+pub extern "C" fn shimmer_host_core_smart_dock_next_event(b: *mut ShimmerSmartDock) -> i32 {
     with(b, SHIMMER_EVENT_NONE, |b| b.next_event())
 }
 
 /// The current STATE_CHANGED event's new state; -1 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_event_state(b: *mut ShimmerSmartDock) -> i32 {
+pub extern "C" fn shimmer_host_core_smart_dock_event_state(b: *mut ShimmerSmartDock) -> i32 {
     with(b, -1, |b| match &b.current {
         Some(SmartDockEvent::StateChanged(s)) => state_code(*s),
         _ => -1,
@@ -6938,7 +6938,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_event_state(b: *mut ShimmerSma
 /// The current event's text: INITIALISED's summary, ERROR's and DISCARDED's message, LINK_LOST's
 /// reason and BASE_RESULT's text. Null for others.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_smart_dock_event_text(
+pub extern "C" fn shimmer_host_core_smart_dock_event_text(
     b: *mut ShimmerSmartDock,
 ) -> *const c_char {
     with(b, ptr::null(), |b| {
@@ -6952,7 +6952,7 @@ pub extern "C" fn shimmer_logandstream_smart_dock_event_text(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_smart_dock_event_values(
+pub unsafe extern "C" fn shimmer_host_core_smart_dock_event_values(
     b: *mut ShimmerSmartDock,
     count: *mut u32,
 ) -> *const f64 {
@@ -7008,7 +7008,7 @@ fn c_fields(fields: &[(String, Value)]) -> CRecord {
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_parse(
+pub unsafe extern "C" fn shimmer_host_core_factory_test_report_parse(
     text: *const c_char,
 ) -> *mut ShimmerFactoryTestReport {
     let Some(text) = host_str(text) else {
@@ -7033,10 +7033,10 @@ pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_parse(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_logandstream_factory_test_report_parse` and not be used afterwards.
+/// `r` must come from `shimmer_host_core_factory_test_report_parse` and not be used afterwards.
 /// Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_free(
+pub unsafe extern "C" fn shimmer_host_core_factory_test_report_free(
     r: *mut ShimmerFactoryTestReport,
 ) {
     if !r.is_null() {
@@ -7046,7 +7046,7 @@ pub unsafe extern "C" fn shimmer_logandstream_factory_test_report_free(
 
 /// How many records the report has: 1 and one for each test it printed.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_record_count(
+pub extern "C" fn shimmer_host_core_factory_test_report_record_count(
     r: *mut ShimmerFactoryTestReport,
 ) -> u32 {
     with(r, 0, |r| r.records.len() as u32)
@@ -7054,7 +7054,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_record_count(
 
 /// How many fields record `record` has; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_field_count(
+pub extern "C" fn shimmer_host_core_factory_test_report_field_count(
     r: *mut ShimmerFactoryTestReport,
     record: u32,
 ) -> u32 {
@@ -7066,7 +7066,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_field_count(
 /// Field `i` of record `record`: its name (e.g. "failure_mask_meant", "verdict"), the same in
 /// every release and binding; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_field_key(
+pub extern "C" fn shimmer_host_core_factory_test_report_field_key(
     r: *mut ShimmerFactoryTestReport,
     record: u32,
     i: u32,
@@ -7078,7 +7078,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_field_key(
 
 /// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_field_number(
+pub extern "C" fn shimmer_host_core_factory_test_report_field_number(
     r: *mut ShimmerFactoryTestReport,
     record: u32,
     i: u32,
@@ -7090,7 +7090,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_field_number(
 
 /// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_field_text(
+pub extern "C" fn shimmer_host_core_factory_test_report_field_text(
     r: *mut ShimmerFactoryTestReport,
     record: u32,
     i: u32,
@@ -7102,7 +7102,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_field_text(
 
 /// How many tests failed, as the mask the firmware meant names them (`failure_mask_meant`'s bits).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_failed_count(
+pub extern "C" fn shimmer_host_core_factory_test_report_failed_count(
     r: *mut ShimmerFactoryTestReport,
 ) -> u32 {
     with(r, 0, |r| r.failed.len() as u32)
@@ -7110,7 +7110,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_failed_count(
 
 /// Failed bit `i`'s number: n for bit n - 1 (on a Shimmer3R, S3R_TEST_000n); -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_failed_number(
+pub extern "C" fn shimmer_host_core_factory_test_report_failed_number(
     r: *mut ShimmerFactoryTestReport,
     i: u32,
 ) -> i32 {
@@ -7122,7 +7122,7 @@ pub extern "C" fn shimmer_logandstream_factory_test_report_failed_number(
 /// The test failed bit `i` names, as a test record's `test` names it ("SD_CARD"); null where it
 /// names none, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_factory_test_report_failed_test(
+pub extern "C" fn shimmer_host_core_factory_test_report_failed_test(
     r: *mut ShimmerFactoryTestReport,
     i: u32,
 ) -> *const c_char {
@@ -7223,7 +7223,7 @@ impl Handle for ShimmerVerisenseSession {
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_new() -> *mut ShimmerVerisenseSession {
+pub extern "C" fn shimmer_host_core_verisense_session_new() -> *mut ShimmerVerisenseSession {
     Box::into_raw(Box::new(ShimmerVerisenseSession {
         session: VerisenseSession::new(),
         writes: VecDeque::new(),
@@ -7240,10 +7240,10 @@ pub extern "C" fn shimmer_logandstream_verisense_session_new() -> *mut ShimmerVe
 }
 
 /// # Safety
-/// `s` must come from `shimmer_logandstream_verisense_session_new` and not be used afterwards.
+/// `s` must come from `shimmer_host_core_verisense_session_new` and not be used afterwards.
 /// Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_free(
     s: *mut ShimmerVerisenseSession,
 ) {
     if !s.is_null() {
@@ -7275,7 +7275,7 @@ fn verisense_session_input(
 
 /// The link is open: the bootstrap, the production configuration read, then the operational one.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_connect(
+pub extern "C" fn shimmer_host_core_verisense_session_connect(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7287,7 +7287,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_receive(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_receive(
     s: *mut ShimmerVerisenseSession,
     data: *const u8,
     len: u32,
@@ -7301,7 +7301,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_receive(
 
 /// The time has come (`verisense_session_next_deadline`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_tick(
+pub extern "C" fn shimmer_host_core_verisense_session_tick(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7310,7 +7310,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_tick(
 
 /// The link went, not at the session's asking.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_link_lost(
+pub extern "C" fn shimmer_host_core_verisense_session_link_lost(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7319,7 +7319,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_link_lost(
 
 /// Starts the stream, from READY: its ACK makes it STREAMING.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_start_streaming(
+pub extern "C" fn shimmer_host_core_verisense_session_start_streaming(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7328,7 +7328,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_start_streaming(
 
 /// Stops the stream: written with response, and READY at once, its ACK not waited for.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_stop_streaming(
+pub extern "C" fn shimmer_host_core_verisense_session_stop_streaming(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7341,7 +7341,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_stop_streaming(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_write_operational_config(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_write_operational_config(
     s: *mut ShimmerVerisenseSession,
     data: *const u8,
     len: u32,
@@ -7355,7 +7355,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_write_operationa
 
 /// Transfers the logged data, from READY: each data response handed over as it passes its CRC.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_sync(
+pub extern "C" fn shimmer_host_core_verisense_session_sync(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7365,7 +7365,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_sync(
 /// The session's state, a `SHIMMER_STATE_*`: DISCONNECTED, CONNECTING (the bootstrap), READY,
 /// STREAMING, TRANSFERRING (the transfer) or FAILED.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_state(
+pub extern "C" fn shimmer_host_core_verisense_session_state(
     s: *mut ShimmerVerisenseSession,
 ) -> i32 {
     if s.is_null() {
@@ -7378,7 +7378,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_state(
 
 /// When to tick, on the monotonic clock; -1 for no deadline.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_next_deadline(
+pub extern "C" fn shimmer_host_core_verisense_session_next_deadline(
     s: *mut ShimmerVerisenseSession,
 ) -> i64 {
     with(s, -1, |s| {
@@ -7389,7 +7389,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_next_deadline(
 /// How many fields the production configuration the device reported has, read as
 /// `verisense_parse_payload` reads one; 0 before the bootstrap has read it, or if it is erased.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_production_field_count(
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_count(
     s: *mut ShimmerVerisenseSession,
 ) -> u32 {
     with(s, 0, |s| s.production.len() as u32)
@@ -7397,7 +7397,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_production_field_count(
 
 /// Its field `i`'s name; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_production_field_key(
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_key(
     s: *mut ShimmerVerisenseSession,
     i: u32,
 ) -> *const c_char {
@@ -7406,7 +7406,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_production_field_key(
 
 /// Its field `i`, a number; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_production_field_number(
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_number(
     s: *mut ShimmerVerisenseSession,
     i: u32,
 ) -> f64 {
@@ -7415,7 +7415,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_production_field_number
 
 /// Its field `i`, text; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_production_field_text(
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_text(
     s: *mut ShimmerVerisenseSession,
     i: u32,
 ) -> *const c_char {
@@ -7428,7 +7428,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_production_field_text(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_operational(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_operational(
     s: *mut ShimmerVerisenseSession,
     len: *mut u32,
 ) -> *const u8 {
@@ -7451,7 +7451,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_operational(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_next_write(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_next_write(
     s: *mut ShimmerVerisenseSession,
     len: *mut u32,
 ) -> *const u8 {
@@ -7474,7 +7474,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_next_write(
 /// 1 if the write `verisense_session_next_write` last gave is to be made with response (a
 /// stream's stop), 0 without; -1 after it gave none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_write_with_response(
+pub extern "C" fn shimmer_host_core_verisense_session_write_with_response(
     s: *mut ShimmerVerisenseSession,
 ) -> i32 {
     with(s, -1, |s| {
@@ -7486,7 +7486,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_write_with_response(
 
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_*`), or NONE.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_next_event(
+pub extern "C" fn shimmer_host_core_verisense_session_next_event(
     s: *mut ShimmerVerisenseSession,
 ) -> i32 {
     with(s, SHIMMER_EVENT_NONE, |s| {
@@ -7562,7 +7562,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_next_event(
 
 /// The current STATE_CHANGED's state; -1 for another event.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_event_state(
+pub extern "C" fn shimmer_host_core_verisense_session_event_state(
     s: *mut ShimmerVerisenseSession,
 ) -> i32 {
     with(s, -1, |s| s.current_state)
@@ -7570,7 +7570,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_event_state(
 
 /// The current event's text, UTF-8; null for none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_event_text(
+pub extern "C" fn shimmer_host_core_verisense_session_event_text(
     s: *mut ShimmerVerisenseSession,
 ) -> *const c_char {
     with(s, ptr::null(), |s| {
@@ -7583,7 +7583,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_event_text(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_event_values(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_values(
     s: *mut ShimmerVerisenseSession,
     count: *mut u32,
 ) -> *const f64 {
@@ -7600,7 +7600,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_event_bytes(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_bytes(
     s: *mut ShimmerVerisenseSession,
     len: *mut u32,
 ) -> *const u8 {
@@ -7816,7 +7816,7 @@ fn verisense_operation_event(s: &mut ShimmerVerisenseSession, event: OperationEv
 /// Reads the calibration blob, from READY (firmware v2.00.004 on; earlier firmware NACKs it): a
 /// VERISENSE_CALIBRATION, then the result. The whole blob is waited for 8 s.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_read_calibration(
+pub extern "C" fn shimmer_host_core_verisense_session_read_calibration(
     s: *mut ShimmerVerisenseSession,
     monotonic_ms: u64,
 ) -> i32 {
@@ -7832,7 +7832,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_read_calibration(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_session_write_calibration(
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_write_calibration(
     s: *mut ShimmerVerisenseSession,
     data: *const u8,
     len: u32,
@@ -7848,7 +7848,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_session_write_calibratio
 /// from READY: the result complete on the device's ACK, else a VERISENSE_PPG_LED_TEST_FAILED
 /// first, the board deciding what a NACK means.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_max86xxx_led_test(
+pub extern "C" fn shimmer_host_core_verisense_session_max86xxx_led_test(
     s: *mut ShimmerVerisenseSession,
     start: u32,
     monotonic_ms: u64,
@@ -7862,7 +7862,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_max86xxx_led_test(
 /// ACK, or for one the device answers, on its reply, a VERISENSE_DEBUG_REPLY first. A code that
 /// is not one of these, or an argument out of its range, is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_debug_command(
+pub extern "C" fn shimmer_host_core_verisense_session_debug_command(
     s: *mut ShimmerVerisenseSession,
     command: u32,
     arg0: u32,
@@ -7884,7 +7884,7 @@ pub extern "C" fn shimmer_logandstream_verisense_session_debug_command(
 /// host has another; at least `_MIN_MS`), the device then told to stop. A hardware major or minor
 /// over 255, an internal version over 65535 or a suite over 255 is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_session_run_factory_test_report(
+pub extern "C" fn shimmer_host_core_verisense_session_run_factory_test_report(
     s: *mut ShimmerVerisenseSession,
     hardware_major: u32,
     hardware_minor: u32,
@@ -7924,7 +7924,7 @@ impl Handle for ShimmerVerisenseConnectRetry {
 
 /// `retries` retries after the first attempt (`CONNECT_RETRIES`, 2, is the hosts' default).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_new(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_new(
     retries: u32,
 ) -> *mut ShimmerVerisenseConnectRetry {
     Box::into_raw(Box::new(ShimmerVerisenseConnectRetry {
@@ -7936,10 +7936,10 @@ pub extern "C" fn shimmer_logandstream_verisense_connect_retry_new(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_logandstream_verisense_connect_retry_new` and not be used
+/// `r` must come from `shimmer_host_core_verisense_connect_retry_new` and not be used
 /// afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_connect_retry_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_connect_retry_free(
     r: *mut ShimmerVerisenseConnectRetry,
 ) {
     if !r.is_null() {
@@ -7949,7 +7949,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_connect_retry_free(
 
 /// A fresh round of attempts: what came before, a cancel among it, is forgotten.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_begin(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_begin(
     r: *mut ShimmerVerisenseConnectRetry,
 ) -> i32 {
     if r.is_null() {
@@ -7963,7 +7963,7 @@ pub extern "C" fn shimmer_logandstream_verisense_connect_retry_begin(
 
 /// The host disconnected: the attempt under way is the last.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_cancel(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_cancel(
     r: *mut ShimmerVerisenseConnectRetry,
 ) -> i32 {
     if r.is_null() {
@@ -7980,7 +7980,7 @@ pub extern "C" fn shimmer_logandstream_verisense_connect_retry_cancel(
 /// AGAIN, `verisense_connect_retry_again` and `_reason` say which retry and why.
 /// SHIMMER_ERROR_ARGUMENT for another cause.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_failed(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_failed(
     r: *mut ShimmerVerisenseConnectRetry,
     cause: i32,
 ) -> i32 {
@@ -8012,7 +8012,7 @@ pub extern "C" fn shimmer_logandstream_verisense_connect_retry_failed(
 
 /// After AGAIN, the retry about to be made, from 1; 0 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_again(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_again(
     r: *mut ShimmerVerisenseConnectRetry,
 ) -> u32 {
     with(r, 0, |r| r.again)
@@ -8021,7 +8021,7 @@ pub extern "C" fn shimmer_logandstream_verisense_connect_retry_again(
 /// After AGAIN, why: "request-timeout", "gatt-disconnected" or "unexpected-response-property"; null
 /// otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_connect_retry_reason(
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_reason(
     r: *mut ShimmerVerisenseConnectRetry,
 ) -> *const c_char {
     with(r, ptr::null(), |r| {
@@ -8122,7 +8122,7 @@ fn dfu_handle(machine: DfuMachine) -> *mut ShimmerVerisenseDfu {
 /// its length is 0).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_new(
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_new(
     transport: i32,
     write_size: u32,
     packet_gap_ms: u32,
@@ -8163,15 +8163,15 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_new(
 /// characteristic is found and its indications are on, fed its indications (`verisense_dfu_received`)
 /// and its writes' reports; cancel does nothing.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_new_buttonless() -> *mut ShimmerVerisenseDfu {
+pub extern "C" fn shimmer_host_core_verisense_dfu_new_buttonless() -> *mut ShimmerVerisenseDfu {
     dfu_handle(DfuMachine::Buttonless(ButtonlessEntry::new()))
 }
 
 /// # Safety
-/// `d` must come from `shimmer_logandstream_verisense_dfu_new` or `_new_buttonless` and not be used
+/// `d` must come from `shimmer_host_core_verisense_dfu_new` or `_new_buttonless` and not be used
 /// afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_free(d: *mut ShimmerVerisenseDfu) {
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_free(d: *mut ShimmerVerisenseDfu) {
     if !d.is_null() {
         drop(Box::from_raw(d));
     }
@@ -8199,7 +8199,7 @@ fn dfu_input(
 /// The link is open (the port, or the control point or buttonless characteristic with its
 /// notifications on): the attempt starts. A package that is not application-only finishes here.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_start(
+pub extern "C" fn shimmer_host_core_verisense_dfu_start(
     d: *mut ShimmerVerisenseDfu,
     monotonic_ms: u64,
 ) -> i32 {
@@ -8212,7 +8212,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_start(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_received(
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_received(
     d: *mut ShimmerVerisenseDfu,
     data: *const u8,
     len: u32,
@@ -8230,7 +8230,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_received(
 
 /// The WRITE `id` was made (`ok` 1), or failed (0).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_written(
+pub extern "C" fn shimmer_host_core_verisense_dfu_written(
     d: *mut ShimmerVerisenseDfu,
     id: u32,
     ok: u32,
@@ -8245,7 +8245,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_written(
 
 /// The link went, not at the update's asking.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_link_lost(
+pub extern "C" fn shimmer_host_core_verisense_dfu_link_lost(
     d: *mut ShimmerVerisenseDfu,
     monotonic_ms: u64,
 ) -> i32 {
@@ -8258,7 +8258,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_link_lost(
 
 /// Stops the attempt; the bootloader keeps what it has executed. Nothing for a buttonless entry.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_cancel(
+pub extern "C" fn shimmer_host_core_verisense_dfu_cancel(
     d: *mut ShimmerVerisenseDfu,
     monotonic_ms: u64,
 ) -> i32 {
@@ -8267,7 +8267,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_cancel(
 
 /// The time has come (`verisense_dfu_next_deadline`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_tick(
+pub extern "C" fn shimmer_host_core_verisense_dfu_tick(
     d: *mut ShimmerVerisenseDfu,
     monotonic_ms: u64,
 ) -> i32 {
@@ -8276,7 +8276,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_tick(
 
 /// When to tick, on the monotonic clock; -1 for no deadline.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_next_deadline(
+pub extern "C" fn shimmer_host_core_verisense_dfu_next_deadline(
     d: *mut ShimmerVerisenseDfu,
 ) -> i64 {
     with(d, -1, |d| {
@@ -8292,7 +8292,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_next_deadline(
 /// bootloader has given its MTU, what a WRITE frame of it holds. 0 before, and for a buttonless
 /// entry.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_write_size(
+pub extern "C" fn shimmer_host_core_verisense_dfu_write_size(
     d: *mut ShimmerVerisenseDfu,
 ) -> u32 {
     with(d, 0, |d| match &d.machine {
@@ -8304,7 +8304,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_write_size(
 /// Makes the next step current and returns its kind (`SHIMMER_VERISENSE_DFU_STEP_*`); NONE if there
 /// is none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_next_step(d: *mut ShimmerVerisenseDfu) -> i32 {
+pub extern "C" fn shimmer_host_core_verisense_dfu_next_step(d: *mut ShimmerVerisenseDfu) -> i32 {
     with(d, SHIMMER_VERISENSE_DFU_STEP_NONE, |d| {
         d.current_text = None;
         d.current_values.clear();
@@ -8364,7 +8364,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_next_step(d: *mut ShimmerVe
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_step_values(
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_step_values(
     d: *mut ShimmerVerisenseDfu,
     count: *mut u32,
 ) -> *const f64 {
@@ -8380,7 +8380,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_step_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_step_bytes(
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_step_bytes(
     d: *mut ShimmerVerisenseDfu,
     len: *mut u32,
 ) -> *const u8 {
@@ -8399,7 +8399,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_step_bytes(
 
 /// The current STATUS's or LOG's text, or FINISHED's message, UTF-8; null for other steps.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_step_text(
+pub extern "C" fn shimmer_host_core_verisense_dfu_step_text(
     d: *mut ShimmerVerisenseDfu,
 ) -> *const c_char {
     with(d, ptr::null(), |d| {
@@ -8423,7 +8423,7 @@ impl Handle for ShimmerVerisenseDfuAttempts {
 /// `total` attempts at a stage (`SHIMMER_VERISENSE_DFU_STAGE_*`), the first included, at least 1
 /// (`SHIMMER_VERISENSE_DFU_ATTEMPTS`, 3, is the hosts' default); null for another stage.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_new(
+pub extern "C" fn shimmer_host_core_verisense_dfu_attempts_new(
     stage: i32,
     total: u32,
 ) -> *mut ShimmerVerisenseDfuAttempts {
@@ -8440,10 +8440,10 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_new(
 }
 
 /// # Safety
-/// `a` must come from `shimmer_logandstream_verisense_dfu_attempts_new` and not be used
+/// `a` must come from `shimmer_host_core_verisense_dfu_attempts_new` and not be used
 /// afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_attempts_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_dfu_attempts_free(
     a: *mut ShimmerVerisenseDfuAttempts,
 ) {
     if !a.is_null() {
@@ -8453,7 +8453,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_dfu_attempts_free(
 
 /// The attempts in all, the first included; 0 for a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_total(
+pub extern "C" fn shimmer_host_core_verisense_dfu_attempts_total(
     a: *mut ShimmerVerisenseDfuAttempts,
 ) -> u32 {
     with(a, 0, |a| a.attempts.total())
@@ -8461,7 +8461,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_total(
 
 /// The attempt being made: 1 at first.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_attempt(
+pub extern "C" fn shimmer_host_core_verisense_dfu_attempts_attempt(
     a: *mut ShimmerVerisenseDfuAttempts,
 ) -> u32 {
     with(a, 0, |a| a.attempts.attempt())
@@ -8471,7 +8471,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_attempt(
 /// `SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS` and saying `verisense_dfu_attempts_status`; 0 for none (it
 /// was complete, cancelled, not worth another, or the last).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_failed(
+pub extern "C" fn shimmer_host_core_verisense_dfu_attempts_failed(
     a: *mut ShimmerVerisenseDfuAttempts,
     complete: u32,
     cancelled: u32,
@@ -8496,7 +8496,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_failed(
 /// What a person watching is told of the retry `verisense_dfu_attempts_failed` last gave
 /// ("Reconnecting to bootloader (attempt 2 of 3)..."); null after it gave none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_status(
+pub extern "C" fn shimmer_host_core_verisense_dfu_attempts_status(
     a: *mut ShimmerVerisenseDfuAttempts,
 ) -> *const c_char {
     with(a, ptr::null(), |a| {
@@ -8509,7 +8509,7 @@ pub extern "C" fn shimmer_logandstream_verisense_dfu_attempts_status(
 /// sends; its update goes over BLE. 0 for any other reply; SHIMMER_ERROR_ARGUMENT for a header past
 /// 255.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_usb_dfu_refused(header: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_verisense_usb_dfu_refused(header: i32) -> i32 {
     let Ok(header) = u8::try_from(header) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
@@ -8562,7 +8562,7 @@ impl ShimmerVerisenseCalibration {
 
 /// A handle holding no blob, until `verisense_calibration_parse` or `_seed`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_new(
+pub extern "C" fn shimmer_host_core_verisense_calibration_new(
 ) -> *mut ShimmerVerisenseCalibration {
     Box::into_raw(Box::new(ShimmerVerisenseCalibration {
         blob: None,
@@ -8574,10 +8574,10 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_new(
 }
 
 /// # Safety
-/// `c` must come from `shimmer_logandstream_verisense_calibration_new` and not be used afterwards.
+/// `c` must come from `shimmer_host_core_verisense_calibration_new` and not be used afterwards.
 /// Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_free(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_free(
     c: *mut ShimmerVerisenseCalibration,
 ) {
     if !c.is_null() {
@@ -8593,7 +8593,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_free(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_parse(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_parse(
     c: *mut ShimmerVerisenseCalibration,
     data: *const u8,
     len: u32,
@@ -8625,7 +8625,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_parse(
 /// The blob the firmware seeds for this board and firmware where its EEPROM holds none, in place of
 /// what the handle held. Board and firmware numbers past their fields are SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_seed(
+pub extern "C" fn shimmer_host_core_verisense_calibration_seed(
     c: *mut ShimmerVerisenseCalibration,
     hardware_major: u32,
     hardware_minor: u32,
@@ -8651,7 +8651,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_seed(
 
 /// Why the last parse was refused; empty after one that was not, and after a seed.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_refusal(
+pub extern "C" fn shimmer_host_core_verisense_calibration_refusal(
     c: *mut ShimmerVerisenseCalibration,
 ) -> *const c_char {
     with(c, ptr::null(), |c| c.refusal.as_ptr())
@@ -8663,7 +8663,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_refusal(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_bytes(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_bytes(
     c: *mut ShimmerVerisenseCalibration,
     len: *mut u32,
 ) -> *const u8 {
@@ -8687,7 +8687,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_bytes(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_values(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_values(
     c: *mut ShimmerVerisenseCalibration,
     count: *mut u32,
 ) -> *const f64 {
@@ -8714,7 +8714,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_values(
 
 /// How many blocks the blob holds; 0 when the handle holds none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_block_count(
+pub extern "C" fn shimmer_host_core_verisense_calibration_block_count(
     c: *mut ShimmerVerisenseCalibration,
 ) -> u32 {
     with(c, 0, |c| {
@@ -8729,7 +8729,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_block_count(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_block_values(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_block_values(
     c: *mut ShimmerVerisenseCalibration,
     i: u32,
     count: *mut u32,
@@ -8757,7 +8757,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_block_values
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_block_data(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_block_data(
     c: *mut ShimmerVerisenseCalibration,
     i: u32,
     len: *mut u32,
@@ -8785,7 +8785,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_block_data(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_imu(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_imu(
     c: *mut ShimmerVerisenseCalibration,
     sensor_id: u32,
     range: u32,
@@ -8819,7 +8819,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_imu(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_crc(
+pub unsafe extern "C" fn shimmer_host_core_verisense_calibration_crc(
     data: *const u8,
     len: u32,
 ) -> i32 {
@@ -8832,7 +8832,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_calibration_crc(
 /// How many calibration sensors a board's blob holds, by its generation; 0 for numbers past their
 /// fields.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_sensor_count(
+pub extern "C" fn shimmer_host_core_verisense_calibration_sensor_count(
     hardware_major: u32,
     hardware_minor: u32,
 ) -> u32 {
@@ -8842,7 +8842,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_sensor_count(
 
 /// Its calibration sensor `i`'s ID, in the blob's order; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_sensor(
+pub extern "C" fn shimmer_host_core_verisense_calibration_sensor(
     hardware_major: u32,
     hardware_minor: u32,
     i: u32,
@@ -8855,7 +8855,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_sensor(
 /// 1 if this firmware has the blob (from v2.00.004), 0 if not; SHIMMER_ERROR_ARGUMENT for numbers
 /// past their fields.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_firmware_has_blob(
+pub extern "C" fn shimmer_host_core_verisense_calibration_firmware_has_blob(
     firmware_major: u32,
     firmware_minor: u32,
     firmware_internal: u32,
@@ -8892,7 +8892,7 @@ fn blob_of(c: *mut ShimmerVerisenseCalibration) -> Option<CalibrationBlob> {
 /// holds (a copy): each sensor with the blob's block at the range it is at, and with its default
 /// where the blob has none. Null, or a handle holding no blob, goes back to the defaults.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_stream_set_calibration(
+pub extern "C" fn shimmer_host_core_verisense_stream_set_calibration(
     s: *mut ShimmerVerisenseStream,
     c: *mut ShimmerVerisenseCalibration,
 ) -> i32 {
@@ -8910,7 +8910,7 @@ pub extern "C" fn shimmer_logandstream_verisense_stream_set_calibration(
 /// `verisense_files_recover_rtc`. Which blob a file was recorded against (its payloads' calibration
 /// CRC) is the host's to match.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_files_set_calibration(
+pub extern "C" fn shimmer_host_core_verisense_files_set_calibration(
     f: *mut ShimmerVerisenseFiles,
     c: *mut ShimmerVerisenseCalibration,
 ) -> i32 {
@@ -8939,7 +8939,7 @@ pub extern "C" fn shimmer_logandstream_verisense_files_set_calibration(
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_factory_test_report_parse(
+pub unsafe extern "C" fn shimmer_host_core_verisense_factory_test_report_parse(
     text: *const c_char,
 ) -> *mut ShimmerFactoryTestReport {
     let Some(text) = host_str(text) else {
@@ -9003,8 +9003,8 @@ pub const SHIMMER_SD_COMPANION_NO_EXTENSION: i32 = -1;
 /// an opt-out, which changes nothing. An EVENT_STREAM_RESULT; `event_channel` then holds the
 /// answer. Firmware older than SET_FEATURE is not asked, and has none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_probe_event_channel(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_probe_event_channel(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -9018,8 +9018,8 @@ pub extern "C" fn shimmer_logandstream_probe_event_channel(
 /// inputs' state at the opt-in first, in any state but the data-rate test and the factory test.
 /// It lasts for this link only.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_set_event_stream(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_set_event_stream(
+    p: *mut ShimmerHostCore,
     enabled: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -9033,8 +9033,8 @@ pub extern "C" fn shimmer_logandstream_set_event_stream(
 /// EVENT_CHANNEL_STATUS. Sent only once the device has said it has the event channel; otherwise a
 /// DISCARDED says so, and nothing is sent.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_event_channel_status(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_event_channel_status(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -9048,8 +9048,8 @@ pub extern "C" fn shimmer_logandstream_read_event_channel_status(
 /// sent anything (GET_AUDIO_STATUS, silence for a second meaning no, and not failing the
 /// protocol): the version answers for every other.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_probe_audio(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_probe_audio(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -9059,8 +9059,8 @@ pub extern "C" fn shimmer_logandstream_probe_audio(
 /// Reads the audio recorder's status, from READY (read_audio_status): an AUDIO_STATUS. Sent only
 /// once the device has said it records audio; otherwise a DISCARDED says so, and nothing is sent.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_read_audio_status(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_read_audio_status(
+    p: *mut ShimmerHostCore,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -9071,14 +9071,14 @@ pub extern "C" fn shimmer_logandstream_read_audio_status(
 /// `probe_event_channel` or `set_event_stream`: 1 yes, 0 no, -1 not known yet (and for a null
 /// handle).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_event_channel(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_event_channel(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| p.protocol.event_channel().map_or(-1, i32::from))
 }
 
 /// Whether the firmware records audio and has configuration byte 233, as `probe_audio` found: 1
 /// yes, 0 no, -1 not known yet (and for a null handle).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_audio(p: *mut ShimmerLogAndStream) -> i32 {
+pub extern "C" fn shimmer_host_core_audio(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| p.protocol.audio().map_or(-1, i32::from))
 }
 
@@ -9094,7 +9094,7 @@ pub extern "C" fn shimmer_logandstream_audio(p: *mut ShimmerLogAndStream) -> i32
 /// non-zero), which brings byte 232's settings in or takes them out: list the settings again
 /// afterwards. Ignored for bytes too short to hold byte 232.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_set_event_channel(
+pub extern "C" fn shimmer_host_core_config_set_event_channel(
     c: *mut ShimmerConfiguration,
     on: u32,
 ) -> i32 {
@@ -9111,7 +9111,7 @@ pub extern "C" fn shimmer_logandstream_config_set_event_channel(
 /// which brings byte 233's settings in or takes them out: list the settings again afterwards.
 /// Ignored on a Shimmer3, which has no microphone, and for bytes too short to hold byte 233.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_set_audio(
+pub extern "C" fn shimmer_host_core_config_set_audio(
     c: *mut ShimmerConfiguration,
     on: u32,
 ) -> i32 {
@@ -9131,8 +9131,8 @@ pub extern "C" fn shimmer_logandstream_config_set_audio(
 /// before `write_configuration`. How many bytes it changed, 0 for none; SHIMMER_ERROR_ARGUMENT for
 /// a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_config_apply_firmware_rules(
-    p: *mut ShimmerLogAndStream,
+pub extern "C" fn shimmer_host_core_config_apply_firmware_rules(
+    p: *mut ShimmerHostCore,
     c: *mut ShimmerConfiguration,
 ) -> i32 {
     if p.is_null() || c.is_null() {
@@ -9151,7 +9151,7 @@ pub extern "C" fn shimmer_logandstream_config_apply_firmware_rules(
 /// writes, else 0. A whole byte is read by its bits 0-1. SHIMMER_ERROR_ARGUMENT for a value that
 /// is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_audio_mode_records_speech(value: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_audio_mode_records_speech(value: u32) -> i32 {
     match u8::try_from(value) {
         Ok(value) => i32::from(audio::mode_records_speech(value)),
         Err(_) => SHIMMER_ERROR_ARGUMENT,
@@ -9202,7 +9202,7 @@ fn file_records(read: impl FnOnce() -> Result<Vec<Record>, String>) -> *mut Shim
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_event_file_parse(
+pub unsafe extern "C" fn shimmer_host_core_event_file_parse(
     data: *const u8,
     len: u32,
 ) -> *mut ShimmerFileRecords {
@@ -9221,7 +9221,7 @@ pub unsafe extern "C" fn shimmer_logandstream_event_file_parse(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_audio_wav_header_parse(
+pub unsafe extern "C" fn shimmer_host_core_audio_wav_header_parse(
     data: *const u8,
     len: u32,
     file_length: u64,
@@ -9247,7 +9247,7 @@ pub unsafe extern "C" fn shimmer_logandstream_audio_wav_header_parse(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_audio_fingerprint_file_parse(
+pub unsafe extern "C" fn shimmer_host_core_audio_fingerprint_file_parse(
     data: *const u8,
     len: u32,
 ) -> *mut ShimmerFileRecords {
@@ -9258,10 +9258,10 @@ pub unsafe extern "C" fn shimmer_logandstream_audio_fingerprint_file_parse(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_logandstream_event_file_parse`, `_audio_wav_header_parse` or
+/// `r` must come from `shimmer_host_core_event_file_parse`, `_audio_wav_header_parse` or
 /// `_audio_fingerprint_file_parse` and not be used afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_file_records_free(r: *mut ShimmerFileRecords) {
+pub unsafe extern "C" fn shimmer_host_core_file_records_free(r: *mut ShimmerFileRecords) {
     if !r.is_null() {
         drop(Box::from_raw(r));
     }
@@ -9269,7 +9269,7 @@ pub unsafe extern "C" fn shimmer_logandstream_file_records_free(r: *mut ShimmerF
 
 /// Why the file does not read; null for one that does (and for a null handle).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_refusal(
+pub extern "C" fn shimmer_host_core_file_records_refusal(
     r: *mut ShimmerFileRecords,
 ) -> *const c_char {
     with(r, ptr::null(), |r| {
@@ -9280,7 +9280,7 @@ pub extern "C" fn shimmer_logandstream_file_records_refusal(
 /// How many records the file has: its header's and one for each record read; 0 for a file that
 /// does not read.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_record_count(
+pub extern "C" fn shimmer_host_core_file_records_record_count(
     r: *mut ShimmerFileRecords,
 ) -> u32 {
     with(r, 0, |r| r.records.len() as u32)
@@ -9288,7 +9288,7 @@ pub extern "C" fn shimmer_logandstream_file_records_record_count(
 
 /// How many fields record `record` has; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_field_count(
+pub extern "C" fn shimmer_host_core_file_records_field_count(
     r: *mut ShimmerFileRecords,
     record: u32,
 ) -> u32 {
@@ -9300,7 +9300,7 @@ pub extern "C" fn shimmer_logandstream_file_records_field_count(
 /// Field `i` of record `record`: its name (e.g. "file_open_ticks", "describe"), the same in every
 /// release and binding; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_field_key(
+pub extern "C" fn shimmer_host_core_file_records_field_key(
     r: *mut ShimmerFileRecords,
     record: u32,
     i: u32,
@@ -9312,7 +9312,7 @@ pub extern "C" fn shimmer_logandstream_file_records_field_key(
 
 /// Field `i` of record `record`, a number: its value; NaN for a text field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_field_number(
+pub extern "C" fn shimmer_host_core_file_records_field_number(
     r: *mut ShimmerFileRecords,
     record: u32,
     i: u32,
@@ -9324,7 +9324,7 @@ pub extern "C" fn shimmer_logandstream_file_records_field_number(
 
 /// Field `i` of record `record`, text, UTF-8; null for a number field, or out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_file_records_field_text(
+pub extern "C" fn shimmer_host_core_file_records_field_text(
     r: *mut ShimmerFileRecords,
     record: u32,
     i: u32,
@@ -9356,14 +9356,14 @@ fn companion_names() -> &'static [(CString, Vec<CString>)] {
 
 /// How many kinds of file the firmware writes beside a data file.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_companion_kind_count() -> u32 {
+pub extern "C" fn shimmer_host_core_sd_companion_kind_count() -> u32 {
     COMPANION_KINDS.len() as u32
 }
 
 /// Kind `kind`'s name, the root of its tree on the card ("events", "audio"), where `data` is the
 /// data files'; null if out of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_companion_kind_name(kind: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_sd_companion_kind_name(kind: u32) -> *const c_char {
     companion_names()
         .get(kind as usize)
         .map_or(ptr::null(), |(root, _)| root.as_ptr())
@@ -9372,7 +9372,7 @@ pub extern "C" fn shimmer_logandstream_sd_companion_kind_name(kind: u32) -> *con
 /// How many extensions kind `kind`'s files have, one file for each beside a data file: 0 for a
 /// kind whose one file has the data file's own name (the event file), and if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_companion_extension_count(kind: u32) -> u32 {
+pub extern "C" fn shimmer_host_core_sd_companion_extension_count(kind: u32) -> u32 {
     COMPANION_KINDS
         .get(kind as usize)
         .map_or(0, |k| k.extensions.len() as u32)
@@ -9381,7 +9381,7 @@ pub extern "C" fn shimmer_logandstream_sd_companion_extension_count(kind: u32) -
 /// Extension `i` of kind `kind`, with its dot, as the firmware writes it (".WAV"); null if out
 /// of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_companion_extension(kind: u32, i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_sd_companion_extension(kind: u32, i: u32) -> *const c_char {
     companion_names()
         .get(kind as usize)
         .and_then(|(_, extensions)| extensions.get(i as usize))
@@ -9398,8 +9398,8 @@ pub extern "C" fn shimmer_logandstream_sd_companion_extension(kind: u32, i: u32)
 /// # Safety
 /// `data_path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_companion_path(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_companion_path(
+    p: *mut ShimmerHostCore,
     data_path: *const c_char,
     kind: u32,
     extension: i32,
@@ -9428,8 +9428,8 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_companion_path(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_sd_data_path_for_companion(
-    p: *mut ShimmerLogAndStream,
+pub unsafe extern "C" fn shimmer_host_core_sd_data_path_for_companion(
+    p: *mut ShimmerHostCore,
     path: *const c_char,
 ) -> *const c_char {
     let Some(path) = host_str(path) else {
@@ -9446,7 +9446,7 @@ pub unsafe extern "C" fn shimmer_logandstream_sd_data_path_for_companion(
 /// An SD header's byte 225, configuration byte 232 as the firmware acted on it for this file,
 /// raw (firmware before the field leaves 0xFF); -1 until the header is read.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_button_log_mode(
+pub extern "C" fn shimmer_host_core_sd_data_file_button_log_mode(
     f: *mut ShimmerSdDataFile,
 ) -> i32 {
     with(f, -1, |f| {
@@ -9458,7 +9458,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_button_log_mode(
 /// file, raw (firmware before the field leaves 0xFF); -1 until the header is read, and for a
 /// Shimmer3, whose header has none.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_audio_mode(f: *mut ShimmerSdDataFile) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_data_file_audio_mode(f: *mut ShimmerSdDataFile) -> i32 {
     with(f, -1, |f| {
         f.file.model().sd_audio_mode().map_or(-1, i32::from)
     })
@@ -9468,7 +9468,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_audio_mode(f: *mut ShimmerSd
 /// (ABI 30). 0 until the header is read. Found afresh; the other sd_data_file_calibration_warning_
 /// functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_count(
+pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning_count(
     f: *mut ShimmerSdDataFile,
 ) -> u32 {
     with(f, 0, |f| {
@@ -9479,7 +9479,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_count(
 
 /// `calibration_warning_key`, of an SD data file; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_key(
+pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning_key(
     f: *mut ShimmerSdDataFile,
     i: u32,
 ) -> *const c_char {
@@ -9488,7 +9488,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning_key(
 
 /// `calibration_warning`, of an SD data file: warning `i`'s message; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning(
+pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning(
     f: *mut ShimmerSdDataFile,
     i: u32,
 ) -> *const c_char {
@@ -9498,7 +9498,7 @@ pub extern "C" fn shimmer_logandstream_sd_data_file_calibration_warning(
 /// `sd_data_file_button_log_mode`, of the session's last file whose header was accepted; -1
 /// before one is.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_button_log_mode(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_session_button_log_mode(s: *mut ShimmerSdSession) -> i32 {
     with(s, -1, |s| {
         s.session.model().sd_button_log_mode().map_or(-1, i32::from)
     })
@@ -9507,7 +9507,7 @@ pub extern "C" fn shimmer_logandstream_sd_session_button_log_mode(s: *mut Shimme
 /// `sd_data_file_audio_mode`, of the session's last file whose header was accepted; -1 before
 /// one is, and for a Shimmer3.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_sd_session_audio_mode(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_sd_session_audio_mode(s: *mut ShimmerSdSession) -> i32 {
     with(s, -1, |s| {
         s.session.model().sd_audio_mode().map_or(-1, i32::from)
     })
@@ -9554,7 +9554,7 @@ fn button_logging(code: i32) -> Option<ButtonLogging> {
 /// release, as the firmware reads the byte, corrected first: 1 or 0; SHIMMER_ERROR_ARGUMENT for a
 /// value that is not a byte. With `button_mode_logging`, `split_button_mode`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_button_mode_records_presses(raw: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_button_mode_records_presses(raw: u32) -> i32 {
     u8::try_from(raw).map_or(SHIMMER_ERROR_ARGUMENT, |raw| {
         i32::from(event_channel::split_button_mode(raw).records_presses)
     })
@@ -9564,7 +9564,7 @@ pub extern "C" fn shimmer_logandstream_button_mode_records_presses(raw: u32) -> 
 /// reserved mode, or a byte with bit 7 set, is as before. SHIMMER_ERROR_ARGUMENT for a value that
 /// is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_button_mode_logging(raw: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_button_mode_logging(raw: u32) -> i32 {
     u8::try_from(raw).map_or(SHIMMER_ERROR_ARGUMENT, |raw| {
         button_logging_code(event_channel::split_button_mode(raw).logging)
     })
@@ -9575,7 +9575,7 @@ pub extern "C" fn shimmer_logandstream_button_mode_logging(raw: u32) -> i32 {
 /// SHIMMER_ERROR_REFUSED where the firmware has no mode for them together
 /// (`can_record_presses_with`); SHIMMER_ERROR_ARGUMENT for a `logging` that is not one.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_join_button_mode(records_presses: u32, logging: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_join_button_mode(records_presses: u32, logging: i32) -> i32 {
     let Some(logging) = button_logging(logging) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
@@ -9590,7 +9590,7 @@ pub extern "C" fn shimmer_logandstream_join_button_mode(records_presses: u32, lo
 /// 1 for none and for a double press, else 0 (`can_record_presses_with`); SHIMMER_ERROR_ARGUMENT
 /// for a `logging` that is not one.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_can_record_presses_with(logging: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_can_record_presses_with(logging: i32) -> i32 {
     button_logging(logging).map_or(SHIMMER_ERROR_ARGUMENT, |logging| {
         i32::from(event_channel::can_record_presses_with(logging))
     })
@@ -9601,7 +9601,7 @@ pub extern "C" fn shimmer_logandstream_can_record_presses_with(logging: i32) -> 
 /// by `user_button_enable` (byte 217 bit 5, non-zero for on). The byte; SHIMMER_ERROR_ARGUMENT for
 /// a value that is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_with_press_recording(
+pub extern "C" fn shimmer_host_core_with_press_recording(
     raw: u32,
     user_button_enable: u32,
 ) -> i32 {
@@ -9623,13 +9623,13 @@ fn button_logging_labels() -> &'static [CString] {
 
 /// How many choices of what a press does to logging a setting offers (`BUTTON_LOGGING_OPTIONS`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_button_logging_option_count() -> u32 {
+pub extern "C" fn shimmer_host_core_button_logging_option_count() -> u32 {
     BUTTON_LOGGING_OPTIONS.len() as u32
 }
 
 /// Choice `i`'s `SHIMMER_BUTTON_LOGGING_*`, as before first; -1 out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_button_logging_option_value(i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_button_logging_option_value(i: u32) -> i32 {
     BUTTON_LOGGING_OPTIONS
         .get(i as usize)
         .map_or(-1, |(logging, _)| button_logging_code(*logging))
@@ -9637,7 +9637,7 @@ pub extern "C" fn shimmer_logandstream_button_logging_option_value(i: u32) -> i3
 
 /// Choice `i`'s label; null out of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_button_logging_option_label(i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_button_logging_option_label(i: u32) -> *const c_char {
     button_logging_labels()
         .get(i as usize)
         .map_or(ptr::null(), |label| label.as_ptr())
@@ -9687,7 +9687,7 @@ fn verisense_text(
 /// # Safety
 /// `unique_id` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_pairing_pin(
+pub unsafe extern "C" fn shimmer_host_core_verisense_pairing_pin(
     m: *mut ShimmerVerisenseMessages,
     unique_id: *const c_char,
 ) -> *const c_char {
@@ -9701,7 +9701,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_pairing_pin(
 /// # Safety
 /// `passkey_id` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_default_passkey(
+pub unsafe extern "C" fn shimmer_host_core_verisense_default_passkey(
     passkey_id: *const c_char,
 ) -> *const c_char {
     let Some(id) = host_str(passkey_id) else {
@@ -9730,7 +9730,7 @@ fn leaked_c_str(text: &'static str) -> *const c_char {
 /// # Safety
 /// `name` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_advertised_name_part(
+pub unsafe extern "C" fn shimmer_host_core_verisense_advertised_name_part(
     m: *mut ShimmerVerisenseMessages,
     name: *const c_char,
     part: u32,
@@ -9753,7 +9753,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_advertised_name_part(
 /// # Safety
 /// Each string must be null or NUL-terminated.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_build_advertised_name(
+pub unsafe extern "C" fn shimmer_host_core_verisense_build_advertised_name(
     m: *mut ShimmerVerisenseMessages,
     prefix: *const c_char,
     passkey_id: *const c_char,
@@ -9776,7 +9776,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_build_advertised_name(
 /// # Safety
 /// `name` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_mac_id_from_name(
+pub unsafe extern "C" fn shimmer_host_core_verisense_mac_id_from_name(
     m: *mut ShimmerVerisenseMessages,
     name: *const c_char,
 ) -> *const c_char {
@@ -9790,7 +9790,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_mac_id_from_name(
 /// # Safety
 /// `id_or_name` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_device_file_tag(
+pub unsafe extern "C" fn shimmer_host_core_verisense_device_file_tag(
     m: *mut ShimmerVerisenseMessages,
     id_or_name: *const c_char,
 ) -> *const c_char {
@@ -9802,7 +9802,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_device_file_tag(
 /// when it was synced, in ms since 1970, written as UTC (pass the device's clock to name it by
 /// local time), and its first payload's index. Null for an index over 65535.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_binary_file_name(
+pub extern "C" fn shimmer_host_core_verisense_binary_file_name(
     m: *mut ShimmerVerisenseMessages,
     upload_time_ms: i64,
     first_payload_index: u32,
@@ -9816,7 +9816,7 @@ pub extern "C" fn shimmer_logandstream_verisense_binary_file_name(
 /// A calibration blob's name, `yyMMdd_HHmmss_XXXX.calib` (`file_names::calibration_file_name`):
 /// when it was read, and its CRC (`verisense_calibration_crc`). Null for a CRC over 65535.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_calibration_file_name(
+pub extern "C" fn shimmer_host_core_verisense_calibration_file_name(
     m: *mut ShimmerVerisenseMessages,
     read_time_ms: i64,
     calibration_crc: u32,
@@ -9834,7 +9834,7 @@ pub extern "C" fn shimmer_logandstream_verisense_calibration_file_name(
 /// # Safety
 /// `data_source` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_parsed_csv_file_name(
+pub unsafe extern "C" fn shimmer_host_core_verisense_parsed_csv_file_name(
     m: *mut ShimmerVerisenseMessages,
     start_time_ms: i64,
     data_source: *const c_char,
@@ -9855,7 +9855,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_parsed_csv_file_name(
 /// # Safety
 /// Each string must be null or NUL-terminated.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_sensor_folder(
+pub unsafe extern "C" fn shimmer_host_core_verisense_sensor_folder(
     m: *mut ShimmerVerisenseMessages,
     trial_id: *const c_char,
     participant_id: *const c_char,
@@ -9881,7 +9881,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_sensor_folder(
 /// # Safety
 /// `file_name` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_duplicate_file_name(
+pub unsafe extern "C" fn shimmer_host_core_verisense_duplicate_file_name(
     m: *mut ShimmerVerisenseMessages,
     file_name: *const c_char,
     duplicate_index: u32,
@@ -9901,7 +9901,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_duplicate_file_name(
 /// `file_name` must be null or a NUL-terminated string; `existing` must point at `len` readable
 /// bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_verisense_next_available_file_name(
+pub unsafe extern "C" fn shimmer_host_core_verisense_next_available_file_name(
     m: *mut ShimmerVerisenseMessages,
     file_name: *const c_char,
     existing: *const u8,
@@ -9929,7 +9929,7 @@ pub unsafe extern "C" fn shimmer_logandstream_verisense_next_available_file_name
 /// chip is not known, "Unknown". Null for a major, minor or value over 255 or an internal version
 /// over 65535. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_charger_status_text(
+pub extern "C" fn shimmer_host_core_verisense_charger_status_text(
     hardware_major: u32,
     hardware_minor: u32,
     hardware_internal: u32,
@@ -9950,7 +9950,7 @@ pub extern "C" fn shimmer_logandstream_verisense_charger_status_text(
 /// A Verisense firmware version as text, `major.minor.internal`, each unpadded (`2.1.3`), as
 /// `FirmwareVersion` writes it. Null for a major or minor over 255 or an internal over 65535.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_verisense_firmware_version_text(
+pub extern "C" fn shimmer_host_core_verisense_firmware_version_text(
     m: *mut ShimmerVerisenseMessages,
     major: u32,
     minor: u32,

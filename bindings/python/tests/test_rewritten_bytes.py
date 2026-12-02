@@ -2,7 +2,7 @@
 `config_rewritten_by_the_firmware` is replayed by test_traces.py, and these check what a trace cannot:
 the calls before any handshake."""
 
-from shimmer_logandstream import LogAndStreamProtocol, RewrittenRange
+from shimmer_host_core import LogAndStreamProtocol, RewrittenRange
 
 
 def test_nothing_is_handed_out_before_the_handshake() -> None:

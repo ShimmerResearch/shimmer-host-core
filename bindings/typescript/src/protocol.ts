@@ -1,4 +1,4 @@
-/** The Shimmer LogAndStream protocol, from the shimmer-logandstream library through its C ABI. */
+/** The Shimmer LogAndStream protocol, from the shimmer-host-core library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
 import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, boardValues, check, type Core, type Handle } from "./core.ts";
@@ -1026,7 +1026,7 @@ export class LogAndStreamProtocol {
       case EventType.LINK_LOST:
         return { type: kind, message: this.message(p) };
       default:
-        throw new Error(`unknown event kind ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown event kind ${kind} from the shimmer-host-core library`);
     }
   }
 

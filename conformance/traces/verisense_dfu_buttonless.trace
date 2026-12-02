@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-dfu-trace	1
+shimmer-host-core-verisense-dfu-trace	1
 call	buttonless
 call	start	0
 step	write	1	buttonless	01

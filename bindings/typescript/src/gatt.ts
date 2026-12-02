@@ -7,7 +7,7 @@
  * time per device, including any reconnect still settling that it gave up on.
  *
  * Each platform gives a `GattDevice`: Web Bluetooth's is `BleLink`'s (the package's /web), React
- * Native's is react-native-ble-plx's (@shimmerresearch/logandstream-react-native).
+ * Native's is react-native-ble-plx's (@shimmerresearch/host-core-react-native).
  */
 
 import type { UpdateService } from "./if820Update.ts";

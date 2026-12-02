@@ -23,10 +23,10 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::framing::{DataPacketFramer, Frame};
-use shimmer_logandstream::model::{BatteryStatus, DeviceStatus};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::model::{BatteryStatus, DeviceStatus};
+use shimmer_host_core::protocol::{
     Event, Output, State, GET_VBATT_COMMAND, INSTREAM_CMD_RESPONSE, START_STREAMING_COMMAND,
     STATUS_RESPONSE, STOP_STREAMING_COMMAND, VBATT_RESPONSE,
 };

@@ -157,7 +157,7 @@ The recorded sensor is stateful (what is written to it, such as a configuration,
 clock, reads back), so a check that writes to it puts it back for the checks after.
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
-- `vendor/logandstream/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
+- `vendor/host-core/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
 - `traces/`: `conformance/traces`.
 
 ## What is where

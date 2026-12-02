@@ -14,7 +14,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 namespace ShimmerCapture
 {

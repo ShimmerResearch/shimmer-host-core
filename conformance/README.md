@@ -27,7 +27,7 @@ read, each operational configuration edited, each streamed data payload decoded,
 read and each calibration blob read, and a host's utilities (its names, PINs and file names),
 with what each gave. A binding passes when replaying each trace
 and each vector file through its own API reproduces every line exactly. The traces are the specification of the interface's behaviour; the C header
-(`include/shimmer_logandstream.h`) is the specification of its form.
+(`include/shimmer_host_core.h`) is the specification of its form.
 
 The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs`,
 `tests/replay.rs`, `tests/data_rate.rs`, `tests/battery.rs`, `tests/status.rs`,
@@ -124,13 +124,13 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | Binding | Traces | Verisense vectors |
 |---|---|---|
 | C ABI (Rust, as a C host would) | `tests/abi.rs` | `tests/abi.rs` |
-| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/logandstream/TraceReplayTest.java` | `VerisenseVectorsTest.java`, beside it |
+| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/hostcore/TraceReplayTest.java` | `VerisenseVectorsTest.java`, beside it |
 | Python (ctypes) | `bindings/python/tests/test_traces.py` | `bindings/python/tests/test_verisense_vectors.py` |
 | WebAssembly (Node) | `run_traces.mjs` | `run_traces.mjs` |
 | TypeScript (over the WebAssembly, in Node) | `bindings/typescript/test/traces.test.ts` | `bindings/typescript/test/verisenseVectors.test.ts` |
-| Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/logandstream/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
-| Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
-| C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
+| Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/hostcore/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
+| Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
+| C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.HostCore.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
 | Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
 
 The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*` and `file_records_*`), and the eleven
@@ -164,7 +164,7 @@ the `new` line), and no handle for a plan.
 
 ## Format, version 1
 
-UTF-8 text, LF line endings. The first line is `shimmer-logandstream-trace<TAB>1`. Every other line is
+UTF-8 text, LF line endings. The first line is `shimmer-host-core-trace<TAB>1`. Every other line is
 fields separated by tabs (text fields contain no tabs or newlines). Bytes are lowercase hex, two
 digits each, no separators. Times are decimal milliseconds.
 
@@ -172,78 +172,78 @@ digits each, no separators. Times are decimal milliseconds.
 
 | op | The call | argument |
 |---|---|---|
-| `connect` | `shimmer_logandstream_connect` | |
-| `receive` | `shimmer_logandstream_receive` | the bytes, hex |
-| `tick` | `shimmer_logandstream_tick` | |
-| `start` | `shimmer_logandstream_start_streaming` | |
-| `stop` | `shimmer_logandstream_stop_streaming` | |
-| `ratetest` | `shimmer_logandstream_start_data_rate_test` | the duration, decimal milliseconds |
-| `samplingrate` | `shimmer_logandstream_set_sampling_rate` | the rate in Hz, as the 16 lowercase hex digits of its IEEE 754 bits |
-| `writeconfig` | `shimmer_logandstream_write_configuration` | the configuration bytes, hex |
-| `writeexg` | `shimmer_logandstream_write_exg_registers` | the 20 register bytes, hex |
-| `writecalibration` | `shimmer_logandstream_write_calibration` | three fields: the sensor ID and the range, decimal, then 15 values as the 16 lowercase hex digits of their IEEE 754 bits, separated by spaces: the offset (3), the sensitivity (3) and the alignment (9, by rows) |
-| `readclock` | `shimmer_logandstream_read_real_time_clock` | |
-| `setclock` | `shimmer_logandstream_set_real_time_clock` | |
-| `setclockat` | `shimmer_logandstream_set_real_time_clock_at` (ABI 27) | the time, milliseconds since the Unix epoch, decimal |
-| `autoclock` | `shimmer_logandstream_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
-| `sensorclocktime` | `shimmer_logandstream_set_sensor_clock_time` (ABI 32); it sends nothing, so only the deadline follows | 1 or 0 |
-| `handshakecrc` | `shimmer_logandstream_set_handshake_crc_mode` (ABI 28); it sends nothing, so only the deadline follows | 0, 1 or 2 |
-| `readbattery` | `shimmer_logandstream_read_battery` | |
-| `readstatus` | `shimmer_logandstream_read_status` | |
-| `startlogging` | `shimmer_logandstream_start_logging` | |
-| `stoplogging` | `shimmer_logandstream_stop_logging` | |
-| `startstreamingandlogging` | `shimmer_logandstream_start_streaming_and_logging` (ABI 19) | |
-| `stopstreamingandlogging` | `shimmer_logandstream_stop_streaming_and_logging` (ABI 19) | |
-| `factorytest` | `shimmer_logandstream_start_factory_test` | the suite, decimal |
-| `readbtversion` | `shimmer_logandstream_read_bluetooth_module_version` | |
-| `toggleled` | `shimmer_logandstream_toggle_led` | |
-| `updatesdlogconfig` | `shimmer_logandstream_update_sd_log_config` | |
-| `crcmode` | `shimmer_logandstream_set_crc_mode` (ABI 21) | the mode, decimal |
-| `updatecalibdump` | `shimmer_logandstream_update_calibration_dump` (ABI 21) | |
-| `readconfig` | `shimmer_logandstream_read_configuration` (ABI 34) | |
-| `inquire` | `shimmer_logandstream_inquire` (ABI 27) | |
-| `readcalibdump` | `shimmer_logandstream_read_calibration_dump` (ABI 27) | |
-| `writecalibdump` | `shimmer_logandstream_write_calibration_dump` (ABI 26) | the dump, hex |
-| `runsettings` | `shimmer_logandstream_write_running_settings` (ABI 35) | four fields: the rate as the 16 lowercase hex digits of its IEEE 754 bits (all zero: unchanged), the sensors as hex or `-` for none, the GSR range, decimal (-1: unchanged), the internal expansion power, decimal (-1: unchanged) |
-| `readinfomem` | `shimmer_logandstream_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
-| `writeinfomem` | `shimmer_logandstream_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
-| `readcardmem` | `shimmer_logandstream_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |
-| `writecardmem` | `shimmer_logandstream_write_expansion_board_memory` (ABI 21) | two fields: the host offset, decimal, then the bytes, hex |
-| `configure` | `shimmer_logandstream_configure` (ABI 21) | the bytes, hex |
-| `writeboard` | `shimmer_logandstream_write_expansion_board` (ABI 24) | three fields: the board's ID, revision and special revision, decimal |
-| `probeevents` | `shimmer_logandstream_probe_event_channel` (ABI 22) | |
-| `eventstream` | `shimmer_logandstream_set_event_stream` (ABI 22) | 1 to opt in, 0 to opt out |
-| `readeventstatus` | `shimmer_logandstream_read_event_channel_status` (ABI 22) | |
-| `probeaudio` | `shimmer_logandstream_probe_audio` (ABI 22) | |
-| `readaudiostatus` | `shimmer_logandstream_read_audio_status` (ABI 22) | |
-| `sdfreespace` | `shimmer_logandstream_sd_free_space` | |
-| `sdlist` | `shimmer_logandstream_sd_list_directory` | two fields: the start, decimal, then the path, text |
-| `sdinfo` | `shimmer_logandstream_sd_file_info` | the path, text (possibly empty) |
-| `sddelete` | `shimmer_logandstream_sd_delete` | the path, text |
-| `sddownload` | `shimmer_logandstream_sd_download` | two fields: the offset, decimal, then the path, text |
-| `sdabort` | `shimmer_logandstream_sd_abort` | |
-| `readnames` | `shimmer_logandstream_read_names` | |
-| `writenames` | `shimmer_logandstream_write_names` | four fields: the Bluetooth Classic, BLE, USB product and USB manufacturer names, text |
-| `restorestocknames` | `shimmer_logandstream_restore_stock_names` | |
-| `rebootondisconnect` | `shimmer_logandstream_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
-| `macaddress` | `shimmer_logandstream_mac_address`, a query: what it produced is its answer, then the deadline | |
-| `calibrations` | `shimmer_logandstream_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
-| `timeline` | `shimmer_logandstream_timeline_values`, a query: `timeline  <values>`, its five values as a sample's are written (ABI 32) | |
-| `calibrationwarnings` | `shimmer_logandstream_calibration_warning_count`, then for each warning `calibrationwarning  <key>  <message>` (`_calibration_warning_key`, `_calibration_warning`): a query (ABI 30) | |
-| `sdbackuppath` | `shimmer_logandstream_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
-| `names` | `shimmer_logandstream_names_valid`, then each of the four `shimmer_logandstream_names`: a query | |
-| `namecheck` | `shimmer_logandstream_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name: a query | two fields: the name (`SHIMMER_NAME_*`, decimal), then the text |
-| `if820unsupported` | `shimmer_logandstream_if820_unsupported`, a query: `if820unsupported  <why, or none>` | |
-| `crc` | `shimmer_logandstream_crc_mode` and `_crc_failures`, a query (ABI 21) | |
-| `memoryread` | `shimmer_logandstream_memory_read` and `_memory_read_values`, a query (ABI 21) | |
-| `olderconfig` | `shimmer_logandstream_config_new_from_older_device`, then its `config_bytes`, a query (ABI 21) | |
-| `eventchannel` | `shimmer_logandstream_event_channel`, a query (ABI 22) | |
-| `audio` | `shimmer_logandstream_audio`, a query (ABI 22) | |
-| `calibdump` | `shimmer_logandstream_calibration_dump`, a query (ABI 26) | |
-| `inquiry` | `shimmer_logandstream_inquiry_response` and `_inquiry_channel_ids`, a query (ABI 26) | |
-| `statusbytes` | `shimmer_logandstream_status_bytes` and `_status_pushed`, a query (ABI 26) | |
-| `firmwarerules` | `shimmer_logandstream_config_new` of the argument's bytes for the connected device (its hardware version, firmware major, minor and internal, and expansion board ID, revision and special revision, each as `shimmer_logandstream_device` gives it), then `shimmer_logandstream_config_apply_firmware_rules` on it with this protocol, then its `config_bytes`; the configuration freed. A query (ABI 22) | the configuration bytes, hex |
-| `linklost` | `shimmer_logandstream_link_lost` | the reason, text (possibly empty) |
+| `connect` | `shimmer_host_core_connect` | |
+| `receive` | `shimmer_host_core_receive` | the bytes, hex |
+| `tick` | `shimmer_host_core_tick` | |
+| `start` | `shimmer_host_core_start_streaming` | |
+| `stop` | `shimmer_host_core_stop_streaming` | |
+| `ratetest` | `shimmer_host_core_start_data_rate_test` | the duration, decimal milliseconds |
+| `samplingrate` | `shimmer_host_core_set_sampling_rate` | the rate in Hz, as the 16 lowercase hex digits of its IEEE 754 bits |
+| `writeconfig` | `shimmer_host_core_write_configuration` | the configuration bytes, hex |
+| `writeexg` | `shimmer_host_core_write_exg_registers` | the 20 register bytes, hex |
+| `writecalibration` | `shimmer_host_core_write_calibration` | three fields: the sensor ID and the range, decimal, then 15 values as the 16 lowercase hex digits of their IEEE 754 bits, separated by spaces: the offset (3), the sensitivity (3) and the alignment (9, by rows) |
+| `readclock` | `shimmer_host_core_read_real_time_clock` | |
+| `setclock` | `shimmer_host_core_set_real_time_clock` | |
+| `setclockat` | `shimmer_host_core_set_real_time_clock_at` (ABI 27) | the time, milliseconds since the Unix epoch, decimal |
+| `autoclock` | `shimmer_host_core_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
+| `sensorclocktime` | `shimmer_host_core_set_sensor_clock_time` (ABI 32); it sends nothing, so only the deadline follows | 1 or 0 |
+| `handshakecrc` | `shimmer_host_core_set_handshake_crc_mode` (ABI 28); it sends nothing, so only the deadline follows | 0, 1 or 2 |
+| `readbattery` | `shimmer_host_core_read_battery` | |
+| `readstatus` | `shimmer_host_core_read_status` | |
+| `startlogging` | `shimmer_host_core_start_logging` | |
+| `stoplogging` | `shimmer_host_core_stop_logging` | |
+| `startstreamingandlogging` | `shimmer_host_core_start_streaming_and_logging` (ABI 19) | |
+| `stopstreamingandlogging` | `shimmer_host_core_stop_streaming_and_logging` (ABI 19) | |
+| `factorytest` | `shimmer_host_core_start_factory_test` | the suite, decimal |
+| `readbtversion` | `shimmer_host_core_read_bluetooth_module_version` | |
+| `toggleled` | `shimmer_host_core_toggle_led` | |
+| `updatesdlogconfig` | `shimmer_host_core_update_sd_log_config` | |
+| `crcmode` | `shimmer_host_core_set_crc_mode` (ABI 21) | the mode, decimal |
+| `updatecalibdump` | `shimmer_host_core_update_calibration_dump` (ABI 21) | |
+| `readconfig` | `shimmer_host_core_read_configuration` (ABI 34) | |
+| `inquire` | `shimmer_host_core_inquire` (ABI 27) | |
+| `readcalibdump` | `shimmer_host_core_read_calibration_dump` (ABI 27) | |
+| `writecalibdump` | `shimmer_host_core_write_calibration_dump` (ABI 26) | the dump, hex |
+| `runsettings` | `shimmer_host_core_write_running_settings` (ABI 35) | four fields: the rate as the 16 lowercase hex digits of its IEEE 754 bits (all zero: unchanged), the sensors as hex or `-` for none, the GSR range, decimal (-1: unchanged), the internal expansion power, decimal (-1: unchanged) |
+| `readinfomem` | `shimmer_host_core_read_configuration_memory` (ABI 21) | two fields: the offset and the length, decimal |
+| `writeinfomem` | `shimmer_host_core_write_configuration_memory` (ABI 21) | two fields: the offset, decimal, then the bytes, hex |
+| `readcardmem` | `shimmer_host_core_read_expansion_board_memory` (ABI 21) | two fields: the host offset and the length, decimal |
+| `writecardmem` | `shimmer_host_core_write_expansion_board_memory` (ABI 21) | two fields: the host offset, decimal, then the bytes, hex |
+| `configure` | `shimmer_host_core_configure` (ABI 21) | the bytes, hex |
+| `writeboard` | `shimmer_host_core_write_expansion_board` (ABI 24) | three fields: the board's ID, revision and special revision, decimal |
+| `probeevents` | `shimmer_host_core_probe_event_channel` (ABI 22) | |
+| `eventstream` | `shimmer_host_core_set_event_stream` (ABI 22) | 1 to opt in, 0 to opt out |
+| `readeventstatus` | `shimmer_host_core_read_event_channel_status` (ABI 22) | |
+| `probeaudio` | `shimmer_host_core_probe_audio` (ABI 22) | |
+| `readaudiostatus` | `shimmer_host_core_read_audio_status` (ABI 22) | |
+| `sdfreespace` | `shimmer_host_core_sd_free_space` | |
+| `sdlist` | `shimmer_host_core_sd_list_directory` | two fields: the start, decimal, then the path, text |
+| `sdinfo` | `shimmer_host_core_sd_file_info` | the path, text (possibly empty) |
+| `sddelete` | `shimmer_host_core_sd_delete` | the path, text |
+| `sddownload` | `shimmer_host_core_sd_download` | two fields: the offset, decimal, then the path, text |
+| `sdabort` | `shimmer_host_core_sd_abort` | |
+| `readnames` | `shimmer_host_core_read_names` | |
+| `writenames` | `shimmer_host_core_write_names` | four fields: the Bluetooth Classic, BLE, USB product and USB manufacturer names, text |
+| `restorestocknames` | `shimmer_host_core_restore_stock_names` | |
+| `rebootondisconnect` | `shimmer_host_core_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
+| `macaddress` | `shimmer_host_core_mac_address`, a query: what it produced is its answer, then the deadline | |
+| `calibrations` | `shimmer_host_core_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
+| `timeline` | `shimmer_host_core_timeline_values`, a query: `timeline  <values>`, its five values as a sample's are written (ABI 32) | |
+| `calibrationwarnings` | `shimmer_host_core_calibration_warning_count`, then for each warning `calibrationwarning  <key>  <message>` (`_calibration_warning_key`, `_calibration_warning`): a query (ABI 30) | |
+| `sdbackuppath` | `shimmer_host_core_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
+| `names` | `shimmer_host_core_names_valid`, then each of the four `shimmer_host_core_names`: a query | |
+| `namecheck` | `shimmer_host_core_name_limit`, `_name_problem`, `_name_preview` and `_stock_name` of one name: a query | two fields: the name (`SHIMMER_NAME_*`, decimal), then the text |
+| `if820unsupported` | `shimmer_host_core_if820_unsupported`, a query: `if820unsupported  <why, or none>` | |
+| `crc` | `shimmer_host_core_crc_mode` and `_crc_failures`, a query (ABI 21) | |
+| `memoryread` | `shimmer_host_core_memory_read` and `_memory_read_values`, a query (ABI 21) | |
+| `olderconfig` | `shimmer_host_core_config_new_from_older_device`, then its `config_bytes`, a query (ABI 21) | |
+| `eventchannel` | `shimmer_host_core_event_channel`, a query (ABI 22) | |
+| `audio` | `shimmer_host_core_audio`, a query (ABI 22) | |
+| `calibdump` | `shimmer_host_core_calibration_dump`, a query (ABI 26) | |
+| `inquiry` | `shimmer_host_core_inquiry_response` and `_inquiry_channel_ids`, a query (ABI 26) | |
+| `statusbytes` | `shimmer_host_core_status_bytes` and `_status_pushed`, a query (ABI 26) | |
+| `firmwarerules` | `shimmer_host_core_config_new` of the argument's bytes for the connected device (its hardware version, firmware major, minor and internal, and expansion board ID, revision and special revision, each as `shimmer_host_core_device` gives it), then `shimmer_host_core_config_apply_firmware_rules` on it with this protocol, then its `config_bytes`; the configuration freed. A query (ABI 22) | the configuration bytes, hex |
+| `linklost` | `shimmer_host_core_link_lost` | the reason, text (possibly empty) |
 
 The two clocks have different origins (monotonic time starts at 1000), so a binding that swapped
 them fails.
@@ -331,10 +331,10 @@ Event texts are the core's, in English, and are compared exactly.
 ## SD traces, version 1
 
 The same, but for an SD data file's reader (ABI 3). The first line is
-`shimmer-logandstream-sd-trace<TAB>1`, and the file name starts with `sd_`.
+`shimmer-host-core-sd-trace<TAB>1`, and the file name starts with `sd_`.
 
-**Calls.** `call  receive  <bytes>` (`shimmer_logandstream_sd_data_file_receive`, the next chunk of
-the file, hex) and `call  finish` (`shimmer_logandstream_sd_data_file_finish`). No clocks: a file
+**Calls.** `call  receive  <bytes>` (`shimmer_host_core_sd_data_file_receive`, the next chunk of
+the file, hex) and `call  finish` (`shimmer_host_core_sd_data_file_finish`). No clocks: a file
 has none. And a query, `call  calibrationwarnings` (ABI 30): what to tell a person about the
 header's calibrations, `sd_data_file_calibration_warning_count`, then each warning's key and
 message.
@@ -348,10 +348,10 @@ those dropped, `records  <records>  <dropped>` (`sd_data_file_records`,
 ## Reconnect traces, version 1
 
 Reconnecting after a lost link (ABI 33), and what to send once back. The first line is
-`shimmer-logandstream-reconnect-trace<TAB>1`, and the file name starts with `reconnect_`. The second
+`shimmer-host-core-reconnect-trace<TAB>1`, and the file name starts with `reconnect_`. The second
 is the policy: `new  <initial delay>  <retry delay>  <backoff factor>  <max delay>  <try timeout>
 <settle>  <max tries or -1>  <max duration or -1>  <now>`, for
-`shimmer_logandstream_reconnector_new_with_policy`; every time is monotonic milliseconds.
+`shimmer_host_core_reconnector_new_with_policy`; every time is monotonic milliseconds.
 
 **Calls:** `call  tick  <now>`, `call  succeeded  <try>  <now>`, `call  failed  <try>  <now>` and
 `call  cancel`: `reconnector_tick`, `_attempt_succeeded`, `_attempt_failed` and `_cancel`. And
@@ -367,18 +367,18 @@ before as 1 or 0, after as 1, 0 or -1 for unknown.
 ## Module update traces, version 1
 
 The same, for a Shimmer3R's Bluetooth module update (ABI 16). The first line is
-`shimmer-logandstream-if820-trace<TAB>1`, and the file name starts with `if820_`. The second is
+`shimmer-host-core-if820-trace<TAB>1`, and the file name starts with `if820_`. The second is
 `new  <image>  <first chunk>`: the image, hex, and the first write's size (0 for 512), for
-`shimmer_logandstream_if820_update_new`.
+`shimmer_host_core_if820_update_new`.
 
 **Calls,** each with its monotonic time last but for `openfailed`'s reason: `call  start  <t>`,
 `call  opened  <attempt>  <1 secure, 0 plain>  <t>`,
 `call  openfailed  <attempt>  <1 transient, 0 not>  <t>  <why>`, `call  written  <id>  <1 taken, 0
 failed>  <t>`, `call  status  <byte>  <t>`, `call  linklost  <t>`, `call  cancel  <t>` and
-`call  tick  <t>`: `shimmer_logandstream_if820_update_start`, `_opened`, `_open_failed`, `_written`,
+`call  tick  <t>`: `shimmer_host_core_if820_update_start`, `_opened`, `_open_failed`, `_written`,
 `_status`, `_link_lost`, `_cancel` and `_tick`.
 
-**What a call produced:** each step, in order (`shimmer_logandstream_if820_update_next_step`):
+**What a call produced:** each step, in order (`shimmer_host_core_if820_update_next_step`):
 `step  open  <attempt>`, `step  reconnect  <attempt>`, `step  drop`,
 `step  write  <id>  <1 data, 0 control point>  <bytes, hex>`, `step  progress  <sent>  <total>`,
 `step  status  <text>`, and `step  finished  <complete>  <cancelled>  <transient>  <status or -1>
@@ -388,15 +388,15 @@ decimal; then `deadline  <ms>` or `deadline  none` (`if820_update_next_deadline`
 ## Dock traces, version 1
 
 The same, for the dock protocol (ABI 17): a Shimmer3R over its USB-C port, or a Shimmer3 in its
-dock. The first line is `shimmer-logandstream-dock-trace<TAB>1`, and the file name starts with
-`dock_`. One dock handle (`shimmer_logandstream_dock_new`) serves the whole trace. They are written
+dock. The first line is `shimmer-host-core-dock-trace<TAB>1`, and the file name starts with
+`dock_`. One dock handle (`shimmer_host_core_dock_new`) serves the whole trace. They are written
 by `tests/dock.rs`, against a device scripted after the firmware's dock handlers.
 
 **Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`, as a protocol trace's:
 
 | op | The call | argument |
 |---|---|---|
-| `connect`, `receive`, `tick`, `linklost` | `shimmer_logandstream_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
 | `readbattery`, `readclock`, `setclock`, `readconfig` | `dock_read_battery`, `dock_read_real_time_clock`, `dock_set_real_time_clock`, `dock_read_configuration` | |
 | `writeconfig` | `dock_write_configuration` | the configuration bytes, hex |
 | `clockwithconfig` | `dock_set_clock_with_configuration` (ABI 31); it sends nothing, so only the deadline follows | 1 or 0 |
@@ -438,19 +438,19 @@ then the text).
 
 The same, for a multi-slot dock's own protocol (ABI 18): a Base6's or a Base15's command port, and
 the dock protocol on the Shimmer's UART, its other port. The first line is
-`shimmer-logandstream-smart-dock-trace<TAB>1`, and the file name starts with `smart_dock_`. One
-base handle (`shimmer_logandstream_smart_dock_new`) serves the whole trace. They are written by
+`shimmer-host-core-smart-dock-trace<TAB>1`, and the file name starts with `smart_dock_`. One
+base handle (`shimmer_host_core_smart_dock_new`) serves the whole trace. They are written by
 `tests/smart_dock.rs`, against a base scripted after the Java listener's comments.
 
 **Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [argument]`, as a protocol trace's:
 
 | op | The call | argument |
 |---|---|---|
-| `connect`, `receive`, `tick`, `linklost` | `shimmer_logandstream_smart_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_smart_dock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
 | `readoccupancy`, `readactiveslot`, `disconnectall` | `smart_dock_read_occupancy`, `smart_dock_read_active_slot`, `smart_dock_disconnect_all_slots` | |
 | `selectslot` | `smart_dock_select_slot` | two fields: the slot and the access (`SHIMMER_SLOT_*`), decimal |
 | `base` | a query: each `smart_dock_base` item and `smart_dock_slot_count` | |
-| `uartconnect` | a new dock handle (`shimmer_logandstream_dock_new`) for the Shimmer's UART, freeing the one before, then `dock_connect` | |
+| `uartconnect` | a new dock handle (`shimmer_host_core_dock_new`) for the Shimmer's UART, freeing the one before, then `dock_connect` | |
 | `uartreceive`, `uarttick`, `uartlinklost` | `dock_receive`, `dock_tick` and `dock_link_lost` of that dock | as a dock trace's |
 
 **What a call produced.** A base call's: a query's answer first,
@@ -467,8 +467,8 @@ the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then
 ## SD session traces, version 1
 
 The same, for an SD session's reader (ABI 19): a logging session's files read as one recording. The
-first line is `shimmer-logandstream-sd-session-trace<TAB>1`, and the file name starts with
-`sd_session_`. One session handle (`shimmer_logandstream_sd_session_new`) serves the whole trace.
+first line is `shimmer-host-core-sd-session-trace<TAB>1`, and the file name starts with
+`sd_session_`. One session handle (`shimmer_host_core_sd_session_new`) serves the whole trace.
 
 **Calls:**
 
@@ -486,11 +486,11 @@ and the records the session's so far (`sd_session_records`, `sd_session_dropped_
 ## Factory report traces, version 1
 
 The factory test report reader (ABI 19). The first line is
-`shimmer-logandstream-factory-report-trace<TAB>1`, and the file name starts with `factory_report_`.
+`shimmer-host-core-factory-report-trace<TAB>1`, and the file name starts with `factory_report_`.
 
-**Calls.** `call  parse  <text>`: `shimmer_logandstream_factory_test_report_parse` of the report's
+**Calls.** `call  parse  <text>`: `shimmer_host_core_factory_test_report_parse` of the report's
 text, given as the hex of its UTF-8, into a report of its own, freed after. `call  verisenseparse
-<text>` (ABI 20): the same with `shimmer_logandstream_verisense_factory_test_report_parse`, a
+<text>` (ABI 20): the same with `shimmer_host_core_verisense_factory_test_report_parse`, a
 Verisense's report.
 
 **What it produced:** each record in order, `record  <i>` from 0 (the report, then each test), then
@@ -502,15 +502,15 @@ of its UTF-8, since a test's `detail` holds line feeds); then each failed test,
 ## File records traces, version 1
 
 The readers of the files written beside a data file (ABI 22). The first line is
-`shimmer-logandstream-file-records-trace<TAB>1`, and the file name starts with `file_records_`.
+`shimmer-host-core-file-records-trace<TAB>1`, and the file name starts with `file_records_`.
 
-**Calls,** each into a handle of its own, freed after (`shimmer_logandstream_file_records_free`):
+**Calls,** each into a handle of its own, freed after (`shimmer_host_core_file_records_free`):
 
 | Call | The call |
 |---|---|
-| `call  eventfile  <bytes>` | `shimmer_logandstream_event_file_parse` of the file's bytes, hex (possibly none) |
-| `call  audiowav  <file length>  <bytes>` | `shimmer_logandstream_audio_wav_header_parse` of the bytes, hex (possibly none), with the file length, decimal (0 where the host does not know it) |
-| `call  audiofingerprint  <bytes>` | `shimmer_logandstream_audio_fingerprint_file_parse` of the file's bytes, hex |
+| `call  eventfile  <bytes>` | `shimmer_host_core_event_file_parse` of the file's bytes, hex (possibly none) |
+| `call  audiowav  <file length>  <bytes>` | `shimmer_host_core_audio_wav_header_parse` of the bytes, hex (possibly none), with the file length, decimal (0 where the host does not know it) |
+| `call  audiofingerprint  <bytes>` | `shimmer_host_core_audio_fingerprint_file_parse` of the file's bytes, hex |
 
 **What it produced:** for a file that does not read, one line, `refused  <why>`
 (`file_records_refusal`, which is NULL for a file that reads; its record count is then 0).
@@ -522,7 +522,7 @@ UTF-8), as a factory report trace writes them.
 ## Verisense session traces, version 1
 
 A Verisense on one link (ABI 20). The first line is
-`shimmer-logandstream-verisense-session-trace<TAB>1`, and the file name starts with
+`shimmer-host-core-verisense-session-trace<TAB>1`, and the file name starts with
 `verisense_session_`. Times are monotonic milliseconds.
 
 **Calls:**
@@ -572,7 +572,7 @@ the operations': `event  query  <query>  <complete>  <bytes or none>  <text>`, t
 
 The button mode in two parts (ABI 23): configuration byte 232's button mode shown as whether every
 press is recorded and what a press does to logging. The first line is
-`shimmer-logandstream-button-mode-trace<TAB>1`, and the file name starts with `button_mode_`. Its
+`shimmer-host-core-button-mode-trace<TAB>1`, and the file name starts with `button_mode_`. Its
 calls are pure, with no handle. A logging choice is its `SHIMMER_BUTTON_LOGGING_*` code: 0 as
 before, 1 none, 2 a single press, 3 a double press. Numbers are decimal.
 
@@ -587,7 +587,7 @@ before, 1 none, 2 a single press, 3 a double press. Numbers are decimal.
 ## Verisense DFU traces, version 1
 
 A Verisense's firmware update (ABI 20). The first line is
-`shimmer-logandstream-verisense-dfu-trace<TAB>1`, and the file name starts with `verisense_dfu_`.
+`shimmer-host-core-verisense-dfu-trace<TAB>1`, and the file name starts with `verisense_dfu_`.
 Times are monotonic milliseconds.
 
 **Calls:**
@@ -632,8 +632,8 @@ regenerated, like the traces, with `SHIMMER_UPDATE_TRACES=1 cargo test`.
 
 The format is the traces': UTF-8 text, LF line endings, fields separated by tabs, bytes as
 lowercase hex, two digits each, and doubles as the 16 lowercase hex digits of their IEEE 754 bits.
-The first line is `shimmer-logandstream-verisense-vectors<TAB>1`. One messages handle
-(`shimmer_logandstream_verisense_new`) serves a whole file; an operational configuration lives from
+The first line is `shimmer-host-core-verisense-vectors<TAB>1`. One messages handle
+(`shimmer_host_core_verisense_new`) serves a whole file; an operational configuration lives from
 its `config` call to the next, a stream from its `stream` call to the next, files from their
 `files` call to the next, and a calibration from its `calibration` call to the next. For each `call` line: make that call, then write what it gave, in the form
 below, and compare it with the lines up to the next `call` line.

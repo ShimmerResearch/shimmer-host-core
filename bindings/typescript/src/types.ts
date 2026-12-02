@@ -1,4 +1,4 @@
-/** The states, events and values of the C ABI (include/shimmer_logandstream.h), as TypeScript types. */
+/** The states, events and values of the C ABI (include/shimmer_host_core.h), as TypeScript types. */
 
 /** A protocol's state: `LogAndStreamProtocol.state`, and STATE_CHANGED's `state`. */
 export const State = {

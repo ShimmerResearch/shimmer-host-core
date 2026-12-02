@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-vectors	1
+shimmer-host-core-verisense-vectors	1
 call	reset
 call	receive	310200aabb
 message	31	aabb

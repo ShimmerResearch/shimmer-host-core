@@ -6,7 +6,7 @@
 
 import Darwin
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -266,10 +266,10 @@ if let head = git("rev-parse", "HEAD"), let status = git("status", "--porcelain"
     commit = "unknown"
 }
 let report: [String: Any] = [
-    "schema": "shimmer-logandstream-hil-report/1",
+    "schema": "shimmer-host-core-hil-report/1",
     "kind": "automated",
     "binding": "swift",
-    "subject": "shimmer-logandstream: the Swift binding's DockProtocol over USB",
+    "subject": "shimmer-host-core: the Swift binding's DockProtocol over USB",
     "commit": commit,
     "library": ["version": libraryVersion(), "abi": libraryAbiVersion(), "binding": "swift"],
     "os": "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",

@@ -4,7 +4,7 @@ The quick items of the HIL suite (`hil/README.md`) through the Swift binding's
 `LogAndStreamProtocol` (`bindings/swift`), over Bluetooth Classic: the serial port macOS makes for
 a paired Shimmer, `/dev/cu.<its name>`. Real Shimmer3 and Shimmer3R units, with the Python suite's
 item ids, sequences and limits (`hil/test_*.py`, `hil/checks.py`, ported). The report is that
-suite's format (`schema` `shimmer-logandstream-hil-report/1`), in
+suite's format (`schema` `shimmer-host-core-hil-report/1`), in
 `hil/out/<time>-swift-classic/report.json`.
 
 BLE is `hil/swift-ble`; the dock protocol over USB is `hil/swift-usb`.

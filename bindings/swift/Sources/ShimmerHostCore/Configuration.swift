@@ -1,0 +1,404 @@
+import CShimmerHostCore
+import Foundation
+
+/// One value a setting takes, with the Java driver's label for it.
+public struct SettingOption: Equatable, Sendable {
+    public var value: Int64
+    public var label: String
+}
+
+/// A setting a configuration has (`Configuration.settings`).
+public struct Setting: Equatable, Sendable {
+    /// Its name, e.g. "gyro_range": the same in every release and binding.
+    public var key: String
+    /// What the Java driver calls it, for display.
+    public var label: String
+    /// Text (a name: `getText(_:)`, `setText(_:to:)`) rather than a number.
+    public var isText: Bool
+    /// Why it can be read but not set; nil if it can be set.
+    public var readOnly: String?
+    /// The values it takes where it is a choice; empty for a number or text.
+    public var options: [SettingOption]
+}
+
+/// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
+/// device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the
+/// device's hardware, firmware and expansion board (`init(_:device:)`).
+///
+/// Each change is edited into the bytes; only the fields it owns change, and nothing reaches the
+/// device until the host writes `bytes` with `LogAndStreamProtocol.writeConfiguration(_:)`.
+/// Settings are numbers or text, by name ("gyro_range", "gsr_range", "device_name", ...):
+/// `settings` lists those this device has, with the Java driver's labels, their options and why
+/// one is read-only, and `get(_:)`, `set(_:to:)`, `getText(_:)` and `setText(_:to:)` read and
+/// change them. A range change also writes the device's calibration for the new range, as the
+/// driver does. Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules:
+/// `setSensorEnabled(_:_:)` turns off the sensors a change conflicts with, applies each sensor's
+/// defaults and the expansion power, and returns what else it changed. `problems` says what the
+/// bytes as they stand break. A change that is refused (no such setting or sensor, a read-only
+/// setting, a value it does not take) throws `LogAndStreamError.refused` with the core's reason,
+/// and changes nothing. The settings and their options can change with an edit (a rate's options
+/// follow its low-power mode): list them again after one.
+///
+///     if let c = p.editConfiguration() {
+///         try c.set("gsr_range", to: 1)
+///         let notes = try c.setSensorEnabled("gsr", true)   // what else the rules changed
+///         let out = try p.writeConfiguration(c.bytes)
+///     }
+///
+/// Not thread-safe: one thread (or one actor) at a time.
+public final class Configuration {
+    private let c: OpaquePointer
+
+    init(handle: OpaquePointer) {
+        c = handle
+    }
+
+    /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
+    /// device with this hardware, firmware and expansion board. Throws
+    /// `LogAndStreamError.invalidArgument` for bytes too short to be a configuration, or hardware
+    /// or firmware this library does not support.
+    public convenience init(_ data: Data, device: DeviceIdentity) throws {
+        let handle = withBytes(data) {
+            shimmer_host_core_config_new(
+                UInt32(clamping: device.hardwareVersion), UInt32(clamping: device.firmwareMajor),
+                UInt32(clamping: device.firmwareMinor), UInt32(clamping: device.firmwareInternal),
+                UInt32(clamping: device.expansionBoardId), UInt32(clamping: device.expansionBoardRevision),
+                UInt32(clamping: device.expansionBoardSpecial), $0, $1)
+        }
+        guard let handle else {
+            throw LogAndStreamError.invalidArgument(
+                "bytes too short to be a configuration, or hardware or firmware this library does not support")
+        }
+        self.init(handle: handle)
+    }
+
+    deinit {
+        shimmer_host_core_config_free(c)
+    }
+
+    /// The bytes as edited so far, to write with `LogAndStreamProtocol.writeConfiguration(_:)`.
+    public var bytes: Data {
+        var count: UInt32 = 0
+        let bytes = shimmer_host_core_config_bytes(c, &count)
+        return data(bytes, count)
+    }
+
+    /// The sampling rate the bytes hold, in Hz.
+    public var samplingRate: Double {
+        shimmer_host_core_config_sampling_rate(c)
+    }
+
+    /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
+    /// to, and every sensor's own rate re-derived from it.
+    public func setSamplingRate(_ rateHz: Double) throws {
+        try check(shimmer_host_core_config_set_sampling_rate(c, rateHz))
+    }
+
+    /// The settings this device has, as they stand: read them again after an edit.
+    public var settings: [Setting] {
+        (0..<shimmer_host_core_config_setting_count(c)).map { i in
+            let options = (0..<shimmer_host_core_config_setting_option_count(c, i)).map { j in
+                SettingOption(
+                    value: shimmer_host_core_config_setting_option_value(c, i, j),
+                    label: string(shimmer_host_core_config_setting_option_label(c, i, j)) ?? "")
+            }
+            return Setting(
+                key: string(shimmer_host_core_config_setting_key(c, i)) ?? "",
+                label: string(shimmer_host_core_config_setting_label(c, i)) ?? "",
+                isText: shimmer_host_core_config_setting_is_text(c, i) == 1,
+                readOnly: string(shimmer_host_core_config_setting_read_only(c, i)),
+                options: options)
+        }
+    }
+
+    /// A number setting's value: an option's value, or the number itself. Throws for a setting
+    /// this configuration does not have, or a text one.
+    public func get(_ key: String) throws -> Int64 {
+        var value: Int64 = 0
+        try check(shimmer_host_core_config_get(c, key, &value))
+        return value
+    }
+
+    /// Sets a number setting as the Java driver sets it. Throws `LogAndStreamError.refused` with why
+    /// for a setting this configuration does not have, one that is read-only, or a value it does
+    /// not take.
+    public func set(_ key: String, to value: Int64) throws {
+        try check(shimmer_host_core_config_set(c, key, value))
+    }
+
+    /// A text setting's value. Throws for a setting this configuration does not have, or a number
+    /// one.
+    public func getText(_ key: String) throws -> String {
+        guard let text = string(shimmer_host_core_config_get_text(c, key)) else {
+            throw LogAndStreamError.refused("no text setting \(key)")
+        }
+        return text
+    }
+
+    /// Sets a text setting as the Java driver sets it. Throws with why, as `set(_:to:)`.
+    public func setText(_ key: String, to text: String) throws {
+        try check(shimmer_host_core_config_set_text(c, key, text))
+    }
+
+    /// The sensors this device can turn on, by name (e.g. "gyro", "gsr").
+    public var sensors: [String] {
+        (0..<shimmer_host_core_config_sensor_count(c)).map {
+            string(shimmer_host_core_config_sensor_key(c, $0)) ?? ""
+        }
+    }
+
+    /// Whether a sensor is on. Throws for a sensor this device does not have.
+    public func sensorEnabled(_ key: String) throws -> Bool {
+        let on = shimmer_host_core_config_sensor_enabled(c, key)
+        if on < 0 {
+            throw LogAndStreamError.refused("this device has no sensor \(key)")
+        }
+        return on == 1
+    }
+
+    /// Turns a sensor on or off with the Java driver's rules; what else that changed (a conflicting
+    /// sensor turned off, the expansion power), one note each. Throws `LogAndStreamError.refused`
+    /// with why for a sensor this device does not have.
+    @discardableResult
+    public func setSensorEnabled(_ key: String, _ on: Bool) throws -> [String] {
+        try check(shimmer_host_core_config_set_sensor_enabled(c, key, on ? 1 : 0))
+        return (0..<shimmer_host_core_config_note_count(c)).map {
+            string(shimmer_host_core_config_note(c, $0)) ?? ""
+        }
+    }
+
+    /// Why a sensor cannot be turned on, or nil when it can (C ABI 34): the board does not carry it
+    /// (the boards that do, and this one, are named), the hardware has no such part, or this release
+    /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
+    public func sensorUnavailable(_ key: String) -> String? {
+        string(shimmer_host_core_config_sensor_unavailable(c, key))
+    }
+
+    /// The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.
+    public var exgModes: [ExgMode] {
+        (0..<shimmer_host_core_config_exg_mode_count(c)).map {
+            ExgMode(
+                label: string(shimmer_host_core_config_exg_mode_label(c, $0)) ?? "",
+                sensor: string(shimmer_host_core_config_exg_mode_sensor(c, $0)) ?? "")
+        }
+    }
+
+    /// The index in `exgModes` of the mode the chips are in; -1 for none.
+    public var exgMode: Int {
+        Int(shimmer_host_core_config_exg_mode(c))
+    }
+
+    /// Puts the ExG chips in mode `i` of `exgModes`, or off for -1, as the Java driver sets them when
+    /// the mode's sensor is turned on; two modes are never on together. What else that changed, one
+    /// note each. Throws `LogAndStreamError.refused` for a mode this device does not have.
+    @discardableResult
+    public func setExgMode(_ i: Int) throws -> [String] {
+        guard let mode = Int32(exactly: i) else {
+            throw i < -1
+                ? LogAndStreamError.refusedCall(SHIMMER_ERROR_ARGUMENT)
+                : LogAndStreamError.refused("no ExG mode \(i)")
+        }
+        try check(shimmer_host_core_config_set_exg_mode(c, mode))
+        return (0..<shimmer_host_core_config_note_count(c)).map {
+            string(shimmer_host_core_config_note(c, $0)) ?? ""
+        }
+    }
+
+    /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
+    /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
+    /// has no row.
+    public var rateRows: [RateRow] {
+        (0..<shimmer_host_core_config_rate_row_count(c)).map { i in
+            var sensor: UnsafePointer<CChar>?
+            var hz = 0.0
+            var covers: Int32 = 0
+            let rc = shimmer_host_core_config_rate_row(c, i, &sensor, &hz, &covers)
+            precondition(rc == SHIMMER_OK, "shimmer_host_core_config_rate_row failed: \(rc)")
+            return RateRow(sensor: string(sensor) ?? "", hz: hz, covers: covers != 0)
+        }
+    }
+
+    /// Why a setting is held or hidden on this configuration, or nil when it is free (C ABI 34): the
+    /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
+    public func settingGate(_ key: String) -> String? {
+        string(shimmer_host_core_config_setting_gate(c, key))
+    }
+
+    /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
+    /// IMU slower than the sampling rate. Empty if nothing.
+    public var problems: [String] {
+        (0..<shimmer_host_core_config_problem_count(c)).map {
+            string(shimmer_host_core_config_problem(c, $0)) ?? ""
+        }
+    }
+
+    // MARK: Configuration bytes 232 and 233 (C ABI 22)
+    //
+    // Byte 232 holds the event channel's settings: button_mode (what a press does, and whether
+    // presses are recorded), log_triggers (what else starts SD logging) and ttl_input (whether the
+    // TTL input is recorded). Byte 233 holds a Shimmer3R's audio_mode and sound_level (the
+    // microphone's A-weighted level, a channel in the data). A configuration offers a byte's
+    // settings only where the firmware has the byte.
+
+    /// Says whether the firmware these bytes are for has the event channel, which brings byte
+    /// 232's settings in or takes them out: list `settings` again afterwards. For bytes read some
+    /// other way (`init(_:device:)`, a dock's); a connected device's
+    /// (`LogAndStreamProtocol.editConfiguration()`) has them where the device had said so when it
+    /// was taken. Ignored for bytes too short to hold the byte.
+    public func setEventChannel(_ on: Bool) throws {
+        try check(shimmer_host_core_config_set_event_channel(c, on ? 1 : 0))
+    }
+
+    /// Says whether the firmware these bytes are for records audio, which brings byte 233's
+    /// settings in or takes them out, as `setEventChannel(_:)` does byte 232's. Ignored on a
+    /// Shimmer3, which has no microphone.
+    public func setAudio(_ on: Bool) throws {
+        try check(shimmer_host_core_config_set_audio(c, on ? 1 : 0))
+    }
+
+    /// Makes on these bytes the checks the connected device's firmware will make when it takes
+    /// them, so that what is written is what reads back: the TCXO setting cleared, always; where
+    /// the device has said it has the event channel (`LogAndStreamProtocol.eventChannel`), byte
+    /// 232 corrected, single touch cleared and Start Logging On Button Press held at the button
+    /// mode's nearest equivalent (and on an SR48-6-0 board no press recording and no TTL input);
+    /// where it has said it records audio (`LogAndStreamProtocol.audio`), byte 233 corrected. How
+    /// many bytes it changed, 0 for none. Call it before `LogAndStreamProtocol.writeConfiguration(_:)`.
+    @discardableResult
+    public func applyFirmwareRules(of device: LogAndStreamProtocol) throws -> Int {
+        let changed = shimmer_host_core_config_apply_firmware_rules(device.handle, c)
+        try check(changed)
+        return Int(changed)
+    }
+
+    /// Whether a value of configuration byte 233, or of its audio_mode setting, keeps raw audio,
+    /// which records speech: modes 2 and 3, by the value's bits 0-1. Ask the user before writing
+    /// such a mode, and everyone near the device needs to know. False for a value that is not a
+    /// byte.
+    public static func audioModeRecordsSpeech(_ value: Int) -> Bool {
+        shimmer_host_core_audio_mode_records_speech(UInt32(clamping: value)) == 1
+    }
+
+    // MARK: The button mode in two parts (C ABI 23)
+    //
+    // Byte 232's button_mode (bits 0-2) holds two settings a host can show apart: whether every
+    // press and release is recorded, which can be offered as an enable of its own beside the
+    // sensors, and what a press does to logging, a setting with its choices. The firmware has a
+    // mode for only some of them together: presses are recorded only with no press or a double
+    // press.
+
+    /// A value of byte 232, or of its button_mode setting, as its two settings, read as the
+    /// firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
+    /// before). Throws `LogAndStreamError.invalidArgument` for a value that is not a byte.
+    public static func splitButtonMode(_ raw: Int) throws -> ButtonModeParts {
+        let value = UInt32(exactly: raw) ?? .max
+        let records = try buttonModeAnswer(shimmer_host_core_button_mode_records_presses(value), raw)
+        let code = try buttonModeAnswer(shimmer_host_core_button_mode_logging(value), raw)
+        guard let logging = ButtonLogging(rawValue: code) else { throw LogAndStreamError.refusedCall(code) }
+        return ButtonModeParts(recordsPresses: records == 1, logging: logging)
+    }
+
+    /// The button mode to set (`set("button_mode", to:)`) for the two settings together; nil where
+    /// the firmware has no mode for them (`canRecordPressesWith(_:)` is false).
+    public static func joinButtonMode(recordsPresses: Bool, logging: ButtonLogging) -> ButtonMode? {
+        let mode = shimmer_host_core_join_button_mode(recordsPresses ? 1 : 0, logging.rawValue)
+        return ButtonMode(rawValue: Int(mode))
+    }
+
+    /// Whether presses can be recorded while a press does this to logging: for none and for a
+    /// double press only, which are the firmware's modes with recording.
+    public static func canRecordPressesWith(_ logging: ButtonLogging) -> Bool {
+        shimmer_host_core_can_record_presses_with(logging.rawValue) == 1
+    }
+
+    /// A value of byte 232, corrected, with press recording turned on: what a press does to
+    /// logging moved to the nearest choice that goes with recording, a single press to a double
+    /// press, and as before to what Start Logging On Button Press (byte 217 bit 5,
+    /// `userButtonEnable`) made of it. Throws `LogAndStreamError.invalidArgument` for a value that
+    /// is not a byte.
+    public static func withPressRecording(_ raw: Int, userButtonEnable: Bool) throws -> Int {
+        let value = UInt32(exactly: raw) ?? .max
+        let byte = shimmer_host_core_with_press_recording(value, userButtonEnable ? 1 : 0)
+        return try Int(buttonModeAnswer(byte, raw))
+    }
+
+    /// The choices of what a press does to logging, with their labels, as a setting offers them:
+    /// as before first.
+    public static func buttonLoggingOptions() -> [ButtonLoggingOption] {
+        (0..<shimmer_host_core_button_logging_option_count()).compactMap { i -> ButtonLoggingOption? in
+            guard let logging = ButtonLogging(rawValue: shimmer_host_core_button_logging_option_value(i)) else {
+                return nil
+            }
+            let label = string(shimmer_host_core_button_logging_option_label(i)) ?? ""
+            return ButtonLoggingOption(logging: logging, label: label)
+        }
+    }
+
+    /// A button mode call's answer: the library's argument error, a value that is not a byte,
+    /// thrown as this binding's.
+    private static func buttonModeAnswer(_ code: Int32, _ raw: Int) throws -> Int32 {
+        if code == SHIMMER_ERROR_ARGUMENT {
+            throw LogAndStreamError.invalidArgument("\(raw) is not a byte, as a value of configuration byte 232 is")
+        }
+        try ShimmerHostCore.check(code)
+        return code
+    }
+
+    // MARK: Internals
+
+    /// A change's outcome: a refusal throws with the core's reason, read at once.
+    private func check(_ code: Int32) throws {
+        if code == SHIMMER_ERROR_REFUSED {
+            throw LogAndStreamError.refused(string(shimmer_host_core_config_message(c)) ?? "")
+        }
+        try ShimmerHostCore.check(code)
+    }
+}
+
+/// What a press of the button does to logging (SHIMMER_BUTTON_LOGGING_*, C ABI 23): one of the
+/// two settings configuration byte 232's button_mode holds (`Configuration.splitButtonMode(_:)`).
+public enum ButtonLogging: Int32, CaseIterable, Sendable {
+    /// Start Logging On Button Press (byte 217 bit 5) decides, as before the event channel: mode 0.
+    case asBefore = 0
+    /// A press never starts or stops logging: modes 1 and 5.
+    case none = 1
+    /// A press starts and stops logging: mode 2.
+    case singlePress = 2
+    /// A double press starts and stops logging: modes 3 and 4.
+    case doublePress = 3
+}
+
+/// Configuration byte 232's button_mode, bits 0-2 (SHIMMER_BUTTON_MODE_*, C ABI 23): the value
+/// `Configuration.set("button_mode", to:)` takes.
+public enum ButtonMode: Int, CaseIterable, Sendable {
+    /// As before: Start Logging On Button Press decides.
+    case legacy = 0
+    case disabled = 1
+    /// A press starts and stops logging.
+    case singlePress = 2
+    /// A double press starts and stops logging.
+    case doublePress = 3
+    /// A double press starts and stops logging, and every press and release is recorded.
+    case doubleRecorded = 4
+    /// Every press and release is recorded, logging untouched.
+    case recorded = 5
+}
+
+/// A button mode's two settings (`Configuration.splitButtonMode(_:)`), which
+/// `Configuration.joinButtonMode(recordsPresses:logging:)` joins again.
+public struct ButtonModeParts: Equatable, Sendable {
+    /// Whether every press and release is recorded.
+    public var recordsPresses: Bool
+    /// What a press does to logging.
+    public var logging: ButtonLogging
+
+    public init(recordsPresses: Bool, logging: ButtonLogging) {
+        self.recordsPresses = recordsPresses
+        self.logging = logging
+    }
+}
+
+/// One choice of what a press does to logging, with its label (`Configuration.buttonLoggingOptions()`).
+public struct ButtonLoggingOption: Equatable, Sendable {
+    public var logging: ButtonLogging
+    public var label: String
+}

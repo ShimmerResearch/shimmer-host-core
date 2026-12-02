@@ -1,4 +1,4 @@
-shimmer-logandstream-smart-dock-trace	1
+shimmer-host-core-smart-dock-trace	1
 call	readoccupancy	1000	1790960000000
 event	error	read_occupancy() called in state Disconnected
 event	state	FAILED

@@ -2,7 +2,7 @@
 // the sensors' names, the same in every app (bindings/CAPTURE.md), and the Java driver's labels
 // made plain.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 /// The sensors' names, as bindings/CAPTURE.md gives them.
 const sensorNames = {

@@ -1,5 +1,5 @@
 /** The files the firmware writes beside a data file (an event file, an audio WAV, an audio
- * fingerprint file), read into records of named fields by the shimmer-logandstream library through
+ * fingerprint file), read into records of named fields by the shimmer-host-core library through
  * its C ABI. */
 
 import type { Core, Handle } from "./core.ts";
@@ -25,7 +25,7 @@ export interface FileRecords {
 /** @internal Use `LogAndStream.parseEventFile()`, `parseAudioWavHeader()` or
  * `parseAudioFingerprintFile()`. What the core's handle `r` holds, the handle freed after. */
 export function readFileRecords(core: Core, r: Handle): FileRecords {
-  if (!r) throw new Error("the shimmer-logandstream library read no file");
+  if (!r) throw new Error("the shimmer-host-core library read no file");
   try {
     const records = Array.from({ length: core.fileRecordsRecordCount(r) }, (_, record): FileRecord => {
       const fields: Record<string, number | string> = {};

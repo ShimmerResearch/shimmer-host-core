@@ -24,7 +24,7 @@ event channel's status read. Python's wrong-state test calls that read for the s
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 319 of 319 traces and 8 of 8 Verisense vector files replayed identically (ABI 22) |
 | Java | `./gradlew test checkJar captureTest hilTest --rerun-tasks -PnativeDir=<the release build>` | 411 passed; the HIL runners' 28 passed; Java Shimmer Capture's 48 passed; the jar loads ABI 22 |
 | Android, LogAndStream Capture | `./gradlew :capture:testDebugUnitTest --rerun-tasks -PnativeDir=<the release build>` | 84 passed, 0 failed, the check against the recorded sensor among them |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 481 passed on 3.14.5, and 481 on 3.10.5 |
+| Python, LogAndStream Capture's tests among them | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 481 passed on 3.14.5, and 481 on 3.10.5 |
 | C# | `dotnet test` of the binding's tests, Shimmer Capture's tests and its UI tests (headless) | 394, 18 and 3 passed |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 431 passed, 0 failed |
 | React Native, the package | `npm test` | **32 of 33**: the generated-file check fails on the checkout's CRLF line endings. Read with both files as LF, the generated file is what the header makes |

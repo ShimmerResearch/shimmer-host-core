@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Callable
 
-from shimmer_logandstream import audio_mode_records_speech
+from shimmer_host_core import audio_mode_records_speech
 
 # The sensors' names, as bindings/CAPTURE.md gives them.
 SENSOR_NAMES = {

@@ -21,7 +21,7 @@ STREAM_S = 3
 @pytest.mark.hil("soak.config_sessions")
 def test_config_sessions(case, host_run, request):
     from host import HostError
-    from shimmer_logandstream import LogAndStreamProtocol
+    from shimmer_host_core import LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "set_sampling_rate"):
         pytest.skip("not_covered: the library under test cannot set the sampling rate (DEV-1256)")

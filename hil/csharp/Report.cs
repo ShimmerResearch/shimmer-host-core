@@ -1,4 +1,4 @@
-// The report, in the Python HIL's format (hil/conftest.py, schema shimmer-logandstream-hil-report/1):
+// The report, in the Python HIL's format (hil/conftest.py, schema shimmer-host-core-hil-report/1):
 // an item's status is the worst of its runs, fail > not_covered > pass.
 
 using System;
@@ -71,10 +71,10 @@ namespace ShimmerHil
             }
             return new JsonObject
             {
-                ["schema"] = "shimmer-logandstream-hil-report/1",
+                ["schema"] = "shimmer-host-core-hil-report/1",
                 ["kind"] = "automated",
                 ["binding"] = "csharp",
-                ["subject"] = "shimmer-logandstream",
+                ["subject"] = "shimmer-host-core",
                 ["commit"] = commit,
                 ["library"] = new JsonObject
                 {

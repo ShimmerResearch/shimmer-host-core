@@ -17,13 +17,13 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, OlderShimmer3};
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::expansion_board::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::expansion_board::{
     board_label, boards_for, id_page, sr_code, BoardChoice, ID_PAGE_SIZE, SHIMMER3R_BOARDS,
     SHIMMER3_BOARDS,
 };
-use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::protocol::{
     Event, Output, State, DAUGHTER_CARD_ID_RESPONSE, GET_DAUGHTER_CARD_ID_COMMAND,
     SET_DAUGHTER_CARD_ID_COMMAND,
 };
