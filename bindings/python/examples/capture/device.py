@@ -385,6 +385,10 @@ class DeviceSession:
         self.configuration_complete: Optional[bool] = None
         self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
         self.platform: Optional[str] = None  # Shimmer3R or Shimmer3, from the handshake
+        self.identity = None  # the handshake's DeviceIdentity: hardware, firmware and expansion board
+        # What the library warns of the device's calibrations (calibration_warnings), afresh after each
+        # handshake and configuration write: the stale low-noise accel default, logged once a connection
+        self.calibration_warnings: list = []
         self.mac_address: Optional[str] = None  # from its configuration
         self.bluetooth_module: Optional[str] = None  # the module's own version text, once read
         self.clock: Optional[ClockReading] = None  # the last reading of the device's clock
@@ -878,6 +882,7 @@ class DeviceSession:
             complete = bool(e.values) and e.values[0] == 1
             self.configuration_result, self.configuration_complete = e.message, complete
             self.sampling_rate = self._protocol.sampling_rate
+            self.calibration_warnings = list(self._protocol.calibration_warnings)
             # The library's message says what was written: "sampling rate 256 Hz: ...", "configuration: ...".
             self.log(f"{'' if complete else 'WARN '}{e.message}")
             after, self._configuration_after_exg = self._configuration_after_exg, None
@@ -953,10 +958,20 @@ class DeviceSession:
         self._ticks_index = recording_columns(self.channels)[0]
         identity = p.device_identity
         self.platform = "Shimmer3R" if identity is not None and identity.hardware_version == 10 else "Shimmer3"
+        self.identity = identity
         self.mac_address = p.mac_address
         self.ready = True
         self.log(f"ready: {summary}")
+        self._warn_calibrations()
         self._settled.set()
+
+    def _warn_calibrations(self) -> None:
+        """Once a connection, at READY: what the library warns of the device's calibrations (the
+        pre-2025 default of a Shimmer3's low-noise accelerometer), in the log. The values stay as
+        stored, shown and used."""
+        self.calibration_warnings = list(self._protocol.calibration_warnings)
+        for w in self.calibration_warnings:
+            self.log(f"WARN {w.message}")
 
     def _event_stream_result(self, e) -> None:
         """How the event markers' probe, or their turning on or off, ended."""
@@ -1244,9 +1259,11 @@ class DockDeviceSession(DeviceSession):
         self.sampling_rate = self._configured_rate()
         identity = p.device_identity
         self.platform = "Shimmer3R" if identity is not None and identity.hardware_version == 10 else "Shimmer3"
+        self.identity = identity
         self.mac_address = p.mac_address
         self.ready = True
         self.log(f"ready: {summary}")
+        self._warn_calibrations()
         self._settled.set()
 
     def _configured_rate(self) -> float:
@@ -1279,6 +1296,7 @@ class DockDeviceSession(DeviceSession):
         elif r.request is DockRequest.WRITE_CONFIGURATION:
             self.configuration_result, self.configuration_complete = r.message, r.complete
             self.sampling_rate = self._configured_rate()
+            self.calibration_warnings = list(self._protocol.calibration_warnings)
             self.configuration_writes += 1
         elif r.request is DockRequest.READ_REAL_TIME_CLOCK and not r.complete:
             self._clock_asked = None  # the next read may go

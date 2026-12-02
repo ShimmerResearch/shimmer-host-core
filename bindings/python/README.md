@@ -550,6 +550,19 @@ firmware's own checks on the edit first (`apply_firmware_rules`), and shows how 
 changed; where the edit's Audio Recording would keep raw audio, which records speech, and the
 device's own does not already, it asks first and writes nothing on a no; then the ExG registers if
 they changed, then the configuration. It is taken afresh after every configuration write.
+Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
+with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
+and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own
+rate against the sampling rate (`rate_rows`).
+
+On a board with ExG (`exg_modes` not empty) the ExG sensors are the **ExG card** (`bindings/CAPTURE.md`,
+"The ExG card"): Off and each of the board's modes as one choice (`set_exg_mode`), three unipolar
+inputs and custom only while the chips hold them; what the chips hold; the gain and resolution; and,
+under **Advanced**, the rest of the library's ExG settings and the two chips' register banks
+(configuration bytes 10-19 and 20-29) as editable hex. A bank edited is taken into a new
+`Configuration` of the edit's bytes, read as the device is; anything but 10 bytes of hex is refused,
+saying so, and changes nothing. The settings list leaves the ExG settings to the card. The card was
+tested on the recorded sensor read as an ECG/EMG/Resp (SR47) board, never on a real ExG board.
 
 The **Calibration** tab shows the chosen device's calibrations as the library reads them
 (`calibrations`): a sensor, under the spec's names, at a range, the range the configuration has in
@@ -557,7 +570,10 @@ use marked so and chosen first; the offset, sensitivity and alignment in force, 
 the device's own (where they were read, and when calibrated where the dump dates it) or the
 defaults. They can be edited, then Write (`write_calibration`, its result shown), Put the defaults
 in, or Revert. They are read afresh after every configuration or calibration write; write a
-calibration after a configuration, as the device rebuilds its calibrations from one written.
+calibration after a configuration, as the device rebuilds its calibrations from one written. Where the
+library warns of a calibration (`calibration_warnings`: a Shimmer3's low-noise accelerometer still on
+the pre-2025 default), it is said in the log once a connection, and on the low-noise accelerometer's
+calibration here; the values are shown and used as stored.
 
 The **SD card** tab reads the chosen Shimmer3R's card over Bluetooth, without docking it
 (`examples/capture/sdcard.py`, over the library's SD calls; LogAndStream v1.01.011 or later, and not
