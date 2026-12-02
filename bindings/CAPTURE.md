@@ -77,6 +77,36 @@ own.
   it can read of its link: always the transport and the MTU, and the connection interval and PHY
   where the platform gives them.
 
+## Reconnecting automatically
+
+When a Bluetooth link (BLE or Classic) drops without the user asking, an app reconnects to the same
+sensor by itself, with no chooser, and puts back what was running. It is a setting, **Reconnect
+automatically if the link drops**, on by default, and the app remembers it. A cable (USB, a dock)
+does not go out of range and is not reconnected; nor is the link a module update drops itself. The
+policy is the library's (`reconnector_*`, C ABI 33; `HOST.md`, reconnecting): the first try 1 s after
+the drop, then 2, 4, 8 and every 15 s, each allowed 30 s, until the sensor is back or the user
+cancels.
+
+- **A banner says so,** "The link dropped. Reconnecting over BLE (try 2)…", with the next wait after
+  a failed try, and a **Cancel** button. Disconnect reads Cancel for the whole reconnect, and the
+  connect buttons are held. Cancel ends it for good, and the link a cancelled try makes after that
+  is closed.
+- **A try is the connect the buttons run,** on the device (BLE: the platform's id) or the serial
+  port (Classic) the app kept. A try that overruns is released (BLE: the device is disconnected,
+  which ends a connect that never settles, DEV-845) and the next one made.
+- **What comes back** is the library's plan, `plan_stream_resume`, from the status read once the
+  handshake is done: the firmware stops the stream on a lost link and leaves an SD log running, so
+  a stream is started again, and the log too only if its status says it ended with the link. A
+  stream the sensor says it still runs is not started twice, and a log that was running on its own
+  goes on.
+- **A recording** that was open is saved when the link drops, whole, and goes on in a new file once
+  the stream is back (an app whose file picker needs a click holds the new file and saves it at the
+  end). Samples sent while the link was down are lost.
+- **It gives up** only when the user cancels, or the policy's limits (none by default) run out: the
+  app then says the sensor did not come back and leaves connecting to the user.
+- **The recorded sensor** reconnects too, for trying all of it with nothing on the desk: a test
+  drops its link and has the next tries refused.
+
 ## What each device shows
 
 | Figure | What it is |
@@ -132,8 +162,8 @@ The chosen device also shows:
 | Clock drift | Reads the device's clock every 1, 10, 30 or 60 s while it is READY (a read is skipped while it is not, or while another command runs), and fits the differences by least squares against this host's time: the slope is the drift. A step in this host's clock (NTP setting it), seen as its wall clock moving against its monotonic one by more than a second, starts a new fit. Start, Stop, and save as CSV | READY |
 | Start logging, Stop logging | `start_logging` (the device's clock set from this host's first, unless it logs already), `stop_logging`; then `read_status`, whose SD logging flag is shown: the device logs only if it can (an SD card in and usable, not docked or on USB), which an acknowledged start does not say. It logs on its own, so the app may stream meanwhile (shimmer-capture-web's stream and SD logging is a start of logging, then of the stream), disconnect, and stop it later. While it logs it refuses configuration writes and the tests | READY |
 | Update the SD configuration file | `update_sd_log_config`: the device rewrites the configuration file on its SD card if its configuration changed since it was written (an SD card in, not docked); the result shown | READY |
-| Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh | Edit: connected; Write: READY |
-| Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write | View: connected; Write: READY |
+| Configure | The configuration editor (below): edits the device's configuration, then Write writes it, or Revert takes it afresh; **Read from device** reads the configuration memory again for real (`read_configuration`, C ABI 34; over USB the dock's own read) and replaces the copy the app holds: the bytes that differ from what it held are marked in the Configuration image and told in the banner, and the edit is taken again from the new copy, after a question if there are unsaved edits | Edit: connected; Write and Read from device: READY (not while the sensor streams, logs or finishes a stop) |
+| Calibration | The calibration view (below): a sensor's calibration at a range, edited, then Write writes it (`write_calibration`), or the defaults put in to write; **Read from sensor** asks for the calibration dump again (`read_calibration_dump`, C ABI 27) and refreshes the table, after a question if a calibration is edited or loaded and not written | View: connected; Write: READY |
 | Event markers and audio | The event markers and audio view (below): whether the firmware has each, the event markers sent live and listed, the event channel's status and the audio recorder's status read | READY (the records arrive in any state once turned on) |
 | SD card | The SD card view (below): a Shimmer3R's card over Bluetooth, its folders, a download of the files ticked, and the verified deleted | READY |
 | Names | The names view (below): the names the device advertises, read, edited, written and read back; the stock names restored; the reboot on disconnect armed | READY |
@@ -219,6 +249,7 @@ calibration write.
 - **Write:** the values as edited, by `write_calibration`, which rounds them to what the device
   stores, as the Java driver does; the result shown. **Put the defaults in** fills in the defaults,
   to write; **Revert** the calibration in force again.
+- Over USB the view is the configuration image's, read-only (see the docked device, below).
 - The device rebuilds its calibrations from its configuration when a configuration is written, so
   a calibration is written after a configuration, not before; it is said so. The device refuses a
   write while it is logging.
@@ -467,7 +498,13 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 
 - **Connect:** the device identified, its MAC, its firmware and its expansion board shown (the
   Hardware / firmware figure is the dock's summary: `Shimmer3R GSR+ (SR48-8-1), LogAndStream
-  v1.01.016, MAC E747AA7D2F31`); the Rate Hz figure is the configuration's.
+  v1.01.016, MAC E747AA7D2F31`); the Rate Hz figure is the configuration's. Then, with no button
+  pressed, as over Bluetooth: the unit's own name (the configuration's `device_name`, `Shimmer_2F31`)
+  as the Device label in place of the port's, the Bluetooth module's version, the battery with its
+  charging state (`3.90 V, 72 %, charging`) and the clock. Each is its own read: one that fails is
+  a warning in the log and leaves its field as it was, never a failed connect. Nothing is written
+  to the unit. The status shows `not over USB` (the dock has no status read). A base's slot keeps
+  its slot label as the Device.
 - **The battery:** Read battery, the BATTERY event as over Bluetooth.
 - **The clock:** read it, set it from this host's, and the clock drift, as over Bluetooth.
 - **The configuration:** the configuration editor (above), on what the dock read; Write writes the
@@ -481,11 +518,20 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 - **The factory self-test:** each suite, its report saved as over Bluetooth. A docked Shimmer3 does
   not test its ExG chips, and says so with a FAIL line.
 - **The Bluetooth module's version.**
+- **The calibration, read-only,** from the configuration image the app holds: the dock has no
+  calibration dump, so each inertial sensor's offset, sensitivity and alignment come from the image's
+  calibration blocks for the range the image configures, as the library reads them
+  (`DockSession.calibrations`, C ABI 36; `capture-polish.test.ts` checks them against the same
+  unit's over Bluetooth); the other ranges show the sensor's defaults. The image carries no
+  calibration date. A banner and a pill (`Calibration store: read from the configuration image`) say
+  where the values come from; the values cannot be edited, written, saved as a dump or loaded.
+  Connect over Bluetooth to change calibration.
 
 **Greyed out, saying why** (a tooltip): Start, Stop and Record (the dock protocol cannot stream),
 Read status, the sampling-rate shortcut (set it in the configuration), the data-rate test (it
 measures a Bluetooth link), SD logging (a docked device does not log) and the SD configuration
-file, the calibration's write (the dock reaches no calibration dump), the SD card (it is the
+file, the calibration's write and the dump's save and write (the dock reaches no calibration dump),
+Read from sensor (there is no calibration dump to read), the SD card (it is the
 computer's drive while docked), the red LED, the reboot on disconnect and the Bluetooth module's
 update (only over BLE).
 
@@ -658,40 +704,99 @@ the same:
 shimmer-capture-web (`ShimmerResearch/shimmer-capture-web`) is the web app in use
 today. These apps are to replace it, so that it can be retired and one implementation of the protocol
 serves every platform. In the browser it is the TypeScript app that replaces it; the others do what
-this spec says, as for everything else. What it does that these apps do not do yet, in the order it
-is to come, and whether the library does it yet:
+this spec says, as for everything else.
 
-| Phase | What shimmer-capture-web does | The library |
+**"Done" in the table below means the library and the TypeScript app do the thing at all, not that
+the page matches shimmer-capture-web.** A line-by-line comparison (DEV-1542, 2026-11-25, 44 rows,
+from the code of shimmer-capture-web's `main` at d64a861 and of this app, no hardware) found the
+differences listed after the table. Retiring shimmer-capture-web waits for the ones marked
+**blocks**, and for the distribution question at the end.
+
+| Phase | What shimmer-capture-web does | In the library and the TypeScript app |
 |---|---|---|
 | Done | Stream, plot and record; the battery and the status; the sampling rate; the throughput test; the factory self-test | Yes |
 | Done | **General:** the device's clock (read it; set it from this host), the red LED, the Bluetooth module's version, the MAC address; the clock drift (the device's clock against this host's, in ppm) | Yes |
-| Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers |
+| Done | **Configure:** every LogAndStream setting (sensors, ranges, rates, low-power and high-resolution modes, the GSR range, expansion power, the SD logging settings, the trial and experiment identifiers), the ExG mode and the sensor rules, written as one configuration | Yes: `Configuration`, the ExG registers; as a flat list, not capture-web's grouped form (row 21) |
 | Done | **SD logging:** start and stop logging; update the SD card's configuration file | Yes |
 | Done | **Calibration:** each sensor's offset, sensitivity and alignment at each range, the factory seed told apart from a device's own; write, and restore the seed | Yes: reading them since C ABI 13 |
 | Done | **The SD card:** browse it, and download sessions in the layout Consensys imports, deleting what was verified | Yes: the SD file transfer, C ABI 14 |
 | Done | **Device names:** the EEPROM record the advertised names come from; a reboot on the next disconnect | Yes: the name record, C ABI 15 |
 | Done | **USB-C:** configuring, the clock, the names and the self-test over the dock protocol, a different command set | Yes: the dock protocol, C ABI 17; the USB link in the TypeScript and Python apps |
 | Done | **Event markers and audio recording** (LogAndStream_Shimmer3R v1.01.026): the button and TTL settings, the microphone's and the sound level's; the markers live, on the plot and as CSV; the two statuses; the audio flags; the event and audio files opened from disk, and downloaded with their session | Yes: C ABI 22 |
-| Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service |
+| Done | **The Bluetooth module's update** (the Shimmer3R's IF820, over BLE) | Yes: the update, C ABI 16; each binding's BLE link reaches the module's own service; the model differs (row 35) |
+| Done in TypeScript | **Automatic reconnect** (DEV-1483): the banner with Cancel, the retries, the stream put back | Yes: the policy and the plan, C ABI 33; the other apps are still to do it |
 
-Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
-shimmer-capture-web's (its file name, its columns and their units, CRLF), in every app; where the
-Java driver has no such feature, the firmware's specification is the reference; multi-slot docks
-(Base6, Base15) were out of scope, and were brought back in on 2026-11-05 (`A multi-slot base`,
-above). One more difference to settle: its
-event log can show the raw bytes each way.
+### What is still different (DEV-1542)
+
+Row numbers are the comparison's. **Closed** rows are closed in the TypeScript app and its binding
+wrappers by DEV-1542 (`bindings/TESTED.md` says what ran for each); the Java, C# and Python apps
+were not touched.
+
+**Blocks the swap**
+
+| Row | Difference | State |
+|---|---|---|
+| 1 | Auto-reconnect after a BLE or Classic drop, with a banner, Cancel, and the stream, log or recording resumed. A drop mid-recording ends the recording here. The core has the policy (DEV-1484, `src/reconnect.rs`) but it is not in the C ABI | **Open.** Needs a C ABI change, then each binding, then the app |
+| 13 | The clock set while the sensor logs to its SD card (the streaming gate alone did not hold it) | **Closed**: held while it streams, logs or finishes a stop |
+| 41 | Distribution: the page needs `vendor/logandstream/` (the WebAssembly and its glue), built from a private repository; deploying it to shimmer-capture-web's URL publishes both | **Open**: a decision, not code |
+
+**Should close before the swap**
+
+| Row | Difference | State |
+|---|---|---|
+| 2 | Disconnect while connecting ends quietly, no error | **Closed**: the button reads Cancel; the end is logged, not toasted. Not covered: Cancel before the link has opened (the chooser, a BLE retry), which has no session to end |
+| 6 | Platform advice: iOS, Android's Classic pairing, a wrong Classic port | **Closed** as advice (`transportAdvice`, `WRONG_CLASSIC_PORT_HINT`); the wrong-port hint shows on a failed Classic handshake only, which is a guess at the cause |
+| 7 | The Bluetooth module's version read on connect (it showed `not read` until a button was pressed) | **Closed** (DEV-1542): read with the identity over Bluetooth, a failure a warning in the log, not a failed connection; the button stays. The firmware and hardware, MAC, SR number, inquiry and probes were already read by the core's handshake and the page |
+| 8 | SR number: read, and program (factory only) | **Closed**: `?factory=1`, the wrappers `ShimmerSession`/`DockSession.writeExpansionBoard`; "the last number programmed is remembered" is not done |
+| 11 | Stream and log together | **Closed**: `startStreamingAndLogging`, `stopStreamingAndLogging` on `ShimmerSession`; two buttons |
+| 12 | A stop's tail: wait for the log to stop without false "still sensing" warnings | **Closed**: the status is asked 0.3 s after, then every second, up to 15 s; the give-up warning is not exercised by the recorded sensor |
+| 18 | CSV columns: shimmer-capture-web's recording is `HostTime_ms`, `TIMESTAMP` (raw ticks), `TIMESTAMP_CAL`, `Timestamp_Unix_CAL`, every channel's `_RAW`, then every `_CAL`, in the SDK's upper-case names (`GYRO_X_RAW`, `LN_ACCEL_X_CAL`, `BATTERY_CAL`), a units row, CRLF; the library's is `Timestamp_CAL`, a `_CAL`/`_RAW` pair per channel in the Java driver's names, and seven channels the SDK has no field for | **Closed as a layout** (DEV-1542): the Record card's `CSV layout`, defaulting to `as shimmer-capture-web` (`recordingLayoutCaptureWeb`), tested against the header and units rows of a real 1,026-row Shimmer3R gyroscope recording and the recorded Shimmer3R and Shimmer3 sessions. `Timestamp_Unix_CAL` is written when the sensor's clock was read before the stream (the page reads it once per session, as shimmer-capture-web does on connect) and is the library's `RealTime` channel on the sensor's clock (`timeline`, C ABI 32; the SDK's value to the bit on the real recording's rows, held by `tests/timeline.rs`); left out, with a log line, when the read failed. Not the same: the raw columns' order is the sensor's channel IDs rising (checked on a gyroscope-only stream, inferred for the rest); no `GSR_RAW` (the library's raw GSR is the conductance, not the SDK's counts); the battery's divider, the pressure and ECG values are the library's, not diffed against the SDK's; a Shimmer3's file name is `Shimmer3_...`, where shimmer-capture-web writes `Shimmer3R_...` for every unit Confirmed against the live page on a Shimmer3 GSR+ over Classic (2026-11-27): raw columns run low-noise accel, gyro, wide-range accel, magnetometer; calibrated columns low-noise accel, wide-range accel, gyro, magnetometer; the live page names that file `Shimmer3R_813F_...csv` for a Shimmer3, and this page `Shimmer3_813F_...csv`. |
+| 21 | The configuration form: a grouped sensor grid with rule banners, the ExG mode picker, the IMU rate helper, rate coverage | **Partly** (DEV-1542). In the TypeScript app: the sensors in groups with an "n of m on" count; the library's own rules shown as banners (what a change turned off or applied, and what the bytes break); an ExG mode picker (Off and each mode the board has, one at a time by the library's sensor rules); each enabled sensor's rate against the sampling rate. Since C ABI 34 these are the library's: the picker is `exgModes` / `exgMode` / `setExgMode`, the rate rows are `rateRows`, a sensor the board lacks shows held with `sensorUnavailable`'s reason (the boards that carry it named), and the event-channel, audio and TCXO settings the library holds back show with `settingGate`'s. **Still the page's:** which sensors sit in which group (layout), and the labels the picker's Off choice and the rate rows carry. The picker was exercised with the recorded sensor taken as an SR47 board (a test hook), never on a real ExG board |
+| 22 | Apply: the change list shown for confirmation, and "Apply stopped at step n" | **Closed**: one confirmation listing each change; the step message with a banner. The page cannot read the sensor's own configuration afresh without a new connection, so it says to connect again |
+| 23 | The configuration image: hex view, Save and Load `.bin`, a read-back verification banner | **Closed** in the TypeScript app (DEV-1542): a hex view with the bytes that differ from the sensor's marked, Save .bin, Load .bin (a file of another length refused; loaded in place of the edit, written only by Write, which asks), and after a write the configuration read back and compared, apart from the bytes the firmware rewrites, which the library lists (`configRewrittenRanges`: the MAC and the configuration-file flag's bit; C ABI 34 over Bluetooth, 36 over the dock) |
+| 27 | A Shimmer3's low-noise accelerometer still on the pre-2025 default (offset 2253, sensitivity 92) | **Closed**: the library's warning (`calibrationWarnings`; C ABI 30 over Bluetooth, 36 over the dock), once per connection in the log and a toast, and on the calibration card; the values are shown and used as stored |
+| 32a | An SD download that the unit's dropped link ended: the library's line said twice, the file not named, and Resume dead after the automatic reconnect (the card's listing is gone with the session) | **Closed** (DEV-1542): the library's line once, then one naming the file and the bytes held, and saying the unit dropped the link while reading it (a damaged card or file can do this: the firmware drops the link when a card read stalls); Resume needs the run, not the listing. The recorded sensor cannot finish a resumed read (it answers from the start of a file), so the end of a resumed download is **Unverified** |
+| 35 | The Bluetooth module's update: capture-web offers one bundled, checked image, only to an older module; this app takes any `.bin` the person picks | **Open**: decide the customer model first |
+| 43 | A Shimmer3R's high-g accelerometer and second magnetometer | **Closed** (DEV-1542): decoded by the core (`src/model.rs`, `Accel_HighG_*` and `Mag_Alt_*`, for a board that carries them), and the plot gives each its own panel ("High-g accelerometer", "Second magnetometer"). The recorded sensor's board has neither, so the panels are tested in Node on the channel names only; never seen drawn |
+| 42 | CI that publishes the page | **Open** |
+
+**Nice to have**
+
+| Row | Difference | State |
+|---|---|---|
+| 3 | A connection strip with one link pill | **Closed** (DEV-1542): a strip slides in while the Sensor link card is out of view, with the link pill, the name, the battery, what the sensor is doing and a reconnect under way, mirrored from the fields above; Disconnect reads Cancel while connecting or reconnecting, as before (the strip itself has no button, as shimmer-capture-web's has none) |
+| 4 | The raw TX/RX byte log (a transport tap) | **Closed** in the TypeScript binding and app (DEV-1542): `tapLink` (`typescript/src/linkTap.ts`) wraps any `Link` and reports each chunk written and read with its time, off until enabled; `RawByteLines` makes the hex lines (streaming frames counted, not printed, unless asked; a cap on lines a second); the page lists them in the event log under a **Log raw bytes** tick, picked out by the log's TX / RX filter, with the log's own copy and download. The other bindings have no tap |
+| 5 | The link's checksum mode and its failed frames | **Closed**: `ShimmerSession.setCrcMode`, `crcMode`, `crcFailures`; a pill and a selector |
+| 9, 10 | The battery: a selector, a refresh button, volts and percent; Refresh for the battery, status and clock | **Closed**: the library still reads every 60 s; the selector adds a read of the page's own |
+| 15 | Pause the plot | **Closed** |
+| 19 | A toast when a recording's file stops taking writes | **Closed** (30 s, and the recording ends) |
+| 26 | The calibration dump saved and loaded as a file | **Closed** in the TypeScript app (DEV-1542): Save and Load of a JSON calibration file (each calibration's offset, sensitivity and alignment, loaded onto the card and written only by Write, which asks), and, since C ABI 26 (`calibrationDump`, `writeCalibrationDump`), Save the dump as capture-web's raw `.bin` and Load one: a loaded dump is only held, its length checked against its own first two bytes, and Write the dump asks the same question as a calibration write, then the library reads it back. Not in the other apps yet |
+| 28 | A calibration summary logged at stream start | **Done** in the TypeScript app: one line at each stream start, per group the stream carries; and since DEV-1542 the stream clock line: what the time axis is anchored to, from the library's `timeline` (C ABI 32, `RealTime` channel): this host's clock, set from the first packet, until the sensor's clock has been read, then the sensor's own real-time clock (shimmer-capture-web's `rwc-aligned` exact to the tick on a Shimmer3R, `rwc-estimated` within half the read's round trip on a Shimmer3). The page reads the clock before each session's first stream, so the recording's `Timestamp_Unix_CAL` is the sensor's clock |
+| 31 | Why SD logging would not start: docked, USB power, no card, a card error, logging off in the configuration | **Closed**: from the sensor's own status and stored configuration, shown beside the log buttons and after a start that did not log |
+| 32 | The SD download's destination folder remembered | **Done** in the TypeScript app: the folder handle is kept in IndexedDB, write access asked again at the download click, "Choose folder…" changes it |
+| 33 | Why a Shimmer3 or an older firmware cannot transfer SD files, one sentence per cause | **Closed** (DEV-1542): `sdTransferRefusal` in `typescript/src/capture.ts` has shimmer-capture-web's wording; the rule is the library's (`Protocol::sd_refusal`), kept in step by a test; said in the log at connect and beside the card's held buttons. The C ABI gives no query for the library's own refusal, so the page repeats its thresholds: a host-core gap (an `sd_refusal` call) if they ever change |
+| 40 | Upload a CSV to the cloud | Not in shimmer-capture-web's `main` either |
+
+**Decided**
+
+- **Row 17, the CSV's file name.** shimmer-capture-web names every file `Shimmer3R_<MAC>_<time>.csv`,
+  a Shimmer3's included. These apps name the platform as the device's identity gives it
+  (`Shimmer3R_`, `Shimmer3_`), which is the same for a Shimmer3R. A script that reads
+  `Shimmer3R_*.csv` will not find a Shimmer3's file here: match `Shimmer3*_*.csv`.
+- Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
+  shimmer-capture-web's (its columns and their units, CRLF), in every app; where the Java driver has
+  no such feature, the firmware's specification is the reference; multi-slot docks (Base6, Base15)
+  were out of scope, and were brought back in on 2026-11-05 (`A multi-slot base`, above).
 
 What the library does that no app does yet, besides: importing the SD card's files as recordings
 (`SdDataFile`, which the apps use only to verify a download; and `SdSession`, a session's files read
 as one, C ABI 19); showing the factory test's report test by test (`FactoryTestReport`, C ABI 19:
 each test's verdict, values and text, and the tests that failed), where the apps show the report as
-the device printed it; streaming and logging together (`start_streaming_and_logging`,
-`stop_streaming_and_logging`, C ABI 19); and a Verisense, which no app connects to yet: its session,
+the device printed it; and a Verisense, which no app connects to yet: its session,
 its firmware update, its calibration blob and its factory test report (`VerisenseSession`,
-`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20); and C ABI 21's last small
-commands: the link's checksum mode and its failed frames (`set_crc_mode`, `crc_failures`), the
-calibration dump applied again (`update_calibration_dump`), memory read and written by address, the
-dock's clock set time, board identity and bootloader entry, and a Shimmer3 before LogAndStream
-v0.5.4 configured by its settings' own commands (`configure`); and C ABI 24's SR number, the board's
-identity programmed over Bluetooth or the dock (`write_expansion_board`, `dock_write_expansion_board`)
-from the boards a host offers (`sr_board_*`).
+`VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20); and C ABI 21's other small
+commands: the calibration dump applied again (`update_calibration_dump`), memory read and written by
+address, the dock's clock set time, board identity and bootloader entry, and a Shimmer3 before
+LogAndStream v0.5.4 configured by its settings' own commands (`configure`). Streaming and logging
+together, the link's checksum mode and the SR number are in the TypeScript app since DEV-1542 (the
+SR number on `?factory=1`); the other apps were not checked for them.

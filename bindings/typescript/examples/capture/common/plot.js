@@ -43,8 +43,12 @@ export const SHIMMER_TRACE_PALETTE = Object.freeze([
 export const PLOT_GROUPS = Object.freeze([
   { id: "LN_ACCEL", label: "Low-noise accelerometer" },
   { id: "WR_ACCEL", label: "Wide-range accelerometer" },
+  /* A Shimmer3R's ADXL371: its own panel, as its range (up to 200 g) would flatten the others. */
+  { id: "HIGHG_ACCEL", label: "High-g accelerometer" },
   { id: "GYRO", label: "Gyroscope" },
   { id: "MAG", label: "Magnetometer" },
+  /* A Shimmer3R's second magnetometer, drawn apart so that two magnetometers are not read as one. */
+  { id: "ALT_MAG", label: "Second magnetometer" },
   { id: "EXG", label: "ExG" },
   { id: "GSR", label: "GSR" },
   { id: "PPG", label: "PPG" },
@@ -67,7 +71,7 @@ export const PLOT_GROUPS = Object.freeze([
  * and the battery's estimate, which are not signals.
  */
 const NOT_A_TRACE =
-  /^(Timestamp|System_Timestamp|System_Timestamp_Plot|System_Timestamp_Plot_Zeroed|Packet_Reception_Rate_\w+|Event_Marker|Batt_Percentage|Clock .*)$/;
+  /^(Timestamp|RealTime|System_Timestamp|System_Timestamp_Plot|System_Timestamp_Plot_Zeroed|Packet_Reception_Rate_\w+|Event_Marker|Batt_Percentage|Clock .*)$/;
 
 /**
  * Recorded but not plotted.
@@ -113,6 +117,16 @@ const MIN_FPS = 5;
 const ASSUMED_RATE_HZ = 128;
 
 /**
+ * Whether a channel name should be drawn as a plot trace (excludes timestamps, meta counters, and CSV-only fields).
+ *
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function isPlottedField(name) {
+  return Boolean(name) && !NOT_A_TRACE.test(name) && !CSV_ONLY.has(name);
+}
+
+/**
  * Which panel a channel belongs in.
  *
  * @param {string} name the library's name, e.g. `"Accel_LN_X"`, `"ExG1_CH2_24BIT"`
@@ -122,7 +136,9 @@ export function groupForField(name) {
   const n = String(name ?? "");
   if (n.startsWith("Accel_LN_")) return "LN_ACCEL";
   if (n.startsWith("Accel_WR_")) return "WR_ACCEL";
+  if (n.startsWith("Accel_HighG_")) return "HIGHG_ACCEL";
   if (n.startsWith("Gyro_")) return "GYRO";
+  if (n.startsWith("Mag_Alt_")) return "ALT_MAG";
   if (n.startsWith("Mag_")) return "MAG";
   if (n === "Battery") return "BATTERY";
   if (n.startsWith("Pressure_")) return "PRESSURE";
@@ -538,7 +554,7 @@ export function createStreamPlot(host, opts = {}) {
     const byName = new Map();
     for (const f of fields ?? []) {
       const name = typeof f === "string" ? f : f?.name;
-      if (!name || NOT_A_TRACE.test(name) || CSV_ONLY.has(name)) continue;
+      if (!isPlottedField(name)) continue;
       const kind = typeof f === "string" ? null : (f?.kind ?? null);
       const entry = byName.get(name) ?? { units: new Map(), kinds: new Set() };
       /* Per KIND, because they differ: a raw field is counts and a calibrated

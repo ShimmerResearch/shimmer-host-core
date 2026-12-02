@@ -524,6 +524,9 @@ async function main() {
     evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="${key}"]'); s.value = "${value}"; s.dispatchEvent(new Event("change")); return true; })()`);
   const writeConfiguration = async () => {
     await evaluate(`document.getElementById("cfgResult").textContent = ""`);
+    // Write asks the person to confirm the change list (DEV-1542); a headless page cannot answer a
+    // native dialog, so the runner answers it for the person who asked for --write.
+    await evaluate(`globalThis.confirm = () => true`);
     await click("btnCfgWrite");
     await until(`/written/.test(document.getElementById("cfgResult").textContent) && !capture.busy`, 20000, "the write's result");
     return text("cfgResult");

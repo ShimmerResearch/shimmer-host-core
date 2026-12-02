@@ -32,7 +32,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json && tsc -p examples/tsconfig.json --noEmit",
-    "test": "node --test test/*.test.ts examples/capture/hil-serial.test.mjs",
+    "test": "node --test test/*.test.ts examples/capture/hil-serial.test.mjs examples/capture/plot.test.mjs",
     "example:build": "tsc -p examples/tsconfig.json",
     "example:browser": "npm run example:build && node examples/serve.mjs",
     "example:capture": "npm run build && node examples/capture/serve.mjs",
