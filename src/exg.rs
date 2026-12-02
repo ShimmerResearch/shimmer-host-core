@@ -249,6 +249,7 @@ const fn setting(
         options,
         text: false,
         read_only: None,
+        rates_hz: &[],
     }
 }
 

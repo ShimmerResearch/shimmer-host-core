@@ -102,6 +102,10 @@ pub struct Setting {
     pub text: bool,
     /// Why it can be read but not set, where it cannot.
     pub read_only: Option<&'static str>,
+    /// A rate's value in Hz for each option that is one, by its value; empty for any other setting.
+    /// The labels say the same, as the Java driver words them ("12.5Hz"), but a host reads the
+    /// rate from here.
+    pub rates_hz: &'static [(i64, f64)],
 }
 
 /// A device's configuration bytes under edit (see the module's documentation).
