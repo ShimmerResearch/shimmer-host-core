@@ -2,6 +2,7 @@
  * The calibration view (bindings/CAPTURE.md): each inertial sensor's calibration at each range, as
  * the library reads them, chosen by sensor and range (the range in use marked, and chosen first);
  * the offset, sensitivity and alignment in force, edited, then written; the defaults put in; Revert.
+ * The library's calibration warning, where it gives one, above them.
  */
 
 import { useEffect, useState } from 'react';
@@ -57,9 +58,23 @@ export function CalibrationView(props: { device: Device | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sid, rid, writes, chosen !== null]);
 
+  // The library's warning (a Shimmer3 still on the pre-2025 low-noise accelerometer default),
+  // shown as it words it; the values are shown and used as stored.
+  const warnings = d ? d.calibrationWarnings : [];
+  const warned = warnings.length ? (
+    <View style={styles.warn}>
+      {warnings.map((w) => (
+        <Text key={w.key} style={{ color: t.warn }}>
+          {w.message}
+        </Text>
+      ))}
+    </View>
+  ) : null;
+
   if (!d || calibrations.length === 0 || !chosen || !inputs) {
     return (
       <Section title="Calibration">
+        {warned}
         <Muted>{d?.overUsb ? 'Not over USB: the dock protocol reaches no calibration dump.' : 'Connect a device over Bluetooth to see its calibrations.'}</Muted>
       </Section>
     );
@@ -78,6 +93,7 @@ export function CalibrationView(props: { device: Device | null }) {
           <Choice label="Sensor" value={sid!} options={sensors.map(([id, key]) => ({ value: id, label: sensorName(key) }))} onChange={(v) => (setSensorId(v), setRange(null))} />
           <Choice label="Range" value={rid!} options={ofSensor.map((c) => ({ value: c.range, label: `${c.rangeLabel}${c.range === inUse ? ' (in use)' : ''}` }))} onChange={setRange} />
         </Buttons>
+        {warned}
         <Muted>{chosen.own ? `The sensor's own, from ${calibrationSource(chosen.source)}${when}.` : 'The defaults: not calibrated at this range.'}</Muted>
       </Section>
       <Section title="Values">
@@ -127,4 +143,5 @@ export function CalibrationView(props: { device: Device | null }) {
 const styles = StyleSheet.create({
   head: { fontWeight: '600', marginTop: 6, marginBottom: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  warn: { marginBottom: 6 },
 });

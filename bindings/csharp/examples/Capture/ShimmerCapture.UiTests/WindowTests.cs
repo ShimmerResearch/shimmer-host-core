@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -277,6 +278,70 @@ namespace ShimmerCapture.UiTests
                 Assert.NotSame(box, again);
                 Assert.Equal(!was, again.IsChecked == true);
             }
+            view.Close();
+            await device.DisconnectAsync();
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public async Task TheExgCardShowsOnAnExgBoard()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid());
+            var model = new CaptureModel(folder);
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready && device.Figures().Audio != null && device.Figures().EventChannel != null), "the handshake and the probes");
+            var view = new ConfigureWindow(device);
+            view.Show(window);
+            await Run(0.6);
+            T[] Tagged<T>(string prefix) where T : Control =>
+                view.GetVisualDescendants().OfType<T>().Where(c => c.Tag is string t && t.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+
+            // The recording's GSR+ board: no card, its ExG sensors held with the library's reason, the TCXO held.
+            Assert.Empty(Tagged<RadioButton>("exg-mode:"));
+            Assert.Contains(Tagged<CheckBox>("held:"), b => (string)b.Tag! == "held:ecg" && !b.IsEnabled && ToolTip.GetTip(b) is string why && why.Length > 0);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").StartsWith("TCXO: ", StringComparison.Ordinal));
+
+            // Taken as an SR47 board's: the card, Off chosen, gain and resolution up front, the rest under Advanced.
+            Assert.True(view.UseExgBoardForTest());
+            await Run(0.6);
+            var modes = Tagged<RadioButton>("exg-mode:");
+            Assert.Equal(new[] { "", "ecg", "emg", "exg_test", "exg_respiration" }, modes.Select(r => ((string)r.Tag!).Substring(9)));
+            Assert.True(modes[0].IsChecked);
+            Assert.DoesNotContain(Tagged<CheckBox>("held:"), b => ((string)b.Tag!).Substring(5) is "ecg" or "emg");
+            var expander = view.GetVisualDescendants().OfType<Expander>().Single();
+            Assert.False(expander.IsExpanded);
+            expander.IsExpanded = true;
+            await Run(0.3);
+
+            // The test signal: 0x15 in CH1SET and CH2SET, gain 1.
+            Tagged<RadioButton>("exg-mode:exg_test").Single().IsChecked = true;
+            await Run(0.6);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "The chips hold: Test signal.");
+            var bank = Tagged<TextBox>("exg-bank:1").Single();
+            Assert.Equal(("15", "15"), (bank.Text!.Split(' ')[3], bank.Text.Split(' ')[4]));
+            ComboBox[] GainBoxes() => view.GetVisualDescendants().OfType<ComboBox>().Where(c => c.Name == "setting:exg_gain").ToArray();
+            string? Gain() => GainBoxes().Single().SelectedItem as string;
+            Assert.Equal("1", Gain());
+
+            // Chip 1's bank edited to gain 6; then a bank that is not hex, refused.
+            var v = bank.Text.Split(' ');
+            v[3] = v[4] = "05";
+            bank.Text = string.Join(" ", v);
+            bank.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await Run(0.6);
+            Assert.Equal("6", Gain());
+            Assert.True(view.GetVisualDescendants().OfType<Expander>().Single().IsExpanded, "Advanced stays open");
+            var chip2 = Tagged<TextBox>("exg-bank:2").Single();
+            var was = chip2.Text;
+            chip2.Text = "zz";
+            chip2.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await Run(0.6);
+            Assert.Equal(was, Tagged<TextBox>("exg-bank:2").Single().Text);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").StartsWith("Refused: chip 2's registers take 10 bytes of hex", StringComparison.Ordinal));
+            Save(view, "15-exg-card");
+            Assert.Equal(0, device.Figures().ConfigurationWrites);
             view.Close();
             await device.DisconnectAsync();
             window.Close();
