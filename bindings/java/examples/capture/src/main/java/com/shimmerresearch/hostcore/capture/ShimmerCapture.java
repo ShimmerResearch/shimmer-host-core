@@ -15,9 +15,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.prefs.Preferences;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -99,6 +102,16 @@ public final class ShimmerCapture extends JFrame {
 	/** The recorded sensor, over Bluetooth and on USB: one device each, kept across connections. Made at the first. */
 	private RecordedDevice recorded;
 	private RecordedDevice recordedUsb;
+	/** The setting of bindings/CAPTURE.md, "Reconnecting automatically": on unless turned off, and remembered. */
+	private final JCheckBox autoReconnect = new JCheckBox(AutoReconnect.SETTING);
+	/** The reconnect's banner: what is happening, and Cancel. Hidden but while one runs, or after one gave up. */
+	private final JPanel reconnectBanner = new JPanel(new FlowLayout(FlowLayout.LEFT));
+	private final JLabel reconnectText = new JLabel(" ");
+	private final JButton reconnectCancel = new JButton("Cancel");
+	/** The reconnect under way; null for none. */
+	private volatile AutoReconnect reconnect;
+	/** A reconnect was cancelled: nothing is reconnected until the next connect the user starts. */
+	private volatile boolean reconnectCancelled;
 	/** A link being opened, off the Swing thread. */
 	private volatile boolean opening;
 	/** A command running, off the Swing thread: the others wait. */
@@ -119,19 +132,39 @@ public final class ShimmerCapture extends JFrame {
 		JButton refresh = new JButton("Refresh");
 		refresh.addActionListener(e -> listDevices());
 		connect.addActionListener(e -> connect());
-		disconnect.addActionListener(e -> offSwing(() -> {
-			Device d = device;
-			if (d != null) {
-				d.disconnect();
+		disconnect.addActionListener(e -> {
+			// While a reconnect runs, this is its Cancel.
+			if (reconnect != null) {
+				cancelReconnect();
+				return;
 			}
-			later(this::refresh);
-		}));
-		JPanel commands = new JPanel(new FlowLayout(FlowLayout.LEFT));
-		commands.add(new JLabel("Device"));
-		commands.add(devices);
-		commands.add(refresh);
-		commands.add(connect);
-		commands.add(disconnect);
+			offSwing(() -> {
+				Device d = device;
+				if (d != null) {
+					d.disconnect();
+				}
+				later(this::refresh);
+			});
+		});
+		Preferences remembered = Preferences.userNodeForPackage(ShimmerCapture.class);
+		autoReconnect.setSelected(AutoReconnect.settingOn(remembered.get(AutoReconnect.SETTING_KEY, null)));
+		autoReconnect.setToolTipText("A Bluetooth link that drops is connected again, and what was running put back; not a cable");
+		autoReconnect.addActionListener(
+				e -> remembered.put(AutoReconnect.SETTING_KEY, AutoReconnect.remembered(autoReconnect.isSelected())));
+		reconnectCancel.addActionListener(e -> cancelReconnect());
+		reconnectBanner.add(reconnectText);
+		reconnectBanner.add(reconnectCancel);
+		reconnectBanner.setVisible(false);
+		JPanel commandRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		commandRow.add(new JLabel("Device"));
+		commandRow.add(devices);
+		commandRow.add(refresh);
+		commandRow.add(connect);
+		commandRow.add(disconnect);
+		commandRow.add(autoReconnect);
+		JPanel commands = new JPanel(new BorderLayout());
+		commands.add(commandRow, BorderLayout.NORTH);
+		commands.add(reconnectBanner, BorderLayout.SOUTH);
 
 		start.addActionListener(e -> run(Device::start));
 		stop.addActionListener(e -> run(Device::stop));
@@ -275,33 +308,23 @@ public final class ShimmerCapture extends JFrame {
 			return;
 		}
 		final Device d;
-		if (chosen.port != null) {
-			d = new Device(chosen.port, new SerialPortLink(chosen.port, chosen.usb), chosen.usb, this::say);
-		} else {
-			try {
-				if (chosen.usb) {
-					if (recordedUsb == null) {
-						recordedUsb = RecordedSensor.device(traces, true);
-					}
-					d = new Device(RecordedSensor.USB_NAME, new RecordedSensor(recordedUsb, "Recorded USB"), true, this::say);
-				} else {
-					if (recorded == null) {
-						recorded = RecordedSensor.device(traces, false);
-					}
-					d = new Device(RecordedSensor.NAME, new RecordedSensor(recorded, "Recorded"), false, this::say);
-				}
-			} catch (IOException e) {
-				say("ERROR the recorded sensor needs the conformance traces (" + traces + "): " + e.getMessage());
-				return;
-			}
+		try {
+			d = make(chosen);
+		} catch (IOException e) {
+			say("ERROR the recorded sensor needs the conformance traces (" + traces + "): " + e.getMessage());
+			return;
 		}
+		reconnectCancelled = false;
+		showBanner(null);
 		device = d;
 		plot.show(d);
 		opening = true;
 		refresh();
 		offSwing(() -> {
 			try {
-				d.connect();
+				if (d.connect()) {
+					d.onDropped((reason, before) -> later(() -> dropped(d, chosen, reason, before)));
+				}
 			} catch (RuntimeException | LinkageError e) {
 				say("ERROR " + d.name() + " did not connect: " + e.getMessage());
 			} finally {
@@ -309,6 +332,132 @@ public final class ShimmerCapture extends JFrame {
 				later(this::refresh);
 			}
 		});
+	}
+
+	/** A device on what was chosen: a new link to it, as each connect makes one. Not yet connected. */
+	private synchronized Device make(Choice chosen) throws IOException {
+		if (chosen.port != null) {
+			return new Device(chosen.port, new SerialPortLink(chosen.port, chosen.usb), chosen.usb, this::say);
+		}
+		if (chosen.usb) {
+			if (recordedUsb == null) {
+				recordedUsb = RecordedSensor.device(traces, true);
+			}
+			return new Device(RecordedSensor.USB_NAME, new RecordedSensor(recordedUsb, "Recorded USB"), true, this::say);
+		}
+		if (recorded == null) {
+			recorded = RecordedSensor.device(traces, false);
+		}
+		return new Device(RecordedSensor.NAME, new RecordedSensor(recorded, "Recorded"), false, this::say);
+	}
+
+	// --- Reconnecting automatically (bindings/CAPTURE.md) ---------------------------------------------
+	//
+	// The rules and the timing are AutoReconnect's, over the library's Reconnector. The window gives it a
+	// try, which is the connect the button runs on the device or port it kept, shows its banner, and has
+	// the device that came back put back what was running (Device.resume).
+
+	/** The link of the device shown dropped: reconnected, unless it is a cable, cancelled, or the setting is off. */
+	private void dropped(Device d, Choice chosen, String reason, AutoReconnect.Before before) {
+		if (d != device || reconnect != null) {
+			return;
+		}
+		String held = AutoReconnect.heldReason(autoReconnect.isSelected(), d.usb(), false, reconnectCancelled);
+		if (held != null) {
+			say("the sensor disconnected (" + reason + "); " + held);
+			refresh();
+			return;
+		}
+		String link = d.linkDescription();
+		say(AutoReconnect.droppedLine(reason, link));
+		final Map<Integer, Device> tries = new ConcurrentHashMap<Integer, Device>();
+		reconnect = AutoReconnect.start(link, new AutoReconnect.Host() {
+			@Override
+			public void connect(int attempt) throws Exception {
+				Device next = make(chosen);
+				tries.put(attempt, next);
+				later(() -> {
+					// Shown while it connects, unless the reconnect ended meanwhile.
+					if (reconnect != null) {
+						device = next;
+						plot.show(next);
+						refresh();
+					}
+				});
+				if (!next.connect()) {
+					throw new Exception(next.figures().endReason);
+				}
+			}
+
+			@Override
+			public void release(int attempt, boolean late) {
+				Device t = tries.get(attempt);
+				if (t != null) {
+					offSwing(t::disconnect);
+				}
+			}
+
+			@Override
+			public void banner(String text) {
+				later(() -> {
+					if (reconnect != null) {
+						showBanner(text);
+					}
+				});
+			}
+
+			@Override
+			public void log(String line) {
+				say(line);
+			}
+
+			@Override
+			public void finished(AutoReconnect.Result result) {
+				later(() -> reconnected(result, tries.get(result.attempts), chosen, before));
+			}
+		});
+		showBanner(AutoReconnect.bannerStart(link));
+		refresh();
+	}
+
+	/** Cancel, for the whole reconnect: it ends for good, and the link a cancelled try makes after that is closed. */
+	private void cancelReconnect() {
+		AutoReconnect r = reconnect;
+		if (r != null) {
+			reconnectCancelled = true;
+			r.cancel();
+		}
+	}
+
+	/** The reconnect is over: connected, what was running is put back; given up, connecting is left to the user. */
+	private void reconnected(AutoReconnect.Result result, Device back, Choice chosen, AutoReconnect.Before before) {
+		reconnect = null;
+		showBanner(null);
+		switch (result.outcome) {
+		case CONNECTED:
+			device = back;
+			plot.show(back);
+			// The link that came back can be reconnected in its turn.
+			back.onDropped((reason, was) -> later(() -> dropped(back, chosen, reason, was)));
+			if (!run(d -> say(d.resume(before, folder)))) {
+				say("WARN reconnected, but another command is running: what was running was not put back");
+			}
+			break;
+		case GAVE_UP:
+			say("ERROR " + AutoReconnect.GAVE_UP);
+			showBanner(AutoReconnect.GAVE_UP);
+			break;
+		default:
+			break;
+		}
+		refresh();
+	}
+
+	/** The banner's words, with Cancel while a reconnect runs; null hides it. */
+	private void showBanner(String text) {
+		reconnectText.setText(text == null ? " " : text);
+		reconnectCancel.setVisible(reconnect != null);
+		reconnectBanner.setVisible(text != null);
 	}
 
 	private void record(boolean on) {
@@ -349,9 +498,12 @@ public final class ShimmerCapture extends JFrame {
 			}
 		}
 		boolean connected = f != null && f.connected();
-		connect.setEnabled(!connected && !opening);
-		devices.setEnabled(!connected && !opening);
-		disconnect.setEnabled(connected);
+		// For the whole reconnect the connect button is held, and Disconnect reads Cancel.
+		boolean reconnecting = reconnect != null;
+		connect.setEnabled(!connected && !opening && !reconnecting);
+		devices.setEnabled(!connected && !opening && !reconnecting);
+		disconnect.setEnabled(connected || reconnecting);
+		disconnect.setText(reconnecting ? "Cancel" : "Disconnect");
 		String noStream = d != null && d.usb() ? Device.NOT_OVER_USB.get("start") : null;
 		start.setEnabled(f != null && f.ready() && !running && noStream == null);
 		stop.setEnabled(f != null && f.streaming() && !running);

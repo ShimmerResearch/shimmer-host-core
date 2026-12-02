@@ -107,6 +107,28 @@ disconnect, the event markers and audio) is greyed out, its tooltip saying why.
 Recordings, reports, clock drifts, the event markers' CSV and SD card downloads go to
 `Shimmer Capture` in Documents.
 
+## Reconnecting automatically
+
+`CAPTURE.md`'s "Reconnecting automatically". When a Bluetooth Classic link, or the recorded sensor's,
+drops without Disconnect, the app connects again by itself to the same serial port (or the same
+recorded sensor) and puts back what was running. **Reconnect automatically if the link drops**, beside
+Disconnect, is on unless turned off, and remembered (the JDK's `Preferences`). A USB link is not
+reconnected, and the log says why.
+
+- The tries are timed by the library's `Reconnector` (C ABI 33): 1 s after the drop, then 2, 4, 8
+  and every 15 s, each allowed 30 s. A try is the connect the Connect button runs. One that
+  overruns, or is cancelled, is disconnected, and so is one that connects after that.
+- A banner under the device row says what is happening ("The link dropped. Reconnecting over
+  Classic, COM7 (try 2)...", then the next wait after a failed try), with **Cancel**. Disconnect
+  reads Cancel for the whole reconnect, and Connect and the device list are held.
+- Once back, the status is read and the library's plan (`Reconnector.planStreamResume`) says what
+  to start: the stream, and the SD log with it only if the status says the log ended with the link.
+  A recording that was open was saved when the link dropped, and goes on in a new file.
+- If the policy's limits run out (none by default), the banner says "The sensor did not come back.
+  Connect again by hand."
+
+Not run on a unit: checked against the recorded sensor only, whose link the tests drop.
+
 ## The check
 
 The check `CAPTURE.md` asks for ("Checked with no hardware") drives every command and fails on any
@@ -141,7 +163,14 @@ and the rest under Advanced, the test signal's banks at gain 1, a bank edited to
 that is not hex refused; the calibration, names and SD card views; the event markers and audio view (the
 probes, the three settings written as the recorded view writes them, the records listed and those
 lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
-that keeps no raw audio is not asked about); the records on the plot, held to `CAPTURE.md`'s two
+that keeps no raw audio is not asked about); reconnecting automatically (`AutoReconnect` on a clock
+the test moves: the first try after 1 s, the waits of 2, 4, 8 and 15 s and the banner's words for
+each, Cancel between tries and during one, a try that overruns its 30 s released and the next made,
+a late link closed, giving up at a limit; and the device against the recorded sensor, its link
+dropped by the test while it streams and records and the next two tries refused: the recording
+saved whole, the third try connected, the stream started again and the recording going on in a new
+file, the stream and the SD log started together where the status says the log ended, and neither
+Disconnect nor a connect that never finished taken for a drop); the records on the plot, held to `CAPTURE.md`'s two
 tables of cases (where each is drawn, and its `unix_ms` and `time_utc`); the CSV's name, names and
 rows; an event file, a WAV and a fingerprint file opened, each from the library's conformance
 traces, and a refusal that leaves the list as it was; the SD card's files written beside a data
@@ -159,6 +188,7 @@ the check.
 | `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and a connection to the recorded sensor (the binding's `RecordedDevice`) |
 | `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
 | `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
+| `AutoReconnect` | Reconnecting automatically: the library's `Reconnector` run on a clock, the tries, and the rules and words beside it; no Swing, the same class as the Android app's |
 | `ExgCard`, `FormRows` | The ExG card's logic, and the held sensors, held settings and rate rows; no Swing, the same classes as the Android app's |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |

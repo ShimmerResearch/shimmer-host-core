@@ -31,7 +31,9 @@ import com.shimmerresearch.hostcore.Event;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
 import com.shimmerresearch.hostcore.Names;
+import com.shimmerresearch.hostcore.Reconnector;
 import com.shimmerresearch.hostcore.SdResult;
+import com.shimmerresearch.hostcore.StreamResumeAction;
 
 /**
  * One device in the app: its {@link Session} on one link, the commands bindings/CAPTURE.md lists,
@@ -113,6 +115,12 @@ final class Device {
 	private volatile boolean probing;
 	private final AtomicInteger busy = new AtomicInteger();
 	private final AtomicBoolean clockBusy = new AtomicBoolean();
+	/** Hears a link that dropped once connected; null for none. */
+	private volatile Dropped dropped;
+	/** The handshake has finished: a session that ends from now on is a connection lost. */
+	private boolean connectedOnce;
+	/** What a stream that ended with its link was doing, kept from the state's change until the session ends. */
+	private AutoReconnect.Before atDrop;
 
 	Device(String name, Link link, boolean usb, Log log) {
 		this.link = link;
@@ -139,6 +147,24 @@ final class Device {
 	/** What it says after a write on USB: the write was answered, and what it reads back is what was recorded. */
 	static final String RECORDED_USB_WRITE_NOTE = "the recorded sensor on USB keeps no write: it answered, then read back what was "
 			+ "recorded, so the change is not there; write to a unit to see it stay";
+
+	/**
+	 * Hears the link drop: a session that ended other than by Disconnect, once the device had
+	 * connected (one that never finished its handshake has nothing to come back to), with why and
+	 * what was running. Called once, on a thread of its own.
+	 */
+	interface Dropped {
+		void onDropped(String reason, AutoReconnect.Before before);
+	}
+
+	void onDropped(Dropped listener) {
+		dropped = listener;
+	}
+
+	/** What the link is, for the banner of a reconnect: the Link figure. */
+	String linkDescription() {
+		return link.description();
+	}
 
 	/** Whether this is the recorded sensor (over Bluetooth or on USB) rather than a unit on a port. */
 	boolean recorded() {
@@ -233,6 +259,7 @@ final class Device {
 		}
 		synchronized (gate) {
 			f.connecting = false;
+			connectedOnce = true;
 		}
 		return true;
 	}
@@ -295,6 +322,76 @@ final class Device {
 					"the stream to stop");
 			return true;
 		});
+	}
+
+	/** Starts streaming and SD logging together, from READY; the figures count afresh. */
+	boolean startStreamingAndLogging() {
+		if (refusedOverUsb("start")) {
+			return false;
+		}
+		synchronized (gate) {
+			stats.reset(f.rateHz, now());
+			plot.clear();
+		}
+		return run("start streaming and logging", () -> {
+			bt(LogAndStreamProtocol::startStreamingAndLogging, (e, p) -> e == null && p.getState() == State.STREAMING, STEP_MS,
+					"the stream and the log to start");
+			return true;
+		});
+	}
+
+	/**
+	 * Puts back what was running when the link dropped, on this device, which is the same sensor
+	 * connected again (bindings/CAPTURE.md, "Reconnecting automatically"). The status is read, and the
+	 * library's plan from it ({@link Reconnector#planStreamResume}) says what to start: the firmware
+	 * stops the stream on a lost link and leaves an SD log running, so a stream is started again, and
+	 * the log too only if the status says it ended with the link. A recording that was open was saved
+	 * when the link dropped, and goes on in a new file in {@code folder} once the stream is back. What
+	 * to tell the user.
+	 */
+	String resume(AutoReconnect.Before before, File folder) {
+		if (usb) {
+			return "Reconnected to the sensor";
+		}
+		Event status = null;
+		try {
+			status = bt(LogAndStreamProtocol::readStatus, Event.Type.STATUS, STEP_MS, "the status");
+		} catch (Session.Failed e) {
+			say("WARN could not read the sensor's status (" + e.getMessage() + "), so what it still does is not known");
+		}
+		StreamResumeAction action = Reconnector.planStreamResume(before.streaming, before.sdLogging,
+				status == null ? null : status.status);
+		if (before.streaming && before.sdLogging && status == null) {
+			say("WARN could not read whether the SD log is still running, so only the stream is restarted");
+		}
+		String line = AutoReconnect.resumeLine(action, before);
+		if (line != null) {
+			say(line);
+		}
+		String told = "Reconnected to the sensor";
+		if (action != StreamResumeAction.NONE) {
+			if (!(action == StreamResumeAction.START_STREAMING_AND_LOGGING ? startStreamingAndLogging() : start())) {
+				if (before.recording) {
+					say("WARN the CSV recording was closed when the link dropped, its file saved; start a new one once it streams");
+				}
+				return "Reconnected, but the stream did not restart";
+			}
+			// The status read at the reconnect said the sensor was not yet streaming: read again now.
+			readStatus();
+			told = "Reconnected and streaming again";
+		}
+		if (before.recording && figures().streaming()) {
+			try {
+				startRecording(folder);
+				say("the CSV recording was closed when the link dropped, its file saved; recording goes on in a new file");
+			} catch (IOException e) {
+				say("WARN the CSV recording was closed when the link dropped, its file saved, and a new one did not open: "
+						+ e.getMessage());
+			}
+		} else if (before.recording) {
+			say("WARN the CSV recording was closed when the link dropped, its file saved; start a new one once it streams");
+		}
+		return told;
 	}
 
 	/** Writes the sampling rate, as the Java driver does; the result's rate and message in the figures. */
@@ -1194,15 +1291,27 @@ final class Device {
 		if (disconnecting) {
 			return;
 		}
+		AutoReconnect.Before before;
+		boolean lost;
 		synchronized (gate) {
+			before = atDrop != null ? atDrop
+					: new AutoReconnect.Before(f.streaming(), f.status != null && f.status.sdLogging, recording != null);
+			atDrop = null;
+			lost = connectedOnce;
 			f.ended = true;
 			f.endReason = why;
 			closeRecording("the link was lost");
 			endDrift("the session ended");
 		}
 		say("WARN the session ended: " + why);
-		// Frees the protocol, off the session's lock.
-		Thread closer = new Thread(this::closeSession, "Device-close");
+		Dropped listener = lost ? dropped : null;
+		// Frees the protocol, off the session's lock; then whoever reconnects hears of it.
+		Thread closer = new Thread(() -> {
+			closeSession();
+			if (listener != null) {
+				listener.onDropped(why, before);
+			}
+		}, "Device-close");
 		closer.setDaemon(true);
 		closer.start();
 	}
@@ -1216,6 +1325,10 @@ final class Device {
 				State was = f.state;
 				f.state = e.state;
 				if (was == State.STREAMING && e.state != State.STREAMING) {
+					if (e.state == State.DISCONNECTED || e.state == State.FAILED) {
+						// The stream ended with its link: what was running, for a reconnect to put back.
+						atDrop = new AutoReconnect.Before(true, f.status != null && f.status.sdLogging, recording != null);
+					}
 					closeRecording("the stream stopped");
 				}
 				break;
