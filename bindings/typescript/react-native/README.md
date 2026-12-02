@@ -77,7 +77,7 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
 | `test/core.test.ts` | The generated functions held to the header and to `Core` |
 | `test/blePlx.test.ts` | The BLE link held to `bindings/HOST.md`'s rules, against a stand-in for a ble-plx device |
 | `test/capture.*`, `test/stubs/` | The example app's Shimmer Capture model and its check on the recorded sensor, its files in memory |
-| `test/configImage.test.ts` | The example app's configuration image on the recorded sensor: Read from device, the bytes that differ, and unsaved edits asked about first |
+| `test/configImage.test.ts` | The example app's configuration image on the recorded sensor: Read from device, the bytes that differ, and unsaved edits asked about first; Save .bin and Load .bin, and a write's read-back verdict |
 | `test/reconnect.test.ts` | The example app's automatic reconnect on the recorded sensor: which drop is reconnected, the banner, the tries, Cancel, and what is put back |
 | `example/` | The example app: for now, its test mode (below); Shimmer Capture is to come here |
 
@@ -95,7 +95,8 @@ the C ABI. Each takes and returns what `WasmCore` does, so the classes see the s
   next tries refused, a try that overruns, Cancel, the policy giving up, and the stream and the
   recording put back. And its Read from device (`test/configImage.test.ts`): the configuration read
   again over Bluetooth and over the dock, a byte the device changed found, and unsaved edits asked
-  about first.
+  about first; and its configuration image: saved, a file of another length refused, a loaded file
+  written only by Write, and the read-back compared with what was written.
 - **On a device** (`example/`, `npm run replay:android`): the example app, built for release (its
   JavaScript compiled to Hermes bytecode, as an app ships), runs at start what the Node tests run on
   the WebAssembly core, from the same source (`bindings/typescript/test/conformance`): every

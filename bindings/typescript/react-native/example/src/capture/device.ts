@@ -28,21 +28,25 @@ import {
   type ReconnectPolicy,
 } from '@shimmerresearch/host-core';
 import {
+  configurationImageName,
   configurationReadVerdict,
   factoryVerdict,
   FACTORY_SUITES,
   MarkersView,
+  hexRows,
   probeMarkersAndAudio,
   rawTimestampAt,
+  readBackVerdict,
   writeChecked,
   type ConfigurationReadVerdict,
+  type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
-import { READ_CANCELLED, readQuestion } from './configImage';
+import { imageSavedLine, loadImage, READ_CANCELLED, readQuestion } from './configImage';
 import { editExgBank } from './exgCard';
-import { deviceFileName, join, writeText } from './files';
+import { deviceFileName, join, writeBytes, writeText } from './files';
 import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
 import { LogLevel, type LogEntry } from './log';
 import { SampleRing } from './plot';
@@ -146,6 +150,9 @@ export class Device {
   private moduleDropped = false;
   /** The user cancelled a reconnect or disconnected: until the next connect they start. */
   private reconnectCancelled = false;
+  /** The copy the app held before the last Read from device, for the image's marks; null once a
+   * write, or a new connection, has replaced what it was compared with. */
+  private heldBeforeRead: Uint8Array | null = null;
 
   constructor(lib: LogAndStream, target: Target, options: DeviceOptions) {
     this.lib = lib;
@@ -199,6 +206,7 @@ export class Device {
     this.session = s;
     this.established = null;
     this.f.configurationImage = null;
+    this.heldBeforeRead = null;
     this.wasStreaming = false;
     this.moduleDropped = false;
     try {
@@ -694,10 +702,66 @@ export class Device {
         if (!r.complete) throw new Error(r.message);
       }
       const verdict = configurationReadVerdict(before, s.configuration);
+      this.heldBeforeRead = before;
       Object.assign(this.f, { configurationImage: verdict, configurationReads: this.f.configurationReads + 1, rateHz: s.samplingRate });
       this.say(verdict.tone === 'ok' ? LogLevel.INFO : verdict.tone === 'err' ? LogLevel.ERROR : LogLevel.WARNING, verdict.text);
       return verdict;
     });
+  }
+
+  // --- The configuration image ----------------------------------------------------------------------
+
+  /** The working image, `edit`'s bytes, as rows of hex: a byte that differs from the device's own
+   * marked changed, and after a Read from device the bytes that read found different marked too. */
+  imageRows(edit: Configuration): HexRow[] {
+    return hexRows(edit.bytes, this.deviceConfiguration, this.heldBeforeRead);
+  }
+
+  /** Save .bin: the working image, `edit`'s bytes as edited (not as the sensor holds them), written
+   * to the app's folder under the name every app gives it; its path. */
+  async saveConfigurationImage(edit: Configuration): Promise<string> {
+    const s = this.session;
+    if (!s || this.f.ended) throw new Error('not connected');
+    const bytes = Uint8Array.from(edit.bytes);
+    const name = configurationImageName(s.identity, s.macAddress, Date.now());
+    const path = join(this.folder(), name);
+    try {
+      await writeBytes(path, bytes);
+    } catch (e) {
+      this.say(LogLevel.ERROR, `the configuration image was not saved: ${errorText(e)}`);
+      throw e;
+    }
+    this.say(LogLevel.INFO, imageSavedLine(name, bytes.length));
+    return path;
+  }
+
+  /** Load .bin: a file's bytes as the working image, in the edit's place, for the view to take: a
+   * new configuration of them for this device, or null, saying why, for a file of another length
+   * than this device's configuration or one the library does not take. Nothing reaches the device:
+   * the image is written only by Write. */
+  loadConfigurationImage(name: string, bytes: Uint8Array): Configuration | null {
+    const id = this.deviceIdentity;
+    const s = this.session;
+    if (!id || !s) {
+      this.say(LogLevel.WARNING, `${name}: not connected`);
+      return null;
+    }
+    const firmware = s instanceof ShimmerSession ? { eventChannel: s.eventChannel, audio: s.audio } : {};
+    const loaded = loadImage(this.lib, name, bytes, this.deviceConfiguration, id, firmware);
+    this.say(loaded.refusal === null ? LogLevel.INFO : LogLevel.ERROR, loaded.text);
+    this.f.configurationImage = loaded.refusal === null ? null : { tone: 'err', text: loaded.text };
+    this.onChange();
+    return loaded.edit;
+  }
+
+  /** After a write that completed: the configuration as the device now holds it, read back, against
+   * what was written, apart from the bytes the firmware rewrites (the library's
+   * `configRewrittenRanges`). Shown in the image's banner and logged. */
+  private readBack(s: Session, written: Uint8Array): void {
+    const verdict = readBackVerdict(written, s.configuration, s.configRewrittenRanges);
+    this.heldBeforeRead = null;
+    this.f.configurationImage = verdict;
+    this.say(verdict.tone === 'ok' ? LogLevel.INFO : LogLevel.ERROR, verdict.text);
   }
 
   /** The configuration bytes the device holds. */
@@ -742,22 +806,29 @@ export class Device {
    * keeps raw audio and the device's own configuration does not already, `confirmSpeech` is asked,
    * and nothing is written on a no; then the ExG registers if they changed, which the chips take
    * from their own command, then the configuration, read back. Over USB there are no such checks:
-   * the registers go as configuration bytes, the changed 128-byte chunks written and read back. */
+   * the registers go as configuration bytes, the changed 128-byte chunks written and read back.
+   * Either way, what a complete write read back is compared with what was written (`readBack`). */
   writeConfiguration(edit: Configuration, confirmSpeech: (question: string) => boolean | Promise<boolean> = () => false): Promise<unknown> {
     return this.run('configuration', async (s) => {
       this.f.configurationResult = 'writing the configuration';
+      this.f.configurationImage = null;
       if (s instanceof ShimmerSession) {
+        // What goes out is the edit once the firmware's checks have corrected it: kept from then,
+        // since a view takes a new edit when the write ends.
+        let written: Uint8Array | null = null;
         const w = await writeChecked(this.lib, s, edit, confirmSpeech, (corrected) => {
+          written = Uint8Array.from(edit.bytes);
           this.f.firmwareChecks = corrected;
           this.say(LogLevel.INFO, `the firmware's checks changed ${corrected} byte(s) of the edit`);
         });
         if (w.result === null) {
           this.f.configurationResult = 'not written: its Audio Recording keeps raw audio, and the answer was no';
           this.say(LogLevel.INFO, `the configuration was ${this.f.configurationResult}`);
-        }
+        } else if (w.result.complete && written !== null) this.readBack(s, written);
         return w.result;
       }
-      const r = await s.writeConfiguration(edit.bytes);
+      const written = Uint8Array.from(edit.bytes);
+      const r = await s.writeConfiguration(written);
       if (s instanceof DockSession) {
         // Over USB the result is the call's: counted here as the event counts it over Bluetooth.
         Object.assign(this.f, {
@@ -767,6 +838,7 @@ export class Device {
           rateHz: s.samplingRate,
         });
         this.say(r.complete ? LogLevel.INFO : LogLevel.WARNING, `configuration: ${r.message}`);
+        if (r.complete) this.readBack(s, written);
       }
       return r;
     });

@@ -3,7 +3,9 @@
  * bindings/CAPTURE.md, "The configuration"), on the WebAssembly core with the recorded sensor, its
  * files in memory (test/stubs). Read from device: the configuration read again, the app's copy
  * replaced, the bytes that differ said, and unsaved edits asked about first; over USB the dock's own
- * read. Touches no hardware.
+ * read. Save .bin and Load .bin: the edit as it stands saved under the image's name, a file of
+ * another length refused, a loaded file in the edit's place and written only by Write; and what a
+ * write's read-back says against what was written. Touches no hardware.
  */
 
 import assert from "node:assert/strict";
@@ -38,6 +40,8 @@ registerHooks({
 const image = await import("../example/src/capture/configImage.ts");
 const { Device } = await import("../example/src/capture/device.ts");
 const { RECORDED_TRACES, RECORDED_USB_TRACES } = await import("../example/src/capture/recorded.ts");
+const capture = await import("../../src/capture.ts");
+const fs = await import("./stubs/react-native-fs.ts");
 
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
@@ -132,7 +136,7 @@ test("Read from device: the configuration read again, the app's copy replaced, a
 test("Read from device with unsaved edits: asked first; a no reads nothing and keeps them, a yes replaces them", async () => {
   const { d, sensor, log } = await connected();
   try {
-    const { changedBytes } = await import("../../src/capture.ts");
+    const { changedBytes } = capture;
     const edit = d.editConfiguration()!;
     editSomething(edit);
     const unsaved = changedBytes(d.deviceConfiguration, edit.bytes);
@@ -186,4 +190,160 @@ test("Read from device is one of the device's commands: refused while it is not 
   assert.equal(await d.readConfiguration(), null);
   assert.ok(log.includes("reading the configuration from the device: not connected"));
   sensor.free();
+});
+
+// --- Save .bin, Load .bin and the read-back verdict ---------------------------------------------------
+
+test("what the log says of an image saved and loaded, and which file can be this sensor's image", async () => {
+  assert.equal(
+    image.imageSavedLine("Shimmer3R_2F31_config_20261103_142501.bin", 384),
+    "the working configuration image saved as Shimmer3R_2F31_config_20261103_142501.bin (384 bytes, as edited, not as the sensor holds it)",
+  );
+  assert.equal(image.imageLoadedLine("a.bin", 384, 2), "a.bin: 384 bytes loaded as the working image; 2 differ from the sensor's. Nothing is written until Write");
+
+  const { d, sensor } = await connected();
+  try {
+    const own = Uint8Array.from(d.deviceConfiguration);
+    const id = d.deviceIdentity!;
+    // A file of another length is not a configuration image for this sensor: nothing is made.
+    for (const length of [0, 10, own.length - 1, own.length + 1]) {
+      const refused = image.loadImage(lib, "short.bin", new Uint8Array(length), own, id);
+      assert.equal(refused.edit, null);
+      assert.equal(refused.refusal, `this file holds ${length} byte(s), and this sensor's configuration is ${own.length}: it is not a configuration image for this sensor`);
+      assert.equal(refused.text, `short.bin: ${refused.refusal}`);
+    }
+    // The device's own bytes load as themselves, none differing.
+    const same = image.loadImage(lib, "own.bin", own, own, id);
+    assert.equal(same.refusal, null);
+    assert.deepEqual(Array.from(same.edit!.bytes), Array.from(own));
+    assert.equal(same.text, image.imageLoadedLine("own.bin", own.length, 0));
+    same.edit!.close();
+  } finally {
+    await d.disconnect();
+    sensor.free();
+  }
+});
+
+test("Save .bin, then Load .bin: the edit as it stands saved under the image's name; a file of another length refused; a loaded file in the edit's place, written only by Write, and the read-back verdict after it", async () => {
+  const { d, sensor, log } = await connected();
+  try {
+    const own = Uint8Array.from(d.deviceConfiguration);
+    const edit = d.editConfiguration()!;
+    editSomething(edit);
+    const edited = Uint8Array.from(edit.bytes);
+    const differ = capture.changedBytes(own, edited);
+    assert.ok(differ > 0);
+    // The image's rows mark the bytes the edit changed, and no others.
+    const marked = d.imageRows(edit).flatMap((r: { bytes: { at: number; changed: boolean }[] }) => r.bytes.filter((b) => b.changed).map((b) => b.at));
+    assert.deepEqual(marked, [...own.keys()].filter((i) => own[i] !== edited[i]));
+
+    // Save .bin: the edit, not what the sensor holds.
+    const writes = sensor.writes.length;
+    const path: string = await d.saveConfigurationImage(edit);
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    assert.equal(path, `${FOLDER}/${name}`);
+    assert.match(name, /^Shimmer3R_[0-9A-F]{4}_config_\d{8}_\d{6}\.bin$/);
+    assert.equal(name.replace(/\d{8}_\d{6}/, ""), capture.configurationImageName(d.f.hardware, d.f.macAddress, 0).replace(/\d{8}_\d{6}/, ""));
+    assert.deepEqual(Array.from(fs.files.get(path)!), Array.from(edited));
+    assert.ok(log.includes(image.imageSavedLine(name, edited.length)));
+    edit.close();
+
+    // Load .bin: a file of another length is refused, saying why, and nothing is taken.
+    assert.equal(d.loadConfigurationImage("other.bin", edited.subarray(0, 100)), null);
+    assert.equal(d.f.configurationImage?.tone, "err");
+    assert.match(d.f.configurationImage!.text, /^other\.bin: this file holds 100 byte\(s\), and this sensor's configuration is \d+: it is not a configuration image for this sensor$/);
+    assert.ok(log.includes(d.f.configurationImage!.text));
+
+    // The saved file loads in the edit's place: its bytes, differing from the sensor's as the edit did.
+    const loaded = d.loadConfigurationImage(name, fs.files.get(path)!)!;
+    assert.ok(loaded);
+    assert.deepEqual(Array.from(loaded.bytes), Array.from(edited));
+    assert.equal(d.f.configurationImage, null, "the refusal's banner is gone");
+    assert.ok(log.includes(image.imageLoadedLine(name, edited.length, differ)));
+    // Nothing reached the sensor: not by Save, not by Load.
+    assert.equal(sensor.writes.length, writes);
+    assert.deepEqual(Array.from(d.deviceConfiguration), Array.from(own));
+
+    // Only Write writes it; what reads back is compared with what was written.
+    const r = (await d.writeConfiguration(loaded)) as { complete: boolean; message: string } | null;
+    assert.ok(r?.complete, r?.message ?? log.slice(-3).join("; "));
+    assert.ok(sensor.writes.length > writes);
+    const v = d.f.configurationImage!;
+    assert.equal(v.tone, "ok", v.text);
+    assert.equal(v.text, "Verified: the configuration read back matches what was written, apart from the bytes the firmware rewrites (the MAC address and the configuration-file flag).");
+    assert.ok(log.includes(v.text));
+    assert.equal(capture.readBackVerdict(loaded.bytes, d.deviceConfiguration, (d.session as { configRewrittenRanges: never[] }).configRewrittenRanges).tone, "ok");
+    loaded.close();
+  } finally {
+    await d.disconnect();
+    sensor.free();
+  }
+});
+
+test("the image's rows after a Read from device: the bytes that read found different are marked, until a write", async () => {
+  const { d, sensor } = await connected();
+  try {
+    // The recorded sensor's first reads are answered in turn, as recorded: read until it settles.
+    await d.readConfiguration();
+    await d.readConfiguration();
+    const held = Uint8Array.from(d.deviceConfiguration);
+    const reply = [0xff, 0x8d, 0x80, ...held.slice(0, 128)];
+    reply[3 + 10]! ^= 0xff;
+    sensor.failNext(0x8e, reply);
+    assert.deepEqual((await d.readConfiguration())?.differ, [10]);
+    const edit = d.editConfiguration()!;
+    const differs = (): number[] => d.imageRows(edit).flatMap((r: { bytes: { at: number; differs?: boolean }[] }) => r.bytes.filter((b) => b.differs).map((b) => b.at));
+    assert.deepEqual(differs(), [10]);
+    assert.equal(d.imageRows(edit).length, Math.ceil(held.length / 16));
+    assert.equal(d.imageRows(edit)[0].address, "0000");
+    edit.close();
+  } finally {
+    await d.disconnect();
+    sensor.free();
+  }
+});
+
+test("over USB: a write's read-back is compared too, and an image saves and loads the same way", async () => {
+  const { d, sensor, log } = await connected(true);
+  try {
+    const own = Uint8Array.from(d.deviceConfiguration);
+    const edit = d.editConfiguration()!;
+    const path: string = await d.saveConfigurationImage(edit);
+    assert.deepEqual(Array.from(fs.files.get(path)!), Array.from(own));
+    edit.close();
+    assert.equal(d.loadConfigurationImage("short.bin", own.subarray(1)), null);
+    const loaded = d.loadConfigurationImage("own.bin", own)!;
+    assert.deepEqual(Array.from(loaded.bytes), Array.from(own));
+    const r = (await d.writeConfiguration(loaded)) as { complete: boolean; message: string } | null;
+    assert.ok(r?.complete, r?.message ?? log.slice(-3).join("; "));
+    assert.deepEqual(d.f.configurationImage, capture.readBackVerdict(loaded.bytes, d.deviceConfiguration, (d.session as { configRewrittenRanges: never[] }).configRewrittenRanges));
+    assert.ok(log.includes(d.f.configurationImage!.text));
+    loaded.close();
+  } finally {
+    await d.disconnect();
+    sensor.free();
+  }
+});
+
+test("a write that does not read back as written says so: the read-back verdict is the comparison, not the write's own word", async () => {
+  const { d, sensor, log } = await connected();
+  try {
+    const edit = d.editConfiguration()!;
+    editSomething(edit);
+    const written = Uint8Array.from(edit.bytes);
+    // The device answers the read-back's first chunk with byte 40 other than was written.
+    const reply = [0xff, 0x8d, 0x80, ...written.slice(0, 128)];
+    reply[3 + 40]! ^= 0x01;
+    sensor.failNext(0x8e, reply);
+    const r = (await d.writeConfiguration(edit)) as { complete: boolean; message: string } | null;
+    assert.ok(r?.complete, `${r?.message}; ${log.slice(-3).join("; ")}`);
+    const v = d.f.configurationImage!;
+    assert.equal(v.tone, "err", v.text);
+    assert.match(v.text, /^1 byte read back differently from what was written \(first at offset 40, 0x28\)\./);
+    assert.ok(log.includes(v.text));
+    edit.close();
+  } finally {
+    await d.disconnect();
+    sensor.free();
+  }
 });

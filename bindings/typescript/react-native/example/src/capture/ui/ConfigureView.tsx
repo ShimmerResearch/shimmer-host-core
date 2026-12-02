@@ -4,11 +4,15 @@
  * taken afresh after every configuration write, after Read from device and on Revert. Nothing reaches the device until Write,
  * which over Bluetooth makes the firmware's own checks on the edit first, and asks before an Audio
  * Recording that keeps raw audio. On a board with ExG the ExG card stands for its sensors and
- * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why.
+ * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why. The
+ * configuration image is the edit's bytes: saved to a .bin, loaded from one in the edit's place
+ * (written only by Write), shown as hex, and after a write compared with what read back.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { errorCodes, isErrorWithCode, keepLocalCopy, pick } from '@react-native-documents/picker';
 
 import type { Configuration, Setting } from '@shimmerresearch/host-core';
 import { changedBytes, plainLabel } from '@shimmerresearch/host-core/capture';
@@ -28,6 +32,7 @@ import {
   listedSettings,
   rateLines,
 } from '../exgCard';
+import { baseName, readBytes } from '../files';
 import { LogLevel } from '../log';
 import { Button, Buttons, Choice, Field, Muted, Pill, Section, Toggle } from './controls';
 import { MONO, useTheme } from './theme';
@@ -80,6 +85,22 @@ const askAboutSpeech = (question: string): Promise<boolean> =>
     );
   });
 
+/** Load .bin: a file the user picks, copied to the app's caches and read whole; the device says
+ * whether it can be this sensor's image, and the new edit is the view's to take. */
+async function pickImage(d: Device): Promise<Configuration | null> {
+  try {
+    const [file] = await pick({ mode: 'import' });
+    const name = file.name ?? 'configuration image';
+    const [copy] = await keepLocalCopy({ files: [{ uri: file.uri, fileName: name }], destination: 'cachesDirectory' });
+    if (copy.status !== 'success') throw new Error(copy.copyError);
+    return d.loadConfigurationImage(name, await readBytes(decodeURIComponent(copy.localUri.replace(/^file:\/\//, ''))));
+  } catch (e) {
+    if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) return null;
+    d.say(LogLevel.ERROR, `the file was not read: ${errorText(e)}`);
+    return null;
+  }
+}
+
 /** Read from device replaces unsaved edits: it asks first, and reads nothing on a no. */
 const askToRead = (question: string): Promise<boolean> =>
   new Promise((resolve) => {
@@ -101,6 +122,8 @@ function Editor(props: { device: Device }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [, bump] = useState(0);
+  const [savedImage, setSavedImage] = useState<string | null>(null);
+  const [showImage, setShowImage] = useState(false);
 
   if (!edit) {
     return (
@@ -171,6 +194,41 @@ function Editor(props: { device: Device }) {
         {notes.length ? <Text style={{ color: t.warn }}>Also changed: {notes.join('; ')}</Text> : null}
         {problems.length ? <Text style={{ color: t.warn }}>As it stands: {problems.join('; ')}</Text> : null}
         {d.overUsb ? <Muted>Over USB the ExG registers go as configuration bytes; the changed 128-byte chunks are written and read back.</Muted> : null}
+      </Section>
+      <Section title="The configuration image" right={<Pill text={`${edit.bytes.length} bytes, ${changed ? `${changed} changed` : 'none changed'}`} tone={changed ? 'warn' : ''} />}>
+        <Buttons>
+          <Button title="Save .bin" kind="plain" onPress={() => void d.saveConfigurationImage(edit).then((path) => setSavedImage(baseName(path)), () => undefined)} />
+          <Button
+            title="Load .bin"
+            kind="plain"
+            onPress={() =>
+              void pickImage(d).then((next) => {
+                if (!next) return;
+                replace(next);
+                setNotes([]);
+                setRefused(null);
+              })
+            }
+          />
+          <Button title={showImage ? 'Hide the bytes' : 'Show the bytes'} kind="plain" onPress={() => setShowImage(!showImage)} />
+        </Buttons>
+        <Muted>The image is the edit as it stands, not what the sensor holds. A loaded file takes the edit's place, and reaches the sensor only by Write.</Muted>
+        {savedImage ? <Muted>Saved as {savedImage}, in the app's folder.</Muted> : null}
+        {showImage
+          ? d.imageRows(edit).map((row) => (
+              <Text key={row.address} style={[styles.hex, { color: t.text }]}>
+                <Text style={{ color: t.muted }}>{row.address} </Text>
+                {row.bytes.map((b) => (
+                  <Text
+                    key={b.at}
+                    style={[b.blank && { color: t.muted }, b.changed && { color: t.warn, fontWeight: '700' }, b.differs && { textDecorationLine: 'underline' }]}>
+                    {` ${b.hex}`}
+                  </Text>
+                ))}
+              </Text>
+            ))
+          : null}
+        {showImage ? <Muted>Bold: differs from the sensor's own. Underlined: what the last Read from device found different.</Muted> : null}
       </Section>
       <Section title="Sensors">
         {listedSensors(edit).map((key) => (
@@ -341,6 +399,7 @@ const styles = StyleSheet.create({
   setting: { marginBottom: 10 },
   settingLabel: { fontSize: 12, marginBottom: 3 },
   small: { fontSize: 12 },
+  hex: { fontFamily: MONO, fontSize: 11 },
   rates: { marginTop: 6 },
   radio: { paddingVertical: 5 },
   exgFront: { marginTop: 8 },
