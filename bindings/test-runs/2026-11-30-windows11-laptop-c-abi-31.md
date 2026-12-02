@@ -74,4 +74,31 @@ clock write appeared where the trace has the chunk. Restored, every one passed.
 | Swift, and SwiftUI Capture | No Mac. Written, not compiled or run |
 | Android, instrumented | Not run this time. The AAR replays the traces through the Java binding's replay, which passed |
 | Python's offline HIL | Not run this time |
-| Any unit | Not in this run. A configuration write over USB-C on a Shimmer3R, with the clock read afterwards, is the check owed |
+| Any unit | Not in this run. A configuration write over USB-C on a Shimmer3R, with the clock read afterwards: run 2026-12-02, below |
+
+## On the bench: a Shimmer3R over USB-C, 2026-12-02
+
+- **Commit:** main at `63941df` (C ABI 33), the library built at `1282147`, which differs from it in
+  docs and run records only (MSVC host)
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200; Python
+  3.10.5 with pyserial 3.5
+- **Unit:** a Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.029, on its USB-C port (`0483:5710`),
+  opened as the capture example's `UsbSerialLink` opens it: RTS and DTR asserted
+- **What ran:** a script through the Python binding's `DockProtocol`: the dock handshake, then the
+  clock read, the unit's own configuration written back unchanged with the clock set first (the
+  default), the clock read, the same write with `set_clock_with_configuration(False)`, the clock
+  read. The configuration was the unit's own, so no chunk differed: the first write wrote the clock
+  only, the second nothing.
+
+| Step | Result | The device's clock less the PC's, at the read |
+|---|---|---|
+| The clock before | | +1,606 ms |
+| Write, the clock with it | "the clock set to the wall clock, then already the device's; nothing written" | -29 ms after it |
+| Write, the clock left out | "already the device's; nothing written" | -27 ms after it |
+
+The configuration read back the same after both. The clock is set before the configuration even
+when no chunk differs, to within the clock read's own time over the link, and left alone with the
+setting off.
+
+**Not run:** a write in which a chunk differs (it would change the unit's configuration and restore
+it); the traces cover the chunks after the clock.
