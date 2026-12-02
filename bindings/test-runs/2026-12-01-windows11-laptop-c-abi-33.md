@@ -76,4 +76,34 @@ each, at its line. Restored, every one passed.
 | Swift, and SwiftUI Capture | No Mac. Written, not compiled or run |
 | Android, instrumented | Not run this time. The AAR replays the traces through the Java binding's replay, which passed |
 | Python's offline HIL | Not run this time |
-| Any unit | Not in this run. A Shimmer3R streaming over BLE, switched off and on again, reconnected and its stream resumed, is the check owed |
+| Any unit | Not in this run. A Shimmer3R streaming over BLE, switched off and on again, reconnected and its stream resumed: run 2026-12-02, below |
+
+## On the bench: a Shimmer3R over BLE switched off and on, 2026-12-02
+
+- **Commit:** main at `587a093` (C ABI 33), the library built at `1282147`, which differs from it in
+  docs and run records only (MSVC host)
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200; Python
+  3.10.5 with bleak 3.1.0
+- **Unit:** a Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.029, over BLE, at 256 Hz
+- **What ran:** a script that is the host's part of `bindings/HOST.md`'s reconnect: a
+  `Session.ble` streaming; on the session's lost link, the library's `Reconnector` (the default
+  policy, with `max_duration_ms` 180 s), a new `Session.ble` for each try it started, each try
+  reported with `attempt_succeeded` or `attempt_failed`; once connected, the status read and the
+  stream put back as `plan_stream_resume` said. The unit was switched off, and its USB-C cable
+  unplugged, while it streamed, then switched on again.
+
+| Time | What |
+|---|---|
+| 4.4 s | Connected; streaming, SD logging off per the handshake's status |
+| 88.7 s | The link lost ("the BLE link was lost"), after 21,023 samples |
+| 89.8 s | Try 1 started, 1 s after the loss |
+| 102.8 s | Try 1 connected and through its handshake; the reconnector finished, `CONNECTED` |
+| 102.9 s | The status after: not streaming, not logging; `plan_stream_resume`: `START_STREAMING` |
+| 107.9 s | Streaming, 1,242 samples in 5 s |
+
+A first run had no loss within its 180 s: switched off, the unit stayed on while its USB-C cable
+powered it. The run above unplugged the cable too.
+
+**Not run:** TypeScript's `ReconnectingSession` on a unit (its BLE link is Web Bluetooth, in a
+browser); it drives the same calls, and its tests run it against the recorded sensor. A reconnect
+with SD logging running, and one that gives up.

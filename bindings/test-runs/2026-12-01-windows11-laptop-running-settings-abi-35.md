@@ -33,3 +33,24 @@ What changed:
 
 - Swift and Android: not built here; their sources follow the pattern of the other C ABI 34 calls.
 - Any hardware. Whether the settings survive a power cycle is still unverified (see the C ABI 30 record).
+
+## Again, on main after C ABI 34 merged, 2026-12-02
+
+- **Commit:** this change's three commits replayed onto main at `7e1d4d6` (C ABI 34 merged), the
+  README at C ABI 35 with 376 traces. A fresh checkout with its own target directory.
+- **Where:** a Windows 11 laptop (Intel Core i7-12700H), Windows 11 Business 10.0.26200
+- **Toolchains:** Rust 1.99.0 with the MSVC host from the Visual Studio Build Tools environment;
+  Node 24.16.0, TypeScript 7.0.2; Python 3.10.5 in a fresh virtual environment; JDK 21.0.4 with
+  Gradle 9.9.3; .NET SDK 10.0.301, the tests on .NET 8
+
+| Suite | Result |
+|---|---|
+| Core (Rust) and the C ABI | `cargo test --release --no-fail-fast`: 1,958 passed, 0 failed |
+| WebAssembly | 376 of 376 traces, 9 of 9 Verisense vector files, at ABI 35 |
+| TypeScript | typecheck clean, 551 of 551 |
+| React Native (Node) | the generated core matches the header; 40 of 40 |
+| Python | 622 passed, on 3.10 |
+| Java | the binding's 514 and Java Shimmer Capture's 61; checkJar |
+| C# | 490, Capture 29, UI 4 |
+
+Not run here: Swift and Dart, Android, units.

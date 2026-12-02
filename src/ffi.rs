@@ -1013,8 +1013,11 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
     })
 }
 
-/// Writes a whole calibration dump, from READY: the bytes as `calibration_dump` hands them out
-/// (in chunks of 128 from address 0), then the configuration and the dump read back and reported as
+/// Writes a calibration dump the host built, from READY, as the Java driver's writeCalibrationDump:
+/// the whole dump (its two length bytes first, as `calibration_dump` gives it) in chunks of 128
+/// from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's pause. The
+/// firmware applies the dump once it has as many bytes as its first two say, to its configuration
+/// too, so the configuration and the dump are then read back and the channels asked for again:
 /// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
 /// device refuses it while logging (not complete; what it holds is still read back), and a
 /// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
@@ -1146,7 +1149,8 @@ pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndSt
 /// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
 /// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
 /// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
-/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's),
+/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's;
+/// an estimated stream is placed 500 ms after its first arrival, its samples held until then),
 /// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
 /// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
 /// next call to this function; null for a null handle.

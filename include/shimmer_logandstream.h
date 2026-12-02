@@ -171,8 +171,11 @@
  *   - a Shimmer3R, exact: its packet timestamp is the low 24 bits of the clock GET_RWC reads, so the
  *     first packet is the value congruent to it nearest the read plus the host's elapsed time;
  *   - a Shimmer3, estimated: the clock is the counter plus an offset the firmware never sends over
- *     Bluetooth, taken from the read's midpoint against the first packet's arrival, half the read's
- *     round trip its uncertainty;
+ *     Bluetooth, taken from the read's midpoint against a packet's arrival. Each arrival is late by
+ *     its packet's delay, so the stream takes the earliest offset any packet gives in its first
+ *     500 ms of arrivals, and its samples are held until then (until a tick at
+ *     next_deadline, or sooner if anything else comes, the stream stops or the link is lost).
+ *     Half the read's round trip is the uncertainty, to which that packet's own delay adds;
  *   - no read since the clock was last set (SET_RWC), or a status saying the clock was never set:
  *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
  * Samples are spaced by the device's counter in every case, and a gap longer than half the

@@ -389,7 +389,8 @@ sends nothing, and takes effect when the channels are next listed, so set it bef
 set before its handshake. The last clock read before the stream (`readRealTimeClock`) anchors it:
 exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock the read returns;
 estimated on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over
-Bluetooth, taken from the read's midpoint against the first packet's arrival; and with no read
+Bluetooth, taken from the read's midpoint against the arrival of the packet with the least delay
+in the stream's first 500 ms (its first samples are held until then); and with no read
 since the clock was last set, or a status saying it was never set, the first packet's arrival on
 the host's clock, as the Java driver's System_Timestamp_Plot. Samples are spaced by the device's
 counter in every case, and a gap longer than half the counter's period has its hidden wraps added
