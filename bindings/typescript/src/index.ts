@@ -71,6 +71,7 @@ export {
   type StatusAfter,
   type StreamResume,
 } from "./reconnect.ts";
+export { startAutoReconnect, type AutoReconnect, type AutoReconnectOptions, type AutoReconnectResult } from "./autoReconnect.ts";
 export {
   ReconnectingSession,
   type LinkFactory,

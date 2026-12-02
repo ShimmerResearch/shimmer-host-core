@@ -40,6 +40,7 @@ import {
   TraceSensor,
   monotonicMs,
   nameOf,
+  startAutoReconnect,
   tapLink,
 } from "./vendor/host-core/index.js";
 import { loadWasm } from "./vendor/host-core/wasm.js";
@@ -266,7 +267,7 @@ let busy = false;
 let stream = null;
 /** The recording under way: its file, its columns, the rows counted, and the lines not yet written. */
 let recorder = null;
-/** Automatic reconnect (DEV-1542): the reconnect under way, if one (the library's `Reconnector`, driven by `driveReconnect`);
+/** Automatic reconnect (DEV-1542): the reconnect under way, if one (the library's `startAutoReconnect`);
  * how the Bluetooth link last connected opens again ({ reopen, release, label, mock }), null over
  * USB, where a cable does not go out of range; the link now in use; Cancel pressed, which stops a
  * drop from starting another; whether the sensor last said it logs to its SD card; and, for the
@@ -1292,7 +1293,7 @@ async function disconnect() {
 // Automatic reconnect (DEV-1542)
 // ---------------------------------------------------------------------------
 //
-// The library plans it (`lib.reconnector()`, driven by `driveReconnect` below): when to try, when a try has
+// The library plans it (`startAutoReconnect`, over its `Reconnector`): when to try, when a try has
 // run too long, when to give up. The page supplies a try, which is the connect the buttons run, on
 // the device or port it kept, and puts back what was running from the library's plan: on a lost
 // link the firmware stops the stream and leaves an SD log running, and the CSV recording was closed
@@ -1319,80 +1320,11 @@ function reconnectPolicy() {
   return { initialDelayMs: ms, retryDelayMs: ms, backoffFactor: 1, maxDelayMs: ms };
 }
 
-/**
- * Runs the library's `Reconnector` over timers: it waits, calls `options.attempt` for each try the
- * library starts, and reports how it ended, until a try connects, `cancel()` is called, or the policy
- * gives up. `done` resolves with { outcome, attempts, elapsedMs, lastError }; it never rejects.
- */
-function driveReconnect(options) {
-  const startedMs = monotonicMs();
-  const reconnector = lib.reconnector(startedMs, options.policy ?? {});
-  const errors = new Map();
-  let attempts = 0;
-  let lastError;
-  let timer = null;
-  let ended = false;
-  let finish;
-  const done = new Promise((resolve) => (finish = resolve));
-  const act = (actions) => {
-    for (const a of actions) {
-      if (a.kind === "start") {
-        const attempt = a.attempt;
-        attempts = Math.max(attempts, attempt);
-        options.attempt({ attempt }).then(
-          () => {
-            if (!ended) act(reconnector.attemptSucceeded(attempt, monotonicMs()));
-            else options.abandon?.({ attempt, reason: "cancelled", late: true });
-          },
-          (error) => {
-            errors.set(attempt, error);
-            if (!ended) act(reconnector.attemptFailed(attempt, monotonicMs()));
-          },
-        );
-      } else if (a.kind === "abandon") {
-        options.abandon?.({ attempt: a.attempt, reason: a.reason, late: false });
-      } else if (a.kind === "failed") {
-        const error = a.timedOut ? null : (errors.get(a.attempt) ?? null);
-        if (!a.timedOut) lastError = error;
-        options.onAttemptFailed?.({ attempt: a.attempt, error, timedOut: a.timedOut, nextDelayMs: a.nextDelayMs });
-      } else if (a.kind === "closeLate") {
-        options.abandon?.({ attempt: a.attempt, reason: "timeout", late: true });
-      } else if (a.kind === "finished") {
-        ended = true;
-        if (timer !== null) clearTimeout(timer);
-        const result = { outcome: a.outcome, attempts, elapsedMs: monotonicMs() - startedMs, lastError };
-        reconnector.close();
-        finish(result);
-        return;
-      }
-    }
-    schedule();
-  };
-  const schedule = () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    if (ended) return;
-    const deadline = reconnector.nextDeadline;
-    if (deadline === null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (!ended) act(reconnector.tick(monotonicMs()));
-    }, Math.max(0, deadline - monotonicMs()));
-  };
-  schedule();
-  return {
-    cancel: () => {
-      if (!ended) act(reconnector.cancel());
-    },
-    done,
-  };
-}
-
 function startReconnect(link, before, reason) {
   log.warn(`the link dropped (${reason}); reconnecting over ${link.label} automatically, Cancel stops it`);
   showReconnect(`The link dropped. Reconnecting over ${link.label}…`);
   const attemptsByNo = new Map();
-  reconnect = driveReconnect({
+  reconnect = startAutoReconnect(lib, {
     policy: reconnectPolicy(),
     attempt: async ({ attempt }) => {
       const state = { abandoned: false, session: null };

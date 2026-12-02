@@ -371,6 +371,12 @@ and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
 never on a guess. `ReconnectingSession` (above) runs both over a session. The reconnect traces
 (`conformance/traces/reconnect_*`) replay through `Reconnector` and `planStreamResume`.
 
+A host whose try is its own connect (an app's connect sequence, with its screens) runs the
+`Reconnector` over timers with `startAutoReconnect(lib, { attempt, abandon, onAttemptFailed })`
+(`src/autoReconnect.ts`): it calls `attempt` for each try, `abandon` for one that overran, was
+cancelled or connected too late, and its `done` resolves with the outcome. Shimmer Capture's page
+uses it; `test/autoReconnect.test.ts` runs it on a test's clock.
+
 ```ts
 const r = lib.reconnector(monotonicMs());            // the link was lost now
 r.tick(r.nextDeadline!);                             // [{ kind: "start", attempt: 1 }]
