@@ -442,6 +442,96 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         #expect(session.figures().state == .ready && !session.figures().streaming)
         await session.disconnect()
     }
+
+    @Test func theExgCardOnTheRecordedSensorTakenAsAnSr47Board() async throws {
+        // The recording's board (GSR+) has no ExG, so the edit is taken as an SR47-8-1's, as the
+        // TypeScript app's check takes it; nothing is written.
+        let session = DeviceSession(target: .recorded)
+        try await session.connect()
+        let own = try #require(session.editConfiguration())
+        #expect(!showsExgCard(own))
+        let ecg = heldSensors(own).first { $0.key == "ecg" }
+        #expect(ecg?.why.contains("GSR+ (SR48)") == true && ecg?.why.contains("ECG/EMG/Resp (SR47)") == true, "\(String(describing: ecg))")
+        #expect(!heldSensors(own).contains { $0.key == "gsr" })
+        #expect(heldSettings(own).contains { $0.key == "tcxo" })
+
+        var id = try #require(session.deviceIdentity())
+        id.expansionBoardId = 47
+        id.expansionBoardRevision = 8
+        id.expansionBoardSpecial = 1
+        let f = session.figures()
+        let c = try Configuration(session.deviceConfiguration(), device: id)
+        if f.eventChannel == true { try c.setEventChannel(true) }
+        if f.audio == true { try c.setAudio(true) }
+        #expect(showsExgCard(c))
+
+        // Off and each mode the card offers; three unipolar inputs and custom only while held.
+        let choices = exgChoices(c)
+        #expect(choices.map(\.label) == ["Off", "ECG", "EMG", "Test signal", "Respiration"])
+        #expect(choices.map(\.sensor) == ["", "ecg", "emg", "exg_test", "exg_respiration"])
+        #expect(choices.map(\.index) == [-1, 0, 1, 2, 3])
+        #expect(c.exgMode == -1 && exgHolds(c).hasPrefix("The chips hold: Off."))
+
+        // The gain and resolution up front, the rest under Advanced, none of them in the list.
+        let settings = exgSettings(c)
+        #expect(settings.front.map(\.key) == ["exg_gain", "exg_resolution"])
+        let advanced = settings.advanced.map(\.key)
+        for key in ["exg_rate", "exg_reference_electrode", "exg_respiration_detect_freq"] {
+            #expect(advanced.contains(key), "\(key) under Advanced: \(advanced)")
+        }
+        #expect(!listedSettings(c).contains { $0.key.hasPrefix("exg_") })
+        #expect(!listedSensors(c).contains(where: isExgSensor))
+        #expect(!heldSensors(c).contains { isExgSensor($0.key) })
+
+        /// The gain as the card's picker shows it: its option's label.
+        func gain(_ c: Configuration) throws -> String? {
+            let value = try c.get("exg_gain")
+            return exgSettings(c).front.first { $0.key == "exg_gain" }?.options.first { $0.value == value }?.label
+        }
+
+        // One mode at a time, by the library's rules.
+        try c.setExgMode(0)
+        #expect(c.exgMode == 0)
+        #expect(try c.sensorEnabled("ecg"))
+        try c.setExgMode(1)
+        #expect(c.exgMode == 1)
+        #expect(try c.sensorEnabled("emg"))
+        #expect(try c.sensorEnabled("ecg") == false)
+        #expect(exgHolds(c).hasPrefix("The chips hold: EMG."))
+
+        // The test signal at the Java driver's gain 1: 0x15 in CH1SET and CH2SET, bytes 3 and 4 of each bank.
+        try c.setExgMode(2)
+        let test = [exgBankHex(c.bytes, chip: 0), exgBankHex(c.bytes, chip: 1)]
+        for bank in test {
+            let b = bank.split(separator: " ")
+            #expect(b.count == 10 && b[3] == "15" && b[4] == "15", "\(bank)")
+        }
+        #expect(try gain(c) == "1")
+
+        // A bank edited by hand: CH1SET and CH2SET at 0x05 is gain 6, and the card follows. The
+        // edit is a new configuration; the one it was made from is left as it was.
+        var typed = test[0].split(separator: " ").map(String.init)
+        typed[3] = "05"
+        typed[4] = "05"
+        let edited = try editExgBank(
+            c, chip: 0, hex: typed.joined(separator: " "), device: id, eventChannel: f.eventChannel, audio: f.audio)
+        #expect(try gain(edited) == "6")
+        #expect(exgBankHex(edited.bytes, chip: 0).split(separator: " ")[3] == "05")
+        #expect(exgBankHex(edited.bytes, chip: 1) == test[1])
+        #expect(exgBankHex(c.bytes, chip: 0) == test[0])
+
+        // Text that is not 10 bytes of hex is refused and changes nothing.
+        #expect(throws: ExgBankRefused.self) {
+            _ = try editExgBank(edited, chip: 1, hex: "zz", device: id, eventChannel: f.eventChannel, audio: f.audio)
+        }
+        #expect(exgBankHex(edited.bytes, chip: 1) == test[1])
+
+        // Off turns the ExG sensors off.
+        try edited.setExgMode(-1)
+        #expect(edited.exgMode == -1)
+        #expect(edited.sensors.filter(isExgSensor).allSatisfy { (try? edited.sensorEnabled($0)) == false })
+        await session.disconnect()
+    }
 }
 
 /// Bytes a link delivered, from its queue.
@@ -521,6 +611,27 @@ final class Received: @unchecked Sendable {
         }
         #expect(named == sensorNames)
         #expect(plainLabel("<html>SD Log Recording<br>Only</html>") == "SD Log Recording Only")
+    }
+
+    @Test func anExgBankIsTenBytesOfHex() throws {
+        #expect(try parseExgBank("02 a0 10 40 40 2d 00 00 02 03") == [0x02, 0xa0, 0x10, 0x40, 0x40, 0x2d, 0x00, 0x00, 0x02, 0x03])
+        #expect(try parseExgBank("0x02,0xA0,0x10,0x40,0x40,0x2D,0,0,2,3") == [0x02, 0xa0, 0x10, 0x40, 0x40, 0x2d, 0x00, 0x00, 0x02, 0x03])
+        for bad in ["zz", "", "02 a0 10 40 40 2d 00 00 02", "02 a0 10 40 40 2d 00 00 02 03 04", "102 a0 10 40 40 2d 00 00 02 03"] {
+            #expect(throws: ExgBankRefused.self, "\(bad)") { _ = try parseExgBank(bad) }
+        }
+        var bytes = Data(repeating: 0, count: 40)
+        bytes[13] = 0x15
+        bytes[29] = 0xab
+        #expect(exgBankHex(bytes, chip: 0) == "00 00 00 15 00 00 00 00 00 00")
+        #expect(exgBankHex(bytes, chip: 1) == "00 00 00 00 00 00 00 00 00 ab")
+        #expect(exgBankHex(Data(count: 25), chip: 1) == "")
+    }
+
+    @Test func aRateRowReadsAsTheTypeScriptAppWritesIt() {
+        #expect(rateRowText(RateRow(sensor: "gyro", hz: 256, covers: true), samplingRate: 51.2)
+            == "Gyroscope: 256 Hz, keeps up with the 51.2 Hz stream")
+        #expect(rateRowText(RateRow(sensor: "mag", hz: 10, covers: false), samplingRate: 51.2)
+            == "Magnetometer: 10 Hz, slower than the 51.2 Hz stream")
     }
 
     @Test func aGapInTheSequenceNumbersIsRecordsTheLinkLost() {
