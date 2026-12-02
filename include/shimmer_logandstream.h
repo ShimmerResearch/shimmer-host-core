@@ -30,6 +30,7 @@
  *   read_bluetooth_module_version / toggle_led / update_sd_log_config
  *   set_crc_mode / update_calibration_dump / read_configuration
  *   inquire / read_calibration_dump
+ *   write_running_settings
  *   read_configuration_memory / write_configuration_memory
  *   read_expansion_board_memory / write_expansion_board_memory
  *   configure
@@ -170,8 +171,11 @@
  *   - a Shimmer3R, exact: its packet timestamp is the low 24 bits of the clock GET_RWC reads, so the
  *     first packet is the value congruent to it nearest the read plus the host's elapsed time;
  *   - a Shimmer3, estimated: the clock is the counter plus an offset the firmware never sends over
- *     Bluetooth, taken from the read's midpoint against the first packet's arrival, half the read's
- *     round trip its uncertainty;
+ *     Bluetooth, taken from the read's midpoint against a packet's arrival. Each arrival is late by
+ *     its packet's delay, so the stream takes the earliest offset any packet gives in its first
+ *     500 ms of arrivals, and its samples are held until then (until a tick at
+ *     next_deadline, or sooner if anything else comes, the stream stops or the link is lost).
+ *     Half the read's round trip is the uncertainty, to which that packet's own delay adds;
  *   - no read since the clock was last set (SET_RWC), or a status saying the clock was never set:
  *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
  * Samples are spaced by the device's counter in every case, and a gap longer than half the
@@ -309,6 +313,26 @@
  *     From READY only: streaming fails the protocol, as a write does. A Shimmer3 before LogAndStream
  *     v0.5.4 is not sent it: a COMMAND_RESULT at once, not complete, saying why. The calibration dump is
  *     read again by read_calibration_dump (below).
+ *   write_running_settings (ABI 35) sets the sampling rate, the sensors, the GSR range and the
+ *     internal expansion power by the setting commands the Java driver sends to a running device,
+ *     not by a configuration write (SET_INFOMEM in chunks, read back). `rate_hz` is the sampling
+ *     rate (not above zero: unchanged), corrected as set_sampling_rate corrects it and sent as
+ *     SET_SAMPLING_RATE; `sensors` is `sensors_len` bytes, 0 (unchanged) or 3, the three bytes of
+ *     the configuration's enabled-sensors bitmap (bytes 3 to 5), sent as SET_SENSORS; `gsr_range` is
+ *     0 to 7 (SET_GSR_RANGE) and `internal_exp_power` 0 or 1 (SET_INTERNAL_EXP_POWER_ENABLE), -1
+ *     for either: unchanged. Each command goes only if its value differs from what the device runs
+ *     (the configuration the library holds, then what these calls last set). The channels are then
+ *     asked for again, as after a configuration write: CONFIGURING, INITIALISED, one
+ *     CONFIGURATION_RESULT (its text names the settings sent) and READY. The firmware copies each
+ *     value into its configuration image, as a SET_INFOMEM write does, so a later read of the
+ *     configuration returns them, and so do Consensys and SD logging; whether the unit keeps them
+ *     across a power cycle is not established here. The configuration the library holds
+ *     (`configuration`) is not changed: read_configuration takes it afresh, so an edit made from
+ *     the held copy is made against what the device held before these calls. A device that logs to
+ *     its SD card refuses them (not complete). The derived sensors (a PPG or other derived
+ *     channel's bits) have no command. READY only: streaming fails the protocol, as a write does. A
+ *     value outside those above is SHIMMER_ERROR_ARGUMENT and nothing is sent. A Shimmer3 before
+ *     LogAndStream v0.5.4 has no stored configuration: its settings are what these calls write.
  *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
  *     outside the memory, or of no bytes, fails the protocol and is not sent (the firmware answers
  *     one with a bare ACK and nothing more).
@@ -797,6 +821,14 @@
  *   dock_name_limit, dock_name_problem, dock_name_preview and dock_stock_name are name_limit,
  *   name_problem, name_preview and stock_name for this device. The device takes new names at its
  *   next Bluetooth start.
+ *   The docked device's calibrations (ABI 36), as a connection's (see "The device's calibrations"):
+ *   dock_calibration_count and the other dock_calibration_ calls list the calibrations the
+ *   configuration's blocks hold (for the ranges in use) over each sensor's defaults, since the dock
+ *   reads no calibration dump; dock_calibration_warning_count, _key and the message say what to
+ *   tell a person about them; and dock_config_rewritten_range_count and the rest give the bytes the
+ *   firmware rewrites on a write. A dock never inquires, so the calibrations and their warnings wait
+ *   on the configuration, not on the channels: none before dock_connect has read it. The rewritten
+ *   ranges wait on the device's versions.
  *
  * A multi-slot dock's own protocol (ABI 18). A Base6 or a Base15 holds six or fifteen Shimmer3s.
  * It is an FTDI FT4232 with four serial ports, two of which a host opens: the base's command port,
@@ -1315,7 +1347,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_LOGANDSTREAM_ABI_VERSION 34
+#define SHIMMER_LOGANDSTREAM_ABI_VERSION 36
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1574,6 +1606,13 @@ int32_t shimmer_logandstream_write_calibration_dump(ShimmerLogAndStream *protoco
  * read (see above). READY only. */
 int32_t shimmer_logandstream_read_configuration(ShimmerLogAndStream *protocol,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 35: the sampling rate, sensors, GSR range and internal expansion power set on the running
+ * device by their own commands (see above). `sensors_len` is 0 or 3; -1 leaves a range or the
+ * power as it is; READY only. */
+int32_t shimmer_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz,
+                                                    const uint8_t *sensors, uint32_t sensors_len,
+                                                    int32_t gsr_range, int32_t internal_exp_power,
+                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
                                                        uint32_t offset, uint32_t length,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);
@@ -2325,6 +2364,30 @@ const char *shimmer_logandstream_dock_name_problem(ShimmerDock *dock, uint32_t f
 const char *shimmer_logandstream_dock_name_preview(ShimmerDock *dock, uint32_t field,
                                                    const char *text);
 const char *shimmer_logandstream_dock_stock_name(ShimmerDock *dock, uint32_t field);
+/* ABI 36. The docked device's calibrations, listed afresh, as calibration_count and the rest give a
+   connection's; 0 before the configuration is read (see above). The sensor ID and range are -1, and
+   the texts and values NULL, if out of range; the two texts are valid until the next of these two
+   calls, and the values until the next call to dock_calibration_values. */
+uint32_t shimmer_logandstream_dock_calibration_count(ShimmerDock *dock);
+int32_t shimmer_logandstream_dock_calibration_sensor_id(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_calibration_range(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_sensor_key(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_range_label(ShimmerDock *dock, uint32_t i);
+const double *shimmer_logandstream_dock_calibration_values(ShimmerDock *dock, uint32_t i,
+                                                           uint32_t *count);
+/* ABI 36. What to tell a person about them, as calibration_warning_count and the rest give a
+   connection's: found afresh (0 before the configuration is read), then each one's key and its
+   message; NULL if out of range. The strings last as long as the library. */
+uint32_t shimmer_logandstream_dock_calibration_warning_count(ShimmerDock *dock);
+const char *shimmer_logandstream_dock_calibration_warning_key(ShimmerDock *dock, uint32_t i);
+const char *shimmer_logandstream_dock_calibration_warning(ShimmerDock *dock, uint32_t i);
+/* ABI 36. The configuration bytes the firmware rewrites on a write, as config_rewritten_range_count
+   and the rest give a connection's; 0 before dock_connect has read the device's versions, -1 if i
+   is out of range. */
+uint32_t shimmer_logandstream_dock_config_rewritten_range_count(ShimmerDock *dock);
+int32_t shimmer_logandstream_dock_config_rewritten_range_start(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_config_rewritten_range_length(ShimmerDock *dock, uint32_t i);
+int32_t shimmer_logandstream_dock_config_rewritten_range_mask(ShimmerDock *dock, uint32_t i);
 
 /* A multi-slot dock's own protocol (ABI 18, above) */
 typedef struct ShimmerSmartDock ShimmerSmartDock;

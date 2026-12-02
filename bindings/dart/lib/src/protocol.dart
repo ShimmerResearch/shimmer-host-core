@@ -321,6 +321,45 @@ final class LogAndStreamProtocol implements Finalizable {
   Output readCalibrationDump({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_logandstream_read_calibration_dump(p, m, w));
 
+  /// Sets what the device runs (C ABI 35) by the setting commands the Java
+  /// driver sends to a running device, so a sampling rate and sensors can be chosen without a
+  /// configuration write. Each command goes only if its
+  /// value differs from what the device runs; the channels are then asked for again, and one
+  /// CONFIGURATION_RESULT names the settings sent. The firmware copies each value into its configuration image, as a configuration write does, and
+  /// the held configuration is not changed (read it afresh). READY only;
+  /// a device logging to its SD card refuses them (not complete). A value out of range is an error
+  /// and nothing is sent.
+  /// [rateHz] zero or less, [sensors] null (else 3 bytes), [gsrRange] null (else 0 to 7) and
+  /// [internalExpPower] null each leave that setting as it is.
+  Output writeRunningSettings(
+    double rateHz,
+    List<int>? sensors,
+    int? gsrRange,
+    bool? internalExpPower, {
+    int? monotonicMs,
+    int? wallMs,
+  }) {
+    if (sensors != null && sensors.length != 3) {
+      throw ArgumentError.value(sensors, 'sensors', 'must be 3 bytes');
+    }
+    return _call(
+      monotonicMs,
+      wallMs,
+      (p, m, w) => using(
+        (a) => shimmer_logandstream_write_running_settings(
+          p,
+          rateHz,
+          sensors == null ? nullptr : bytesIn(a, sensors),
+          sensors?.length ?? 0,
+          gsrRange ?? -1,
+          internalExpPower == null ? -1 : (internalExpPower ? 1 : 0),
+          m,
+          w,
+        ),
+      ),
+    );
+  }
+
   /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
   /// writeCalibrationDump: the whole dump, in [calibrationDump]'s form (its two length bytes
   /// first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it has

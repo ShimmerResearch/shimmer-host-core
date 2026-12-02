@@ -269,6 +269,12 @@ func call(_ p: LogAndStreamProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a
     case "updatecalibdump": return try p.updateCalibrationDump(monotonicMs: m, wallMs: w)
     case "readconfig": return try p.readConfiguration(monotonicMs: m, wallMs: w)
     case "writecalibdump": return try p.writeCalibrationDump(bytes(hex: arg), monotonicMs: m, wallMs: w)
+    case "runsettings":
+        let gsr = Int32(args[2])!
+        let power = Int32(args[3])!
+        return try p.writeRunningSettings(
+            rateHz: double(bits: arg), sensors: args[1] == "-" ? nil : bytes(hex: args[1]),
+            gsrRange: gsr < 0 ? nil : gsr, internalExpPower: power < 0 ? nil : power == 1, monotonicMs: m, wallMs: w)
     case "readinfomem":
         return try p.readConfigurationMemory(offset: UInt32(arg)!, length: UInt32(args[1])!, monotonicMs: m, wallMs: w)
     case "writeinfomem":
@@ -474,6 +480,20 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
             "namecheck\t\(d.nameLimit(field))\t\(d.nameProblem(field, text) ?? "none")\t"
                 + "\(d.namePreview(field, text))\t\(d.stockName(field))"
         ]
+    // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+    case "calibrations":
+        return d.calibrations.map { c in
+            let values = c.inForce.values + c.defaults.values + [c.own ? 1 : 0, Double(c.source.rawValue), c.calibratedAtMs]
+            return "calibration\t\(c.sensorId)\t\(c.range)\t\(c.sensor)\t\(c.rangeLabel)\t"
+                + values.map(bits).joined(separator: " ")
+        }
+    case "calibrationwarnings":
+        return d.calibrationWarnings.map { "calibrationwarning\t\($0.key)\t\($0.message)" }
+    case "rewrittenbytes":
+        let ranges = d.configRewrittenRanges.map { r in
+            "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
+        }.joined(separator: " ")
+        return ["rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)"]
     default:
         return []
     }

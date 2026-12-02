@@ -609,14 +609,7 @@ impl Traced {
     pub fn config_rewritten_bytes(&mut self, t: u64) -> Vec<RewrittenBytes> {
         let ranges = self.p.model().config_rewritten_bytes().to_vec();
         self.lines.push(Self::call_line("rewrittenbytes", time(t)));
-        let text: Vec<String> = ranges
-            .iter()
-            .map(|r| format!("{}+{}/{:02x}", r.start, r.length, r.mask))
-            .collect();
-        self.lines.push(format!(
-            "rewrittenbytes	{}",
-            if text.is_empty() { "none".into() } else { text.join(" ") }
-        ));
+        self.lines.push(rewritten_bytes_line(&ranges));
         let lines = output_lines(&Output::default(), &self.p);
         self.lines.extend(lines);
         ranges
@@ -1096,6 +1089,30 @@ impl Traced {
         self.record(Self::call_line("readconfig", time(t)), out)
     }
 
+    /// `runsettings`: the rate as its bits, the sensors as hex (`-` for none), the GSR range and
+    /// the internal expansion power as decimals (-1 for none).
+    pub fn write_running_settings(
+        &mut self,
+        rate_hz: f64,
+        sensors: Option<[u8; 3]>,
+        gsr_range: Option<u8>,
+        internal_exp_power: Option<bool>,
+        t: u64,
+    ) -> Output {
+        let out = self
+            .p
+            .write_running_settings(rate_hz, sensors, gsr_range, internal_exp_power, time(t));
+        let call = format!(
+            "{}\t{:016x}\t{}\t{}\t{}",
+            Self::call_line("runsettings", time(t)),
+            rate_hz.to_bits(),
+            sensors.map_or("-".to_string(), |s| hex(&s)),
+            gsr_range.map_or(-1, i32::from),
+            internal_exp_power.map_or(-1, i32::from),
+        );
+        self.record(call, out)
+    }
+
     pub fn read_configuration_memory(&mut self, offset: usize, length: usize, t: u64) -> Output {
         let out = self.p.read_configuration_memory(offset, length, time(t));
         let call = format!("{}\t{}\t{}", Self::call_line("readinfomem", time(t)), offset, length);
@@ -1214,6 +1231,19 @@ impl TracedSdDataFile {
 /// A calibration warning as a trace writes it: `calibrationwarning  <key>  <message>`.
 pub fn calibration_warning_line(w: CalibrationWarning) -> String {
     format!("calibrationwarning\t{}\t{}", w.key(), w.message())
+}
+
+/// The bytes the firmware rewrites as a trace writes them: `rewrittenbytes  <start+length/mask
+/// ...>`, the mask in hex, or `none`.
+pub fn rewritten_bytes_line(ranges: &[RewrittenBytes]) -> String {
+    let text: Vec<String> = ranges
+        .iter()
+        .map(|r| format!("{}+{}/{:02x}", r.start, r.length, r.mask))
+        .collect();
+    format!(
+        "rewrittenbytes\t{}",
+        if text.is_empty() { "none".into() } else { text.join(" ") }
+    )
 }
 
 impl Deref for TracedSdDataFile {
@@ -1909,6 +1939,37 @@ impl TracedDock {
             format!("configuration\t{}", config),
         ];
         self.answer(Self::call_line("identity", t), answer);
+    }
+
+    /// The docked device's calibrations (C ABI 36), as dock_calibration_count and the rest give
+    /// them: a `calibration` line each, as a protocol trace's, none before the configuration is
+    /// read.
+    pub fn calibrations(&mut self, t: u64) -> Vec<CalibrationView> {
+        let views = if self.p.model().config.is_empty() {
+            Vec::new()
+        } else {
+            self.p.model().calibration_views()
+        };
+        let answer = views.iter().map(calibration_line).collect();
+        self.answer(Self::call_line("calibrations", t), answer);
+        views
+    }
+
+    /// What to tell a person about them (C ABI 36): a `calibrationwarning` line each.
+    pub fn calibration_warnings(&mut self, t: u64) -> Vec<CalibrationWarning> {
+        let warnings = self.p.model().calibration_warnings();
+        let answer = warnings.iter().map(|w| calibration_warning_line(*w)).collect();
+        self.answer(Self::call_line("calibrationwarnings", t), answer);
+        warnings
+    }
+
+    /// The configuration bytes the firmware rewrites (C ABI 36): `rewrittenbytes`, as a protocol
+    /// trace's.
+    pub fn config_rewritten_bytes(&mut self, t: u64) -> Vec<RewrittenBytes> {
+        let ranges = self.p.model().config_rewritten_bytes().to_vec();
+        let answer = vec![rewritten_bytes_line(&ranges)];
+        self.answer(Self::call_line("rewrittenbytes", t), answer);
+        ranges
     }
 
     fn known_hardware(&self) -> Option<u8> {

@@ -389,7 +389,8 @@ sends nothing, and takes effect when the channels are next listed, so set it bef
 set before its handshake. The last clock read before the stream (`readRealTimeClock`) anchors it:
 exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock the read returns;
 estimated on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over
-Bluetooth, taken from the read's midpoint against the first packet's arrival; and with no read
+Bluetooth, taken from the read's midpoint against the arrival of the packet with the least delay
+in the stream's first 500 ms (its first samples are held until then); and with no read
 since the clock was last set, or a status saying it was never set, the first packet's arrival on
 the host's clock, as the Java driver's System_Timestamp_Plot. Samples are spaced by the device's
 counter in every case, and a gap longer than half the counter's period has its hidden wraps added
@@ -624,5 +625,9 @@ npm run example:capture       # then open http://localhost:8129/
 C ABI 34: on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / `setExgMode(i)`, `rateRows` and `settingGate(key)`.
 
 C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the copy the handshake took (`configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). On `ShimmerSession` it is `readConfiguration()`, resolving with that result. It writes nothing. The calibration dump is read again by `readCalibrationDump()` (C ABI 27).
+
+C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`, the docked device's as `LogAndStreamProtocol` gives a connection's (the same `Calibration`, `CalibrationWarning` and `RewrittenRange`), and on `DockSession` too. The dock reads no calibration dump, so the calibrations are the configuration's blocks for the ranges in use over each sensor's defaults; all three are empty before the configuration is read.
+
+C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.

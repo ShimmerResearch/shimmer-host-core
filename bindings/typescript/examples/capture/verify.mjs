@@ -1265,19 +1265,22 @@ const checks = [
     },
   ],
   [
-    "over USB: the Calibration tab shows the configuration image's blocks, read-only, with the banner and the store pill",
+    "over USB: the Calibration tab shows the library's calibrations from the configuration image, read-only, with the banner and the store pill",
     async () => {
       await waitFor(`capture.calibration !== null`, 5000, "the calibrations from the image");
       const banner = await evaluate(`({ hidden: document.getElementById("calInfoMem").hidden, cls: document.getElementById("calInfoMem").className, text: document.getElementById("calInfoMem").textContent })`);
       check(!banner.hidden && /info/.test(banner.cls) && /CONFIGURATION IMAGE \(InfoMem\)/.test(banner.text) && /Connect over Bluetooth to change calibration[.]$/.test(banner.text), `the banner: ${JSON.stringify(banner)}`);
       check((await text("calStore")) === "Calibration store: read from the configuration image" && !(await evaluate(`document.getElementById("calStore").hidden`)), "the store pill");
-      check((await evaluate(`capture.calibration.count`)) === 4, "the four blocks the board has");
+      // The library lists each sensor at each of its ranges (DockSession.calibrations, C ABI 36): the image's
+      // block for the range configured, the sensor's defaults for the rest.
+      check((await evaluate(`capture.calibration.count`)) > 4, "each sensor at each range");
       const sensors = await evaluate(`[...document.getElementById("selCalSensor").options].map((o) => o.textContent).join("|")`);
-      check(sensors === "Low-noise accelerometer|Gyroscope|Magnetometer|Wide-range accelerometer", `the sensors: ${sensors}`);
-      await evaluate(`(() => { const s = document.getElementById("selCalSensor"); s.value = "55"; s.dispatchEvent(new Event("change")); })()`);
+      check(sensors === "Low-noise accelerometer|Gyroscope|Wide-range accelerometer|Magnetometer", `the sensors, in the library's order: ${sensors}`);
+      await evaluate(`(() => { const s = document.getElementById("selCalSensor"); s.value = [...s.options].find((o) => o.textContent === "Gyroscope").value; s.dispatchEvent(new Event("change")); })()`);
       const gyro = await evaluate(`capture.calibration`);
-      check(gyro.sensorId === 55 && gyro.range === 1 && gyro.own === true, `the gyro: ${JSON.stringify(gyro)}`);
-      check(/^[+]\/- 250dps [(]in use[)]$|^[+]\/- 250dps/.test(await text("selCalRange")), `the range: ${await text("selCalRange")}`);
+      check(gyro.own === true, `the gyro, the image's block: ${JSON.stringify(gyro)}`);
+      const range = await evaluate(`document.getElementById("selCalRange").selectedOptions[0].textContent`);
+      check(range === "+/- 250dps (in use)", `the range configured, chosen: ${range}`);
       check(JSON.stringify(gyro.inputs.sensitivity) === "[114,114,114]" && JSON.stringify(gyro.inputs.offset) === "[0,0,0]" && JSON.stringify(gyro.inputs.alignment) === "[-1,0,0,0,1,0,0,0,-1]", `the gyro's values, as the image holds them: ${JSON.stringify(gyro.inputs)}`);
       check(/no calibration date/.test(await text("calState")), `the pill: ${await text("calState")}`);
       check(await evaluate(`[...document.querySelectorAll("#calBody input")].every((i) => i.readOnly)`), "the values are read-only");

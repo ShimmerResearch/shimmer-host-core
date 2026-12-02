@@ -12,7 +12,6 @@ import { test } from "node:test";
 import {
   configurationReadVerdict,
   hexRows,
-  infoMemCalibrations,
   INFOMEM_CALIBRATION_NOTE,
   readUsbIdentity,
 } from "../src/capture.ts";
@@ -64,54 +63,36 @@ test("a read that fails is a problem named, not a failed identity", async () => 
   }
 });
 
-test("the configuration image's calibration blocks are what the library reads from the same bytes", async () => {
+test("over USB the calibrations are the library's, from the configuration image, as over Bluetooth", async () => {
   const bt = await bluetooth();
   const dock = await usb();
   try {
-    const btCfg = bt.editConfiguration()!;
-    const fromImage = infoMemCalibrations(bt.configuration, btCfg);
-    // Each block at the range configured now; the library's calibration for that range is the same numbers.
-    assert.deepEqual(fromImage.map((c) => c.sensor), ["accel_ln", "gyro", "mag", "accel_wr"]);
-    for (const c of fromImage) {
-      const lib = bt.calibrations.find((x) => x.sensor === c.sensor && x.range === c.range)!;
-      assert.ok(lib, c.sensor);
-      assert.equal(c.rangeLabel, lib.rangeLabel);
-      assert.deepEqual(c.inForce, lib.inForce, c.sensor);
-      assert.equal(c.calibratedAtMs, 0, "no calibration date");
-      assert.equal(c.own, true);
+    // The dock reads no calibration dump: its calibrations are the image's blocks for the ranges
+    // configured, over each sensor's defaults (DockSession.calibrations, C ABI 36).
+    const held = dock.editConfiguration()!;
+    const inUse = (sensor: string) => {
+      const key = { accel_ln: null, gyro: "gyro_range", mag: "mag_range", accel_wr: "wr_accel_range" }[sensor as "gyro"];
+      return key ? held.get(key) : 0;
+    };
+    const blocks = dock.calibrations.filter((c) => ["accel_ln", "gyro", "mag", "accel_wr"].includes(c.sensor) && c.range === inUse(c.sensor));
+    assert.deepEqual([...new Set(blocks.map((c) => c.sensor))].sort(), ["accel_ln", "accel_wr", "gyro", "mag"]);
+    for (const c of blocks) {
+      const fromBt = bt.calibrations.find((x) => x.sensor === c.sensor && x.range === c.range)!;
+      assert.ok(fromBt, c.sensor);
+      assert.equal(c.rangeLabel, fromBt.rangeLabel, c.sensor);
+      assert.deepEqual(c.inForce, fromBt.inForce, c.sensor);
+      assert.equal(c.own, true, c.sensor);
+      assert.equal(c.calibratedAtMs, 0, "the image carries no date");
     }
-    assert.equal(fromImage.find((c) => c.sensor === "gyro")!.rangeLabel, "+/- 250dps");
-    assert.deepEqual(fromImage.find((c) => c.sensor === "gyro")!.inForce!.sensitivity, [114, 114, 114], "gyro sensitivities are stored x100");
-    // Over USB: the same image, so the same numbers.
-    const dockCfg = dock.editConfiguration()!;
-    assert.deepEqual(infoMemCalibrations(dock.configuration, dockCfg), fromImage);
-    btCfg.close();
-    dockCfg.close();
+    const gyro = blocks.find((c) => c.sensor === "gyro")!;
+    assert.equal(gyro.rangeLabel, "+/- 250dps");
+    assert.deepEqual(gyro.inForce.sensitivity, [114, 114, 114], "gyro sensitivities are stored x100");
+    // The ranges not configured hold the sensor's defaults.
+    assert.ok(dock.calibrations.some((c) => !c.own && c.range !== inUse(c.sensor)));
+    held.close();
   } finally {
     await bt.close();
     await dock.close();
-  }
-});
-
-test("a blank block is not a calibration; offsets and sensitivities are signed 16-bit, big-endian", async () => {
-  const s = await usb();
-  try {
-    const cfg = s.editConfiguration()!;
-    const bytes = Uint8Array.from(s.configuration);
-    bytes.fill(0xff, 55, 76); // the gyro's block erased
-    bytes.set([0xff, 0xf6, 0, 5, 0, 0, 0x06, 0x88, 0x06, 0x88, 0x06, 0x88, 0x9c, 0, 0, 0, 0x64, 0, 0, 0, 0x9c], 34);
-    const calibrations = infoMemCalibrations(bytes, cfg);
-    const gyro = calibrations.find((c) => c.sensor === "gyro")!;
-    assert.equal(gyro.own, false);
-    assert.equal(gyro.inForce, null, "no values to show for a blank block");
-    const ln = calibrations.find((c) => c.sensor === "accel_ln")!;
-    assert.deepEqual(ln.inForce!.offset, [-10, 5, 0]);
-    assert.deepEqual(ln.inForce!.sensitivity, [1672, 1672, 1672]);
-    assert.deepEqual(ln.inForce!.alignment, [-1, 0, 0, 0, 1, 0, 0, 0, -1]);
-    assert.deepEqual(infoMemCalibrations(new Uint8Array(10), cfg), [], "an image too short for the blocks holds none");
-    cfg.close();
-  } finally {
-    await s.close();
   }
   assert.match(INFOMEM_CALIBRATION_NOTE, /CONFIGURATION IMAGE/);
   assert.match(INFOMEM_CALIBRATION_NOTE, /Connect over Bluetooth to change calibration/);
@@ -156,28 +137,6 @@ test("the hex view marks the bytes the device read differently from the page's c
   assert.deepEqual(row.bytes.map((b) => b.differs ?? false), [false, true, false, false]);
   assert.deepEqual(row.bytes.map((b) => b.changed), [false, false, false, false]);
   assert.ok(hexRows(image, held)[0]!.bytes.every((b) => !b.differs));
-});
-
-test("a Shimmer3's image reads the same way: its blocks against the library's, as the unit gave them", async () => {
-  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3_session")]));
-  await s.start();
-  try {
-    const cfg = s.editConfiguration()!;
-    const blocks = infoMemCalibrations(s.configuration, cfg);
-    assert.ok(blocks.length >= 4, `blocks: ${blocks.map((b) => b.sensor)}`);
-    let compared = 0;
-    for (const c of blocks) {
-      const lib = s.calibrations.find((x) => x.sensor === c.sensor && x.range === c.range);
-      if (!lib || !c.inForce) continue;
-      assert.equal(lib.rangeLabel, c.rangeLabel, c.sensor);
-      assert.deepEqual(c.inForce, lib.inForce, c.sensor);
-      compared++;
-    }
-    assert.ok(compared >= 3, `${compared} blocks compared`);
-    cfg.close();
-  } finally {
-    await s.close();
-  }
 });
 
 test("Read from device and Read from sensor: the library's re-read, over Bluetooth and over the dock", async () => {

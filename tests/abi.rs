@@ -342,6 +342,20 @@ fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
             "crcmode" => shimmer_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
             "updatecalibdump" => shimmer_logandstream_update_calibration_dump(p, mono, wall),
             "readconfig" => shimmer_logandstream_read_configuration(p, mono, wall),
+            "runsettings" => {
+                let rate = f64::from_bits(u64::from_str_radix(call[4], 16).unwrap());
+                let sensors = if call[5] == "-" { Vec::new() } else { unhex(call[5]) };
+                shimmer_logandstream_write_running_settings(
+                    p,
+                    rate,
+                    sensors.as_ptr(),
+                    sensors.len() as u32,
+                    call[6].parse().unwrap(),
+                    call[7].parse().unwrap(),
+                    mono,
+                    wall,
+                )
+            }
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
                 shimmer_logandstream_read_configuration_memory(p, offset, length, mono, wall)
@@ -1235,7 +1249,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_logandstream_abi_version(), 34);
+    assert_eq!(shimmer_logandstream_abi_version(), 36);
     assert_eq!(
         text(shimmer_logandstream_version()),
         env!("CARGO_PKG_VERSION")
@@ -3882,6 +3896,35 @@ fn the_sr_boards_are_listed_as_the_library_lists_them() {
     assert_eq!(text(shimmer_logandstream_sr_board_label(10, 2)), "ECG/EMG/Resp (SR47)");
 }
 
+/// The docked device's calibrations, warnings and rewritten bytes (C ABI 36): none before the
+/// connection, and the "none" values for a null handle and a null count; the dock traces replay
+/// them after one.
+#[test]
+fn the_docks_calibrations_are_none_before_the_connection() {
+    for d in [std::ptr::null_mut(), shimmer_logandstream_dock_new()] {
+        assert_eq!(shimmer_logandstream_dock_calibration_count(d), 0);
+        assert_eq!(shimmer_logandstream_dock_calibration_sensor_id(d, 0), -1);
+        assert_eq!(shimmer_logandstream_dock_calibration_range(d, 0), -1);
+        assert!(shimmer_logandstream_dock_calibration_sensor_key(d, 0).is_null());
+        assert!(shimmer_logandstream_dock_calibration_range_label(d, 0).is_null());
+        let mut count = 7;
+        assert!(unsafe { shimmer_logandstream_dock_calibration_values(d, 0, &mut count) }.is_null());
+        assert_eq!(count, 0);
+        assert!(
+            unsafe { shimmer_logandstream_dock_calibration_values(d, 0, std::ptr::null_mut()) }
+                .is_null()
+        );
+        assert_eq!(shimmer_logandstream_dock_calibration_warning_count(d), 0);
+        assert!(shimmer_logandstream_dock_calibration_warning_key(d, 0).is_null());
+        assert!(shimmer_logandstream_dock_calibration_warning(d, 0).is_null());
+        assert_eq!(shimmer_logandstream_dock_config_rewritten_range_count(d), 0);
+        assert_eq!(shimmer_logandstream_dock_config_rewritten_range_start(d, 0), -1);
+        assert_eq!(shimmer_logandstream_dock_config_rewritten_range_length(d, 0), -1);
+        assert_eq!(shimmer_logandstream_dock_config_rewritten_range_mask(d, 0), -1);
+        unsafe { shimmer_logandstream_dock_free(d) };
+    }
+}
+
 /// The SR number's writes (C ABI 24) refuse a null handle and a value that is not a byte, and send
 /// nothing; an ID of 0 or 255 is the core's to refuse, with a result.
 #[test]
@@ -4226,6 +4269,69 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
                 limit, problem, preview, stock
             )]
         }
+        // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+        "calibrations" => {
+            let n = shimmer_logandstream_dock_calibration_count(d);
+            let mut lines = Vec::new();
+            for i in 0..n {
+                let mut count = 0;
+                let values = shimmer_logandstream_dock_calibration_values(d, i, &mut count);
+                assert_eq!(count, 33);
+                let values = std::slice::from_raw_parts(values, count as usize).to_vec();
+                lines.push(format!(
+                    "calibration\t{}\t{}\t{}\t{}\t{}",
+                    shimmer_logandstream_dock_calibration_sensor_id(d, i),
+                    shimmer_logandstream_dock_calibration_range(d, i),
+                    text(shimmer_logandstream_dock_calibration_sensor_key(d, i)),
+                    text(shimmer_logandstream_dock_calibration_range_label(d, i)),
+                    bits(&values)
+                ));
+            }
+            // Out of range: -1 and null.
+            let mut count = 7;
+            assert!(shimmer_logandstream_dock_calibration_values(d, n, &mut count).is_null());
+            assert_eq!(count, 0);
+            assert_eq!(shimmer_logandstream_dock_calibration_sensor_id(d, n), -1);
+            assert_eq!(shimmer_logandstream_dock_calibration_range(d, n), -1);
+            assert!(shimmer_logandstream_dock_calibration_sensor_key(d, n).is_null());
+            assert!(shimmer_logandstream_dock_calibration_range_label(d, n).is_null());
+            lines
+        }
+        "calibrationwarnings" => {
+            let n = shimmer_logandstream_dock_calibration_warning_count(d);
+            let lines = (0..n)
+                .map(|i| {
+                    format!(
+                        "calibrationwarning\t{}\t{}",
+                        text(shimmer_logandstream_dock_calibration_warning_key(d, i)),
+                        text(shimmer_logandstream_dock_calibration_warning(d, i))
+                    )
+                })
+                .collect();
+            assert!(shimmer_logandstream_dock_calibration_warning_key(d, n).is_null());
+            assert!(shimmer_logandstream_dock_calibration_warning(d, n).is_null());
+            lines
+        }
+        "rewrittenbytes" => {
+            let n = shimmer_logandstream_dock_config_rewritten_range_count(d);
+            let ranges: Vec<String> = (0..n)
+                .map(|i| {
+                    format!(
+                        "{}+{}/{:02x}",
+                        shimmer_logandstream_dock_config_rewritten_range_start(d, i),
+                        shimmer_logandstream_dock_config_rewritten_range_length(d, i),
+                        shimmer_logandstream_dock_config_rewritten_range_mask(d, i)
+                    )
+                })
+                .collect();
+            assert_eq!(shimmer_logandstream_dock_config_rewritten_range_start(d, n), -1);
+            assert_eq!(shimmer_logandstream_dock_config_rewritten_range_length(d, n), -1);
+            assert_eq!(shimmer_logandstream_dock_config_rewritten_range_mask(d, n), -1);
+            vec![format!(
+                "rewrittenbytes\t{}",
+                if ranges.is_empty() { "none".into() } else { ranges.join(" ") }
+            )]
+        }
         _ => Vec::new(),
     }
 }
@@ -4302,7 +4408,7 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
             )
         }
         "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck"
-        | "clocksettime" => SHIMMER_OK,
+        | "clocksettime" | "calibrations" | "calibrationwarnings" | "rewrittenbytes" => SHIMMER_OK,
         other => panic!("unknown dock call {}", other),
     }
 }

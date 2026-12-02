@@ -289,6 +289,48 @@ namespace ShimmerResearch.LogAndStream.Tests
             Assert.NotEqual(d.ConfigurationBytes, c.Bytes);
         }
 
+        /// <summary>A dock connected to the device a dock trace records: its connect, then each reply it read.</summary>
+        private static DockProtocol Docked(string trace)
+        {
+            var d = new DockProtocol();
+            foreach (var line in File.ReadLines(Trace(trace)))
+            {
+                var call = line.Split('\t');
+                if (call[0] != "call") continue;
+                long m = long.Parse(call[2]), w = long.Parse(call[3]);
+                if (call[1] == "connect") d.Connect(m, w);
+                else if (call[1] == "receive") d.Receive(TraceReplayTests.FromHex(call[4]), m, w);
+            }
+            Assert.Equal(State.Ready, d.State);
+            return d;
+        }
+
+        [Fact]
+        public void ADockedDevicesCalibrationsWarningsAndRewrittenBytesAreAConnectedDevicesAre()
+        {
+            // C ABI 36: none before the configuration is read; then its blocks over the defaults, since
+            // the dock reads no calibration dump.
+            using (var fresh = new DockProtocol())
+            {
+                Assert.Empty(fresh.Calibrations);
+                Assert.Empty(fresh.CalibrationWarnings);
+                Assert.Empty(fresh.ConfigRewrittenRanges);
+            }
+            using (var d = Docked("dock_calibrations_shimmer3r"))
+            {
+                Assert.NotEmpty(d.Calibrations);
+                Assert.Contains(d.Calibrations, c => c.Sensor == "gyro" && c.RangeLabel == "+/- 250dps");
+                Assert.Empty(d.CalibrationWarnings);
+                Assert.Equal(new[] { new RewrittenRange(224, 6, 0xFF), new RewrittenRange(230, 1, 0x01) }, d.ConfigRewrittenRanges);
+            }
+            // The recorded Shimmer3's configuration holds the pre-2025 low-noise accel default.
+            using (var d = Docked("dock_calibration_warning_stale_ln_accel_default"))
+            {
+                Assert.Equal(new[] { "stale_ln_accel_default" }, d.CalibrationWarnings.Select(w => w.Key));
+                Assert.Contains(d.Calibrations, c => c.Sensor == "accel_ln" && c.Own);
+            }
+        }
+
         [Fact]
         public void ADockRefusesWhatItsFramesCannotCarry()
         {
@@ -595,6 +637,7 @@ namespace ShimmerResearch.LogAndStream.Tests
                 ("set_real_time_clock_at", p => p.SetRealTimeClockAt(1767225600000, 1010, 2010)),
                 ("inquire", p => p.Inquire(1010, 2010)),
                 ("read_calibration_dump", p => p.ReadCalibrationDump(1010, 2010)),
+                ("write_running_settings", p => p.WriteRunningSettings(100, new byte[] { 1, 2, 3 }, 5, true, 1010, 2010)),
                 ("read_configuration_memory", p => p.ReadConfigurationMemory(0, 4, 1010, 2010)),
                 ("write_configuration_memory", p => p.WriteConfigurationMemory(0, new byte[] { 1 }, 1010, 2010)),
                 ("read_expansion_board_memory", p => p.ReadExpansionBoardMemory(0, 4, 1010, 2010)),
@@ -614,6 +657,8 @@ namespace ShimmerResearch.LogAndStream.Tests
             }
             using var q = new LogAndStreamProtocol();
             Assert.Throws<ShimmerLibraryException>(() => q.SetCrcMode(256, 1000, 0));
+            Assert.Throws<ArgumentException>(() => q.WriteRunningSettings(0, new byte[] { 1, 2 }, null, null, 1000, 0));
+            Assert.Throws<ShimmerLibraryException>(() => q.WriteRunningSettings(0, null, 8, null, 1000, 0));
         }
 
         // --- ABI 24 ------------------------------------------------------------------------------

@@ -56,7 +56,6 @@ import {
 import {
   FACTORY_SUITES,
   MarkersView,
-  STALE_LN_ACCEL_DEFAULT_WARNING,
   STOP_FINISHING_REASON,
   StreamFigures,
   SILENT_DOCK_PORT_HINT,
@@ -72,7 +71,7 @@ import {
   factoryVerdict,
   importStamp,
   calibrationSummary,
-  isStaleLnAccelDefault,
+  staleLnAccelWarning,
   localMinute,
   markerLabels,
   plainLabel,
@@ -104,12 +103,10 @@ import {
   configurationImageProblem,
   configurationReadVerdict,
   hexRows,
-  infoMemCalibrations,
   INFOMEM_CALIBRATION_NOTE,
   readUsbIdentity,
   parseCalibrationFile,
   readBackVerdict,
-  DOCK_READ_BACK_REWRITTEN,
   sdParent,
   GATED_SETTINGS,
   heldSensors,
@@ -717,17 +714,15 @@ async function batteryTick() {
   }
 }
 
-/** Once per connection: a Shimmer3 whose low-noise accelerometer still has the pre-2025 default
- * calibration (DEV-1528). The values stay as stored, shown and used. */
-function staleCalibrations(s) {
-  // Firmware before LogAndStream v1.00.003 gives no identity record: the handshake's own text says which.
-  const hw = identityOf(s)?.hardwareVersion ?? (s?.identity?.startsWith("Shimmer3R") ? 10 : s?.identity?.startsWith("Shimmer3") ? 3 : undefined);
-  return s?.identity && !overUsb(s) && hw !== undefined ? s.calibrations.filter((c) => isStaleLnAccelDefault(c, hw)) : [];
+/** Once per connection: the library's warning that a Shimmer3's low-noise accelerometer still has
+ * the pre-2025 default calibration (`calibrationWarnings`, over Bluetooth and over the dock), or
+ * null. The values stay as stored, shown and used. */
+function staleWarning(s) {
+  return s?.identity ? staleLnAccelWarning(s.calibrationWarnings) : null;
 }
 /** One line at stream start saying which calibration each sensor group's numbers use. */
 function logCalibrationSummary(s) {
-  const hw = identityOf(s)?.hardwareVersion ?? (s?.identity?.startsWith("Shimmer3R") ? 10 : s?.identity?.startsWith("Shimmer3") ? 3 : undefined);
-  const line = overUsb(s) ? null : calibrationSummary(s.calibrations, s.channels.map((c) => c.name), hw, rangeInUse);
+  const line = overUsb(s) ? null : calibrationSummary(s.calibrations, s.channels.map((c) => c.name), s.calibrationWarnings, rangeInUse);
   if (line) log.log(line);
   // What the time axis is anchored to, and the sensor's offset from the host if a clock was read: the library's.
   if (!overUsb(s) && stream && !stream.unix) log.log(streamClockText(null, false));
@@ -737,10 +732,11 @@ function logCalibrationSummary(s) {
 let lastClock = null;
 
 function warnStaleCalibration(s) {
-  if (staleWarnedFor === s || staleCalibrations(s).length === 0) return;
+  const warning = staleWarnedFor === s ? null : staleWarning(s);
+  if (!warning) return;
   staleWarnedFor = s;
-  log.warn(STALE_LN_ACCEL_DEFAULT_WARNING);
-  showToast(STALE_LN_ACCEL_DEFAULT_WARNING, "warn");
+  log.warn(warning.message);
+  showToast(warning.message, "warn");
 }
 
 /** What the browser can reach, said where it cannot, or only after a step easy to miss. */
@@ -3346,7 +3342,7 @@ $("btnCfgWrite").addEventListener("click", () =>
     }
     // The configuration as the sensor now holds it, read back, against what was written.
     if (r.complete) {
-      const verdict = readBackVerdict(edit.bytes, s.configuration, s.configRewrittenRanges ?? DOCK_READ_BACK_REWRITTEN);
+      const verdict = readBackVerdict(edit.bytes, s.configuration, s.configRewrittenRanges);
       showImageBanner(verdict);
       log.log(verdict.text);
       if (verdict.tone !== "ok") showToast(verdict.text, "err");
@@ -3401,13 +3397,15 @@ function chosenCalibration() {
   return calibrations.find((c) => c.sensorId === id && c.range === range) ?? null;
 }
 
-/** Over USB, with no calibration dump to read: the calibration blocks of the configuration image the
- * page holds, at the range configured in it (not the edit, which the Configure tab owns). */
-function infoMemCalibrationsOf(s) {
+/** Over USB: the range the configuration the device holds has for `sensor` (not the edit, which the
+ * Configure tab owns), the one its calibration block is for; null for a sensor with one range. */
+function heldRangeInUse(s, sensor) {
   const held = s.editConfiguration();
-  if (!held) return [];
+  if (!held) return null;
   try {
-    return infoMemCalibrations(s.configuration, held);
+    return held.get(RANGE_SETTINGS[sensor]);
+  } catch {
+    return null; // a sensor with one range has no such setting
   } finally {
     held.close();
   }
@@ -3415,7 +3413,8 @@ function infoMemCalibrationsOf(s) {
 
 /** Reads the calibrations afresh and shows them, keeping the choice where it can. */
 function takeCalibrations() {
-  calibrations = !session?.identity ? [] : overUsb(session) ? infoMemCalibrationsOf(session) : session.calibrations;
+  // Over USB, the configuration image's blocks over the defaults (the dock reads no calibration dump).
+  calibrations = !session?.identity ? [] : session.calibrations;
   const sensors = $("selCalSensor");
   const before = sensors.value;
   sensors.replaceChildren();
@@ -3433,7 +3432,7 @@ function fillRanges(keep) {
   const before = ranges.value;
   ranges.replaceChildren();
   const of = calibrations.filter((c) => c.sensorId === id);
-  const inUse = !of.length ? null : overUsb(session) ? of[0].range : rangeInUse(of[0].sensor);
+  const inUse = !of.length ? null : overUsb(session) ? heldRangeInUse(session, of[0].sensor) : rangeInUse(of[0].sensor);
   for (const c of of) ranges.append(new Option(c.rangeLabel + (c.range === inUse ? " (in use)" : ""), String(c.range)));
   if (keep && [...ranges.options].some((o) => o.value === before)) ranges.value = before;
   else if (inUse !== null && of.some((c) => c.range === inUse)) ranges.value = String(inUse);
@@ -3473,11 +3472,17 @@ function renderCalibration() {
     return;
   }
   const when = c.calibratedAtMs > 0 ? `, calibrated ${new Date(c.calibratedAtMs).toLocaleString()}` : "";
+  const stale = c.sensor === "accel_ln" && c.own ? staleWarning(session) : null;
   if (image) {
-    $("calState").textContent = c.own ? "the configuration image's: no calibration date" : "blank in the configuration image: the sensor uses its defaults";
+    $("calState").textContent = c.own ? "the configuration image's: no calibration date" : "not in the configuration image: the sensor's defaults";
     $("calState").className = "pill" + (c.own ? " on" : " warn");
-    $("calStale").hidden = true;
-    fillCalibration(c.inForce ?? { offset: [], sensitivity: [], alignment: [] });
+    if (stale) {
+      $("calState").textContent = "pre-2025 default";
+      $("calState").className = "pill warn";
+    }
+    $("calStale").hidden = !stale;
+    $("calStale").textContent = stale ? stale.message : "";
+    fillCalibration(c.inForce);
     for (const input of $("calBody").querySelectorAll("input")) input.readOnly = true;
     return;
   }
@@ -3487,13 +3492,12 @@ function renderCalibration() {
   $("calState").className = "pill" + (c.own ? " on" : "");
   // A Shimmer3's low-noise accelerometer still on the pre-2025 default (DEV-1528): shown and used as
   // stored, and said once per connection in the log.
-  const stale = staleCalibrations(session).some((x) => x.sensorId === c.sensorId && x.range === c.range);
   if (stale) {
     $("calState").textContent = "pre-2025 default";
     $("calState").className = "pill warn";
   }
   $("calStale").hidden = !stale;
-  $("calStale").textContent = stale ? STALE_LN_ACCEL_DEFAULT_WARNING : "";
+  $("calStale").textContent = stale ? stale.message : "";
   const loaded = loadedCal.get(calKey(c));
   if (loaded) {
     $("calState").textContent = `loaded from ${loadedCalFile}: not written`;
@@ -3757,7 +3761,7 @@ globalThis.capture = {
         shown: $("connStrip").classList.contains("show"),
       },
       stopping: stopping !== null,
-      stale: staleCalibrations(session).length,
+      stale: staleWarning(session) ? 1 : 0,
       staleWarned: staleWarnedFor !== null && staleWarnedFor === session,
       sr: srUnavailableReason(),
       advice,

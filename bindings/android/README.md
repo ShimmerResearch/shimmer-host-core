@@ -141,7 +141,8 @@ channel (calibrated, ms since 1970), the last of the channels, and `isSensorCloc
 It is off by default, sends nothing, and takes effect when the channels are next listed, so an app
 sets it before `connect`. The last clock read before the stream (`readRealTimeClock`) anchors it:
 exactly on a Shimmer3R, whose packet timestamp is the low 24 bits of that clock; estimated on a
-Shimmer3, from the read's midpoint, half its round trip the uncertainty; and, with no read since the
+Shimmer3, from the read's midpoint against the packet with the least delay in the stream's first
+500 ms (its first samples held until then), half its round trip the uncertainty; and, with no read since the
 clock was last set or a clock never set, on the first packet's arrival on the host's clock. A gap
 longer than half the counter's period has its hidden wraps added back from the host's clock, and
 `Timestamp` is left as the Java driver computes it. `getTimeline()` says how the stream was placed:
@@ -394,3 +395,7 @@ And C ABI 34's, shared with the Java binding: `getConfigRewrittenRanges` on `Log
 And C ABI 34's, shared with the Java binding: on `Configuration`, `sensorUnavailable`, `getExgModes`, `getExgMode`, `setExgMode`, `getRateRows` and `settingGate` on `Configuration`. The AAR was not built here.
 
 And C ABI 34's, shared with the Java binding: `readConfiguration` on `LogAndStreamProtocol` (a real re-read from the unit, replacing the held copy, one `COMMAND_RESULT`). The AAR was not built here.
+
+And C ABI 35's, shared with the Java binding: `writeRunningSettings` on `LogAndStreamProtocol` (sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write; READY only, one `CONFIGURATION_RESULT`). The AAR was not built here.
+
+And C ABI 36's, shared with the Java binding: `getCalibrations`, `getCalibrationWarnings` and `getConfigRewrittenRanges` on `DockProtocol`, the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. The AAR was not built here.

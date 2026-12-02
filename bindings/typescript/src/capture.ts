@@ -23,7 +23,7 @@ import {
   TimelineSource,
   type Battery,
   type Calibration,
-  type CalibrationValues,
+  type CalibrationWarning,
   type Channel,
   type DataRate,
   type DeviceStatus,
@@ -1182,38 +1182,15 @@ export function sdLogBlockedReason(status: DeviceStatus | null, loggingDisabled:
   return null;
 }
 
-/** The offset and sensitivity the pre-2025 firmware seeded a Shimmer3's low-noise accelerometer
- * with, for a KXTC9-2050, per axis (DEV-1528). */
-const STALE_KXTC9_OFFSET = 2253;
-const STALE_KXTC9_SENSITIVITY = 92;
-/** The Kionix low-noise accelerometer's default alignment, row by row. */
-const KIONIX_ALIGNMENT = [0, -1, 0, -1, 0, 0, 0, 0, -1];
+/** The library's key for a Shimmer3 whose low-noise accelerometer still has the pre-2025
+ * KXTC9-2050 default calibration (`calibrationWarnings`, C ABI 30; over the dock, C ABI 36). The
+ * library decides it and words it; a host only shows it. */
+export const STALE_LN_ACCEL_DEFAULT = "stale_ln_accel_default";
 
-/** What a host says, once per connection, of a Shimmer3 whose low-noise accelerometer still has the
- * pre-2025 default, which reads about 17 % high. The values are shown and used as stored. */
-export const STALE_LN_ACCEL_DEFAULT_WARNING =
-  "This sensor's low-noise accelerometer still has the pre-2025 default calibration " +
-  "(offset 2253, sensitivity 92), which reads about 17 % high on a Shimmer3. Raw data is " +
-  "unaffected. Recalibrate the low-noise accelerometer in Consensys to correct it.";
-
-/** Hardware version 3 is a Shimmer3 (`DeviceIdentity.hardwareVersion`). */
-const SHIMMER3_HARDWARE = 3;
-
-/**
- * Whether a calibration is a Shimmer3's low-noise accelerometer on exactly the pre-2025 KXTC9-2050
- * default: offset 2253 and sensitivity 92 on every axis, with the Kionix alignment. The values alone
- * decide it, whoever wrote them; a Shimmer3R's accelerometer is another part. A warning only: the
- * record stays in force.
- */
-export function isStaleLnAccelDefault(c: Calibration, hardwareVersion: number): boolean {
-  if (c.sensor !== "accel_ln" || hardwareVersion !== SHIMMER3_HARDWARE) return false;
-  const v = c.inForce;
-  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
-  return (
-    v.offset.every((x) => near(x, STALE_KXTC9_OFFSET)) &&
-    v.sensitivity.every((x) => near(x, STALE_KXTC9_SENSITIVITY)) &&
-    v.alignment.every((x, i) => near(x, KIONIX_ALIGNMENT[i]!))
-  );
+/** The library's warning that a Shimmer3's low-noise accelerometer still has the pre-2025 default,
+ * among `warnings` (a session's `calibrationWarnings`), or null. */
+export function staleLnAccelWarning(warnings: readonly CalibrationWarning[] | undefined): CalibrationWarning | null {
+  return warnings?.find((w) => w.key === STALE_LN_ACCEL_DEFAULT) ?? null;
 }
 
 /** The calibration groups a stream's numbers can come from: how each reads in the summary, and the
@@ -1230,15 +1207,16 @@ const CALIBRATION_GROUPS: Record<string, { readonly label: string; readonly carr
 /**
  * One line saying what a stream's numbers mean: for each inertial group the stream carries, its
  * range in use and whether the calibration in force is the device's own or the part's defaults, marking a
- * Shimmer3 still on the pre-2025 KXTC9-2050 default. Null if the stream carries none of them. It is
+ * Shimmer3 still on the pre-2025 KXTC9-2050 default, as the library's `warnings` say. Null if the stream carries none of them. It is
  * the line to compare against Consensys.
  */
 export function calibrationSummary(
   calibrations: readonly Calibration[],
   channelNames: readonly string[],
-  hardwareVersion: number | undefined,
+  warnings: readonly CalibrationWarning[] | undefined,
   rangeInUse: (sensor: string) => number | null = () => null,
 ): string | null {
+  const staleLn = staleLnAccelWarning(warnings) !== null;
   const parts: string[] = [];
   const done = new Set<string>();
   for (const c of calibrations) {
@@ -1249,7 +1227,7 @@ export function calibrationSummary(
     if (inUse !== null && c.range !== inUse && calibrations.some((o) => o.sensor === c.sensor && o.range === inUse)) continue;
     done.add(c.sensor);
     const source = c.own ? "the device's own" : c.source === 0 ? "the part's defaults" : "the device's own for some parts, defaults for the rest";
-    const stale = hardwareVersion !== undefined && isStaleLnAccelDefault(c, hardwareVersion);
+    const stale = staleLn && c.sensor === "accel_ln" && c.own;
     parts.push(`${group.label} ${c.rangeLabel} (${source}${stale ? ", pre-2025 default, reads about 17 % high" : ""})`);
   }
   return parts.length === 0 ? null : `calibration: ${parts.join(" · ")}`;
@@ -1483,15 +1461,6 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
   if (fileBytes === deviceBytes) return null;
   return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
 }
-
-/** The bytes a write over the dock leaves rewritten by the firmware: the library lists them for a
- * LogAndStream session (`ShimmerSession.configRewrittenRanges`, C ABI 34) but has no such call for
- * the dock, which writes the same Shimmer3 and Shimmer3R layouts, so a dock write uses these: the
- * Bluetooth MAC at 224 (6 bytes) and the SD configuration-file flag's bit at 230. */
-export const DOCK_READ_BACK_REWRITTEN: readonly RewrittenRange[] = [
-  { start: 224, length: 6, mask: 0xff },
-  { start: 230, length: 1, mask: 0x01 },
-];
 
 export interface ReadBackVerdict {
   readonly tone: "ok" | "warn" | "err";
@@ -1776,71 +1745,7 @@ export async function readUsbIdentity(s: DockSession): Promise<UsbIdentity> {
 
 /** What the Calibration tab says over USB, where the dock protocol has no calibration dump. */
 export const INFOMEM_CALIBRATION_NOTE =
-  "This link has no calibration-dump commands, so the values below come from the CONFIGURATION IMAGE (InfoMem) instead - one block per sensor, for the range configured right now, with no calibration date. They are shown read-only: the configuration image belongs to the Configure tab, which holds its own unsaved edits, and two writers on one image would silently drop whichever change lost. Connect over Bluetooth to change calibration.";
-
-/** A calibration block of the configuration image, shaped as the Calibration tab takes one. */
-export interface InfoMemCalibration {
-  /** The block's offset in the image, which identifies it. */
-  readonly sensorId: number;
-  readonly range: number;
-  readonly sensor: string;
-  readonly rangeLabel: string;
-  /** The values; null for a blank block (all 0x00 or all 0xFF), which holds no calibration. */
-  readonly inForce: CalibrationValues | null;
-  readonly own: boolean;
-  /** The configuration (`CalibrationSource.INFOMEM`). */
-  readonly source: 3;
-  /** The image carries no date. */
-  readonly calibratedAtMs: 0;
-}
-
-/** The calibration blocks of the configuration image: each 21 bytes, at these offsets, for the range
- * the setting names (the Shimmer3 and Shimmer3R layouts, as the library's `calibration_blocks` read
- * them). Gyro sensitivities are stored times 100. */
-const INFOMEM_BLOCKS = [
-  { sensor: "accel_ln", at: 34, range: "accel_ln_range", scale: 1 },
-  { sensor: "gyro", at: 55, range: "gyro_range", scale: 100 },
-  { sensor: "mag", at: 76, range: "mag_range", scale: 1 },
-  { sensor: "accel_wr", at: 97, range: "wr_accel_range", scale: 1 },
-  { sensor: "alt_accel", at: 133, range: "alt_accel_range", scale: 1 },
-  { sensor: "alt_mag", at: 154, range: "alt_mag_range", scale: 1 },
-] as const;
-const INFOMEM_BLOCK_LENGTH = 21;
-
-/** Each inertial sensor's calibration as the configuration `bytes` hold it, for the range `config`
- * (the same bytes, edited as is) has configured: what CalibDetailsKinematic.parseCalParamByteArray
- * reads, offsets and sensitivities as big-endian i16, the alignment as nine i8 / 100. A board has
- * the high-g accelerometer's and the second magnetometer's blocks only where it has their range
- * settings. Nothing is written anywhere. */
-export function infoMemCalibrations(
-  bytes: Uint8Array,
-  config: {
-    readonly settings: readonly { readonly key: string; readonly options: readonly { readonly value: number; readonly label: string }[] }[];
-    get(key: string): number;
-  },
-): InfoMemCalibration[] {
-  const out: InfoMemCalibration[] = [];
-  for (const b of INFOMEM_BLOCKS) {
-    if (bytes.length < b.at + INFOMEM_BLOCK_LENGTH) continue;
-    const setting = config.settings.find((x) => x.key === b.range);
-    if (!setting && b.sensor !== "accel_ln") continue; // the board has no such sensor
-    const range = setting ? config.get(b.range) : 0;
-    // A Shimmer3's analog accelerometer has no range setting: its one range, as the library labels it.
-    const rangeLabel = setting ? (setting.options.find((o) => o.value === range)?.label ?? String(range)) : "± 2g";
-    const r = bytes.subarray(b.at, b.at + INFOMEM_BLOCK_LENGTH);
-    const blank = r.every((x) => x === 0xff) || r.every((x) => x === 0);
-    const i16 = (i: number) => (((r[i]! << 8) | r[i + 1]!) << 16) >> 16;
-    const inForce = blank
-      ? null
-      : ({
-          offset: [i16(0), i16(2), i16(4)],
-          sensitivity: [i16(6) / b.scale, i16(8) / b.scale, i16(10) / b.scale],
-          alignment: Array.from({ length: 9 }, (_, k) => ((r[12 + k]! << 24) >> 24) / 100),
-        } as unknown as CalibrationValues);
-    out.push({ sensorId: b.at, range, sensor: b.sensor, rangeLabel, inForce, own: !blank, source: 3, calibratedAtMs: 0 });
-  }
-  return out;
-}
+  "This link has no calibration-dump commands, so the values below come from the CONFIGURATION IMAGE (InfoMem) instead - one block per sensor, for the range configured right now, with no calibration date; other ranges show the sensor's defaults. They are shown read-only: the configuration image belongs to the Configure tab, which holds its own unsaved edits, and two writers on one image would silently drop whichever change lost. Connect over Bluetooth to change calibration.";
 
 /** What a read of the configuration from the device found, against the copy the page holds. */
 export interface ConfigurationReadVerdict {

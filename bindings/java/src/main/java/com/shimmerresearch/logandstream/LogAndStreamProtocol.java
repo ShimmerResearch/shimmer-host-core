@@ -550,6 +550,34 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link Event.Type#COMMAND_RESULT}, and the bytes are then {@link #getMemoryRead()}. A range
 	 * outside the configuration fails the protocol and is not sent.
 	 */
+	/**
+	 * Sets what the device runs (C ABI 35), from {@link State#READY}, by the setting commands the
+	 * Java driver sends to a running device, so the sampling rate and sensors can be chosen
+	 * without a configuration write. Pass {@code rateHz} at or below zero,
+	 * {@code sensors} null, {@code gsrRange} null or {@code internalExpPower} null to leave that
+	 * setting alone. {@code sensors} is the three bytes of the enabled-sensors bitmap (configuration
+	 * bytes 3 to 5), {@code gsrRange} 0 to 7. Each command is sent only if its value differs from what
+	 * the device runs. Then CONFIGURING, INITIALISED, one {@link Event.Type#CONFIGURATION_RESULT}
+	 * naming the settings sent, and READY. The firmware copies each value into its configuration
+	 * image, as a configuration write does; the held configuration is not changed (read it afresh). A device that logs
+	 * to its SD card refuses them (not complete). A value outside those above throws
+	 * IllegalArgumentException and nothing is sent.
+	 */
+	public Output writeRunningSettings(double rateHz, byte[] sensors, Integer gsrRange, Boolean internalExpPower,
+			long monotonicMs, long wallMs) {
+		if (sensors != null && sensors.length != 3) {
+			throw new IllegalArgumentException("sensors must be 3 bytes or null");
+		}
+		if (gsrRange != null && (gsrRange < 0 || gsrRange > 7)) {
+			throw new IllegalArgumentException("gsrRange must be 0 to 7 or null");
+		}
+		byte[] bitmap = sensors == null ? new byte[0] : sensors;
+		check(mLib.shimmer_logandstream_write_running_settings(protocol(), rateHz, bitmap, bitmap.length,
+				gsrRange == null ? -1 : gsrRange, internalExpPower == null ? -1 : (internalExpPower ? 1 : 0),
+				monotonicMs, wallMs));
+		return drain();
+	}
+
 	public Output readConfigurationMemory(int offset, int length, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_logandstream_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
 		return drain();

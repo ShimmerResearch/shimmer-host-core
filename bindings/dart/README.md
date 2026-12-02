@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 34 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 36 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -24,7 +24,8 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 `EventType.factoryTestReportText`), and C ABI 28's (`handshakeCrcMode`), and C ABI 30's
 (`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`), and C ABI 32's
 (`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`), and C ABI 34's (the
-configuration views, `readConfiguration`). It also
+configuration views, `readConfiguration`), and C ABI 36's (`DockProtocol.calibrations`,
+`calibrationWarnings` and `configRewrittenRanges`). It also
 has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
 sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -182,7 +183,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 34 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 36 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -333,3 +334,9 @@ C ABI 34 was written into `native.dart` by hand on Windows, as `tool/ffigen.dart
 `sensorUnavailable`, `exgModes`/`exgMode`/`setExgMode`, `rateRows` and `settingGate`.
 
 C ABI 34 (`readConfiguration`, `configRewrittenRanges`, `sensorUnavailable`, `exgModes`, `rateRows`, `settingGate`) is in the same state: written by hand, not compiled.
+
+
+C ABI 35 (`writeRunningSettings` on `LogAndStreamProtocol`) is in the same state: written by hand, not compiled.
+
+C ABI 36 (`calibrations`, `calibrationWarnings` and `configRewrittenRanges` on `DockProtocol`, the docked device's as a
+connection gives them; `test/abi_36_test.dart`) is in the same state: written by hand, not compiled.

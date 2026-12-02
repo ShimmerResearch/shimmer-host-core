@@ -196,6 +196,9 @@ interface NativeLibrary extends Library {
 
 	int shimmer_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
+	int shimmer_logandstream_write_running_settings(Pointer protocol, double rateHz, byte[] sensors, int sensorsLen,
+			int gsrRange, int internalExpPower, long monotonicMs, long wallMs);
+
 	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
 
 	int shimmer_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
@@ -756,6 +759,34 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_logandstream_dock_stock_name(Pointer dock, int field);
 
+	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36)
+
+	int shimmer_logandstream_dock_calibration_count(Pointer dock);
+
+	int shimmer_logandstream_dock_calibration_sensor_id(Pointer dock, int i);
+
+	int shimmer_logandstream_dock_calibration_range(Pointer dock, int i);
+
+	Pointer shimmer_logandstream_dock_calibration_sensor_key(Pointer dock, int i);
+
+	Pointer shimmer_logandstream_dock_calibration_range_label(Pointer dock, int i);
+
+	Pointer shimmer_logandstream_dock_calibration_values(Pointer dock, int i, IntByReference count);
+
+	int shimmer_logandstream_dock_calibration_warning_count(Pointer dock);
+
+	Pointer shimmer_logandstream_dock_calibration_warning_key(Pointer dock, int i);
+
+	Pointer shimmer_logandstream_dock_calibration_warning(Pointer dock, int i);
+
+	int shimmer_logandstream_dock_config_rewritten_range_count(Pointer dock);
+
+	int shimmer_logandstream_dock_config_rewritten_range_start(Pointer dock, int i);
+
+	int shimmer_logandstream_dock_config_rewritten_range_length(Pointer dock, int i);
+
+	int shimmer_logandstream_dock_config_rewritten_range_mask(Pointer dock, int i);
+
 	// A multi-slot dock's own protocol (ABI 18): a handle per base's command port.
 
 	Pointer shimmer_logandstream_smart_dock_new();
@@ -1192,7 +1223,8 @@ interface NativeLibrary extends Library {
 	// A dock configuration write sets the device's clock first, as Consensys does, unless turned off (ABI 31).
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
 	// Reconnecting after a lost link, and what to send once back (ABI 33).
-	int ABI_VERSION = 34;
+	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
+	int ABI_VERSION = 36;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

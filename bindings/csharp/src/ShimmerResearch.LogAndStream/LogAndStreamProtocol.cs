@@ -302,6 +302,31 @@ namespace ShimmerResearch.LogAndStream
             Call(Native.shimmer_logandstream_read_calibration_dump, monotonicMs, wallMs);
 
         /// <summary>
+        /// Sets what the device runs (C ABI 35) by the setting commands the Java
+        /// driver sends to a running device, so a sampling rate and sensors can be chosen without a
+        /// configuration write. Each command goes only if its
+        /// value differs from what the device runs; the channels are then asked for again, and one
+        /// CONFIGURATION_RESULT names the settings sent. The firmware copies each value into its configuration image, as a configuration write does, and
+        /// the held configuration is not changed (read it afresh). READY only;
+        /// a device logging to its SD card refuses them (not complete). A value out of range is an error
+        /// and nothing is sent.
+        /// </summary>
+        /// <param name="rateHz">The sampling rate; zero or less leaves it as it is.</param>
+        /// <param name="sensors">The 3 bytes of the enabled-sensors bitmap, or null to leave them.</param>
+        /// <param name="gsrRange">0 to 7, or null to leave it.</param>
+        /// <param name="internalExpPower">Internal expansion power, or null to leave it.</param>
+        /// <exception cref="ArgumentException"><paramref name="sensors"/> is not 3 bytes.</exception>
+        public Output WriteRunningSettings(double rateHz, byte[]? sensors = null, int? gsrRange = null, bool? internalExpPower = null,
+            long? monotonicMs = null, long? wallMs = null)
+        {
+            if (sensors != null && sensors.Length != 3) throw new ArgumentException("sensors must be 3 bytes", nameof(sensors));
+            var sensorsLen = (uint)(sensors?.Length ?? 0);
+            var gsr = gsrRange ?? -1;
+            var power = internalExpPower is null ? -1 : (internalExpPower.Value ? 1 : 0);
+            return Call((p, m, w) => Native.shimmer_logandstream_write_running_settings(p, rateHz, sensors, sensorsLen, gsr, power, m, w), monotonicMs, wallMs);
+        }
+
+        /// <summary>
         /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
         /// writeCalibrationDump: the whole dump, in <see cref="CalibrationDump"/>'s form (its two
         /// length bytes first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware

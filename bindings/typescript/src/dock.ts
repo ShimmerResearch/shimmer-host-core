@@ -5,16 +5,21 @@ import { DEVICE_ITEMS, boardValues, check, type Core, type Handle } from "./core
 import {
   EventType,
   batteryFrom,
+  calibrationValuesFrom,
   dockResultFrom,
   factoryTestFrom,
   monotonicMs,
   wallMs,
+  type Calibration,
+  type CalibrationSource,
+  type CalibrationWarning,
   type DeviceIdentity,
   type Event,
   type NameField,
   type NameRecord,
   type Names,
   type Output,
+  type RewrittenRange,
   type State,
 } from "./types.ts";
 
@@ -235,6 +240,60 @@ export class DockProtocol {
   editConfiguration(): Configuration | null {
     const c = this.core.configNewFromDock(this.handle());
     return c ? new Configuration(this.core, c) : null;
+  }
+
+  // --- The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36) --------
+
+  /** The device's calibrations, as `LogAndStreamProtocol.calibrations` gives a connection's: the
+   * configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since
+   * the dock reads no calibration dump. Empty before the configuration is read; listed afresh each
+   * time. */
+  get calibrations(): Calibration[] {
+    const d = this.handle();
+    const out: Calibration[] = [];
+    const n = this.core.dockCalibrationCount(d);
+    for (let i = 0; i < n; i++) {
+      const v = this.core.dockCalibrationValues(d, i);
+      out.push({
+        sensorId: this.core.dockCalibrationSensorId(d, i),
+        range: this.core.dockCalibrationRange(d, i),
+        sensor: this.core.dockCalibrationSensorKey(d, i) ?? "",
+        rangeLabel: this.core.dockCalibrationRangeLabel(d, i) ?? "",
+        inForce: calibrationValuesFrom(v, 0),
+        defaults: calibrationValuesFrom(v, 15),
+        own: v[30] === 1,
+        source: v[31] as CalibrationSource,
+        calibratedAtMs: v[32]!,
+      });
+    }
+    return out;
+  }
+
+  /** What to tell a person about those calibrations, as `LogAndStreamProtocol.calibrationWarnings`
+   * gives a connection's. Empty before the configuration is read; found afresh each time. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    const d = this.handle();
+    const out: CalibrationWarning[] = [];
+    for (let i = 0, n = this.core.dockCalibrationWarningCount(d); i < n; i++) {
+      out.push({ key: this.core.dockCalibrationWarningKey(d, i) ?? "", message: this.core.dockCalibrationWarning(d, i) ?? "" });
+    }
+    return out;
+  }
+
+  /** The configuration bytes the firmware rewrites itself on a write, as
+   * `LogAndStreamProtocol.configRewrittenRanges` gives a connection's. Empty before the device's
+   * versions are read. */
+  get configRewrittenRanges(): RewrittenRange[] {
+    const d = this.handle();
+    const ranges: RewrittenRange[] = [];
+    for (let i = 0; i < this.core.dockConfigRewrittenRangeCount(d); i++) {
+      ranges.push({
+        start: this.core.dockConfigRewrittenRangeStart(d, i),
+        length: this.core.dockConfigRewrittenRangeLength(d, i),
+        mask: this.core.dockConfigRewrittenRangeMask(d, i),
+      });
+    }
+    return ranges;
   }
 
   // --- The names, in the expansion board's memory ----------------------------------------------

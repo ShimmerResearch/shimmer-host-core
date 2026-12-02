@@ -152,8 +152,9 @@ C ABI 32 adds each streamed sample's time on the device's clock, as log-and-stre
 nothing, and it takes effect when the channels are next listed, so set it before connecting. The
 last clock read before the stream (`ReadRealTimeClock`, or the session's `ReadRealTimeClockAsync`),
 since the clock was last set, anchors it: exactly on a Shimmer3R, whose packet timestamp is the low
-24 bits of the clock; estimated on a Shimmer3, from the read's midpoint, half its round trip the
-uncertainty; and with no such read, or a status saying the clock was never set, the first packet's
+24 bits of the clock; estimated on a Shimmer3, from the read's midpoint against the packet with the
+least delay in the stream's first 500 ms (its first samples held until then), half its round trip
+the uncertainty; and with no such read, or a status saying the clock was never set, the first packet's
 arrival on the host's clock, as System_Timestamp_Plot. Samples are spaced by the device's counter
 in every case, and wraps a gap in the stream hid are added back from the host's clock. `Timeline`,
 on both, says how the stream was placed: a `Timeline` record (`Source`, a `TimelineSource` of
@@ -359,3 +360,7 @@ C ABI 34: `LogAndStreamProtocol.ConfigRewrittenRanges` (`RewrittenRange(Start, L
 C ABI 34: on `Configuration` `SensorUnavailable`, `ExgModes`/`ExgMode`/`SetExgMode`, `RateRows` and `SettingGate`.
 
 C ABI 34: `LogAndStreamProtocol.ReadConfiguration`: a real re-read from the unit, replacing the held copy (`Configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). Nothing is written.
+
+C ABI 35: `LogAndStreamProtocol.WriteRunningSettings(rateHz, sensors, gsrRange, internalExpPower)`: the sampling rate, the three enabled-sensors bytes, the GSR range and internal expansion power set on the running device by their own commands, not a configuration write (READY only; one `ConfigurationResult`).
+
+C ABI 36: `DockProtocol.Calibrations`, `CalibrationWarnings` and `ConfigRewrittenRanges`: the docked device's calibrations (the configuration's blocks for the ranges in use over each sensor's defaults, since the dock reads no calibration dump), what to tell a person about them and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's. Empty before the configuration is read.

@@ -283,6 +283,14 @@ jsi::Value readConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return number(shimmer_logandstream_read_configuration(protocol_, args.u64(1), args.u64(2)));
 }
 
+// int32_t shimmer_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz, const uint8_t *sensors, uint32_t sensors_len, int32_t gsr_range, int32_t internal_exp_power, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value writeRunningSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "writeRunningSettings", a, n, 7);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  Bytes sensors_(args, 2);
+  return number(shimmer_logandstream_write_running_settings(protocol_, args.f64(1), sensors_.data(), sensors_.size(), args.i32(3), args.i32(4), args.u64(5), args.u64(6)));
+}
+
 // int32_t shimmer_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfigurationMemory", a, n, 5);
@@ -2484,6 +2492,99 @@ jsi::Value dockStockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size
   return text(rt, shimmer_logandstream_dock_stock_name(dock_, args.u32(1)));
 }
 
+// uint32_t shimmer_logandstream_dock_calibration_count(ShimmerDock *dock)
+jsi::Value dockCalibrationCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationCount", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_calibration_count(dock_));
+}
+
+// int32_t shimmer_logandstream_dock_calibration_sensor_id(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationSensorId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationSensorId", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_calibration_sensor_id(dock_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_dock_calibration_range(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationRange", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_calibration_range(dock_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_dock_calibration_sensor_key(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationSensorKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationSensorKey", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_calibration_sensor_key(dock_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_dock_calibration_range_label(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationRangeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationRangeLabel", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_calibration_range_label(dock_, args.u32(1)));
+}
+
+// const double *shimmer_logandstream_dock_calibration_values(ShimmerDock *dock, uint32_t i, uint32_t *count)
+jsi::Value dockCalibrationValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationValues", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  uint32_t outLen = 0;
+  const double* out = shimmer_logandstream_dock_calibration_values(dock_, args.u32(1), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// uint32_t shimmer_logandstream_dock_calibration_warning_count(ShimmerDock *dock)
+jsi::Value dockCalibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationWarningCount", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_calibration_warning_count(dock_));
+}
+
+// const char *shimmer_logandstream_dock_calibration_warning_key(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationWarningKey", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_calibration_warning_key(dock_, args.u32(1)));
+}
+
+// const char *shimmer_logandstream_dock_calibration_warning(ShimmerDock *dock, uint32_t i)
+jsi::Value dockCalibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockCalibrationWarning", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_logandstream_dock_calibration_warning(dock_, args.u32(1)));
+}
+
+// uint32_t shimmer_logandstream_dock_config_rewritten_range_count(ShimmerDock *dock)
+jsi::Value dockConfigRewrittenRangeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConfigRewrittenRangeCount", a, n, 1);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_config_rewritten_range_count(dock_));
+}
+
+// int32_t shimmer_logandstream_dock_config_rewritten_range_start(ShimmerDock *dock, uint32_t i)
+jsi::Value dockConfigRewrittenRangeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConfigRewrittenRangeStart", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_config_rewritten_range_start(dock_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_dock_config_rewritten_range_length(ShimmerDock *dock, uint32_t i)
+jsi::Value dockConfigRewrittenRangeLength(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConfigRewrittenRangeLength", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_config_rewritten_range_length(dock_, args.u32(1)));
+}
+
+// int32_t shimmer_logandstream_dock_config_rewritten_range_mask(ShimmerDock *dock, uint32_t i)
+jsi::Value dockConfigRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "dockConfigRewrittenRangeMask", a, n, 2);
+  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_logandstream_dock_config_rewritten_range_mask(dock_, args.u32(1)));
+}
+
 // ShimmerSmartDock *shimmer_logandstream_smart_dock_new(void)
 jsi::Value smartDockNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockNew", a, n, 0);
@@ -3874,6 +3975,7 @@ const CoreFunction kCoreFunctions[] = {
     {"readCalibrationDump", 3, readCalibrationDump},
     {"writeCalibrationDump", 4, writeCalibrationDump},
     {"readConfiguration", 3, readConfiguration},
+    {"writeRunningSettings", 7, writeRunningSettings},
     {"readConfigurationMemory", 5, readConfigurationMemory},
     {"writeConfigurationMemory", 5, writeConfigurationMemory},
     {"readExpansionBoardMemory", 5, readExpansionBoardMemory},
@@ -4168,6 +4270,19 @@ const CoreFunction kCoreFunctions[] = {
     {"dockNameProblem", 3, dockNameProblem},
     {"dockNamePreview", 3, dockNamePreview},
     {"dockStockName", 2, dockStockName},
+    {"dockCalibrationCount", 1, dockCalibrationCount},
+    {"dockCalibrationSensorId", 2, dockCalibrationSensorId},
+    {"dockCalibrationRange", 2, dockCalibrationRange},
+    {"dockCalibrationSensorKey", 2, dockCalibrationSensorKey},
+    {"dockCalibrationRangeLabel", 2, dockCalibrationRangeLabel},
+    {"dockCalibrationValues", 2, dockCalibrationValues},
+    {"dockCalibrationWarningCount", 1, dockCalibrationWarningCount},
+    {"dockCalibrationWarningKey", 2, dockCalibrationWarningKey},
+    {"dockCalibrationWarning", 2, dockCalibrationWarning},
+    {"dockConfigRewrittenRangeCount", 1, dockConfigRewrittenRangeCount},
+    {"dockConfigRewrittenRangeStart", 2, dockConfigRewrittenRangeStart},
+    {"dockConfigRewrittenRangeLength", 2, dockConfigRewrittenRangeLength},
+    {"dockConfigRewrittenRangeMask", 2, dockConfigRewrittenRangeMask},
     {"smartDockNew", 0, smartDockNew},
     {"smartDockFree", 1, smartDockFree},
     {"smartDockConnect", 3, smartDockConnect},
@@ -4352,7 +4467,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 514;
+const size_t kCoreFunctionCount = 528;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

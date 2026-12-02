@@ -258,7 +258,8 @@ whether it does. It is off by default, sends nothing, and takes effect when the 
 listed, so set it before `connect`. The last clock read before the stream (`read_real_time_clock`)
 anchors it: exact on a Shimmer3R, whose packet timestamp is the low 24 bits of the clock; estimated
 on a Shimmer3, whose clock is the counter plus an offset the firmware never sends over Bluetooth,
-taken from the read's midpoint with half its round trip the uncertainty; and with no read since the
+taken from the read's midpoint against the packet with the least delay in the stream's first 500 ms
+(its first samples held until then), with half its round trip the uncertainty; and with no read since the
 clock was set, or a status saying it was never set, the first packet's arrival on the host's clock,
 as System_Timestamp_Plot. Samples are spaced by the device's counter in every case, and a gap longer
 than half the counter's period has its hidden wraps added back from the host's clock (`Timestamp` is
@@ -429,6 +430,11 @@ a `BaseResult` of a `BaseRequest` and a `BaseOutcome`); OCCUPANCY (`Event.occupa
 settled, the Shimmer's UART, the base's other port, is that slot's: connect a new `DockProtocol` on
 it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
 Capture has no base view yet: it is to come.
+
+**The docked device's calibrations** (C ABI 36): `DockProtocol.calibrations`, `calibration_warnings` and `config_rewritten_ranges`, as `LogAndStreamProtocol` gives a connection's: the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since the dock reads no calibration dump; what to tell a person about them; and the bytes the firmware rewrites. Empty before the configuration is read.
+
+**Running settings** (C ABI 35): `write_running_settings(rate_hz=None, sensors=None, gsr_range=None, internal_exp_power=None)` (also on `Session`, until its `ConfigurationResult`) sets what the unit runs by setting commands, not a configuration write: the sampling rate, the enabled sensors (the three bytes of the configuration's enabled-sensors bitmap), the GSR range (0 to 7) and the internal expansion power (0 or 1); `None` leaves one as it is. READY only; one `CONFIGURATION_RESULT`. The firmware copies each value into its configuration image, as a configuration write does; the held configuration is not changed (read it afresh). A unit that logs to its SD card refuses them.
+
 
 **The bytes the firmware rewrites** (C ABI 34): `config_rewritten_ranges` (`RewrittenRange(start, length, mask)`); the session has the same.
 

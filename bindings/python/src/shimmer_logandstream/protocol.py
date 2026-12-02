@@ -604,6 +604,42 @@ def _calibration_warnings(
     return [CalibrationWarning(text(key(handle, i)), text(message(handle, i))) for i in range(count(handle))]
 
 
+def _calibrations(lib, handle: int, prefix: str) -> list:
+    """The calibrations a handle lists, through its ``<prefix>calibration_`` calls (``""`` a
+    protocol's, ``"dock_"`` a dock's): the count lists them afresh, and the rest read that list."""
+    call = lambda name: getattr(lib, f"shimmer_logandstream_{prefix}calibration_{name}")
+    text = lambda b: "" if b is None else b.decode("utf-8")
+    out = []
+    for i in range(call("count")(handle)):
+        n = ctypes.c_uint32()
+        ptr = call("values")(handle, i, ctypes.byref(n))
+        v = [ptr[k] for k in range(n.value)] if ptr else [0.0] * 33
+        out.append(
+            Calibration(
+                call("sensor_id")(handle, i),
+                call("range")(handle, i),
+                text(call("sensor_key")(handle, i)),
+                text(call("range_label")(handle, i)),
+                CalibrationValues.from_values(v[0:15]),
+                CalibrationValues.from_values(v[15:30]),
+                v[30] == 1,
+                CalibrationSource(int(v[31])),
+                v[32],
+            )
+        )
+    return out
+
+
+def _rewritten_ranges(lib, handle: int, prefix: str) -> tuple:
+    """The configuration bytes the firmware rewrites, through a handle's
+    ``<prefix>config_rewritten_range_`` calls (``""`` a protocol's, ``"dock_"`` a dock's)."""
+    call = lambda name: getattr(lib, f"shimmer_logandstream_{prefix}config_rewritten_range_{name}")
+    return tuple(
+        RewrittenRange(call("start")(handle, i), call("length")(handle, i), call("mask")(handle, i))
+        for i in range(call("count")(handle))
+    )
+
+
 class TimelineSource(enum.IntEnum):
     """Where a stream's RealTime values come from (``LogAndStreamProtocol.timeline``, C ABI 32), as
     log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
@@ -614,8 +650,9 @@ class TimelineSource(enum.IntEnum):
     since the clock was last set, or a status saying the clock was never set."""
     ESTIMATED = 2
     """A Shimmer3: the clock is the packet counter plus an offset the firmware never sends over
-    Bluetooth, so the offset is taken from the clock read's midpoint against the first packet's
-    arrival."""
+    Bluetooth, so the offset is taken from the clock read's midpoint against a packet's arrival:
+    the earliest any packet gives in the stream's first 500 ms of arrivals, the one with the least
+    delay, the stream's samples held until then."""
     EXACT = 3
     """A Shimmer3R: the packet timestamp is the low 24 bits of the clock the read gave."""
 
@@ -1448,6 +1485,39 @@ class LogAndStreamProtocol:
         pushed = self._lib.shimmer_logandstream_status_pushed(self._protocol())
         return None if pushed < 0 else pushed == 1
 
+    def write_running_settings(
+        self,
+        rate_hz: Optional[float] = None,
+        sensors: Optional[bytes] = None,
+        gsr_range: Optional[int] = None,
+        internal_exp_power: Optional[int] = None,
+        monotonic_ms: Optional[int] = None,
+        wall_ms: Optional[int] = None,
+    ) -> Output:
+        """Sets what the device runs by setting commands, not a configuration write (C ABI 35): the sampling rate
+        (``rate_hz``, corrected as ``set_sampling_rate`` corrects it), the enabled sensors
+        (``sensors``: the three bytes of the configuration's enabled-sensors bitmap, bytes 3 to 5),
+        the GSR range (0 to 7) and the internal expansion power (0 or 1); ``None`` leaves each as it
+        is. Each command goes only if its value differs from what the device runs. Then CONFIGURING,
+        INITIALISED, one CONFIGURATION_RESULT (its text names the settings sent) and READY. The firmware
+        copies each value into its configuration image, as a configuration write does; the held
+        configuration is not changed (read it afresh). READY only; refused (not complete) while the device logs to
+        its SD card. Derived sensors have no command. A value out of range, or ``sensors`` not 3
+        bytes, raises ValueError and sends nothing."""
+        data = b"" if sensors is None else bytes(sensors)
+        if len(data) not in (0, 3):
+            raise ValueError("sensors must be 3 bytes or None")
+        rate = 0.0 if rate_hz is None else float(rate_hz)
+        gsr = -1 if gsr_range is None else int(gsr_range)
+        power = -1 if internal_exp_power is None else int(internal_exp_power)
+        return self._call(
+            lambda p, m, w: self._lib.shimmer_logandstream_write_running_settings(
+                p, rate, data, len(data), gsr, power, m, w
+            ),
+            monotonic_ms,
+            wall_ms,
+        )
+
     def read_configuration_memory(
         self, offset: int, length: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
@@ -1906,16 +1976,7 @@ class LogAndStreamProtocol:
         """The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC
         address and the SD configuration-file flag's bit), for this device's layout: a read-back
         that differs from what was written only there is no fault. Empty before the handshake."""
-        p = self._protocol()
-        lib = self._lib
-        return tuple(
-            RewrittenRange(
-                lib.shimmer_logandstream_config_rewritten_range_start(p, i),
-                lib.shimmer_logandstream_config_rewritten_range_length(p, i),
-                lib.shimmer_logandstream_config_rewritten_range_mask(p, i),
-            )
-            for i in range(lib.shimmer_logandstream_config_rewritten_range_count(p))
-        )
+        return _rewritten_ranges(self._lib, self._protocol(), "")
 
     @property
     def mac_address(self) -> Optional[str]:
@@ -1930,27 +1991,7 @@ class LogAndStreamProtocol:
         """The device's calibrations, as the handshake read them over each sensor's defaults: one
         for every inertial sensor and range it has, by the calibration dump's sensor ID then range;
         empty before the handshake. Listed afresh each time: a calibration write is read back."""
-        p = self._protocol()
-        out = []
-        for i in range(self._lib.shimmer_logandstream_calibration_count(p)):
-            n = ctypes.c_uint32()
-            ptr = self._lib.shimmer_logandstream_calibration_values(p, i, ctypes.byref(n))
-            v = [ptr[k] for k in range(n.value)] if ptr else [0.0] * 33
-            text = lambda b: "" if b is None else b.decode("utf-8")
-            out.append(
-                Calibration(
-                    self._lib.shimmer_logandstream_calibration_sensor_id(p, i),
-                    self._lib.shimmer_logandstream_calibration_range(p, i),
-                    text(self._lib.shimmer_logandstream_calibration_sensor_key(p, i)),
-                    text(self._lib.shimmer_logandstream_calibration_range_label(p, i)),
-                    CalibrationValues.from_values(v[0:15]),
-                    CalibrationValues.from_values(v[15:30]),
-                    v[30] == 1,
-                    CalibrationSource(int(v[31])),
-                    v[32],
-                )
-            )
-        return out
+        return _calibrations(self._lib, self._protocol(), "")
 
     @property
     def calibration_warnings(self) -> list[CalibrationWarning]:

@@ -358,6 +358,23 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.readConfiguration(p, m, w), t);
   }
 
+  /** Sets what the device runs by setting commands, not a configuration write (C ABI 35): the sampling rate in Hz, the three
+   * bytes of the enabled-sensors bitmap (the configuration's bytes 3 to 5), the GSR range 0 to 7
+   * and the internal expansion power, each left as it is if omitted (a rate not above zero too).
+   * Each goes by its own setting command, only if it differs from what the device runs, and then
+   * the channels are asked for again: one CONFIGURATION_RESULT. The firmware copies each
+   * value into its configuration image, as a configuration write does, and `configuration` is not
+   * changed (`readConfiguration` takes it afresh). A device
+   * that logs to its SD card refuses them. READY only. */
+  writeRunningSettings(
+    settings: { rateHz?: number; sensors?: Uint8Array; gsrRange?: number; internalExpPower?: boolean },
+    ...t: Times
+  ): Output {
+    const { rateHz = 0, sensors = new Uint8Array(0), gsrRange = -1, internalExpPower } = settings;
+    const power = internalExpPower === undefined ? -1 : internalExpPower ? 1 : 0;
+    return this.call((p, m, w) => this.core.writeRunningSettings(p, rateHz, sensors, gsrRange, power, m, w), t);
+  }
+
   /** Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
    * configuration write's read-back ends, taken in as the handshake takes it (`inquiryResponse`).
    * CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one

@@ -80,7 +80,7 @@ pub fn corrected_sampling_rate(rate: f64) -> f64 {
 }
 
 /// The divider the driver writes for a rate it set (ShimmerDevice.convertSamplingRateFreqToBytes).
-fn sampling_rate_divider(rate: f64) -> u16 {
+pub(crate) fn sampling_rate_divider(rate: f64) -> u16 {
     java_round(SAMPLING_CLOCK_HZ / rate) as u16
 }
 

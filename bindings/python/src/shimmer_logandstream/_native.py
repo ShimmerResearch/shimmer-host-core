@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 34
+ABI_VERSION = 36
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -303,6 +303,11 @@ _SIGNATURES = {
     "shimmer_logandstream_inquiry_channel_ids": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_status_bytes": (c_void_p, [_PROTOCOL, POINTER(c_uint32)]),
     "shimmer_logandstream_status_pushed": (c_int32, [_PROTOCOL]),
+    # The running settings (ABI 35): rate, sensors bytes and length, GSR range, internal expansion power
+    "shimmer_logandstream_write_running_settings": (
+        c_int32,
+        [_PROTOCOL, c_double, c_char_p, c_uint32, c_int32, c_int32, *_TIME],
+    ),
     # The SR number (ABI 24)
     "shimmer_logandstream_write_expansion_board": (c_int32, [_PROTOCOL, c_uint32, c_uint32, c_uint32, *_TIME]),
     "shimmer_logandstream_sr_board_count": (c_uint32, [c_uint32]),
@@ -747,6 +752,20 @@ _SIGNATURES = {
     "shimmer_logandstream_dock_name_problem": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_name_preview": (c_char_p, [_DOCK, c_uint32, c_char_p]),
     "shimmer_logandstream_dock_stock_name": (c_char_p, [_DOCK, c_uint32]),
+    # The docked device's calibrations, their warnings and the rewritten bytes (ABI 36)
+    "shimmer_logandstream_dock_calibration_count": (c_uint32, [_DOCK]),
+    "shimmer_logandstream_dock_calibration_sensor_id": (c_int32, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_calibration_range": (c_int32, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_calibration_sensor_key": (c_char_p, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_calibration_range_label": (c_char_p, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_calibration_values": (POINTER(c_double), [_DOCK, c_uint32, POINTER(c_uint32)]),
+    "shimmer_logandstream_dock_calibration_warning_count": (c_uint32, [_DOCK]),
+    "shimmer_logandstream_dock_calibration_warning_key": (c_char_p, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_calibration_warning": (c_char_p, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_config_rewritten_range_count": (c_uint32, [_DOCK]),
+    "shimmer_logandstream_dock_config_rewritten_range_start": (c_int32, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_config_rewritten_range_length": (c_int32, [_DOCK, c_uint32]),
+    "shimmer_logandstream_dock_config_rewritten_range_mask": (c_int32, [_DOCK, c_uint32]),
     # A multi-slot dock's own protocol (ABI 18)
     "shimmer_logandstream_smart_dock_new": (_SMART_DOCK, []),
     "shimmer_logandstream_smart_dock_free": (None, [_SMART_DOCK]),

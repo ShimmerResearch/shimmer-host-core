@@ -189,7 +189,13 @@ pub use recorded::*;
 /// config_set_exg_mode), each sensor's rate against the sampling rate (config_rate_row*) and why a
 /// setting is held (config_setting_gate); and the configuration read again from the unit,
 /// replacing the held copy (read_configuration).
-pub const ABI_VERSION: u32 = 34;
+/// 35: the settings a running device takes by their own commands, not the stored configuration
+/// (write_running_settings).
+/// 36: the docked device's calibrations, what to tell a person about them and the configuration
+/// bytes its firmware rewrites, as a connection gives them (dock_calibration_*,
+/// dock_calibration_warning_count, dock_calibration_warning_key, dock_calibration_warning,
+/// dock_config_rewritten_range_*).
+pub const ABI_VERSION: u32 = 36;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1011,8 +1017,11 @@ pub unsafe extern "C" fn shimmer_logandstream_write_calibration(
     })
 }
 
-/// Writes a whole calibration dump, from READY: the bytes as `calibration_dump` hands them out
-/// (in chunks of 128 from address 0), then the configuration and the dump read back and reported as
+/// Writes a calibration dump the host built, from READY, as the Java driver's writeCalibrationDump:
+/// the whole dump (its two length bytes first, as `calibration_dump` gives it) in chunks of 128
+/// from address 0 (SET_CALIB_DUMP), each acknowledged and followed by the driver's pause. The
+/// firmware applies the dump once it has as many bytes as its first two say, to its configuration
+/// too, so the configuration and the dump are then read back and the channels asked for again:
 /// CONFIGURING, INITIALISED, one CONFIGURATION_RESULT and READY, as `write_configuration`. The
 /// device refuses it while logging (not complete; what it holds is still read back), and a
 /// Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it. No bytes write nothing
@@ -1144,7 +1153,8 @@ pub extern "C" fn shimmer_logandstream_sensor_clock_time(p: *mut ShimmerLogAndSt
 /// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
 /// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
 /// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
-/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's),
+/// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's;
+/// an estimated stream is placed 500 ms after its first arrival, its samples held until then),
 /// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
 /// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
 /// next call to this function; null for a null handle.
@@ -1410,6 +1420,59 @@ pub extern "C" fn shimmer_logandstream_read_configuration(
     wall_ms: u64,
 ) -> i32 {
     input(p, |p| p.read_configuration(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Sets what the device runs, from READY, by setting commands, not a configuration write
+/// (`LogAndStreamProtocol::write_running_settings`): the sampling rate in Hz (not above zero:
+/// unchanged), the three bytes of the enabled-sensors bitmap (`sensors_len` 0: unchanged, else 3;
+/// the bytes are the configuration's own, 3 to 5), the GSR range 0 to 7 and the internal expansion
+/// power 0 or 1 (-1 for either: unchanged). Each is sent only if it differs from what the device
+/// runs, then the channels are asked for again: CONFIGURING, INITIALISED, one CONFIGURATION_RESULT
+/// and READY. The firmware copies each value into its configuration image, as a SET_INFOMEM write
+/// does; the configuration the library holds is not changed (`read_configuration` takes it
+/// afresh). Another `sensors_len`, a range or a power outside those fails with
+/// SHIMMER_ERROR_ARGUMENT, nothing sent.
+///
+/// # Safety
+/// `sensors` must point at `sensors_len` readable bytes (it may be null if `sensors_len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_write_running_settings(
+    p: *mut ShimmerLogAndStream,
+    rate_hz: f64,
+    sensors: *const u8,
+    sensors_len: u32,
+    gsr_range: i32,
+    internal_exp_power: i32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(sensor_bytes) = bytes(sensors, sensors_len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let sensors = match sensor_bytes {
+        [] => None,
+        [a, b, c] => Some([*a, *b, *c]),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    let gsr_range = match gsr_range {
+        -1 => None,
+        0..=7 => Some(gsr_range as u8),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    let internal_exp_power = match internal_exp_power {
+        -1 => None,
+        0 | 1 => Some(internal_exp_power == 1),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    input(p, |p| {
+        p.write_running_settings(
+            rate_hz,
+            sensors,
+            gsr_range,
+            internal_exp_power,
+            Time::new(monotonic_ms, wall_ms),
+        )
+    })
 }
 
 /// Has the device apply its calibration dump again, from READY (UPD_CALIB_DUMP), then reads the
@@ -2386,20 +2449,25 @@ pub unsafe extern "C" fn shimmer_logandstream_calibration_values(
     *count = 0;
     with(p, ptr::null(), |p| match p.calibrations.get(i as usize) {
         Some(c) => {
-            let mut v = Vec::with_capacity(33);
-            v.extend(c.in_force);
-            v.extend(c.defaults);
-            v.extend([
-                f64::from(u8::from(c.own)),
-                f64::from(c.source),
-                c.calib_time_ms as f64,
-            ]);
-            p.current_calibration_values = v;
+            p.current_calibration_values = calibration_values(c);
             *count = p.current_calibration_values.len() as u32;
             p.current_calibration_values.as_ptr()
         }
         None => ptr::null(),
     })
+}
+
+/// A calibration's 33 values, in calibration_values' order.
+fn calibration_values(c: &CalibrationView) -> Vec<f64> {
+    let mut v = Vec::with_capacity(33);
+    v.extend(c.in_force);
+    v.extend(c.defaults);
+    v.extend([
+        f64::from(u8::from(c.own)),
+        f64::from(c.source),
+        c.calib_time_ms as f64,
+    ]);
+    v
 }
 
 /// Channel `i`'s name, e.g. "Accel_LN_X"; null if out of range.
@@ -5521,6 +5589,13 @@ pub struct ShimmerDock {
     current_record: Vec<u8>,
     /// The text last asked of a name, or why this firmware has no record.
     current_name_text: CString,
+    /// The calibrations as dock_calibration_count last listed them, the warnings as
+    /// dock_calibration_warning_count last found them, and the text and values last asked of a
+    /// calibration (ABI 36).
+    calibrations: Vec<CalibrationView>,
+    calibration_warnings: Vec<CalibrationWarning>,
+    current_calibration_text: CString,
+    current_calibration_values: Vec<f64>,
     poisoned: bool,
 }
 
@@ -5612,6 +5687,10 @@ pub extern "C" fn shimmer_logandstream_dock_new() -> *mut ShimmerDock {
         current_names_problem: CString::default(),
         current_record: Vec::new(),
         current_name_text: CString::default(),
+        calibrations: Vec::new(),
+        calibration_warnings: Vec::new(),
+        current_calibration_text: CString::default(),
+        current_calibration_values: Vec::new(),
         poisoned: false,
     }))
 }
@@ -6025,6 +6104,186 @@ pub extern "C" fn shimmer_logandstream_config_new_from_dock(
     with(d, ptr::null_mut(), |d| {
         Configuration::of(d.dock.model()).map_or(ptr::null_mut(), ShimmerConfiguration::new)
     })
+}
+
+// --- The docked device's calibrations, their warnings, the bytes its firmware rewrites (ABI 36) --
+
+/// How many calibrations the docked device has, as `calibration_count` gives a connection's: one
+/// for every inertial sensor and range, by sensor ID then range; the configuration's blocks (for
+/// the ranges in use) over each sensor's defaults, since the dock reads no calibration dump. A
+/// dock never inquires, so this waits on the configuration instead of the channels: 0 before
+/// `dock_connect` (or `dock_read_configuration`) has read it. It lists them afresh; the other
+/// dock_calibration_ functions read that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_count(d: *mut ShimmerDock) -> u32 {
+    with(d, 0, |d| {
+        d.calibrations = if d.dock.model().config.is_empty() {
+            Vec::new()
+        } else {
+            d.dock.model().calibration_views()
+        };
+        d.calibrations.len() as u32
+    })
+}
+
+/// Calibration `i`'s sensor ID, as `calibration_sensor_id` gives a connection's; -1 if out of
+/// range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_id(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> i32 {
+    with(d, -1, |d| {
+        d.calibrations
+            .get(i as usize)
+            .map_or(-1, |c| i32::from(c.sensor_id))
+    })
+}
+
+/// Calibration `i`'s range, as `calibration_range` gives a connection's; -1 if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_range(d: *mut ShimmerDock, i: u32) -> i32 {
+    with(d, -1, |d| {
+        d.calibrations
+            .get(i as usize)
+            .map_or(-1, |c| i32::from(c.range))
+    })
+}
+
+/// Calibration `i`'s sensor, as `calibration_sensor_key` names it; null if out of range. Valid
+/// until the next dock_calibration_ text call.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_sensor_key(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> *const c_char {
+    with(d, ptr::null(), |d| match d.calibrations.get(i as usize) {
+        Some(c) => {
+            d.current_calibration_text = c_string(c.sensor_key);
+            d.current_calibration_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Calibration `i`'s range, as `calibration_range_label` labels it; null if out of range. Valid
+/// until the next dock_calibration_ text call.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_range_label(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> *const c_char {
+    with(d, ptr::null(), |d| match d.calibrations.get(i as usize) {
+        Some(c) => {
+            d.current_calibration_text = c_string(&c.range_label);
+            d.current_calibration_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// Calibration `i`'s 33 values, as `calibration_values` gives a connection's. Null if out of
+/// range. Valid until the next call to this function.
+///
+/// # Safety
+/// `count` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_logandstream_dock_calibration_values(
+    d: *mut ShimmerDock,
+    i: u32,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(d, ptr::null(), |d| match d.calibrations.get(i as usize) {
+        Some(c) => {
+            d.current_calibration_values = calibration_values(c);
+            *count = d.current_calibration_values.len() as u32;
+            d.current_calibration_values.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// How many warnings the docked device's calibrations call for, as `calibration_warning_count`
+/// gives a connection's: found afresh by this call from the configuration's blocks, so 0 before
+/// the configuration is read. The other dock_calibration_warning_ functions read that list.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_warning_count(d: *mut ShimmerDock) -> u32 {
+    with(d, 0, |d| {
+        d.calibration_warnings = d.dock.model().calibration_warnings();
+        d.calibration_warnings.len() as u32
+    })
+}
+
+/// Warning `i`'s key, as dock_calibration_warning_count last found them; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_warning_key(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> *const c_char {
+    with(d, ptr::null(), |d| warning_text(&d.calibration_warnings, i, CalibrationWarning::key))
+}
+
+/// Warning `i`'s message, what to tell a person; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_calibration_warning(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> *const c_char {
+    with(d, ptr::null(), |d| warning_text(&d.calibration_warnings, i, CalibrationWarning::message))
+}
+
+/// How many runs of configuration bytes the docked device's firmware rewrites itself on a write,
+/// as `config_rewritten_range_count` gives a connection's. 0 before `dock_connect` has read the
+/// device's versions.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_count(
+    d: *mut ShimmerDock,
+) -> u32 {
+    with(d, 0, |d| d.dock.model().config_rewritten_bytes().len() as u32)
+}
+
+/// Run `i`'s first byte's offset in the configuration; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_start(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> i32 {
+    with(d, -1, |d| dock_rewritten_range(d, i, |r| r.start as i32))
+}
+
+/// Run `i`'s length in bytes; -1 if `i` is out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_length(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> i32 {
+    with(d, -1, |d| dock_rewritten_range(d, i, |r| r.length as i32))
+}
+
+/// Run `i`'s bits of each byte that are the firmware's (0xFF the whole byte); -1 if `i` is out of
+/// range.
+#[no_mangle]
+pub extern "C" fn shimmer_logandstream_dock_config_rewritten_range_mask(
+    d: *mut ShimmerDock,
+    i: u32,
+) -> i32 {
+    with(d, -1, |d| dock_rewritten_range(d, i, |r| i32::from(r.mask)))
+}
+
+fn dock_rewritten_range(
+    d: &ShimmerDock,
+    i: u32,
+    f: impl FnOnce(&crate::model::RewrittenBytes) -> i32,
+) -> i32 {
+    d.dock
+        .model()
+        .config_rewritten_bytes()
+        .get(i as usize)
+        .map_or(-1, f)
 }
 
 /// The next write to send to the port, as one write, or null if there is none.

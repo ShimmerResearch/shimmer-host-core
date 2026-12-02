@@ -11,6 +11,7 @@ from . import _native
 from .configuration import Configuration
 from .protocol import (
     Battery,
+    CalibrationWarning,
     DeviceIdentity,
     DockResult,
     Event,
@@ -20,10 +21,14 @@ from .protocol import (
     NameRecord,
     Names,
     Output,
+    RewrittenRange,
     State,
     monotonic_ms,
     wall_ms,
     _board_values,
+    _calibration_warnings,
+    _calibrations,
+    _rewritten_ranges,
 )
 
 EXPANSION_BOARD_MEMORY_SIZE = 2032
@@ -296,6 +301,36 @@ class DockProtocol:
         ``write_configuration``, and close it when done."""
         handle = self._lib.shimmer_logandstream_config_new_from_dock(self._dock())
         return Configuration._of(handle) if handle else None
+
+    # --- The calibrations, their warnings and the bytes the firmware rewrites (C ABI 36) -------
+
+    @property
+    def calibrations(self) -> list:
+        """The device's calibrations, as ``LogAndStreamProtocol.calibrations`` gives a
+        connection's: the configuration's calibration blocks (for the ranges in use) over each
+        sensor's defaults, since the dock reads no calibration dump. Empty before the configuration
+        is read; listed afresh each time."""
+        return _calibrations(self._lib, self._dock(), "dock_")
+
+    @property
+    def calibration_warnings(self) -> list[CalibrationWarning]:
+        """What to tell a person about those calibrations, as
+        ``LogAndStreamProtocol.calibration_warnings`` gives a connection's. Empty before the
+        configuration is read; found afresh each time."""
+        lib = self._lib
+        return _calibration_warnings(
+            self._dock(),
+            lib.shimmer_logandstream_dock_calibration_warning_count,
+            lib.shimmer_logandstream_dock_calibration_warning_key,
+            lib.shimmer_logandstream_dock_calibration_warning,
+        )
+
+    @property
+    def config_rewritten_ranges(self) -> tuple[RewrittenRange, ...]:
+        """The configuration bytes the firmware rewrites itself on a write, as
+        ``LogAndStreamProtocol.config_rewritten_ranges`` gives a connection's. Empty before the
+        device's versions are read."""
+        return _rewritten_ranges(self._lib, self._dock(), "dock_")
 
     # --- The names, in the expansion board's memory ------------------------------------------
 

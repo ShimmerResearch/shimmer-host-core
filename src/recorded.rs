@@ -34,7 +34,9 @@
 //! - **The Bluetooth module's version** after the module's update.
 //!
 //! The inquiry and the stream stay as recorded: a sensor turned on in the configuration reads back
-//! on, but the stream does not grow a channel.
+//! on, but the stream does not grow a channel. The setting commands of a running device
+//! (`LogAndStreamProtocol::write_running_settings`) are acknowledged and change nothing the host
+//! reads, for the same reason.
 //!
 //! Its test hooks hold the answers to the writes that match until released, answer the next write
 //! that matches with a given reply (a NACK, a reply cut short), send bytes unasked (a status push),
@@ -303,9 +305,13 @@ fn memory_command(w: &[u8]) -> Option<MemoryCommand<'_>> {
     Some(MemoryCommand { store, write, at, len, data })
 }
 
-/// Whether the device keeps what this write sets: memory by address, its clock or its red LED.
+/// Whether the device keeps what this write sets: memory by address, its clock or its red LED; or
+/// takes it without the host reading a change: the setting commands of a running device
+/// (SET_SAMPLING_RATE, SET_SENSORS, SET_GSR_RANGE, SET_INTERNAL_EXP_POWER_ENABLE), acknowledged,
+/// while the inquiry stays as recorded.
 fn kept_by_the_device(w: &[u8]) -> bool {
     memory_command(w).is_some_and(|c| c.write)
+        || matches!((w[0], w.len()), (0x05, 3) | (0x08, 4) | (0x21, 2) | (0x5E, 2))
         || (w[0] == SET_RWC && w.len() >= 9)
         || (w[0] == TOGGLE_LED && w.len() == 1)
 }

@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
-export const ABI_VERSION = 34;
+export const ABI_VERSION = 36;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -168,6 +168,17 @@ export interface Core {
   /** ABI 27: the inquiry and the calibration dump read again. */
   inquire(p: Handle, monotonicMs: number, wallMs: number): number;
   readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 35: `sensors` is empty (unchanged) or three bytes; -1 leaves `gsrRange` or `internalExpPower`
+   * as it is. */
+  writeRunningSettings(
+    p: Handle,
+    rateHz: number,
+    sensors: Uint8Array,
+    gsrRange: number,
+    internalExpPower: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
   /** ABI 24: the SR number, each value a byte. */
   writeExpansionBoard(
     p: Handle,
@@ -576,6 +587,21 @@ export interface Core {
   dockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null;
   dockDevice(d: Handle, item: number): number;
   configNewFromDock(d: Handle): Handle;
+  /** ABI 36: the docked device's calibrations, warnings and rewritten bytes, as the protocol's
+   * calls give a connection's; the calibrations and warnings 0 before the configuration is read. */
+  dockCalibrationCount(d: Handle): number;
+  dockCalibrationSensorId(d: Handle, i: number): number;
+  dockCalibrationRange(d: Handle, i: number): number;
+  dockCalibrationSensorKey(d: Handle, i: number): string | null;
+  dockCalibrationRangeLabel(d: Handle, i: number): string | null;
+  dockCalibrationValues(d: Handle, i: number): Float64Array;
+  dockCalibrationWarningCount(d: Handle): number;
+  dockCalibrationWarningKey(d: Handle, i: number): string | null;
+  dockCalibrationWarning(d: Handle, i: number): string | null;
+  dockConfigRewrittenRangeCount(d: Handle): number;
+  dockConfigRewrittenRangeStart(d: Handle, i: number): number;
+  dockConfigRewrittenRangeLength(d: Handle, i: number): number;
+  dockConfigRewrittenRangeMask(d: Handle, i: number): number;
   dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null;
   dockNextEvent(d: Handle): number;
   dockEventState(d: Handle): number;

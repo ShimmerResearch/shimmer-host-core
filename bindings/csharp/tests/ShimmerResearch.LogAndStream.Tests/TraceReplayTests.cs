@@ -303,6 +303,13 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "crcmode": return p.SetCrcMode(uint.Parse(Arg(0)), m, w);
                 case "updatecalibdump": return p.UpdateCalibrationDump(m, w);
                 case "readconfig": return p.ReadConfiguration(m, w);
+                case "runsettings":
+                {
+                    var gsr = int.Parse(Arg(2));
+                    var power = int.Parse(Arg(3));
+                    return p.WriteRunningSettings(FromBits(Arg(0)), Arg(1) == "-" ? null : FromHex(Arg(1)),
+                        gsr < 0 ? (int?)null : gsr, power < 0 ? (bool?)null : power == 1, m, w);
+                }
                 case "readinfomem": return p.ReadConfigurationMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
                 case "writeinfomem": return p.WriteConfigurationMemory(uint.Parse(Arg(0)), FromHex(Arg(1)), m, w);
                 case "readcardmem": return p.ReadExpansionBoardMemory(uint.Parse(Arg(0)), uint.Parse(Arg(1)), m, w);
@@ -846,6 +853,9 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "readnames":
                 case "buildnames":
                 case "namecheck":
+                case "calibrations":
+                case "calibrationwarnings":
+                case "rewrittenbytes":
                     return null;
                 default: throw new InvalidOperationException($"unknown dock call {op}");
             }
@@ -872,6 +882,20 @@ namespace ShimmerResearch.LogAndStream.Tests
                 case "namesunsupported":
                     got.Add($"namesunsupported\t{d.NamesUnsupported ?? "none"}");
                     break;
+                // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+                case "calibrations":
+                    foreach (var c in d.Calibrations)
+                        got.Add($"calibration\t{c.SensorId}\t{c.Range}\t{c.Sensor}\t{c.RangeLabel}\t{Bits(c.Values)}");
+                    break;
+                case "calibrationwarnings":
+                    got.AddRange(WarningLines(d.CalibrationWarnings));
+                    break;
+                case "rewrittenbytes":
+                {
+                    var ranges = string.Join(" ", d.ConfigRewrittenRanges.Select(r => $"{r.Start}+{r.Length}/{r.Mask:x2}"));
+                    got.Add($"rewrittenbytes\t{(ranges.Length == 0 ? "none" : ranges)}");
+                    break;
+                }
                 case "clocksettime":
                     got.Add($"clocksettime\t{(d.ClockSetTime is long ms ? Bits((double)ms) : "none")}");
                     break;

@@ -331,6 +331,30 @@ public final class LogAndStreamProtocol {
         try call(monotonicMs, wallMs) { shimmer_logandstream_read_calibration_dump($0, $1, $2) }
     }
 
+    /// Sets what the device runs (C ABI 35) by the setting commands the Java
+    /// driver sends to a running device, so a sampling rate and sensors can be chosen without a
+    /// configuration write. Each command goes only if its
+    /// value differs from what the device runs; the channels are then asked for again, and one
+    /// CONFIGURATION_RESULT names the settings sent. The firmware copies each value into its configuration image, as a configuration write does, and
+    /// the held configuration is not changed (read it afresh). READY only;
+    /// a device logging to its SD card refuses them (not complete). A value out of range is an error
+    /// and nothing is sent.
+    /// `rateHz` zero or less, `sensors` nil (else 3 bytes), `gsrRange` nil (else 0 to 7) and
+    /// `internalExpPower` nil each leave that setting as it is.
+    public func writeRunningSettings(
+        rateHz: Double, sensors: Data? = nil, gsrRange: Int32? = nil, internalExpPower: Bool? = nil,
+        monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
+    ) throws -> Output {
+        let gsr = gsrRange ?? -1
+        let power: Int32 = internalExpPower.map { $0 ? 1 : 0 } ?? -1
+        return try call(monotonicMs, wallMs) { p, m, w in
+            guard let sensors else {
+                return shimmer_logandstream_write_running_settings(p, rateHz, nil, 0, gsr, power, m, w)
+            }
+            return withBytes(sensors) { shimmer_logandstream_write_running_settings(p, rateHz, $0, $1, gsr, power, m, w) }
+        }
+    }
+
     /// Writes a calibration dump the host built (C ABI 26), from READY, as the Java driver's
     /// writeCalibrationDump: the whole dump, in `calibrationDump`'s form (its two length bytes
     /// first), in chunks of 128 from address 0 (SET_CALIB_DUMP). The firmware applies it once it has

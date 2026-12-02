@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
-  STALE_LN_ACCEL_DEFAULT_WARNING,
+  STALE_LN_ACCEL_DEFAULT,
   STOP_FINISHING_REASON,
   applyStoppedText,
   batteryText,
@@ -33,7 +33,7 @@ import {
   configurationImageProblem,
   hexRows,
   readBackVerdict,
-  isStaleLnAccelDefault,
+  staleLnAccelWarning,
   platformSupport,
   recordingFailedText,
   GATED_SETTINGS,
@@ -114,14 +114,12 @@ const calibration = (over: Partial<Calibration> & { inForce?: Partial<Calibratio
   } as Calibration["inForce"],
 });
 
-test("the pre-2025 KXTC9 default is told from a real calibration, on a Shimmer3 only", () => {
-  assert.equal(isStaleLnAccelDefault(calibration({}), 3), true);
-  assert.equal(isStaleLnAccelDefault(calibration({}), 10), false, "a Shimmer3R's accelerometer is another part");
-  assert.equal(isStaleLnAccelDefault(calibration({ sensor: "gyro" }), 3), false, "only the low-noise accelerometer");
-  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { offset: [2253, 2253, 2252] } as never }), 3), false);
-  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { sensitivity: [92, 92, 93] } as never }), 3), false);
-  assert.equal(isStaleLnAccelDefault(calibration({ inForce: { alignment: [1, 0, 0, 0, 1, 0, 0, 0, 1] } as never }), 3), false);
-  assert.match(STALE_LN_ACCEL_DEFAULT_WARNING, /offset 2253, sensitivity 92.*17 %/);
+test("the pre-2025 KXTC9 default is the library's warning, found by its key", () => {
+  const stale = { key: STALE_LN_ACCEL_DEFAULT, message: "the library's words" };
+  assert.equal(staleLnAccelWarning([{ key: "another", message: "" }, stale]), stale);
+  assert.equal(staleLnAccelWarning([{ key: "another", message: "" }]), null);
+  assert.equal(staleLnAccelWarning([]), null);
+  assert.equal(staleLnAccelWarning(undefined), null);
 });
 
 test("the calibration summary names each group the stream carries, whose calibration it is, and the stale default", () => {
@@ -130,37 +128,37 @@ test("the calibration summary names each group the stream carries, whose calibra
   const wr = calibration({ sensor: "accel_wr", rangeLabel: "+/- 4g", own: false, source: 3 });
   const names = ["Timestamp", "Gyro_X", "Gyro_Y", "Gyro_Z", "Accel_LN_X", "Mag_X"];
   assert.equal(
-    calibrationSummary([gyro, ln, wr], names, 10),
+    calibrationSummary([gyro, ln, wr], names, []),
     "calibration: gyroscope +/- 500dps (the device's own) · low-noise accelerometer +/- 2g (the part's defaults)",
     "only the groups the stream carries; the wide-range one is not in it",
   );
-  assert.match(calibrationSummary([wr], [...names, "Accel_WR_X"], 10)!, /the device's own for some parts, defaults for the rest/);
-  assert.match(calibrationSummary([ln], names, 3)!, /pre-2025 default, reads about 17 % high/, "a Shimmer3 on the stale KXTC9 default");
-  assert.doesNotMatch(calibrationSummary([ln], names, 10)!, /pre-2025/, "a Shimmer3R's accelerometer is another part");
+  assert.match(calibrationSummary([wr], [...names, "Accel_WR_X"], [])!, /the device's own for some parts, defaults for the rest/);
+  const lnOwn = calibration({ rangeLabel: "+/- 2g", own: true, source: 3 });
+  assert.match(calibrationSummary([lnOwn], names, [{ key: STALE_LN_ACCEL_DEFAULT, message: "" }])!, /pre-2025 default, reads about 17 % high/, "the library's warning, on the record it is about");
+  assert.doesNotMatch(calibrationSummary([lnOwn], names, [])!, /pre-2025/, "no warning, no mark: the library decides");
+  assert.doesNotMatch(calibrationSummary([ln], names, [{ key: STALE_LN_ACCEL_DEFAULT, message: "" }])!, /pre-2025/, "the defaults in force are not the stale record");
   const g250 = calibration({ sensor: "gyro", rangeLabel: "+/- 250dps", range: 1, own: true, source: 3 });
   const g500 = calibration({ sensor: "gyro", rangeLabel: "+/- 500dps", range: 2, own: true, source: 3 });
   assert.equal(
-    calibrationSummary([g250, g500], names, 10, (sensor) => (sensor === "gyro" ? 2 : null)),
+    calibrationSummary([g250, g500], names, [], (sensor) => (sensor === "gyro" ? 2 : null)),
     "calibration: gyroscope +/- 500dps (the device's own)",
     "one entry per group: the range in use",
   );
-  assert.equal(calibrationSummary([g250, g500], names, 10), "calibration: gyroscope +/- 250dps (the device's own)", "range in use unknown: the first");
-  assert.equal(calibrationSummary([gyro], ["Timestamp", "Batt_Percentage"], 10), null, "no inertial channel, no line");
-  assert.equal(calibrationSummary([calibration({ sensor: "mag", rangeLabel: "+/- 1.3Ga" })], ["Mag_Alt_X"], 10), null, "Mag_Alt is the second magnetometer, not this one");
+  assert.equal(calibrationSummary([g250, g500], names, []), "calibration: gyroscope +/- 250dps (the device's own)", "range in use unknown: the first");
+  assert.equal(calibrationSummary([gyro], ["Timestamp", "Batt_Percentage"], []), null, "no inertial channel, no line");
+  assert.equal(calibrationSummary([calibration({ sensor: "mag", rangeLabel: "+/- 1.3Ga" })], ["Mag_Alt_X"], []), null, "Mag_Alt is the second magnetometer, not this one");
 });
 
-test("the recorded Shimmer3R's calibrations are never the stale default", async () => {
-  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
-  try {
-    await s.start();
-    const hw = s.deviceIdentity!.hardwareVersion;
-    assert.equal(hw, 10);
-    assert.ok(s.calibrations.length > 0);
-    assert.ok(s.calibrations.every((c) => !isStaleLnAccelDefault(c, hw)));
-    // Even on a Shimmer3's hardware id: the values alone decide, and a real unit's are not these.
-    assert.ok(s.calibrations.every((c) => !isStaleLnAccelDefault(c, 3)));
-  } finally {
-    await s.close();
+test("the library warns of the recorded Shimmer3's stale default, and not of the Shimmer3R's", async () => {
+  for (const [name, stale] of [["shimmer3r_session", false], ["shimmer3_session", true]] as const) {
+    const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace(name)]));
+    try {
+      await s.start();
+      assert.ok(s.calibrations.length > 0, name);
+      assert.equal(staleLnAccelWarning(s.calibrationWarnings) !== null, stale, name);
+    } finally {
+      await s.close();
+    }
   }
 });
 

@@ -264,6 +264,14 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
     'crcmode' => p.setCrcMode(int.parse(arg), monotonicMs: m, wallMs: w),
     'updatecalibdump' => p.updateCalibrationDump(monotonicMs: m, wallMs: w),
     'readconfig' => p.readConfiguration(monotonicMs: m, wallMs: w),
+    'runsettings' => p.writeRunningSettings(
+      double_(arg),
+      args[1] == '-' ? null : bytes(args[1]),
+      int.parse(args[2]) < 0 ? null : int.parse(args[2]),
+      int.parse(args[3]) < 0 ? null : int.parse(args[3]) == 1,
+      monotonicMs: m,
+      wallMs: w,
+    ),
     'writecalibdump' => p.writeCalibrationDump(bytes(arg), monotonicMs: m, wallMs: w),
     'readinfomem' => p.readConfigurationMemory(int.parse(arg), int.parse(args[1]), monotonicMs: m, wallMs: w),
     'writeinfomem' => p.writeConfigurationMemory(int.parse(arg), bytes(args[1]), monotonicMs: m, wallMs: w),
@@ -362,6 +370,19 @@ List<String> dockAnswer(DockProtocol d, String op, List<String> args) {
         'namecheck\t${d.nameLimit(field)}\t${d.nameProblem(field, text) ?? 'none'}\t'
             '${d.namePreview(field, text)}\t${d.stockName(field)}',
       ];
+    // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
+    case 'calibrations':
+      return [
+        for (final c in d.calibrations)
+          'calibration\t${c.sensorId}\t${c.range}\t${c.sensor}\t${c.rangeLabel}\t${[...c.inForce.values, ...c.defaults.values, c.own ? 1.0 : 0.0, c.source.code.toDouble(), c.calibratedAtMs].map(bits).join(' ')}',
+      ];
+    case 'calibrationwarnings':
+      return [for (final c in d.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}'];
+    case 'rewrittenbytes':
+      final ranges = d.configRewrittenRanges
+          .map((r) => '${r.start}+${r.length}/${r.mask.toRadixString(16).padLeft(2, '0')}')
+          .join(' ');
+      return ['rewrittenbytes\t${ranges.isEmpty ? 'none' : ranges}'];
     default:
       return const [];
   }

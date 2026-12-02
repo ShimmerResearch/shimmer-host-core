@@ -182,6 +182,29 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
+	/** C ABI 35's running settings: refused as an argument when out of range, a call before READY fails the protocol. */
+	@Test
+	public void runningSettingsRefuseBadArgumentsAndTheWrongState() {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			try {
+				p.writeRunningSettings(51.2, new byte[2], null, null, MONO, WALL);
+				fail("sensors of 2 bytes");
+			} catch (IllegalArgumentException expected) {
+				// refused as an argument
+			}
+			try {
+				p.writeRunningSettings(51.2, null, 8, null, MONO, WALL);
+				fail("a GSR range of 8");
+			} catch (IllegalArgumentException expected) {
+				// refused as an argument
+			}
+			p.connect(MONO, WALL);
+			Output out = p.writeRunningSettings(51.2, new byte[] { (byte) 0xa0, 0x20, 0 }, 5, true, MONO, WALL);
+			assertTrue(out.getWrites().isEmpty());
+			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+		}
+	}
+
 	/**
 	 * Before the handshake: checksums off, none failed, nothing read by address and no older
 	 * settings; each of C ABI 21's commands fails the protocol, as any call from the wrong state
@@ -410,7 +433,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_logandstream.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(34, NativeLibrary.ABI_VERSION);
+		assertEquals(36, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
@@ -461,6 +484,61 @@ public class LogAndStreamProtocolTest {
 				StandardCharsets.UTF_8);
 		for (DockResult.Request r : DockResult.Request.values()) {
 			assertTrue(r.name(), header.contains("#define SHIMMER_DOCK_REQUEST_" + r.name() + " " + r.ordinal()));
+		}
+	}
+
+	/** A dock connected to the device a dock trace records: its connect, then each reply it read. */
+	private static DockProtocol docked(String trace) throws Exception {
+		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		List<String> lines = Files.readAllLines(new File(dir, trace + ".trace").toPath(), StandardCharsets.UTF_8);
+		DockProtocol d = new DockProtocol();
+		for (String line : lines) {
+			String[] call = line.split("\t", -1);
+			if (call[0].equals("call") && call[1].equals("connect")) {
+				d.connect(1000, 1790960000000L);
+			} else if (call[0].equals("call") && call[1].equals("receive")) {
+				d.receive(TraceReplayTest.unhex(call[4]), 1000, 1790960000000L);
+			}
+		}
+		assertEquals(LogAndStreamProtocol.State.READY, d.getState());
+		return d;
+	}
+
+	/**
+	 * The docked device's calibrations, their warnings and the bytes its firmware rewrites (C ABI 36),
+	 * as a connection gives them: none before the configuration is read; then the configuration's blocks
+	 * over the defaults, since the dock reads no calibration dump.
+	 */
+	@Test
+	public void theDockedDevicesCalibrationsWarningsAndRewrittenBytes() throws Exception {
+		try (DockProtocol d = new DockProtocol()) {
+			assertTrue(d.getCalibrations().isEmpty());
+			assertTrue(d.getCalibrationWarnings().isEmpty());
+			assertTrue(d.getConfigRewrittenRanges().isEmpty());
+		}
+		try (DockProtocol d = docked("dock_calibrations_shimmer3r")) {
+			List<Calibration> calibrations = d.getCalibrations();
+			assertFalse(calibrations.isEmpty());
+			boolean gyro = false;
+			for (Calibration c : calibrations) {
+				gyro |= c.sensor.equals("gyro") && c.rangeLabel.equals("+/- 250dps");
+			}
+			assertTrue(gyro);
+			assertTrue(d.getCalibrationWarnings().isEmpty());
+			List<RewrittenRange> ranges = d.getConfigRewrittenRanges();
+			assertEquals(2, ranges.size());
+			assertEquals(224, ranges.get(0).start);
+			assertEquals(6, ranges.get(0).length);
+			assertEquals(0xFF, ranges.get(0).mask);
+			assertEquals(230, ranges.get(1).start);
+			assertEquals(1, ranges.get(1).length);
+			assertEquals(0x01, ranges.get(1).mask);
+		}
+		// The recorded Shimmer3's configuration holds the pre-2025 low-noise accel default.
+		try (DockProtocol d = docked("dock_calibration_warning_stale_ln_accel_default")) {
+			List<CalibrationWarning> warnings = d.getCalibrationWarnings();
+			assertEquals(1, warnings.size());
+			assertEquals("stale_ln_accel_default", warnings.get(0).key);
 		}
 	}
 }
