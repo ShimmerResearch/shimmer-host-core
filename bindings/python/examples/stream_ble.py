@@ -1,4 +1,4 @@
-"""Streams from a Shimmer3 or Shimmer3R over BLE with bleak, through shimmer-logandstream: the whole
+"""Streams from a Shimmer3 or Shimmer3R over BLE with bleak, through shimmer-host-core: the whole
 host, about a hundred lines. Works wherever bleak does (Windows, macOS, Linux).
 
     pip install bleak            (or: pip install -e .[ble])
@@ -28,7 +28,7 @@ import sys
 from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 
-from shimmer_logandstream import BleLink, EventType, Format, LogAndStreamProtocol, State, monotonic_ms
+from shimmer_host_core import BleLink, EventType, Format, LogAndStreamProtocol, State, monotonic_ms
 
 
 async def find(target: str) -> BLEDevice | str:

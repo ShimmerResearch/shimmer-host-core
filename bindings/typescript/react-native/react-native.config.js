@@ -8,9 +8,9 @@ module.exports = {
   dependency: {
     platforms: {
       android: {
-        cxxModuleCMakeListsModuleName: 'shimmerresearch-logandstream-react-native',
+        cxxModuleCMakeListsModuleName: 'shimmerresearch-host-core-react-native',
         cxxModuleCMakeListsPath: 'CMakeLists.txt',
-        cxxModuleHeaderName: 'ShimmerLogAndStreamModule',
+        cxxModuleHeaderName: 'ShimmerHostCoreModule',
       },
     },
   },

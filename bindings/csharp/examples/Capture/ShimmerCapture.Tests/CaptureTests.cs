@@ -7,7 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using ShimmerCapture;
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 using Xunit;
 using Xunit.Abstractions;
 

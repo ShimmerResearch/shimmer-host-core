@@ -1,13 +1,13 @@
 /**
- * Shimmer Capture on React Native (bindings/CAPTURE.md); or, opened as logandstream://test, the test
+ * Shimmer Capture on React Native (bindings/CAPTURE.md); or, opened as hostcore://test, the test
  * mode that replays the conformance files and runs the checks on the native core; or, opened as
- * logandstream://hil?unit=..., the HIL mode on a real unit over BLE (src/hil).
+ * hostcore://hil?unit=..., the HIL mode on a real unit over BLE (src/hil).
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { Linking } from 'react-native';
 
-import { loadNative } from '@shimmerresearch/logandstream-react-native';
+import { loadNative } from '@shimmerresearch/host-core-react-native';
 
 import CaptureScreen from './capture/ui/Capture';
 import HilMode from './hil/HilMode';
@@ -22,7 +22,7 @@ export default function App() {
     void Linking.getInitialURL()
       .then((u) => {
         setUrl(u ?? '');
-        setMode(u?.startsWith('logandstream://test') ? 'test' : isHilLink(u) ? 'hil' : 'capture');
+        setMode(u?.startsWith('hostcore://test') ? 'test' : isHilLink(u) ? 'hil' : 'capture');
       })
       .catch(() => setMode('capture'));
   }, []);

@@ -8,19 +8,19 @@ mod common;
 
 use common::{load_session, Entry, Traced, SHIMMER3R_SESSION};
 
-use shimmer_logandstream::calibration::{GyroOnTheFly, KinematicCalibration};
-use shimmer_logandstream::factory_test::{FactoryTestOutcome, FACTORY_TEST_MAIN};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::calibration::{GyroOnTheFly, KinematicCalibration};
+use shimmer_host_core::factory_test::{FactoryTestOutcome, FACTORY_TEST_MAIN};
+use shimmer_host_core::protocol::{
     Event, LogAndStreamProtocol, State, Time, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND,
 };
-use shimmer_logandstream::sd_data_file::SdDataFile;
-use shimmer_logandstream::sensors::{gsr, GSR_AUTO_RANGE};
-use shimmer_logandstream::verisense::message::{encode, Command, Property};
-use shimmer_logandstream::verisense::payloads::ProductionConfig;
-use shimmer_logandstream::verisense::session::{
+use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::sensors::{gsr, GSR_AUTO_RANGE};
+use shimmer_host_core::verisense::message::{encode, Command, Property};
+use shimmer_host_core::verisense::payloads::ProductionConfig;
+use shimmer_host_core::verisense::session::{
     Operation, OperationEvent, Output as VOutput, State as VState, VerisenseSession,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const IDENTITY: [[i8; 3]; 3] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
@@ -63,7 +63,7 @@ fn handshake_to_the_end(p: &mut Traced, entries: Vec<Entry>) {
     let mut responder = common::SessionResponder::new(entries);
     let mut pending: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut now = 1000;
-    let mut answer = |out: shimmer_logandstream::protocol::Output, now: u64, pending: &mut Vec<_>| {
+    let mut answer = |out: shimmer_host_core::protocol::Output, now: u64, pending: &mut Vec<_>| {
         for w in out.writes {
             if let Some((tx_time, rx)) = responder.answer(&w) {
                 for e in rx {

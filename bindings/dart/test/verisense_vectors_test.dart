@@ -7,13 +7,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
 final vectors = Directory('../../conformance/verisense');
-const verisenseHeader = 'shimmer-logandstream-verisense-vectors\t1';
+const verisenseHeader = 'shimmer-host-core-verisense-vectors\t1';
 
 void main() {
   final names = vectors.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.vectors')).toList()

@@ -1,8 +1,8 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "csharp",
-  "subject": "shimmer-logandstream: the C# binding's DockProtocol over USB",
+  "subject": "shimmer-host-core: the C# binding's DockProtocol over USB",
   "commit": "unknown",
   "library": {"version": "0.1.0", "abi": 19},
   "os": "Microsoft Windows 10.0.26200",

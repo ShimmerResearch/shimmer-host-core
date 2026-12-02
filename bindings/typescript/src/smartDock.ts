@@ -1,4 +1,4 @@
-/** A multi-slot dock's own protocol (C ABI 18), from the shimmer-logandstream library through its C
+/** A multi-slot dock's own protocol (C ABI 18), from the shimmer-host-core library through its C
  * ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";
@@ -187,7 +187,7 @@ export class SmartDockProtocol {
       case EventType.LINK_LOST:
         return { type: kind, message };
       default:
-        throw new Error(`unknown base event kind ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown base event kind ${kind} from the shimmer-host-core library`);
     }
   }
 }

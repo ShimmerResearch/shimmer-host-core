@@ -18,14 +18,14 @@ use std::collections::HashSet;
 
 use common::trace::TracedVerisenseSession;
 
-use shimmer_logandstream::verisense::message::{crc16_ccitt, encode, Command, Property};
-use shimmer_logandstream::verisense::operational_config::{
+use shimmer_host_core::verisense::message::{crc16_ccitt, encode, Command, Property};
+use shimmer_host_core::verisense::operational_config::{
     bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock, supports_bluetooth_off,
     BLUETOOTH_OFF_MIN_FIRMWARE,
 };
-use shimmer_logandstream::verisense::payloads::ProductionConfig;
-use shimmer_logandstream::verisense::session::*;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::payloads::ProductionConfig;
+use shimmer_host_core::verisense::session::*;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const BLUETOOTH: u8 = 0x10;
 const USB: u8 = 0x08;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the core as a static library for iOS, the iOS Simulator and macOS (each Simulator and macOS
 # library for both arm64 and x86_64), and packages them with the C header as
-# build/CShimmerLogAndStream.xcframework, the binary target Package.swift names. Run it from
+# build/CShimmerHostCore.xcframework, the binary target Package.swift names. Run it from
 # anywhere, and again whenever the core changes. Needs Xcode (xcodebuild, lipo) and rustup.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -16,10 +16,10 @@ for t in $targets; do
     cargo rustc --lib --release --target "$t" --crate-type staticlib
 done
 
-lib=libshimmer_logandstream.a
+lib=libshimmer_host_core.a
 out=bindings/swift/build
 rm -rf "$out"
-mkdir -p "$out/ios-simulator" "$out/macos" "$out/include/CShimmerLogAndStream"
+mkdir -p "$out/ios-simulator" "$out/macos" "$out/include/CShimmerHostCore"
 lipo -create target/aarch64-apple-ios-sim/release/$lib target/x86_64-apple-ios/release/$lib \
     -output "$out/ios-simulator/$lib"
 lipo -create target/aarch64-apple-darwin/release/$lib target/x86_64-apple-darwin/release/$lib \
@@ -27,10 +27,10 @@ lipo -create target/aarch64-apple-darwin/release/$lib target/x86_64-apple-darwin
 
 # The header and its module map in a folder named for the module, so that an app linking other
 # XCFrameworks does not get two module.modulemap files in one include folder.
-cp include/shimmer_logandstream.h "$out/include/CShimmerLogAndStream/"
-cat > "$out/include/CShimmerLogAndStream/module.modulemap" <<'EOF'
-module CShimmerLogAndStream {
-    header "shimmer_logandstream.h"
+cp include/shimmer_host_core.h "$out/include/CShimmerHostCore/"
+cat > "$out/include/CShimmerHostCore/module.modulemap" <<'EOF'
+module CShimmerHostCore {
+    header "shimmer_host_core.h"
     export *
 }
 EOF
@@ -39,4 +39,4 @@ xcodebuild -create-xcframework \
     -library target/aarch64-apple-ios/release/$lib -headers "$out/include" \
     -library "$out/ios-simulator/$lib" -headers "$out/include" \
     -library "$out/macos/$lib" -headers "$out/include" \
-    -output "$out/CShimmerLogAndStream.xcframework"
+    -output "$out/CShimmerHostCore.xcframework"

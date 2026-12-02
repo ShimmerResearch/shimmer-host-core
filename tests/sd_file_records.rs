@@ -10,12 +10,12 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::calibration::{SD_HEADER, UNKNOWN};
-use shimmer_logandstream::model::{
+use shimmer_host_core::calibration::{SD_HEADER, UNKNOWN};
+use shimmer_host_core::model::{
     Format, SENSOR_ANALOG_ACCEL, SENSOR_LSM303_ACCEL, SENSOR_MPU9X50_GYRO, SHIMMER_3,
 };
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 // The header's sensor bits, bytes 3-7 (ShimmerObject.SDLogHeader).
 const ACCEL_LN: u64 = 1 << 7;

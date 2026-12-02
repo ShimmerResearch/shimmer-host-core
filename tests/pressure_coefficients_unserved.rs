@@ -9,11 +9,11 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, run_until, OlderShimmer3};
 use common::{handshake_with, load_session, Traced, SHIMMER3R_SESSION};
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{
     DeviceModel, Format, PRESSURE_SENSOR_BMP390, PRESSURE_SENSOR_BMP581, SHIMMER_3R,
 };
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::protocol::{
     Event, State, DEFAULT_TIMEOUT_MS, GET_PRESSURE_CALIBRATION_COEFFICIENTS_COMMAND,
 };
 

@@ -1,10 +1,10 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "python",
-  "subject": "shimmer-logandstream",
+  "subject": "shimmer-host-core",
   "commit": "02639f6f08ed2606fcaed97f7b06fd79764152f7",
-  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/target/release/libshimmer_logandstream.so"},
+  "library": {"version": "0.1.0", "abi": 19, "path": "/path/to/target/release/libshimmer_host_core.so"},
   "os": "Windows-11",
   "bench": "sample-bench",
   "operator": "someone",

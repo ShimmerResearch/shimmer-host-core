@@ -29,7 +29,7 @@ also takes in #96 and #97, which came after that run.
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 272 of 272 traces and 8 of 8 Verisense vector files replayed identically (ABI 20) |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm run example:build`, `npm test` | typecheck and builds clean; 367 passed, 0 failed |
 | Java | `./gradlew test checkJar --rerun-tasks --console=plain` | 340 run, 0 failures, 0 skipped |
-| C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release` | 333 passed |
+| C# | `dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release` | 333 passed |
 | Shimmer Capture (Avalonia) | `dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release` | 14 passed |
 | Python, on 3.14 and on 3.10 | `python -m pytest -q` in `bindings/python` | 394 passed on each |
 | HIL, the checks that need no hardware | `python -m pytest hil -q` | 64 passed, 8 skipped (they need a rig), 4 deselected |

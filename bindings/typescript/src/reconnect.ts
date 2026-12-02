@@ -159,7 +159,7 @@ export class Reconnector {
         wholeMs(nowMs, "time"),
       );
     }
-    if (!this.r) throw new Error("the shimmer-logandstream library could not make a reconnector");
+    if (!this.r) throw new Error("the shimmer-host-core library could not make a reconnector");
   }
 
   /** The monotonic time has reached `nextDeadline`: a try due starts, one that overran is abandoned,
@@ -216,17 +216,17 @@ export class Reconnector {
       if (kind === RECONNECT_ACTION_START_ATTEMPT) actions.push({ kind: "start", attempt });
       else if (kind === RECONNECT_ACTION_ABANDON_ATTEMPT) {
         const reason = ABANDON_REASONS[detail];
-        if (!reason) throw new Error(`unknown reason ${detail} for an abandoned try from the shimmer-logandstream library`);
+        if (!reason) throw new Error(`unknown reason ${detail} for an abandoned try from the shimmer-host-core library`);
         actions.push({ kind: "abandon", attempt, reason });
       } else if (kind === RECONNECT_ACTION_ATTEMPT_FAILED) {
         actions.push({ kind: "failed", attempt, timedOut: detail === 1, nextDelayMs: delay < 0 ? null : delay });
       } else if (kind === RECONNECT_ACTION_CLOSE_LATE_LINK) actions.push({ kind: "closeLate", attempt });
       else if (kind === RECONNECT_ACTION_FINISHED) {
         const outcome = OUTCOMES[detail];
-        if (!outcome) throw new Error(`unknown reconnect outcome ${detail} from the shimmer-logandstream library`);
+        if (!outcome) throw new Error(`unknown reconnect outcome ${detail} from the shimmer-host-core library`);
         actions.push({ kind: "finished", outcome });
       } else {
-        throw new Error(`unknown reconnect action ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown reconnect action ${kind} from the shimmer-host-core library`);
       }
     }
     return actions;
@@ -257,6 +257,6 @@ export function planStreamResume(lib: LogAndStream | Core, before: ActivityAtDro
     after === null ? -1 : known(after.sdLogging),
   );
   const resume = RESUMES[code];
-  if (!resume) throw new Error(`unknown stream resume ${code} from the shimmer-logandstream library`);
+  if (!resume) throw new Error(`unknown stream resume ${code} from the shimmer-host-core library`);
   return resume;
 }

@@ -17,8 +17,8 @@ use std::collections::VecDeque;
 
 use common::trace::TracedVerisenseDfu;
 
-use shimmer_logandstream::verisense::dfu::*;
-use shimmer_logandstream::verisense::message::{self, Message};
+use shimmer_host_core::verisense::dfu::*;
+use shimmer_host_core::verisense::message::{self, Message};
 
 // -- init packets -------------------------------------------------------------------------------
 

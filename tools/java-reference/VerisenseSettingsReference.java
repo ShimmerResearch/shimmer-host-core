@@ -57,7 +57,7 @@ import com.shimmerresearch.verisense.sensors.SensorMAX86XXX.MAX86XXX_SAMPLE_AVG;
 
 /**
  * What the Java driver reads from a Verisense's operational configuration, and what it writes when
- * a setting is changed or a sensor turned on or off, as the reference for shimmer-logandstream's
+ * a setting is changed or a sensor turned on or off, as the reference for shimmer-host-core's
  * Verisense settings (DEV-1381).
  *
  * <pre>

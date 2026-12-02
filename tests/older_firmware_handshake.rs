@@ -11,13 +11,13 @@ mod common;
 
 use common::older_shimmer3::*;
 use common::*;
-use shimmer_logandstream::calibration::INFOMEM;
-use shimmer_logandstream::model::Sample;
-use shimmer_logandstream::model::{
+use shimmer_host_core::calibration::INFOMEM;
+use shimmer_host_core::model::Sample;
+use shimmer_host_core::model::{
     Feature, Format, Imu, SENSOR_ANALOG_ACCEL, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
     SENSOR_MPU9X50_GYRO,
 };
-use shimmer_logandstream::protocol::{Event, Output, State, BATTERY_READ_PERIOD_MS};
+use shimmer_host_core::protocol::{Event, Output, State, BATTERY_READ_PERIOD_MS};
 
 const START_MS: u64 = 1790960000000;
 

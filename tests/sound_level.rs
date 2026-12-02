@@ -17,13 +17,13 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::audio::{
+use shimmer_host_core::audio::{
     sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_NONE, SOUND_LEVEL_UNITS,
 };
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{DeviceModel, Format, Sample};
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{DeviceModel, Format, Sample};
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
 
 const START_MS: u64 = 1790960000000;
 const SHIMMER_3: u8 = 3;

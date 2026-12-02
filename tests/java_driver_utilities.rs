@@ -15,8 +15,8 @@
 //! "unknown" and "log file", and writing an expansion board's memory. Nor a negative number of
 //! places, which the library's `usize` cannot express.
 
-use shimmer_logandstream::calibration::precision_correction;
-use shimmer_logandstream::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::calibration::precision_correction;
+use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
 
 // --- Rounding (UtilShimmer.round) --------------------------------------------------------------
 

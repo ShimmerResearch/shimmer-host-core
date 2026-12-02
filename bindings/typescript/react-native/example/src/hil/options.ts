@@ -1,5 +1,5 @@
 /**
- * The HIL mode's launch link: `logandstream://hil?unit=Shimmer3R-2F31`, with `write=1` and `long=1`
+ * The HIL mode's launch link: `hostcore://hil?unit=Shimmer3R-2F31`, with `write=1` and `long=1`
  * the opt-ins, `items=` a comma-separated choice of items, `accel=` the unit's
  * `accel_tolerance_ms2` and `settle=` the seconds between links. Parsed by hand: React Native's
  * URL has no working searchParams.
@@ -22,7 +22,7 @@ export interface HilOptions {
   settleS: number;
 }
 
-export const isHilLink = (url: string | null | undefined): boolean => /^logandstream:\/\/hil(?:[/?]|$)/.test(url ?? '');
+export const isHilLink = (url: string | null | undefined): boolean => /^hostcore:\/\/hil(?:[/?]|$)/.test(url ?? '');
 
 const yes = (v: string | undefined): boolean => v !== undefined && /^(1|true|yes|)$/i.test(v);
 
@@ -38,7 +38,7 @@ export function parseHilLink(url: string): HilOptions {
     params.set(key, at < 0 ? '' : decodeURIComponent(pair.slice(at + 1).replace(/\+/g, ' ')));
   }
   const unit = params.get('unit')?.trim();
-  if (!unit) throw new Error('the HIL link names no unit: logandstream://hil?unit=Shimmer3R-2F31');
+  if (!unit) throw new Error('the HIL link names no unit: hostcore://hil?unit=Shimmer3R-2F31');
   const number = (key: string, fallback: number): number => {
     const v = params.get(key);
     if (v === undefined || v === '') return fallback;

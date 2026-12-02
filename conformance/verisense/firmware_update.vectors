@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-vectors	1
+shimmer-host-core-verisense-vectors	1
 call	request	write_dfu_mode	0	
 request	260000
 call	usbdfurefused	76

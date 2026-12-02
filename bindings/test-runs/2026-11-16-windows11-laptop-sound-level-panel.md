@@ -24,7 +24,7 @@ nothing that loads it ran.
 | Suite | Command | Result |
 |---|---|---|
 | Python Capture, the panels | `python -m pytest tests/test_capture.py -k panel` | 21 of 21, the new `Sound_Level` case among them |
-| Python Capture, the rest | `python -m pytest tests/test_capture.py` | 29 passed; 8 could not load the library (`shimmer_logandstream.dll` not found). The same 8 fail the same way on `67760a9` without the library. |
+| Python Capture, the rest | `python -m pytest tests/test_capture.py` | 29 passed; 8 could not load the library (`shimmer_host_core.dll` not found). The same 8 fail the same way on `67760a9` without the library. |
 | Java Shimmer Capture (Swing), the panels | `./gradlew captureTest --tests '*.PanelsTest'` | 4 of 4, the new `theSoundLevelHasAPanelOfItsOwn` among them |
 | C# Shimmer Capture, the panels | `dotnet test ShimmerCapture.Tests --filter ChannelsGoToThePanelsTheSpecNames` | 1 of 1, with the new case |
 | C# Shimmer Capture, the app | `dotnet build ShimmerCapture` | builds, no warnings: the new panel's title is "Sound level" |

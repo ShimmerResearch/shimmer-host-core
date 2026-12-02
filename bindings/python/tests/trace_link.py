@@ -1,5 +1,5 @@
 """A Shimmer that answers from conformance traces (conformance/traces), as a link: for testing
-Session with no hardware. It is the package's recorded sensor (``shimmer_logandstream.TraceSensor``,
+Session with no hardware. It is the package's recorded sensor (``shimmer_host_core.TraceSensor``,
 the library's, C ABI 25), its traces given by name.
 
 When the host writes, the recorded sensor finds that write in the traces and sends back what the
@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import TraceSensor
+from shimmer_host_core import TraceSensor
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 

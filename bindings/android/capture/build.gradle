@@ -1,15 +1,15 @@
-// LogAndStream Capture: an example app over the Android binding (the project above), one Shimmer
+// Shimmer Capture: an example app over the Android binding (the project above), one Shimmer
 // over Android's own Bluetooth.
 plugins {
     id 'com.android.application'
 }
 
 android {
-    namespace 'com.shimmerresearch.logandstream.capture'
+    namespace 'com.shimmerresearch.hostcore.capture'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.shimmerresearch.logandstream.capture'
+        applicationId 'com.shimmerresearch.hostcore.capture'
         minSdk 24
         // 34, not 35: Android 15 draws an app that targets 35 edge to edge, under the status
         // and navigation bars, which this plain layout does not allow for.

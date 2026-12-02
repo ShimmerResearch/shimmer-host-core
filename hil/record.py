@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA = "shimmer-logandstream-hil-report/1"
+SCHEMA = "shimmer-host-core-hil-report/1"
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "bindings" / "test-runs"
 MACHINE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -35,13 +35,13 @@ LINKS = {"ble": "BLE", "classic": "Bluetooth Classic", "usb": "USB", "base": "US
 COLUMNS = {"ble": "BLE", "classic": "Bluetooth Classic", "usb": "USB", "base": "USB"}
 # The matrix's rows, by the report's binding.
 ROWS = {
-    "python": "Python and LogAndStream Capture",
+    "python": "Python and Shimmer Capture",
     "web": "Shimmer Capture (Rust), the web page",
     "swift": "Swift and Shimmer Capture (SwiftUI)",
     "dart": "Flutter: the BLE link and Shimmer Capture",
     "csharp": "C# and Shimmer Capture (Avalonia)",
     "java": "Java",
-    "android": "Android (the AAR) and LogAndStream Capture",
+    "android": "Android (the AAR) and Shimmer Capture",
     "react-native": "React Native and Shimmer Capture",
 }
 # A report without `binding` (top-level or the library's): its directory's name ends with the

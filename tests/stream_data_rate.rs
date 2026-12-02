@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::protocol::{DataRate, Event, Output, State};
+use shimmer_host_core::protocol::{DataRate, Event, Output, State};
 
 const START_MS: u64 = 1790960000000;
 const ACK: [u8; 2] = [0xFF, 0xF4];

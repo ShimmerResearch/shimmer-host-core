@@ -3,7 +3,7 @@
 // app, and the Java driver's labels made plain.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 /// The sensors' names, as bindings/CAPTURE.md gives them.
 public let sensorNames: [String: String] = [

@@ -15,14 +15,14 @@ mod common;
 use std::collections::HashSet;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::names::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::names::{
     self, build_record, parse_record, stock_names, NameField, Names, GET_DAUGHTER_CARD_MEM_COMMAND,
     PLATFORM_SHIMMER3, PLATFORM_SHIMMER3R, PLATFORM_SHIMMER4_SDK, PLATFORM_UNKNOWN, RECORD_HOST_OFFSET,
     RECORD_SIZE, SET_DAUGHTER_CARD_MEM_COMMAND, SET_FEATURE_COMMAND,
 };
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_RWC_COMMAND,
     START_LOGGING_ONLY_COMMAND,
 };

@@ -11,7 +11,7 @@
   "results" : [
     {"id" : "smoke.quick", "note" : "Shimmer3-BE69 ble: battery 4.14 V; stream 2: 1278 samples, 0 missing", "runs" : 1, "status" : "pass"}
   ],
-  "schema" : "shimmer-logandstream-hil-report/1",
-  "subject" : "shimmer-logandstream",
+  "schema" : "shimmer-host-core-hil-report/1",
+  "subject" : "shimmer-host-core",
   "units" : [{"identity" : "Shimmer3, LogAndStream v1.01.009, 256 Hz, packet size 30", "name" : "Shimmer3-BE69", "platform" : "shimmer3", "transports" : ["ble"]}]
 }

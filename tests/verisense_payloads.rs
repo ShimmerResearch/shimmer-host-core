@@ -17,10 +17,10 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{java_double, repo_text, same};
-use shimmer_logandstream::verisense::message::{MessageAssembler, Received};
-use shimmer_logandstream::verisense::operational_config;
-use shimmer_logandstream::verisense::payloads::*;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::message::{MessageAssembler, Received};
+use shimmer_host_core::verisense::operational_config;
+use shimmer_host_core::verisense::payloads::*;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const REFERENCE: &str = "tests/data/java_verisense_messages.txt";
 const EVENT_LOG_MESSAGE: &str = "tests/data/verisense_event_log_message.txt";

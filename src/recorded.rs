@@ -56,10 +56,10 @@ use crate::model::DeviceModel;
 use crate::sd_transfer;
 
 /// The first line of each kind of trace.
-const PROTOCOL_TRACE: &str = "shimmer-logandstream-trace";
-const DOCK_TRACE: &str = "shimmer-logandstream-dock-trace";
-const SMART_DOCK_TRACE: &str = "shimmer-logandstream-smart-dock-trace";
-const VERISENSE_TRACE: &str = "shimmer-logandstream-verisense-session-trace";
+const PROTOCOL_TRACE: &str = "shimmer-host-core-trace";
+const DOCK_TRACE: &str = "shimmer-host-core-dock-trace";
+const SMART_DOCK_TRACE: &str = "shimmer-host-core-smart-dock-trace";
+const VERISENSE_TRACE: &str = "shimmer-host-core-verisense-session-trace";
 /// A Verisense session trace's calls that carry no time.
 const UNTIMED_VERISENSE_CALLS: [&str; 5] = ["new", "retry", "retrybegin", "retrycancel", "retryfailed"];
 

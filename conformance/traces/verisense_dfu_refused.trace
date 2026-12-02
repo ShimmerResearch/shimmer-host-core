@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-dfu-trace	1
+shimmer-host-core-verisense-dfu-trace	1
 call	secure	serial	0	0	7	0	0	1288010a420801123e080110341a028002200028003000380a4224080312205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a480052040801120010001a40a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5	0d141b222930373e454c
 call	start	0
 step	write	1	serial	0907c0

@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 mod common;
 
 use common::{handshake, handshake_with, session_on, Traced, TracedIf820Update, SHIMMER3R_SESSION, SHIMMER3_SESSION};
-use shimmer_logandstream::if820_update::*;
-use shimmer_logandstream::model::{LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::if820_update::*;
+use shimmer_host_core::model::{LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
 
 /// What the driver tells the update, and when.
 #[derive(Debug, Clone)]

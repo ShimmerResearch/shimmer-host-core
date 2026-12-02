@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.shimmerresearch.logandstream.hil</string>
+	<string>com.shimmerresearch.hostcore.hil</string>
 	<key>CFBundleName</key>
 	<string>shimmer-hil</string>
 	<key>CFBundleExecutable</key>
@@ -13,6 +13,6 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>shimmer-hil connects to Shimmer units over Bluetooth LE to test the shimmer-logandstream library.</string>
+	<string>shimmer-hil connects to Shimmer units over Bluetooth LE to test the shimmer-host-core library.</string>
 </dict>
 </plist>

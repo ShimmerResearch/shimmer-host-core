@@ -3,8 +3,8 @@
 // protocol, send what it writes, tick it at its deadline.
 
 import Foundation
-import ShimmerLogAndStream
-import ShimmerLogAndStreamBLE
+import ShimmerHostCore
+import ShimmerHostCoreBLE
 
 struct HostError: Error, CustomStringConvertible {
     var description: String

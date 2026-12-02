@@ -64,7 +64,7 @@ any call other than `receive` for `finish`.
 | TypeScript | `npm run typecheck`, `npm run build`, `npm test` (in `bindings/typescript`) | Typecheck and build clean, 508 of 508 on four full runs; one other run gave 507 and 1 failure whose output was not kept, which did not come back |
 | React Native, the package's tests | `node scripts/generate-core.mjs`, `--check`, then `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` regenerated (484 functions), 40 of 40 |
 | Java | `gradlew test checkJar captureTest` | 474 of 474 (359 trace replays), checkJar passed (ABI 30), Java Shimmer Capture's tests 61 of 61 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 451 of 451, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | HostCore.Tests 451 of 451, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 577 passed, on 3.10 (360 trace replays) |
 
 The Java, C#, Python and TypeScript runs came before the tidy. The tidy rewrapped a string's source

@@ -8,12 +8,12 @@
 mod common;
 
 use common::repo_text;
-use shimmer_logandstream::verisense::data_block::{ACCEL_1, LIGHT, LSM6DSV, PPG};
-use shimmer_logandstream::verisense::data_file::{
+use shimmer_host_core::verisense::data_block::{ACCEL_1, LIGHT, LSM6DSV, PPG};
+use shimmer_host_core::verisense::data_file::{
     read_data_file, recover_rtc, DataFile, Problem, Restart, RunStart, RESET_REASON_REPORTED,
 };
-use shimmer_logandstream::verisense::message::crc16_ccitt;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::message::crc16_ccitt;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const TICKS_PER_MINUTE: u64 = 60 * 32768;
 
@@ -53,7 +53,7 @@ impl Device {
             minor: firmware.1,
             internal: firmware.2,
         };
-        let design = shimmer_logandstream::verisense::data_file::payload_design(fw);
+        let design = shimmer_host_core::verisense::data_file::payload_design(fw);
         let n = match design {
             13.. => 32,
             12 => 25,

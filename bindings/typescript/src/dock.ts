@@ -1,4 +1,4 @@
-/** The dock protocol (C ABI 17), from the shimmer-logandstream library through its C ABI. */
+/** The dock protocol (C ABI 17), from the shimmer-host-core library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
 import { DEVICE_ITEMS, boardValues, check, type Core, type Handle } from "./core.ts";
@@ -413,7 +413,7 @@ export class DockProtocol {
       case EventType.LINK_LOST:
         return { type: kind, message };
       default:
-        throw new Error(`unknown dock event kind ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown dock event kind ${kind} from the shimmer-host-core library`);
     }
   }
 }

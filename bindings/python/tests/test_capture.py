@@ -1,4 +1,4 @@
-"""LogAndStream Capture (examples/capture) as bindings/CAPTURE.md defines every binding's Capture app:
+"""Shimmer Capture (examples/capture) as bindings/CAPTURE.md defines every binding's Capture app:
 its check against the recorded sensor, and the files and panels the spec fixes. No window: the
 window's own controls are driven by `python examples/capture --self-test`, which CI runs off-screen."""
 
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, TraceLink
 
-from shimmer_logandstream import DeviceStatus, EventRecord, SdEntry, State
+from shimmer_host_core import DeviceStatus, EventRecord, SdEntry, State
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))

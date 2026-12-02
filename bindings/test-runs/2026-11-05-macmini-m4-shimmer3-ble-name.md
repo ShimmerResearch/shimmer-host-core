@@ -27,7 +27,7 @@ From reading the code; none of these were run against this unit.
 | C#: `WinRtBle` | the advertised name only | Shimmer |
 | Python: `examples/capture/links.py` | the advertised name, then the device's | Shimmer3 |
 | Android: `CaptureActivity` | the scan record's name, then the device's | Shimmer |
-| Dart: `shimmer_logandstream_ble` | the device's name, under a scan filter on the name's prefix | Shimmer |
+| Dart: `shimmer_host_core_ble` | the device's name, under a scan filter on the name's prefix | Shimmer |
 | Web: `requestShimmer` | the browser's filter on the name | Shimmer3 |
 | React Native: `scanForShimmers` | ble-plx's `name` (the peripheral's), then `localName` | Shimmer3 |
 

@@ -1,4 +1,4 @@
-shimmer-logandstream-button-mode-trace	1
+shimmer-host-core-button-mode-trace	1
 call	split	0
 split	0	0
 call	split	1

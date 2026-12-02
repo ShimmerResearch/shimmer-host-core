@@ -1,5 +1,5 @@
-// The Java binding of shimmer-logandstream: a thin wrapper over its C ABI
-// (include/shimmer_logandstream.h), reached through JNA. Needs the core's shared library: build it
+// The Java binding of shimmer-host-core: a thin wrapper over its C ABI
+// (include/shimmer_host_core.h), reached through JNA. Needs the core's shared library: build it
 // with `cargo build --release` at the repository root first.
 plugins {
     id 'java-library'
@@ -62,7 +62,7 @@ tasks.register('hilUsb', JavaExec) {
     description = 'Runs the USB HIL items on a unit (macOS and Linux only, not Windows); pass -PhilArgs="<port> [--write]"'
     dependsOn tasks.named('hilClasses')
     classpath = sourceSets.hil.runtimeClasspath
-    mainClass = 'com.shimmerresearch.logandstream.hil.JavaUsbHil'
+    mainClass = 'com.shimmerresearch.hostcore.hil.JavaUsbHil'
     // The checkout, for its commit and hil/out/.
     systemProperty 'shimmer.hil.root', file('../..').absolutePath
     if (project.hasProperty('hilArgs')) {
@@ -75,7 +75,7 @@ tasks.register('hilClassic', JavaExec) {
     description = 'Runs the opt-in physical Bluetooth Classic HIL; pass -PhilArgs="<port> [--write] [--long]"'
     dependsOn tasks.named('hilClasses')
     classpath = sourceSets.hil.runtimeClasspath
-    mainClass = 'com.shimmerresearch.logandstream.hil.JavaClassicHil'
+    mainClass = 'com.shimmerresearch.hostcore.hil.JavaClassicHil'
     // The report goes to <repository>/hil/out/<time>-java/, with the repository's commit.
     systemProperty 'shimmer.repository', file('../..').absolutePath
     if (project.hasProperty('hilArgs')) {
@@ -104,7 +104,7 @@ tasks.withType(JavaCompile).configureEach {
 def coreRoot = file('../..')
 // Where the shared library is: the core's release build, unless -PnativeDir=<dir> says otherwise.
 def nativeDir = project.hasProperty('nativeDir') ? file(project.property('nativeDir')) : new File(coreRoot, 'target/release')
-def nativeNames = ['shimmer_logandstream.dll', 'libshimmer_logandstream.so', 'libshimmer_logandstream.dylib']
+def nativeNames = ['shimmer_host_core.dll', 'libshimmer_host_core.so', 'libshimmer_host_core.dylib']
 
 // JNA's folder for this platform (com.sun.jna.Platform.RESOURCE_PREFIX), e.g. win32-x86-64.
 def jnaPrefix() {
@@ -148,7 +148,7 @@ tasks.register('checkJar', JavaExec) {
     description = 'Loads the core from the built jar alone and connects a protocol'
     dependsOn jar
     classpath = files(jar.archiveFile) + configurations.runtimeClasspath
-    mainClass = 'com.shimmerresearch.logandstream.NativeLibraryCheck'
+    mainClass = 'com.shimmerresearch.hostcore.NativeLibraryCheck'
 }
 
 // Java Shimmer Capture (examples/capture, bindings/CAPTURE.md): a Swing app over the binding and the
@@ -177,7 +177,7 @@ tasks.register('runCapture', JavaExec) {
     description = 'Runs Java Shimmer Capture'
     dependsOn tasks.named('captureClasses')
     classpath = sourceSets.capture.runtimeClasspath
-    mainClass = 'com.shimmerresearch.logandstream.capture.ShimmerCapture'
+    mainClass = 'com.shimmerresearch.hostcore.capture.ShimmerCapture'
     systemProperty 'jna.library.path', nativeDir.absolutePath
     systemProperty 'shimmer.traces', new File(coreRoot, 'conformance/traces').absolutePath
     // -PcaptureArgs="--check recorded recorded-usb" runs the check of bindings/CAPTURE.md with no window.

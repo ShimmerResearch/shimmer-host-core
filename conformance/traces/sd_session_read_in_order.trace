@@ -1,4 +1,4 @@
-shimmer-logandstream-sd-session-trace	1
+shimmer-host-core-sd-session-trace	1
 call	choosefiles	002	000	Calib.ini	001
 files	000	001	002
 call	choosefiles	000	notes

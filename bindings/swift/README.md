@@ -1,8 +1,8 @@
-# shimmer-logandstream for Swift
+# shimmer-host-core for Swift
 
 The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
-model behind it, from the shimmer-logandstream library: the same implementation as every other
-language, linked as a static library through its C ABI (`include/shimmer_logandstream.h`). A Swift
+model behind it, from the shimmer-host-core library: the same implementation as every other
+language, linked as a static library through its C ABI (`include/shimmer_host_core.h`). A Swift
 package for iOS 13 and macOS 11 on, with no dependencies.
 
 ## Building
@@ -12,12 +12,12 @@ XCFramework. Build it first, from anywhere, and again whenever the core changes 
 rustup; the toolchain is the one `rust-toolchain.toml` pins):
 
 ```
-bindings/swift/build-xcframework.sh     # build/CShimmerLogAndStream.xcframework
+bindings/swift/build-xcframework.sh     # build/CShimmerHostCore.xcframework
 cd bindings/swift && swift test         # replays every trace, and tests the API, on macOS
 ```
 
 An app adds the package by its local path (Xcode: File > Add Package Dependencies > Add Local, or
-`.package(path: ".../bindings/swift")`) and depends on the `ShimmerLogAndStream` product.
+`.package(path: ".../bindings/swift")`) and depends on the `ShimmerHostCore` product.
 
 ## Using it
 
@@ -25,7 +25,7 @@ The host owns the transport (CoreBluetooth, say) and the clocks; the protocol on
 bytes to write and events to deliver:
 
 ```swift
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 let p = LogAndStreamProtocol()
 var out = try p.connect()                   // once the link is open
@@ -284,7 +284,7 @@ ships (`bindings/CAPTURE.md`), in SwiftUI. See its README.
 
 ## BLE
 
-The `ShimmerLogAndStreamBLE` product is a link over CoreBluetooth, as the Python binding's
+The `ShimmerHostCoreBLE` product is a link over CoreBluetooth, as the Python binding's
 `BleLink` is over bleak: it finds a unit by the start of its advertised name or its device name
 (`ShimmerNames`, `bindings/HOST.md`: a Shimmer3 advertises `S3BLE-XXXX` while its device name is
 `Shimmer3-XXXX`), finds its serial
@@ -292,7 +292,7 @@ service among those it offers (the Shimmer3R's IF820 CYSPP, or the Shimmer3's RN
 UART), subscribes to it, and writes each protocol write in pieces the link carries.
 
 ```swift
-import ShimmerLogAndStreamBLE
+import ShimmerHostCoreBLE
 
 let link = BleLink()
 try await link.open(name: "Shimmer3R-86F8",
@@ -330,7 +330,7 @@ view yet.
 
 ## Tests
 
-`Tests/ShimmerLogAndStreamTests/TraceReplayTests.swift` replays every conformance trace
+`Tests/ShimmerHostCoreTests/TraceReplayTests.swift` replays every conformance trace
 (`conformance/`) through the binding, each a case of its own, the file records traces through
 `FileRecords`, the button mode trace through `Configuration`'s button mode calls and the reconnect
 traces through `Reconnector` and `planStreamResume`, and must

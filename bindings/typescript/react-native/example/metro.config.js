@@ -18,7 +18,7 @@ const config = withMetroConfig(getDefaultConfig(__dirname), {
   dirname: __dirname,
   // Two npm projects, not workspaces: the package root is the one other package, which it adds itself.
   workspaces: [],
-  conditions: ['shimmerresearch-logandstream-react-native-source'],
+  conditions: ['shimmerresearch-host-core-react-native-source'],
 });
 
 config.watchFolders = [...config.watchFolders, path.join(binding, 'src'), path.join(binding, 'test')];
@@ -26,7 +26,7 @@ config.watchFolders = [...config.watchFolders, path.join(binding, 'src'), path.j
 config.resolver.nodeModulesPaths = [path.join(__dirname, 'node_modules'), ...(config.resolver.nodeModulesPaths ?? [])];
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
-  const entries = { '@shimmerresearch/logandstream': 'index.ts', '@shimmerresearch/logandstream/capture': 'capture.ts' };
+  const entries = { '@shimmerresearch/host-core': 'index.ts', '@shimmerresearch/host-core/capture': 'capture.ts' };
   if (entries[name]) return { type: 'sourceFile', filePath: path.join(binding, 'src', entries[name]) };
   return (resolveRequest ?? context.resolveRequest)(context, name, platform);
 };

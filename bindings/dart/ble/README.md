@@ -1,4 +1,4 @@
-# shimmer-logandstream BLE link, for Flutter
+# shimmer-host-core BLE link, for Flutter
 
 A BLE link for the Dart binding (`bindings/dart`), over
 [universal_ble](https://pub.dev/packages/universal_ble): macOS, iOS, Android, Windows and Linux. It

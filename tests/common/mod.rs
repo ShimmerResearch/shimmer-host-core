@@ -6,7 +6,7 @@ use std::collections::BinaryHeap;
 use std::fs;
 use std::path::PathBuf;
 
-use shimmer_logandstream::protocol::{Output, State, SET_RWC_COMMAND};
+use shimmer_host_core::protocol::{Output, State, SET_RWC_COMMAND};
 
 pub mod companion_files;
 pub mod older_shimmer3;

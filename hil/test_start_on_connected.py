@@ -22,7 +22,7 @@ SECONDS = 10
 @pytest.mark.quick
 @pytest.mark.hil("link.start_on_connected")
 def test_start_on_connected(case, host_run):
-    from shimmer_logandstream import EventType, State
+    from shimmer_host_core import EventType, State
 
     async def scenario(h):
         handshake = list(h.events)

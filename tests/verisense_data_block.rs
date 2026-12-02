@@ -16,12 +16,12 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{java_double, repo_text, same};
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     decode_stream_payload, DataBlock, DataConfig, DataState, Sample, ACCEL_1, ADC, GYRO_ACCEL2,
     LIGHT, LSM6DSV, PPG, SKIN_TEMP,
 };
-use shimmer_logandstream::verisense::operational_config::OperationalConfig;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::operational_config::OperationalConfig;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const REFERENCE: &str = "tests/data/java_verisense_data.txt";
 
@@ -759,7 +759,7 @@ fn java_payload_words(case: &Case, ours: &DataBlock, k: usize) -> [u16; 3] {
 #[test]
 fn the_second_generation_ppg_block_is_the_hubs() {
     let case = case("ppg_hub_sr68_9");
-    assert!(case.firmware < shimmer_logandstream::verisense::data_block::HUB_PPG_COUNTED);
+    assert!(case.firmware < shimmer_host_core::verisense::data_block::HUB_PPG_COUNTED);
     let config = DataConfig::of(&case.config());
     assert_eq!(config.sampling_rate(PPG), Some(25.0));
     let window = config.gap_window(PPG).unwrap();

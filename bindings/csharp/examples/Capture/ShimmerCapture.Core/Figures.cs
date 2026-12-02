@@ -5,7 +5,7 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 namespace ShimmerCapture
 {
@@ -160,10 +160,10 @@ namespace ShimmerCapture
         public string? ModuleStatus { get; set; }
         public ModuleUpdateResult? ModuleResult { get; set; }
 
-        public bool Connected => State != null && State != ShimmerResearch.LogAndStream.State.Disconnected
-            && State != ShimmerResearch.LogAndStream.State.Failed && !Ended;
-        public bool Streaming => State == ShimmerResearch.LogAndStream.State.Streaming && !Ended;
-        public bool Ready => State == ShimmerResearch.LogAndStream.State.Ready && !Ended;
+        public bool Connected => State != null && State != ShimmerResearch.HostCore.State.Disconnected
+            && State != ShimmerResearch.HostCore.State.Failed && !Ended;
+        public bool Streaming => State == ShimmerResearch.HostCore.State.Streaming && !Ended;
+        public bool Ready => State == ShimmerResearch.HostCore.State.Ready && !Ended;
 
         public DeviceFigures Copy() => (DeviceFigures)MemberwiseClone();
     }

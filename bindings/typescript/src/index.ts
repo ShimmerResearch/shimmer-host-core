@@ -1,10 +1,10 @@
 /**
  * The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
- * device model behind it, from the shimmer-logandstream library: the one implementation every
+ * device model behind it, from the shimmer-host-core library: the one implementation every
  * platform uses. This is what every platform shares; the engine and the links are the platform's.
  *
- *     import { loadWasm } from "@shimmerresearch/logandstream/wasm";   // or new LogAndStream(core)
- *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));
+ *     import { loadWasm } from "@shimmerresearch/host-core/wasm";   // or new LogAndStream(core)
+ *     const lib = await loadWasm(fetch("shimmer_host_core.wasm"));
  *     const p = lib.protocol();
  *     let out = p.connect();                 // once the link is open
  *     out = p.receive(notification);         // every chunk of bytes from the device

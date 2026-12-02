@@ -234,11 +234,11 @@ final class VerisenseOutput {
 
 final _sessionFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseSession>)>>(
-    shimmer_logandstream_verisense_session_free,
+    shimmer_host_core_verisense_session_free,
   ).cast(),
 );
 
-/// A Verisense on one link (its BLE link, or a USB serial port), as the shimmer-logandstream library
+/// A Verisense on one link (its BLE link, or a USB serial port), as the shimmer-host-core library
 /// every platform uses runs it (C ABI 20): its bootstrap, streaming, the operational
 /// configuration's write and the logged data's transfer. Fed and drained as a
 /// [LogAndStreamProtocol] is: [connect] once the link is open, [receive] with every notification,
@@ -262,8 +262,8 @@ final _sessionFinalizer = NativeFinalizer(
 /// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
 final class VerisenseSession implements Finalizable {
-  VerisenseSession() : _s = afterAbiCheck(shimmer_logandstream_verisense_session_new) {
-    if (_s == nullptr) throw StateError('the shimmer-logandstream library could not make a Verisense session');
+  VerisenseSession() : _s = afterAbiCheck(shimmer_host_core_verisense_session_new) {
+    if (_s == nullptr) throw StateError('the shimmer-host-core library could not make a Verisense session');
     _sessionFinalizer.attach(this, _s.cast(), detach: this);
   }
 
@@ -276,35 +276,35 @@ final class VerisenseSession implements Finalizable {
   void dispose() {
     if (_s == nullptr) return;
     _sessionFinalizer.detach(this);
-    shimmer_logandstream_verisense_session_free(_s);
+    shimmer_host_core_verisense_session_free(_s);
     _s = nullptr;
   }
 
   /// The link is open: the bootstrap reads the production configuration, then the operational one.
   VerisenseOutput connect({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_connect(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_connect(s, m));
 
   /// Bytes from the link, in order, in chunks of any size (each notification as it arrived).
   VerisenseOutput receive(List<int> data, {int? monotonicMs}) => _call(
     monotonicMs,
-    (s, m) => using((a) => shimmer_logandstream_verisense_session_receive(s, bytesIn(a, data), data.length, m)),
+    (s, m) => using((a) => shimmer_host_core_verisense_session_receive(s, bytesIn(a, data), data.length, m)),
   );
 
   /// The deadline has come.
   VerisenseOutput tick({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_tick(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_tick(s, m));
 
   /// The link went, not at the session's asking.
   VerisenseOutput linkLost({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_link_lost(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_link_lost(s, m));
 
   /// Starts the stream, from READY: its ACK makes it STREAMING.
   VerisenseOutput startStreaming({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_start_streaming(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_start_streaming(s, m));
 
   /// Stops the stream: written with response, and READY at once, its ACK not waited for.
   VerisenseOutput stopStreaming({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_stop_streaming(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_stop_streaming(s, m));
 
   /// Writes an operational configuration (`VerisenseOperationalConfig.bytes`), from READY, with the
   /// firmware's comms interlock and the Bluetooth-off guard applied to its bytes; the result's
@@ -312,13 +312,13 @@ final class VerisenseSession implements Finalizable {
   VerisenseOutput writeOperationalConfig(List<int> config, {int? monotonicMs}) => _call(
     monotonicMs,
     (s, m) => using(
-      (a) => shimmer_logandstream_verisense_session_write_operational_config(s, bytesIn(a, config), config.length, m),
+      (a) => shimmer_host_core_verisense_session_write_operational_config(s, bytesIn(a, config), config.length, m),
     ),
   );
 
   /// Transfers the logged data, from READY: each data response handed over as it passes its CRC.
   VerisenseOutput sync({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_sync(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_sync(s, m));
 
   /// The most bank indexes a payload CRC check's reply holds, the firmware's limit: a full list
   /// ([Event.verisensePayloadCrcErrors]) may leave some out.
@@ -334,7 +334,7 @@ final class VerisenseSession implements Finalizable {
   /// VERISENSE_CALIBRATION ([Event.verisenseCalibration]) with the blob as the device sent it, to
   /// read with `VerisenseCalibration`, then the result.
   VerisenseOutput readCalibration({int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_read_calibration(s, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_read_calibration(s, m));
 
   /// Writes a calibration blob (`VerisenseCalibration.bytes`, or a VERISENSE_CALIBRATION's), from
   /// READY (C ABI 23): in chunks of 128 bytes, each once the device has ACKed the one before, each
@@ -345,7 +345,7 @@ final class VerisenseSession implements Finalizable {
   VerisenseOutput writeCalibration(List<int> blob, {int? monotonicMs}) => _call(
     monotonicMs,
     (s, m) => using(
-      (a) => shimmer_logandstream_verisense_session_write_calibration(s, bytesIn(a, blob), blob.length, m),
+      (a) => shimmer_host_core_verisense_session_write_calibration(s, bytesIn(a, blob), blob.length, m),
     ),
   );
 
@@ -354,7 +354,7 @@ final class VerisenseSession implements Finalizable {
   /// ([Event.verisensePpgLedTestFailed]) comes first, saying why: a NACK on a board with a MAX86xxx
   /// is a PPG bus fault, not dead LEDs.
   VerisenseOutput max86xxxLedTest(bool start, {int? monotonicMs}) =>
-      _call(monotonicMs, (s, m) => shimmer_logandstream_verisense_session_max86xxx_led_test(s, start ? 1 : 0, m));
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_max86xxx_led_test(s, start ? 1 : 0, m));
 
   /// Sends a debug command (FW_DEBUG), from READY (C ABI 23), waited for 3 s: complete on its ACK,
   /// or for the two the device answers, on its reply, a VERISENSE_DEBUG_REPLY
@@ -368,7 +368,7 @@ final class VerisenseSession implements Finalizable {
     _fits([arg0, arg1], what);
     return _call(
       monotonicMs,
-      (s, m) => shimmer_logandstream_verisense_session_debug_command(s, command.code, arg0, arg1, m),
+      (s, m) => shimmer_host_core_verisense_session_debug_command(s, command.code, arg0, arg1, m),
       argument: what,
     );
   }
@@ -398,7 +398,7 @@ final class VerisenseSession implements Finalizable {
     if (quietMs < 0) throw InvalidArgument(what);
     return _call(
       monotonicMs,
-      (s, m) => shimmer_logandstream_verisense_session_run_factory_test_report(
+      (s, m) => shimmer_host_core_verisense_session_run_factory_test_report(
         s,
         hardwareMajor,
         hardwareMinor,
@@ -417,14 +417,14 @@ final class VerisenseSession implements Finalizable {
   }
 
   State get state {
-    final code = shimmer_logandstream_verisense_session_state(_handle);
+    final code = shimmer_host_core_verisense_session_state(_handle);
     check(code);
     return State.fromCode(code) ?? (throw UnknownState(code));
   }
 
   /// When to [tick], on the monotonic clock; null for no deadline.
   int? get nextDeadline {
-    final d = shimmer_logandstream_verisense_session_next_deadline(_handle);
+    final d = shimmer_host_core_verisense_session_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
@@ -432,20 +432,20 @@ final class VerisenseSession implements Finalizable {
   /// one; null before the bootstrap has read it, or where it is erased.
   VerisenseRecord? get production {
     final s = _handle;
-    final count = shimmer_logandstream_verisense_session_production_field_count(s);
+    final count = shimmer_host_core_verisense_session_production_field_count(s);
     if (count == 0) return null;
     return verisenseRecordOf(
       count,
-      (i) => shimmer_logandstream_verisense_session_production_field_key(s, i),
-      (i) => shimmer_logandstream_verisense_session_production_field_number(s, i),
-      (i) => shimmer_logandstream_verisense_session_production_field_text(s, i),
+      (i) => shimmer_host_core_verisense_session_production_field_key(s, i),
+      (i) => shimmer_host_core_verisense_session_production_field_number(s, i),
+      (i) => shimmer_host_core_verisense_session_production_field_text(s, i),
     );
   }
 
   /// The operational configuration as last read or written; null before, or where it is erased.
   Uint8List? get operational => using((a) {
     final count = a<Uint32>();
-    final bytes = shimmer_logandstream_verisense_session_operational(_handle, count);
+    final bytes = shimmer_host_core_verisense_session_operational(_handle, count);
     return bytes == nullptr ? null : bytesOf(bytes, count.value);
   });
 
@@ -460,33 +460,33 @@ final class VerisenseSession implements Finalizable {
       final count = a<Uint32>();
       final writes = <VerisenseWrite>[];
       for (
-        var w = shimmer_logandstream_verisense_session_next_write(s, count);
+        var w = shimmer_host_core_verisense_session_next_write(s, count);
         w != nullptr;
-        w = shimmer_logandstream_verisense_session_next_write(s, count)
+        w = shimmer_host_core_verisense_session_next_write(s, count)
       ) {
         final bytes = bytesOf(w, count.value);
         writes.add(
-          VerisenseWrite(bytes, withResponse: shimmer_logandstream_verisense_session_write_with_response(s) == 1),
+          VerisenseWrite(bytes, withResponse: shimmer_host_core_verisense_session_write_with_response(s) == 1),
         );
       }
       final events = <Event>[];
       for (
-        var kind = shimmer_logandstream_verisense_session_next_event(s);
+        var kind = shimmer_host_core_verisense_session_next_event(s);
         kind != SHIMMER_EVENT_NONE;
-        kind = shimmer_logandstream_verisense_session_next_event(s)
+        kind = shimmer_host_core_verisense_session_next_event(s)
       ) {
         final type = EventType.fromCode(kind) ?? (throw UnknownEvent(kind));
         if (type == EventType.stateChanged) {
-          final code = shimmer_logandstream_verisense_session_event_state(s);
+          final code = shimmer_host_core_verisense_session_event_state(s);
           events.add(Event(type, state: State.fromCode(code) ?? (throw UnknownState(code))));
           continue;
         }
-        final values = doublesOf(shimmer_logandstream_verisense_session_event_values(s, count), count.value);
-        final bytes = shimmer_logandstream_verisense_session_event_bytes(s, count);
+        final values = doublesOf(shimmer_host_core_verisense_session_event_values(s, count), count.value);
+        final bytes = shimmer_host_core_verisense_session_event_bytes(s, count);
         events.add(
           Event(
             type,
-            message: string(shimmer_logandstream_verisense_session_event_text(s)),
+            message: string(shimmer_host_core_verisense_session_event_text(s)),
             values: values,
             packet: bytes == nullptr ? null : bytesOf(bytes, count.value),
           ),
@@ -522,7 +522,7 @@ final class VerisenseRetryGiveUp extends VerisenseRetryDecision {
 
 final _retryFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseConnectRetry>)>>(
-    shimmer_logandstream_verisense_connect_retry_free,
+    shimmer_host_core_verisense_connect_retry_free,
   ).cast(),
 );
 
@@ -533,8 +533,8 @@ final _retryFinalizer = NativeFinalizer(
 final class VerisenseConnectRetry implements Finalizable {
   /// [retries] retries after the first attempt.
   VerisenseConnectRetry({int retries = defaultRetries})
-    : _r = afterAbiCheck(() => shimmer_logandstream_verisense_connect_retry_new(retries)) {
-    if (_r == nullptr) throw StateError("the shimmer-logandstream library could not make a connection's retries");
+    : _r = afterAbiCheck(() => shimmer_host_core_verisense_connect_retry_new(retries)) {
+    if (_r == nullptr) throw StateError("the shimmer-host-core library could not make a connection's retries");
     _retryFinalizer.attach(this, _r.cast(), detach: this);
   }
 
@@ -550,26 +550,26 @@ final class VerisenseConnectRetry implements Finalizable {
   void dispose() {
     if (_r == nullptr) return;
     _retryFinalizer.detach(this);
-    shimmer_logandstream_verisense_connect_retry_free(_r);
+    shimmer_host_core_verisense_connect_retry_free(_r);
     _r = nullptr;
   }
 
   /// A fresh round of attempts.
-  void begin() => check(shimmer_logandstream_verisense_connect_retry_begin(_handle));
+  void begin() => check(shimmer_host_core_verisense_connect_retry_begin(_handle));
 
   /// The host disconnected: the attempt under way is the last.
-  void cancel() => check(shimmer_logandstream_verisense_connect_retry_cancel(_handle));
+  void cancel() => check(shimmer_host_core_verisense_connect_retry_cancel(_handle));
 
   /// The attempt failed: with the session's ERROR cause, or null for any other failure (the link
   /// did not open, Bluetooth is off).
   VerisenseRetryDecision failed(VerisenseCause? cause) {
     final r = _handle;
-    final code = shimmer_logandstream_verisense_connect_retry_failed(r, cause?.code ?? -1);
+    final code = shimmer_host_core_verisense_connect_retry_failed(r, cause?.code ?? -1);
     check(code);
     return switch (code) {
       SHIMMER_VERISENSE_RETRY_AGAIN => VerisenseRetryAgain(
-        shimmer_logandstream_verisense_connect_retry_again(r),
-        string(shimmer_logandstream_verisense_connect_retry_reason(r)) ?? '',
+        shimmer_host_core_verisense_connect_retry_again(r),
+        string(shimmer_host_core_verisense_connect_retry_reason(r)) ?? '',
       ),
       SHIMMER_VERISENSE_RETRY_CANCELLED => const VerisenseRetryCancelled(),
       _ => const VerisenseRetryGiveUp(),
@@ -700,11 +700,11 @@ final class VerisenseDfuFinished extends VerisenseDfuStep {
 
 final _dfuFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseDfu>)>>(
-    shimmer_logandstream_verisense_dfu_free,
+    shimmer_host_core_verisense_dfu_free,
   ).cast(),
 );
 
-/// A Verisense's firmware update, as the shimmer-logandstream library runs it (C ABI 20): Nordic's
+/// A Verisense's firmware update, as the shimmer-host-core library runs it (C ABI 20): Nordic's
 /// Secure DFU against the Verisense bootloader, over its USB port or its BLE service
 /// ([VerisenseDfu.new]), or the buttonless entry into the bootloader over BLE
 /// ([VerisenseDfu.buttonless]). Fed what the link reports, it returns the steps the link is to take
@@ -738,7 +738,7 @@ final class VerisenseDfu implements Finalizable {
                packetGapMs,
              ),
            };
-           return shimmer_logandstream_verisense_dfu_new(
+           return shimmer_host_core_verisense_dfu_new(
              kind,
              writeSize,
              gap,
@@ -758,12 +758,12 @@ final class VerisenseDfu implements Finalizable {
   /// The buttonless entry into the bootloader over BLE: started once the buttonless characteristic
   /// is found and its indications are on; done when the unit answers Success, or drops the link
   /// after the write. [cancel] does nothing.
-  VerisenseDfu.buttonless() : _d = afterAbiCheck(shimmer_logandstream_verisense_dfu_new_buttonless) {
+  VerisenseDfu.buttonless() : _d = afterAbiCheck(shimmer_host_core_verisense_dfu_new_buttonless) {
     _attach('a buttonless entry');
   }
 
   void _attach(String what) {
-    if (_d == nullptr) throw StateError('the shimmer-logandstream library could not make $what');
+    if (_d == nullptr) throw StateError('the shimmer-host-core library could not make $what');
     _dfuFinalizer.attach(this, _d.cast(), detach: this);
   }
 
@@ -776,7 +776,7 @@ final class VerisenseDfu implements Finalizable {
   void dispose() {
     if (_d == nullptr) return;
     _dfuFinalizer.detach(this);
-    shimmer_logandstream_verisense_dfu_free(_d);
+    shimmer_host_core_verisense_dfu_free(_d);
     _d = nullptr;
   }
 
@@ -784,43 +784,43 @@ final class VerisenseDfu implements Finalizable {
   /// there (a NACK of DFU_MODE, from a unit on bootloader v2): it goes over BLE instead.
   static bool usbDfuRefused(int header) {
     checkAbi();
-    return shimmer_logandstream_verisense_usb_dfu_refused(header) == 1;
+    return shimmer_host_core_verisense_usb_dfu_refused(header) == 1;
   }
 
   /// The link is open: the attempt starts.
   List<VerisenseDfuStep> start(int monotonicMs) =>
-      _steps(shimmer_logandstream_verisense_dfu_start(_handle, monotonicMs));
+      _steps(shimmer_host_core_verisense_dfu_start(_handle, monotonicMs));
 
   /// Bytes from the link: over USB, the port's bytes in any pieces; over BLE, one notification or
   /// indication.
   List<VerisenseDfuStep> received(List<int> bytes, int monotonicMs) => _steps(
-    using((a) => shimmer_logandstream_verisense_dfu_received(_handle, bytesIn(a, bytes), bytes.length, monotonicMs)),
+    using((a) => shimmer_host_core_verisense_dfu_received(_handle, bytesIn(a, bytes), bytes.length, monotonicMs)),
   );
 
   /// The write [id] was made, or failed.
   List<VerisenseDfuStep> written(int id, {required bool ok, required int monotonicMs}) =>
-      _steps(shimmer_logandstream_verisense_dfu_written(_handle, id, ok ? 1 : 0, monotonicMs));
+      _steps(shimmer_host_core_verisense_dfu_written(_handle, id, ok ? 1 : 0, monotonicMs));
 
   /// The link went, not at the update's asking.
   List<VerisenseDfuStep> linkLost(int monotonicMs) =>
-      _steps(shimmer_logandstream_verisense_dfu_link_lost(_handle, monotonicMs));
+      _steps(shimmer_host_core_verisense_dfu_link_lost(_handle, monotonicMs));
 
   /// Stops the attempt; the bootloader keeps what it has executed.
   List<VerisenseDfuStep> cancel(int monotonicMs) =>
-      _steps(shimmer_logandstream_verisense_dfu_cancel(_handle, monotonicMs));
+      _steps(shimmer_host_core_verisense_dfu_cancel(_handle, monotonicMs));
 
   /// The deadline has come.
-  List<VerisenseDfuStep> tick(int monotonicMs) => _steps(shimmer_logandstream_verisense_dfu_tick(_handle, monotonicMs));
+  List<VerisenseDfuStep> tick(int monotonicMs) => _steps(shimmer_host_core_verisense_dfu_tick(_handle, monotonicMs));
 
   /// When to [tick], on the monotonic clock; null for no deadline.
   int? get nextDeadline {
-    final t = shimmer_logandstream_verisense_dfu_next_deadline(_handle);
+    final t = shimmer_host_core_verisense_dfu_next_deadline(_handle);
     return t < 0 ? null : t;
   }
 
   /// The most bytes in one write of an object's data; 0 before the bootloader's MTU over USB, and
   /// for the buttonless entry.
-  int get writeSize => shimmer_logandstream_verisense_dfu_write_size(_handle);
+  int get writeSize => shimmer_host_core_verisense_dfu_write_size(_handle);
 
   List<VerisenseDfuStep> _steps(int code) {
     check(code);
@@ -829,19 +829,19 @@ final class VerisenseDfu implements Finalizable {
       final count = a<Uint32>();
       final out = <VerisenseDfuStep>[];
       for (
-        var kind = shimmer_logandstream_verisense_dfu_next_step(d);
+        var kind = shimmer_host_core_verisense_dfu_next_step(d);
         kind != SHIMMER_VERISENSE_DFU_STEP_NONE;
-        kind = shimmer_logandstream_verisense_dfu_next_step(d)
+        kind = shimmer_host_core_verisense_dfu_next_step(d)
       ) {
-        final v = doublesOf(shimmer_logandstream_verisense_dfu_step_values(d, count), count.value);
+        final v = doublesOf(shimmer_host_core_verisense_dfu_step_values(d, count), count.value);
         double at(int i) => i < v.length ? v[i] : double.nan;
         int whole(int i) => at(i).isFinite ? at(i).toInt() : 0;
-        final text = string(shimmer_logandstream_verisense_dfu_step_text(d)) ?? '';
+        final text = string(shimmer_host_core_verisense_dfu_step_text(d)) ?? '';
         out.add(switch (kind) {
           SHIMMER_VERISENSE_DFU_STEP_WRITE => VerisenseDfuWrite(
             whole(0),
             VerisenseDfuChannel.fromCode(whole(1)) ?? (throw UnknownEvent(kind)),
-            bytesOf(shimmer_logandstream_verisense_dfu_step_bytes(d, count), count.value),
+            bytesOf(shimmer_host_core_verisense_dfu_step_bytes(d, count), count.value),
           ),
           SHIMMER_VERISENSE_DFU_STEP_PROGRESS => VerisenseDfuProgress(
             VerisenseDfuObject.fromCode(whole(0)) ?? (throw UnknownEvent(kind)),
@@ -895,7 +895,7 @@ final class VerisenseDfuRetry {
 
 final _attemptsFinalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerVerisenseDfuAttempts>)>>(
-    shimmer_logandstream_verisense_dfu_attempts_free,
+    shimmer_host_core_verisense_dfu_attempts_free,
   ).cast(),
 );
 
@@ -904,8 +904,8 @@ final _attemptsFinalizer = NativeFinalizer(
 final class VerisenseDfuAttempts implements Finalizable {
   /// [total] attempts, the first included; at least 1.
   VerisenseDfuAttempts(VerisenseDfuStage stage, {int total = defaultTotal})
-    : _a = afterAbiCheck(() => shimmer_logandstream_verisense_dfu_attempts_new(stage.code, total)) {
-    if (_a == nullptr) throw StateError('the shimmer-logandstream library could not make a run of attempts');
+    : _a = afterAbiCheck(() => shimmer_host_core_verisense_dfu_attempts_new(stage.code, total)) {
+    if (_a == nullptr) throw StateError('the shimmer-host-core library could not make a run of attempts');
     _attemptsFinalizer.attach(this, _a.cast(), detach: this);
   }
 
@@ -921,19 +921,19 @@ final class VerisenseDfuAttempts implements Finalizable {
   void dispose() {
     if (_a == nullptr) return;
     _attemptsFinalizer.detach(this);
-    shimmer_logandstream_verisense_dfu_attempts_free(_a);
+    shimmer_host_core_verisense_dfu_attempts_free(_a);
     _a = nullptr;
   }
 
-  int get total => shimmer_logandstream_verisense_dfu_attempts_total(_handle);
+  int get total => shimmer_host_core_verisense_dfu_attempts_total(_handle);
 
   /// The attempt being made: 1 at first.
-  int get attempt => shimmer_logandstream_verisense_dfu_attempts_attempt(_handle);
+  int get attempt => shimmer_host_core_verisense_dfu_attempts_attempt(_handle);
 
   /// The attempt just made ended so: another to make, or null.
   VerisenseDfuRetry? failed(VerisenseDfuOutcome outcome) {
     final a = _handle;
-    final next = shimmer_logandstream_verisense_dfu_attempts_failed(
+    final next = shimmer_host_core_verisense_dfu_attempts_failed(
       a,
       outcome.complete ? 1 : 0,
       outcome.cancelled ? 1 : 0,
@@ -943,7 +943,7 @@ final class VerisenseDfuAttempts implements Finalizable {
     return VerisenseDfuRetry(
       next,
       SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS,
-      string(shimmer_logandstream_verisense_dfu_attempts_status(a)) ?? '',
+      string(shimmer_host_core_verisense_dfu_attempts_status(a)) ?? '',
     );
   }
 }

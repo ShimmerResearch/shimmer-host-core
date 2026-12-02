@@ -19,13 +19,13 @@
 //! rebuild has nothing to port: a configuration here is a value made afresh for each decode, not
 //! a map rebuilt in place.
 
-use shimmer_logandstream::verisense::calibration::{
+use shimmer_host_core::verisense::calibration::{
     CalibrationBlob, LIS2MDL_MAG, LSM6DSV_ACCEL, LSM6DSV_GYRO,
 };
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     decode_data_block, DataBlock, DataConfig, DataState, Lsm6dsv, LSM6DSV,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 type Matrix = [[f64; 3]; 3];
 

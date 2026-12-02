@@ -1,7 +1,7 @@
 # The HIL through the Swift binding (BLE, macOS)
 
 The items of the HIL suite (`hil/README.md`) that change nothing on a unit, run through the Swift
-binding (`bindings/swift`) and its CoreBluetooth link (`ShimmerLogAndStreamBLE`), on real
+binding (`bindings/swift`) and its CoreBluetooth link (`ShimmerHostCoreBLE`), on real
 Shimmer3 and Shimmer3R units, with the Python suite's checks (`hil/checks.py`, ported). The report
 is that suite's format, in `hil/out/<time>-swift/report.json`.
 

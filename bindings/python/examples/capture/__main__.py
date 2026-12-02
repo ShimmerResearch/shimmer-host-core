@@ -1,5 +1,5 @@
-"""LogAndStream Capture: Shimmer3 and Shimmer3R devices over BLE or Bluetooth Classic, several at
-once, through shimmer-logandstream. It does what bindings/CAPTURE.md says every binding's Capture
+"""Shimmer Capture: Shimmer3 and Shimmer3R devices over BLE or Bluetooth Classic, several at
+once, through shimmer-host-core. It does what bindings/CAPTURE.md says every binding's Capture
 app does.
 
     pip install -e .[capture]
@@ -57,7 +57,7 @@ def main() -> int:
     from window import CaptureWindow
 
     app = QApplication(sys.argv)
-    app.setApplicationName("LogAndStream Capture")
+    app.setApplicationName("Shimmer Capture")
     window = CaptureWindow()
     window.show()
     if "--self-test" in arguments:

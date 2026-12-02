@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shimmer_logandstream/shimmer_logandstream.dart' as sls;
+import 'package:shimmer_host_core/shimmer_host_core.dart' as sls;
 
 import '../kit/capture_model.dart';
 import '../kit/clock.dart';

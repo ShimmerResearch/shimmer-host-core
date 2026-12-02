@@ -14,8 +14,8 @@ import { replayVerisenseVectors } from "./conformance/verisense.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const VECTORS = new URL("conformance/verisense/", root);
 
 const equal: Equal = (got, expected, where) => assert.deepEqual(got, expected, where);

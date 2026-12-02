@@ -1,4 +1,4 @@
-export { fmtBytes, fmtDuration, fmtHz } from "../vendor/logandstream/capture.js";
+export { fmtBytes, fmtDuration, fmtHz } from "../vendor/host-core/capture.js";
 /**
  * Page chrome for Shimmer Capture (Rust): tiny DOM helpers, the event log
  * panel, toasts, declarative control gating, ARIA tabs, downloads and value

@@ -4,7 +4,7 @@
 
 import Combine
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 @MainActor
 public final class CaptureModel: ObservableObject {
@@ -39,7 +39,7 @@ public final class CaptureModel: ObservableObject {
     public init(recordingFolder: URL? = nil) {
         self.recordingFolder = recordingFolder ?? Self.defaultFolder()
         let info = ProcessInfo.processInfo
-        say(.info, "\(info.operatingSystemVersionString), shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion()))")
+        say(.info, "\(info.operatingSystemVersionString), shimmer-host-core \(libraryVersion()) (ABI \(libraryAbiVersion()))")
         timers = [
             Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
@@ -209,7 +209,7 @@ public final class CaptureModel: ObservableObject {
     /// The devices' figures, the platform and the library's version, for a bug report.
     public func summary() -> String {
         var lines = ["Shimmer Capture (Swift), \(ProcessInfo.processInfo.operatingSystemVersionString), "
-            + "shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion()))"]
+            + "shimmer-host-core \(libraryVersion()) (ABI \(libraryAbiVersion()))"]
         for s in sessions {
             guard let f = figures[s.id] else { continue }
             lines.append(

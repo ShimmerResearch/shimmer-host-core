@@ -4,7 +4,7 @@
 //! first. The firmware checksums its replies and data packets with it, and the frames of its SD
 //! file transfer.
 
-use shimmer_logandstream::crc::crc;
+use shimmer_host_core::crc::crc;
 
 #[test]
 fn the_checksum_gives_the_firmware_self_tests_known_answers() {

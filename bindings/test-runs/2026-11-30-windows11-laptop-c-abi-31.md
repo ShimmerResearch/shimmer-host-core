@@ -58,7 +58,7 @@ as Consensys's does. That includes the HIL runners' write and restore.
 | TypeScript | `npm run typecheck`, `npm run build`, `npm test` (in `bindings/typescript`) | Typecheck and build clean, 511 of 511 (the 2 new traces and 1 new DockSession test among them) |
 | React Native, the package's tests | `node scripts/generate-core.mjs`, `--check`, then `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` regenerated (486 functions), 40 of 40 |
 | Java | `gradlew test checkJar captureTest hilTest` | 477 of 477, checkJar passed (ABI 31), Java Shimmer Capture's tests 61 of 61, the HIL runners' tests 28 of 28 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 454 of 454, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | HostCore.Tests 454 of 454, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 580 passed, on 3.10 |
 
 **Each binding's new mapping was broken once on purpose.** That covers Java, Python, C#,

@@ -19,20 +19,20 @@ use std::collections::HashSet;
 
 use common::trace::TracedVerisenseSession;
 
-use shimmer_logandstream::verisense::calibration::{
+use shimmer_host_core::verisense::calibration::{
     CalibrationBlob, CalibrationBlock, LSM6DSV_ACCEL,
 };
-use shimmer_logandstream::verisense::message::{
+use shimmer_host_core::verisense::message::{
     self, encode, header, Command, Property, CALIBRATION_CHUNK, CALIBRATION_MAX_BYTES,
 };
-use shimmer_logandstream::verisense::payloads::{
+use shimmer_host_core::verisense::payloads::{
     MemoryLookupTable, ProductionConfig, ProductionConfigExtension,
 };
-use shimmer_logandstream::verisense::ppg_led_test::{
+use shimmer_host_core::verisense::ppg_led_test::{
     classify_refusal, failure_message, hardware_ppg_support, PpgLedTestFailure,
 };
-use shimmer_logandstream::verisense::session::*;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::session::*;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const START: u64 = 1000;
 

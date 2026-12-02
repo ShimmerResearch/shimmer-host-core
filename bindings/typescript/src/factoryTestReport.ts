@@ -1,5 +1,5 @@
 /** The Shimmer3, Shimmer3R and Verisense factory test reports, read test by test by the
- * shimmer-logandstream library through its C ABI. */
+ * shimmer-host-core library through its C ABI. */
 
 import type { Core, Handle } from "./core.ts";
 import type { VerisenseFields } from "./verisense.ts";
@@ -50,7 +50,7 @@ export interface FactoryTestReport {
  * Reads `text`, a Verisense's report if `verisense`, the report freed after. */
 export function parseFactoryTestReport(core: Core, text: string, verisense = false): FactoryTestReport {
   const r = verisense ? core.verisenseFactoryTestReportParse(text) : core.factoryTestReportParse(text);
-  if (!r) throw new Error("the shimmer-logandstream library read no report");
+  if (!r) throw new Error("the shimmer-host-core library read no report");
   try {
     const records = Array.from({ length: core.factoryTestReportRecordCount(r) }, (_, i) => readRecord(core, r, i));
     const tests = records.slice(1).map((fields): FactoryTestReportTest => {

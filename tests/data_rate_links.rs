@@ -9,9 +9,9 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::framing::DataRateFramer;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::framing::DataRateFramer;
+use shimmer_host_core::protocol::{
     DataRate, Event, Output, State, DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND,
 };
 

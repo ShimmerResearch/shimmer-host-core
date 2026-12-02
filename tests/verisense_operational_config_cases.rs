@@ -15,8 +15,8 @@
 //! turned on while its rate is off gets a rate, and a part's settings stay when its sensors are
 //! turned off.
 
-use shimmer_logandstream::verisense::operational_config::OperationalConfig;
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::operational_config::OperationalConfig;
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 const V1_02_088: FirmwareVersion = FirmwareVersion {
     major: 1,

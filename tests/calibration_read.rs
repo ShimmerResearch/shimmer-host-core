@@ -9,8 +9,8 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::calibration::{CalibrationView, KinematicCalibration, INFOMEM, RADIO_DUMP};
-use shimmer_logandstream::model::DeviceModel;
+use shimmer_host_core::calibration::{CalibrationView, KinematicCalibration, INFOMEM, RADIO_DUMP};
+use shimmer_host_core::model::DeviceModel;
 
 const START_MS: u64 = 1790960000000;
 

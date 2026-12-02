@@ -3,7 +3,7 @@
 // and the event log. Choosing a device in the list or by its row chooses it in both.
 
 import CaptureKit
-import ShimmerLogAndStream
+import ShimmerHostCore
 import SwiftUI
 
 public struct CaptureView: View {

@@ -43,7 +43,7 @@ at once while sensing.
 | Python | `python -m pytest` in `bindings/python` | 537 passed |
 | Python's offline HIL | `python -m pytest hil`, from the repository root | 65 passed, 8 skipped (they need hardware), 4 deselected |
 | Python Capture | `python examples/capture --check recorded` and `--check recorded-usb` | Both passed: 42 and 13 steps, the clock read and set among the first |
-| C# and Capture | `dotnet test` in `bindings/csharp` | LogAndStream.Tests 417, ShimmerCapture.Tests 28, UiTests 4: all passed |
+| C# and Capture | `dotnet test` in `bindings/csharp` | HostCore.Tests 417, ShimmerCapture.Tests 28, UiTests 4: all passed |
 | Java | `gradlew test checkJar captureTest hilTest` | 439, 60 and 28 passed, and checkJar |
 | Java Capture | `gradlew runCapture -PcaptureArgs="--check recorded"`, then `"--check recorded-usb"` | 46 of 46 steps, and 19 of 19 |
 | Android Capture's JVM tests | `gradlew :capture:testDebugUnitTest -PnativeDir=<target/release> -x :cargoNdk`, with `ANDROID_HOME` set to the SDK | 98 passed, `RecordedSensorTest` 9 and `CaptureCheckJvmTest` 1 among them |
@@ -62,7 +62,7 @@ same laptop with the MSVC toolchain and a clean target directory:
 | Core (Rust) and the C ABI | 106 suites, 1,733 passed, 0 failed |
 | WebAssembly | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
 | Java | 445; the HIL runners' 28; Java Shimmer Capture's 60, in two of three runs: in the first, `DeviceCommandsTest.theClockIsReadSetAndItsDriftMeasuredAndSaved` read a drift of 0.011 where it expects 0 |
-| Android, LogAndStream Capture | 98 |
+| Android, Shimmer Capture | 98 |
 | Python | 543 on 3.14.5 and on 3.10.5; the app's check PASS on both |
 | C# | 423, Shimmer Capture's 28 and its UI tests' 4 |
 | TypeScript | typecheck and build clean; 469 |

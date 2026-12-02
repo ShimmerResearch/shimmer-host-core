@@ -18,9 +18,9 @@
 | Core and the C ABI | `cargo test --release --no-fail-fast` | 1,451 passed, 0 failed, 0 ignored |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <wasm>` | 289 of 289 traces and 8 of 8 Verisense vector files replayed identically (ABI 21) |
 | Java | `./gradlew test checkJar --rerun-tasks -PnativeDir=<the release build>` | 359 run, 0 failures, 0 skipped |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set; Capture's tests again in the Capture environment | 414 passed; Capture's 30 passed (run before the merge) |
-| TypeScript | `npm run typecheck`, `npm run build`, `npm test`, with `SHIMMER_LOGANDSTREAM_WASM` set | typecheck and build clean; 385 passed, 0 failed |
-| React Native, the package | `npm test`, with `SHIMMER_LOGANDSTREAM_WASM` set | 33 of 33 (the regenerated `NativeCoreFunctions.cpp` written with LF line endings, which the generated-file check compares against) |
+| Python, Shimmer Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_HOST_CORE_LIBRARY` set; Capture's tests again in the Capture environment | 414 passed; Capture's 30 passed (run before the merge) |
+| TypeScript | `npm run typecheck`, `npm run build`, `npm test`, with `SHIMMER_HOST_CORE_WASM` set | typecheck and build clean; 385 passed, 0 failed |
+| React Native, the package | `npm test`, with `SHIMMER_HOST_CORE_WASM` set | 33 of 33 (the regenerated `NativeCoreFunctions.cpp` written with LF line endings, which the generated-file check compares against) |
 | C# and Shimmer Capture (Avalonia) | `dotnet test` in `bindings/csharp` | binding 352 passed; Capture 14 passed; Capture's UI test 1 passed |
 
 ## Not run here, and why

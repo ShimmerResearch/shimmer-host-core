@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "rootDir": ".",
-    "customConditions": ["shimmerresearch-logandstream-react-native-source", "react-native-strict-api"],
+    "customConditions": ["shimmerresearch-host-core-react-native-source", "react-native-strict-api"],
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "lib": ["ESNext"],

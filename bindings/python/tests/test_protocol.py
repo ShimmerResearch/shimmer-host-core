@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     DockProtocol,
     EventType,
     FactoryTestOutcome,
@@ -243,9 +243,9 @@ def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
 def test_the_base_codes_are_the_header_s() -> None:
     # Each SHIMMER_BASE_REQUEST_, SHIMMER_BASE_, SHIMMER_SLOT_ and base event code, as the C header
     # defines it: a swapped pair would replay the traces unchanged, since it maps both ways.
-    from shimmer_logandstream import BaseOutcome, BaseRequest, SlotAccess
+    from shimmer_host_core import BaseOutcome, BaseRequest, SlotAccess
 
-    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_logandstream.h").read_text()
+    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
     for line in header.splitlines():
         fields = line.split()
@@ -264,9 +264,9 @@ def test_the_base_codes_are_the_header_s() -> None:
 def test_the_dock_request_codes_are_the_header_s() -> None:
     # Each SHIMMER_DOCK_REQUEST_ code as the C header defines it, the bootloader's and the board
     # identity's among them.
-    from shimmer_logandstream import DockRequest
+    from shimmer_host_core import DockRequest
 
-    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_logandstream.h").read_text()
+    header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
     for line in header.splitlines():
         fields = line.split()

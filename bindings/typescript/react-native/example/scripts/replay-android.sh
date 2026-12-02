@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 adb="$sdk/platform-tools/adb"
-app=shimmerresearch.logandstreamreactnative.example
+app=shimmerresearch.hostcorereactnative.example
 
 abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
 node scripts/bundle-conformance.mjs
@@ -18,7 +18,7 @@ rm -rf android/app/build/generated/assets/react/release android/app/build/interm
 "$adb" install -r android/app/build/outputs/apk/release/app-release.apk >/dev/null
 "$adb" shell am force-stop "$app"
 "$adb" logcat -c
-"$adb" shell am start -a android.intent.action.VIEW -d "logandstream://test" -n "$app/.MainActivity" >/dev/null
+"$adb" shell am start -a android.intent.action.VIEW -d "hostcore://test" -n "$app/.MainActivity" >/dev/null
 
 # The replay ends with a PASS or a FAILED line; it is given 10 minutes.
 out=""

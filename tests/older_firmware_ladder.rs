@@ -12,8 +12,8 @@
 //! Configuration.Shimmer3.configOptionLowPowerAutoStop; and the firmware's release tags for the
 //! data-rate test and the factory test, which the driver does not gate.
 
-use shimmer_logandstream::configure::Configuration;
-use shimmer_logandstream::model::{DeviceModel, Feature, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::model::{DeviceModel, Feature, Format, SHIMMER_3, SHIMMER_3R};
 
 /// A Shimmer3 on LogAndStream `version`.
 fn shimmer3(version: (u16, u8, u8)) -> DeviceModel {

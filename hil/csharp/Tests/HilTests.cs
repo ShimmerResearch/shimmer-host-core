@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using ShimmerHil;
-using ShimmerResearch.LogAndStream.Ble;
+using ShimmerResearch.HostCore.Ble;
 using Xunit;
 
 namespace ShimmerHil.Tests
@@ -271,9 +271,9 @@ namespace ShimmerHil.Tests
             r.Record("stream.rest", Status.Pass, "y");
             r.Record("smoke.quick", Status.Pass, new string('n', 2500));
             var json = r.ToJson("abc+dirty", "0.1.0", 19, null, "bench-a", "Microsoft Windows 10.0.26200", new DateTimeOffset(2026, 11, 6, 9, 30, 15, 123, TimeSpan.Zero), 61.6, Unit);
-            Assert.Equal("shimmer-logandstream-hil-report/1", (string?)json["schema"]);
+            Assert.Equal("shimmer-host-core-hil-report/1", (string?)json["schema"]);
             Assert.Equal("automated", (string?)json["kind"]);
-            Assert.Equal("shimmer-logandstream", (string?)json["subject"]);
+            Assert.Equal("shimmer-host-core", (string?)json["subject"]);
             Assert.Equal("csharp", (string?)json["binding"]);
             Assert.Equal("Microsoft Windows 10.0.26200", (string?)json["os"]);
             Assert.Equal("", (string?)json["operator"]);

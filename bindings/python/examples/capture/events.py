@@ -16,7 +16,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from shimmer_logandstream import FileRecords
+from shimmer_host_core import FileRecords
 
 TICKS_PER_SECOND = 32768  # the device's clock, which stamps each record
 MARKERS_KEPT = 200  # the list holds at most the last of them

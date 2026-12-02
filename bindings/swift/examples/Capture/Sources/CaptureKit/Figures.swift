@@ -2,7 +2,7 @@
 // app and the Java capture app count them), so that the apps compare.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 /// A device's reception over the window since the last one ended: a point of the Reception chart.
 public struct ReceptionPoint: Sendable {

@@ -5,14 +5,14 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, and the policy for reconnecting after a lost link, from the
-shimmer-logandstream core through its C ABI (`include/shimmer_logandstream.h`, ABI 34), by
+shimmer-host-core core through its C ABI (`include/shimmer_host_core.h`, ABI 34), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
 
 | | |
 |---|---|
-| Package | `ShimmerResearch.LogAndStream` (`src/`), namespace `ShimmerResearch.LogAndStream` |
+| Package | `ShimmerResearch.HostCore` (`src/`), namespace `ShimmerResearch.HostCore` |
 | Targets | `netstandard2.0` (.NET Framework 4.6.1 on, Xamarin, Unity) and `net8.0` |
 | Tests | `tests/`, xUnit on .NET 8 or later: every conformance trace, the Verisense utilities' vectors, and the API |
 
@@ -37,7 +37,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
-| `BleLink`, `BleUpdateChannel` (`ShimmerResearch.LogAndStream.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
+| `BleLink`, `BleUpdateChannel` (`ShimmerResearch.HostCore.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
 | `Interop.Native` | Every function of ABI 34 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
@@ -54,7 +54,7 @@ their vectors, but for `utilities.vectors`, which `VerisenseUtilities` replays.
 ## Use
 
 ```csharp
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 await using var session = new ShimmerSession(new SerialLink("COM5"));   // or RecordedSensor.ForCapture(traces)
 session.Sample += values => Console.WriteLine(string.Join(", ", values));   // in session.Channels' order
@@ -274,7 +274,7 @@ await again.OpenAsync();
 A host that moves the bytes itself drives `LogAndStreamProtocol` directly:
 
 ```csharp
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 using var protocol = new LogAndStreamProtocol();
 void Send(Output output)
@@ -323,12 +323,12 @@ object is not thread-safe: call it from one thread at a time, and dispose of it 
 
 ## The native library
 
-`shimmer_logandstream.dll`, `libshimmer_logandstream.dylib` or `libshimmer_logandstream.so`, built
+`shimmer_host_core.dll`, `libshimmer_host_core.dylib` or `libshimmer_host_core.so`, built
 with `cargo build --release` at the repository's root. The binding loads it by its full path, never
 by name, so that the system's search (the working folder, PATH) cannot supply another file of that
 name. It looks:
 
-1. where `SHIMMER_LOGANDSTREAM_LIBRARY` says (the file, or its folder);
+1. where `SHIMMER_HOST_CORE_LIBRARY` says (the file, or its folder);
 2. in the application's own native folders: those its `.deps.json` names (as for a package's
    `runtimes/<rid>/native/`), the assembly's folder and its `runtimes/<rid>/native/`, and the
    application's base folder;

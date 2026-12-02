@@ -10,9 +10,9 @@ mod common;
 use std::collections::VecDeque;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::framing::{DataPacketFramer, Frame};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::protocol::{
     Event, Output, State, GET_SHIMMER_VERSION_COMMAND_NEW, GET_VBATT_COMMAND,
     INSTREAM_CMD_RESPONSE, SET_CRC_COMMAND, SET_RWC_COMMAND, START_STREAMING_COMMAND,
     STOP_STREAMING_COMMAND, VBATT_RESPONSE,

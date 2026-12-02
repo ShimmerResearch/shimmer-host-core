@@ -9,14 +9,14 @@
 //! and UP 23843 at oversampling 0, which give 15.0 deg C and, in its integer arithmetic, 69964 Pa.
 //! The Java computes in doubles, so it gives 69961 Pa, and so does this library.
 
-use shimmer_logandstream::configure::Configuration;
-use shimmer_logandstream::model::{
+use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::model::{
     DeviceModel, Format, Sample, PRESSURE_SENSOR_BMP390, PRESSURE_SENSOR_BMP581,
     SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS3MDL_MAG_ALT,
 };
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
-use shimmer_logandstream::sensors::{bmp581, Bmp180, Bmp280, Bmp390};
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::sensors::{bmp581, Bmp180, Bmp280, Bmp390};
 
 /// BST-BMP180-DS000 3.5's coefficients, AC1 to MD, each big-endian.
 const BMP180_DATASHEET: [u8; 22] = [
@@ -145,7 +145,7 @@ fn units(m: &DeviceModel, name: &str) -> (&'static str, &'static str) {
 }
 
 /// The channels with a raw column, in order, but for the clocks.
-fn decoded(channels: &[shimmer_logandstream::model::Channel]) -> Vec<&'static str> {
+fn decoded(channels: &[shimmer_host_core::model::Channel]) -> Vec<&'static str> {
     channels
         .iter()
         .filter(|c| c.format == Format::Raw)

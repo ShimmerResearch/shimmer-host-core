@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     AudioStatus,
     AudioSupport,
     Configuration,
@@ -75,13 +75,13 @@ BYTE_233 = ["audio_mode", "sound_level"]
 def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
     # The ABI version, each SHIMMER_EVENT_ code of the five new events and the companion path's "no
     # extension", as the C header defines them.
-    header = (ROOT / "include" / "shimmer_logandstream.h").read_text()
+    header = (ROOT / "include" / "shimmer_host_core.h").read_text()
     defined = {}
     for line in header.splitlines():
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_LOGANDSTREAM_ABI_VERSION"] == _native.ABI_VERSION == 36
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 36
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
         assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34

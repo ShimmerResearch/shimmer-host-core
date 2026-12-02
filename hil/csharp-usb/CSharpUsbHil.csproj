@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../bindings/csharp/src/ShimmerResearch.LogAndStream/ShimmerResearch.LogAndStream.csproj" />
+    <ProjectReference Include="../../bindings/csharp/src/ShimmerResearch.HostCore/ShimmerResearch.HostCore.csproj" />
   </ItemGroup>
 </Project>

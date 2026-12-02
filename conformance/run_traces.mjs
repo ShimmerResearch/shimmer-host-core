@@ -10,31 +10,31 @@
 // its calibration blob. Build first:
 //
 //   cargo build --release --target wasm32-unknown-unknown
-//   node conformance/run_traces.mjs [path/to/shimmer_logandstream.wasm]
+//   node conformance/run_traces.mjs [path/to/shimmer_host_core.wasm]
 //
 // uint64_t and int64_t arguments and results are BigInts; pointers and uint32_t are numbers. Input
 // bytes, doubles and strings are placed in the module's memory with
-// shimmer_logandstream_buffer_alloc.
+// shimmer_host_core_buffer_alloc.
 
 import { readFile, readdir } from "node:fs/promises";
 
 const here = new URL(".", import.meta.url);
 const wasmPath =
-  process.argv[2] ?? new URL("../target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", here);
+  process.argv[2] ?? new URL("../target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", here);
 const { instance } = await WebAssembly.instantiate(await readFile(wasmPath), {});
 const x = instance.exports;
 
-const HEADER = "shimmer-logandstream-trace\t1";
-const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
-const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
-const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
-const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
-const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
-const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
-const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
-const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
-const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
-const VERISENSE_HEADER = "shimmer-logandstream-verisense-vectors\t1";
+const HEADER = "shimmer-host-core-trace\t1";
+const SD_HEADER = "shimmer-host-core-sd-trace\t1";
+const IF820_HEADER = "shimmer-host-core-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
+const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
+const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
+const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
+const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
+const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
+const BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1";
+const VERISENSE_HEADER = "shimmer-host-core-verisense-vectors\t1";
 const STATES = ["DISCONNECTED", "CONNECTING", "READY", "STARTING", "STREAMING", "STOPPING", "FAILED", "TESTING", "CONFIGURING", "FACTORY_TESTING", "TRANSFERRING"];
 const KINDS = { 4: "error", 5: "discarded", 6: "linklost" };
 const REAL_TIME_CLOCK = 12;
@@ -53,7 +53,7 @@ const EVENT_CHANNEL_EVENTS = {
   33: "audiosupport",
   34: "audiostatus",
 };
-// What shimmer_logandstream_device returns, in config_new's order.
+// What shimmer_host_core_device returns, in config_new's order.
 const DEVICE_ITEMS = [1, 3, 4, 5, 6, 7, 8];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -61,7 +61,7 @@ const decoder = new TextDecoder();
 // Views are made afresh each time: the memory can grow during a call.
 const memory = () => new Uint8Array(x.memory.buffer);
 const view = () => new DataView(x.memory.buffer);
-const scratch = x.shimmer_logandstream_buffer_alloc(4); // for the length out-parameters
+const scratch = x.shimmer_host_core_buffer_alloc(4); // for the length out-parameters
 
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const unhex = (text) => Uint8Array.from(text.match(/../g) ?? [], (h) => parseInt(h, 16));
@@ -84,12 +84,12 @@ function text(ptr) {
 
 /** Copies bytes into the module, runs f with their address and length, frees them. */
 function withBytes(bytes, f) {
-  const ptr = x.shimmer_logandstream_buffer_alloc(bytes.length);
+  const ptr = x.shimmer_host_core_buffer_alloc(bytes.length);
   memory().set(bytes, ptr);
   try {
     return f(ptr, bytes.length);
   } finally {
-    x.shimmer_logandstream_buffer_free(ptr, bytes.length);
+    x.shimmer_host_core_buffer_free(ptr, bytes.length);
   }
 }
 
@@ -110,142 +110,142 @@ function withDoubles(values, f) {
 function call(p, op, mono, wall, arg, more) {
   switch (op) {
     case "connect":
-      return x.shimmer_logandstream_connect(p, mono, wall);
+      return x.shimmer_host_core_connect(p, mono, wall);
     case "receive":
-      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_receive(p, ptr, len, mono, wall));
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_receive(p, ptr, len, mono, wall));
     case "tick":
-      return x.shimmer_logandstream_tick(p, mono, wall);
+      return x.shimmer_host_core_tick(p, mono, wall);
     case "start":
-      return x.shimmer_logandstream_start_streaming(p, mono, wall);
+      return x.shimmer_host_core_start_streaming(p, mono, wall);
     case "stop":
-      return x.shimmer_logandstream_stop_streaming(p, mono, wall);
+      return x.shimmer_host_core_stop_streaming(p, mono, wall);
     case "ratetest":
-      return x.shimmer_logandstream_start_data_rate_test(p, Number(arg), mono, wall);
+      return x.shimmer_host_core_start_data_rate_test(p, Number(arg), mono, wall);
     case "samplingrate":
       // The rate travels as its IEEE bits.
-      return x.shimmer_logandstream_set_sampling_rate(p, fromBits(arg), mono, wall);
+      return x.shimmer_host_core_set_sampling_rate(p, fromBits(arg), mono, wall);
     case "writeconfig":
-      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_configuration(p, ptr, len, mono, wall));
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_write_configuration(p, ptr, len, mono, wall));
     case "writeexg":
-      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_write_exg_registers(p, ptr, len, mono, wall));
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_write_exg_registers(p, ptr, len, mono, wall));
     case "writecalibration": {
       // The sensor ID, the range, then 15 values as their IEEE bits: offset, sensitivity,
       // alignment by rows.
       const [range, values] = more;
       return withDoubles(values.split(" ").map(fromBits), (ptr) =>
-        x.shimmer_logandstream_write_calibration(p, Number(arg), Number(range), ptr, ptr + 24, ptr + 48, mono, wall),
+        x.shimmer_host_core_write_calibration(p, Number(arg), Number(range), ptr, ptr + 24, ptr + 48, mono, wall),
       );
     }
     case "readclock":
-      return x.shimmer_logandstream_read_real_time_clock(p, mono, wall);
+      return x.shimmer_host_core_read_real_time_clock(p, mono, wall);
     case "setclock":
-      return x.shimmer_logandstream_set_real_time_clock(p, mono, wall);
+      return x.shimmer_host_core_set_real_time_clock(p, mono, wall);
     case "setclockat":
-      return x.shimmer_logandstream_set_real_time_clock_at(p, BigInt(arg), mono, wall);
+      return x.shimmer_host_core_set_real_time_clock_at(p, BigInt(arg), mono, wall);
     case "autoclock":
-      return x.shimmer_logandstream_set_auto_clock(p, Number(arg));
+      return x.shimmer_host_core_set_auto_clock(p, Number(arg));
     case "sensorclocktime": {
       // Whether a stream gets the RealTime channel (ABI 32); it sends nothing, and the setting
       // must then read back as set.
       const on = Number(arg);
-      const rc = x.shimmer_logandstream_set_sensor_clock_time(p, on);
-      const now = x.shimmer_logandstream_sensor_clock_time(p);
+      const rc = x.shimmer_host_core_set_sensor_clock_time(p, on);
+      const now = x.shimmer_host_core_sensor_clock_time(p);
       if (now !== (on !== 0 ? 1 : 0)) throw new Error(`sensorclocktime ${on}: the setting reads back as ${now}`);
       return rc;
     }
     case "handshakecrc":
-      return x.shimmer_logandstream_set_handshake_crc_mode(p, Number(arg));
+      return x.shimmer_host_core_set_handshake_crc_mode(p, Number(arg));
     case "inquire":
-      return x.shimmer_logandstream_inquire(p, mono, wall);
+      return x.shimmer_host_core_inquire(p, mono, wall);
     case "readcalibdump":
-      return x.shimmer_logandstream_read_calibration_dump(p, mono, wall);
+      return x.shimmer_host_core_read_calibration_dump(p, mono, wall);
     case "readbattery":
-      return x.shimmer_logandstream_read_battery(p, mono, wall);
+      return x.shimmer_host_core_read_battery(p, mono, wall);
     case "readstatus":
-      return x.shimmer_logandstream_read_status(p, mono, wall);
+      return x.shimmer_host_core_read_status(p, mono, wall);
     case "startlogging":
-      return x.shimmer_logandstream_start_logging(p, mono, wall);
+      return x.shimmer_host_core_start_logging(p, mono, wall);
     case "stoplogging":
-      return x.shimmer_logandstream_stop_logging(p, mono, wall);
+      return x.shimmer_host_core_stop_logging(p, mono, wall);
     case "startstreamingandlogging":
-      return x.shimmer_logandstream_start_streaming_and_logging(p, mono, wall);
+      return x.shimmer_host_core_start_streaming_and_logging(p, mono, wall);
     case "stopstreamingandlogging":
-      return x.shimmer_logandstream_stop_streaming_and_logging(p, mono, wall);
+      return x.shimmer_host_core_stop_streaming_and_logging(p, mono, wall);
     case "factorytest":
-      return x.shimmer_logandstream_start_factory_test(p, Number(arg), mono, wall);
+      return x.shimmer_host_core_start_factory_test(p, Number(arg), mono, wall);
     case "readbtversion":
-      return x.shimmer_logandstream_read_bluetooth_module_version(p, mono, wall);
+      return x.shimmer_host_core_read_bluetooth_module_version(p, mono, wall);
     case "toggleled":
-      return x.shimmer_logandstream_toggle_led(p, mono, wall);
+      return x.shimmer_host_core_toggle_led(p, mono, wall);
     case "updatesdlogconfig":
-      return x.shimmer_logandstream_update_sd_log_config(p, mono, wall);
+      return x.shimmer_host_core_update_sd_log_config(p, mono, wall);
     case "crcmode":
-      return x.shimmer_logandstream_set_crc_mode(p, Number(arg), mono, wall);
+      return x.shimmer_host_core_set_crc_mode(p, Number(arg), mono, wall);
     case "updatecalibdump":
-      return x.shimmer_logandstream_update_calibration_dump(p, mono, wall);
+      return x.shimmer_host_core_update_calibration_dump(p, mono, wall);
     case "readconfig":
-      return x.shimmer_logandstream_read_configuration(p, mono, wall);
+      return x.shimmer_host_core_read_configuration(p, mono, wall);
     case "writecalibdump":
       return withBytes(unhex(arg), (ptr, len) =>
-        x.shimmer_logandstream_write_calibration_dump(p, ptr, len, mono, wall),
+        x.shimmer_host_core_write_calibration_dump(p, ptr, len, mono, wall),
       );
     case "runsettings": {
       // The rate as its IEEE bits, the sensors as hex or "-", the GSR range and the internal
       // expansion power in decimal.
       const [sensors, gsr, power] = more;
       return withBytes(sensors === "-" ? new Uint8Array(0) : unhex(sensors), (ptr, len) =>
-        x.shimmer_logandstream_write_running_settings(p, fromBits(arg), ptr, len, Number(gsr), Number(power), mono, wall));
+        x.shimmer_host_core_write_running_settings(p, fromBits(arg), ptr, len, Number(gsr), Number(power), mono, wall));
     }
     case "readinfomem":
-      return x.shimmer_logandstream_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
+      return x.shimmer_host_core_read_configuration_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writeinfomem":
       return withBytes(unhex(more[0]), (ptr, len) =>
-        x.shimmer_logandstream_write_configuration_memory(p, Number(arg), ptr, len, mono, wall),
+        x.shimmer_host_core_write_configuration_memory(p, Number(arg), ptr, len, mono, wall),
       );
     case "readcardmem":
-      return x.shimmer_logandstream_read_expansion_board_memory(p, Number(arg), Number(more[0]), mono, wall);
+      return x.shimmer_host_core_read_expansion_board_memory(p, Number(arg), Number(more[0]), mono, wall);
     case "writecardmem":
       return withBytes(unhex(more[0]), (ptr, len) =>
-        x.shimmer_logandstream_write_expansion_board_memory(p, Number(arg), ptr, len, mono, wall),
+        x.shimmer_host_core_write_expansion_board_memory(p, Number(arg), ptr, len, mono, wall),
       );
     case "configure":
-      return withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_configure(p, ptr, len, mono, wall));
+      return withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_configure(p, ptr, len, mono, wall));
     case "writeboard":
-      return x.shimmer_logandstream_write_expansion_board(p, Number(arg), Number(more[0]), Number(more[1]), mono, wall);
+      return x.shimmer_host_core_write_expansion_board(p, Number(arg), Number(more[0]), Number(more[1]), mono, wall);
     case "probeevents":
-      return x.shimmer_logandstream_probe_event_channel(p, mono, wall);
+      return x.shimmer_host_core_probe_event_channel(p, mono, wall);
     case "eventstream":
-      return x.shimmer_logandstream_set_event_stream(p, Number(arg), mono, wall);
+      return x.shimmer_host_core_set_event_stream(p, Number(arg), mono, wall);
     case "readeventstatus":
-      return x.shimmer_logandstream_read_event_channel_status(p, mono, wall);
+      return x.shimmer_host_core_read_event_channel_status(p, mono, wall);
     case "probeaudio":
-      return x.shimmer_logandstream_probe_audio(p, mono, wall);
+      return x.shimmer_host_core_probe_audio(p, mono, wall);
     case "readaudiostatus":
-      return x.shimmer_logandstream_read_audio_status(p, mono, wall);
+      return x.shimmer_host_core_read_audio_status(p, mono, wall);
     case "sdfreespace":
-      return x.shimmer_logandstream_sd_free_space(p, mono, wall);
+      return x.shimmer_host_core_sd_free_space(p, mono, wall);
     case "sdlist":
-      return withText(more[0], (path) => x.shimmer_logandstream_sd_list_directory(p, path, Number(arg), mono, wall));
+      return withText(more[0], (path) => x.shimmer_host_core_sd_list_directory(p, path, Number(arg), mono, wall));
     case "sdinfo":
-      return withText(arg, (path) => x.shimmer_logandstream_sd_file_info(p, path, mono, wall));
+      return withText(arg, (path) => x.shimmer_host_core_sd_file_info(p, path, mono, wall));
     case "sddelete":
-      return withText(arg, (path) => x.shimmer_logandstream_sd_delete(p, path, mono, wall));
+      return withText(arg, (path) => x.shimmer_host_core_sd_delete(p, path, mono, wall));
     case "sddownload":
-      return withText(more[0], (path) => x.shimmer_logandstream_sd_download(p, path, BigInt(arg), mono, wall));
+      return withText(more[0], (path) => x.shimmer_host_core_sd_download(p, path, BigInt(arg), mono, wall));
     case "sdabort":
-      return x.shimmer_logandstream_sd_abort(p, mono, wall);
+      return x.shimmer_host_core_sd_abort(p, mono, wall);
     case "readnames":
-      return x.shimmer_logandstream_read_names(p, mono, wall);
+      return x.shimmer_host_core_read_names(p, mono, wall);
     case "writenames":
       return withText(arg, (c) =>
         withText(more[0], (b) =>
-          withText(more[1], (u) => withText(more[2], (m) => x.shimmer_logandstream_write_names(p, c, b, u, m, mono, wall))),
+          withText(more[1], (u) => withText(more[2], (m) => x.shimmer_host_core_write_names(p, c, b, u, m, mono, wall))),
         ),
       );
     case "restorestocknames":
-      return x.shimmer_logandstream_restore_stock_names(p, mono, wall);
+      return x.shimmer_host_core_restore_stock_names(p, mono, wall);
     case "rebootondisconnect":
-      return x.shimmer_logandstream_set_reboot_on_disconnect(p, Number(arg), mono, wall);
+      return x.shimmer_host_core_set_reboot_on_disconnect(p, Number(arg), mono, wall);
     case "macaddress":
     case "rewrittenbytes":
     case "calibrations":
@@ -270,7 +270,7 @@ function call(p, op, mono, wall, arg, more) {
     case "timeline":
       return 0; // a query: its answer is the lines replay reads first
     case "linklost":
-      return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_logandstream_link_lost(p, ptr, mono, wall));
+      return withBytes(encoder.encode(arg + "\0"), (ptr) => x.shimmer_host_core_link_lost(p, ptr, mono, wall));
     default:
       throw new Error(`unknown call ${op}`);
   }
@@ -281,24 +281,24 @@ function call(p, op, mono, wall, arg, more) {
  * it (see conformance/README.md): the answer line without its op.
  */
 function configView(p, op, edits, more) {
-  const c = x.shimmer_logandstream_config_new_from_device(p);
+  const c = x.shimmer_host_core_config_new_from_device(p);
   if (!c) throw new Error("a configuration after the handshake");
   if (edits !== "-") {
     for (const edit of edits.split(",")) {
       const [name, value] = edit.split("=");
       let rc;
       if (name.startsWith("sensor:")) {
-        rc = withText(name.slice(7), (k) => x.shimmer_logandstream_config_set_sensor_enabled(c, k, Number(value)));
+        rc = withText(name.slice(7), (k) => x.shimmer_host_core_config_set_sensor_enabled(c, k, Number(value)));
       } else if (name === "exgmode") {
-        rc = x.shimmer_logandstream_config_set_exg_mode(c, Number(value));
+        rc = x.shimmer_host_core_config_set_exg_mode(c, Number(value));
       } else if (name === "eventchannel") {
-        rc = x.shimmer_logandstream_config_set_event_channel(c, Number(value));
+        rc = x.shimmer_host_core_config_set_event_channel(c, Number(value));
       } else if (name === "audio") {
-        rc = x.shimmer_logandstream_config_set_audio(c, Number(value));
+        rc = x.shimmer_host_core_config_set_audio(c, Number(value));
       } else if (name === "sampling") {
-        rc = x.shimmer_logandstream_config_set_sampling_rate(c, Number(value));
+        rc = x.shimmer_host_core_config_set_sampling_rate(c, Number(value));
       } else {
-        rc = withText(name, (k) => x.shimmer_logandstream_config_set(c, k, BigInt(value)));
+        rc = withText(name, (k) => x.shimmer_host_core_config_set(c, k, BigInt(value)));
       }
       if (rc !== 0) throw new Error(`edit ${edit} refused: ${rc}`);
     }
@@ -306,40 +306,40 @@ function configView(p, op, edits, more) {
   let answer;
   const reason = (ptr) => text(ptr) ?? "none";
   if (op === "sensorunavailable") {
-    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_sensor_unavailable(c, k)))}`;
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_host_core_config_sensor_unavailable(c, k)))}`;
   } else if (op === "settinggate") {
-    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_logandstream_config_setting_gate(c, k)))}`;
+    answer = `${more[0]}	${withText(more[0], (k) => reason(x.shimmer_host_core_config_setting_gate(c, k)))}`;
   } else if (op === "exgmodes") {
     const labels = [];
-    for (let i = 0; i < x.shimmer_logandstream_config_exg_mode_count(c); i++) {
-      labels.push(text(x.shimmer_logandstream_config_exg_mode_label(c, i)));
+    for (let i = 0; i < x.shimmer_host_core_config_exg_mode_count(c); i++) {
+      labels.push(text(x.shimmer_host_core_config_exg_mode_label(c, i)));
     }
-    const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
-    answer = [x.shimmer_logandstream_config_exg_mode(c), labels.length ? labels.join("|") : "none", hex(memory().slice(bytes, bytes + lengthOut()))].join("	");
+    const bytes = x.shimmer_host_core_config_bytes(c, scratch);
+    answer = [x.shimmer_host_core_config_exg_mode(c), labels.length ? labels.join("|") : "none", hex(memory().slice(bytes, bytes + lengthOut()))].join("	");
   } else {
-    const out = x.shimmer_logandstream_buffer_alloc(32);
+    const out = x.shimmer_host_core_buffer_alloc(32);
     const at = Math.ceil(out / 8) * 8;
     const rows = [];
-    for (let i = 0; i < x.shimmer_logandstream_config_rate_row_count(c); i++) {
-      const rc = x.shimmer_logandstream_config_rate_row(c, i, at, at + 8, at + 16);
+    for (let i = 0; i < x.shimmer_host_core_config_rate_row_count(c); i++) {
+      const rc = x.shimmer_host_core_config_rate_row(c, i, at, at + 8, at + 16);
       if (rc !== 0) throw new Error(`config_rate_row(${i}) failed: ${rc}`);
       const sensor = text(view().getUint32(at, true));
       const bits = view().getBigUint64(at + 8, true).toString(16).padStart(16, "0");
       rows.push(`${sensor}:${bits}:${view().getInt32(at + 16, true)}`);
     }
-    x.shimmer_logandstream_buffer_free(out, 32);
+    x.shimmer_host_core_buffer_free(out, 32);
     const problems = [];
-    for (let i = 0; i < x.shimmer_logandstream_config_problem_count(c); i++) {
-      problems.push(text(x.shimmer_logandstream_config_problem(c, i)));
+    for (let i = 0; i < x.shimmer_host_core_config_problem_count(c); i++) {
+      problems.push(text(x.shimmer_host_core_config_problem(c, i)));
     }
     answer = [rows.length ? rows.join(" ") : "none", problems.length ? problems.join("|") : "none"].join("	");
   }
-  x.shimmer_logandstream_config_free(c);
+  x.shimmer_host_core_config_free(c);
   return answer;
 }
 
 /** The current event's values, as the 16 hex digits of their IEEE bits, separated by spaces. */
-function valueBits(p, eventValues = x.shimmer_logandstream_event_values) {
+function valueBits(p, eventValues = x.shimmer_host_core_event_values) {
   const values = eventValues(p, scratch);
   const count = lengthOut();
   const bits = [];
@@ -352,67 +352,67 @@ function valueBits(p, eventValues = x.shimmer_logandstream_event_values) {
 /** Everything one call produced, in the trace's form: writes, events, the next deadline. */
 function drain(p) {
   const lines = [];
-  for (let w = x.shimmer_logandstream_next_write(p, scratch); w; w = x.shimmer_logandstream_next_write(p, scratch)) {
+  for (let w = x.shimmer_host_core_next_write(p, scratch); w; w = x.shimmer_host_core_next_write(p, scratch)) {
     lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
   }
-  for (let kind = x.shimmer_logandstream_next_event(p); kind !== 0; kind = x.shimmer_logandstream_next_event(p)) {
+  for (let kind = x.shimmer_host_core_next_event(p); kind !== 0; kind = x.shimmer_host_core_next_event(p)) {
     if (kind === 1) {
-      lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_event_state(p)]}`);
+      lines.push(`event\tstate\t${STATES[x.shimmer_host_core_event_state(p)]}`);
     } else if (kind === 2) {
-      lines.push(`event\tinitialised\t${text(x.shimmer_logandstream_event_text(p))}`);
-      const count = x.shimmer_logandstream_channel_count(p);
+      lines.push(`event\tinitialised\t${text(x.shimmer_host_core_event_text(p))}`);
+      const count = x.shimmer_host_core_channel_count(p);
       for (let i = 0; i < count; i++) {
-        const format = x.shimmer_logandstream_channel_format(p, i) === 0 ? "CAL" : "UNCAL";
-        const units = text(x.shimmer_logandstream_channel_units(p, i));
-        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_logandstream_channel_name(p, i))}`);
+        const format = x.shimmer_host_core_channel_format(p, i) === 0 ? "CAL" : "UNCAL";
+        const units = text(x.shimmer_host_core_channel_units(p, i));
+        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_host_core_channel_name(p, i))}`);
       }
     } else if (kind === 3) {
       const bits = valueBits(p);
-      const packet = x.shimmer_logandstream_event_packet(p, scratch);
+      const packet = x.shimmer_host_core_event_packet(p, scratch);
       lines.push(`event\tsample\t${hex(memory().slice(packet, packet + lengthOut()))}\t${bits}`);
     } else if (kind === 7) {
       lines.push(`event\trateprogress\t${valueBits(p)}`);
     } else if (kind === 8) {
-      lines.push(`event\trateresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\trateresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (kind === 9) {
-      lines.push(`event\tconfigresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\tconfigresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (kind === 10 || kind === 11) {
       const name = kind === 10 ? "battery" : "status";
-      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (kind === REAL_TIME_CLOCK) {
       lines.push(`event\tclock\t${valueBits(p)}`);
     } else if (kind === LOGGING_RESULT) {
-      lines.push(`event\tloggingresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\tloggingresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (kind === FACTORY_TEST_RESULT) {
-      const report = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
+      const report = hex(encoder.encode(text(x.shimmer_host_core_event_text(p))));
       lines.push(`event\tfactorytest\t${valueBits(p)}\t${report}`);
     } else if (kind === FACTORY_TEST_REPORT_TEXT) {
-      const part = hex(encoder.encode(text(x.shimmer_logandstream_event_text(p))));
+      const part = hex(encoder.encode(text(x.shimmer_host_core_event_text(p))));
       lines.push(`event\tfactorytestreporttext\t${part}`);
     } else if (kind === SD_RESULT) {
-      lines.push(`event\tsdresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
-      for (let e = 0; e < x.shimmer_logandstream_sd_entry_count(p); e++) {
-        const bits = valueBits(p, (p, out) => x.shimmer_logandstream_sd_entry_values(p, e, out));
-        lines.push(`sdentry\t${bits}\t${text(x.shimmer_logandstream_sd_entry_name(p, e))}`);
+      lines.push(`event\tsdresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
+      for (let e = 0; e < x.shimmer_host_core_sd_entry_count(p); e++) {
+        const bits = valueBits(p, (p, out) => x.shimmer_host_core_sd_entry_values(p, e, out));
+        lines.push(`sdentry\t${bits}\t${text(x.shimmer_host_core_sd_entry_name(p, e))}`);
       }
     } else if (kind === NAMES_RESULT) {
-      lines.push(`event\tnamesresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\tnamesresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (kind === SD_DATA) {
       const bits = valueBits(p);
-      const bytes = x.shimmer_logandstream_event_packet(p, scratch);
+      const bytes = x.shimmer_host_core_event_packet(p, scratch);
       lines.push(`event\tsddata\t${bits}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
     } else if (kind === COMMAND_RESULT) {
-      lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\tcommandresult\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (EVENT_CHANNEL_EVENTS[kind]) {
       const name = EVENT_CHANNEL_EVENTS[kind];
-      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\t${name}\t${valueBits(p)}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else if (KINDS[kind]) {
-      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_event_text(p))}`);
+      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_host_core_event_text(p))}`);
     } else {
       throw new Error(`unknown event kind ${kind}`);
     }
   }
-  const deadline = x.shimmer_logandstream_next_deadline(p);
+  const deadline = x.shimmer_host_core_next_deadline(p);
   lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
   return lines;
 }
@@ -420,7 +420,7 @@ function drain(p) {
 function replay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== HEADER) throw new Error(`${name}: not a version 1 trace`);
-  const p = x.shimmer_logandstream_new();
+  const p = x.shimmer_host_core_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, mono, wall, arg, ...more] = lines[i].split("\t");
@@ -431,76 +431,76 @@ function replay(name, trace) {
       while (end < lines.length && !lines[end].startsWith("call\t")) end++;
       const got = [];
       if (op === "macaddress") {
-        const mac = x.shimmer_logandstream_mac_address(p);
+        const mac = x.shimmer_host_core_mac_address(p);
         got.push(`macaddress\t${mac ? text(mac) : "none"}`);
       }
       if (op === "rewrittenbytes") {
         const ranges = [];
-        for (let r = 0; r < x.shimmer_logandstream_config_rewritten_range_count(p); r++) {
-          const mask = x.shimmer_logandstream_config_rewritten_range_mask(p, r).toString(16).padStart(2, "0");
+        for (let r = 0; r < x.shimmer_host_core_config_rewritten_range_count(p); r++) {
+          const mask = x.shimmer_host_core_config_rewritten_range_mask(p, r).toString(16).padStart(2, "0");
           ranges.push(
-            `${x.shimmer_logandstream_config_rewritten_range_start(p, r)}+${x.shimmer_logandstream_config_rewritten_range_length(p, r)}/${mask}`,
+            `${x.shimmer_host_core_config_rewritten_range_start(p, r)}+${x.shimmer_host_core_config_rewritten_range_length(p, r)}/${mask}`,
           );
         }
         got.push(`rewrittenbytes	${ranges.length ? ranges.join(" ") : "none"}`);
       }
       if (op === "if820unsupported") {
-        const why = x.shimmer_logandstream_if820_unsupported(p);
+        const why = x.shimmer_host_core_if820_unsupported(p);
         got.push(`if820unsupported\t${why ? text(why) : "none"}`);
       }
       if (op === "crc") {
-        got.push(`crc\t${x.shimmer_logandstream_crc_mode(p)}\t${x.shimmer_logandstream_crc_failures(p)}`);
+        got.push(`crc\t${x.shimmer_host_core_crc_mode(p)}\t${x.shimmer_host_core_crc_failures(p)}`);
       }
       if (op === "memoryread") {
-        const bytes = x.shimmer_logandstream_memory_read(p, scratch);
+        const bytes = x.shimmer_host_core_memory_read(p, scratch);
         const read = memory().slice(bytes, bytes + lengthOut());
-        const at = x.shimmer_logandstream_memory_read_values(p, scratch);
+        const at = x.shimmer_host_core_memory_read_values(p, scratch);
         const values = Array.from({ length: lengthOut() }, (_, k) => view().getFloat64(at + 8 * k, true));
         got.push(bytes ? `memoryread\t${values[0]}\t${values[1]}\t${hex(read)}` : "memoryread\tnone");
       }
       if (op === "calibdump") {
-        const dump = x.shimmer_logandstream_calibration_dump(p, scratch);
+        const dump = x.shimmer_host_core_calibration_dump(p, scratch);
         got.push(dump ? `calibdump\t${hex(memory().slice(dump, dump + lengthOut()))}` : "calibdump\tnone");
       }
       if (op === "inquiry") {
-        const bytes = x.shimmer_logandstream_inquiry_response(p, scratch);
+        const bytes = x.shimmer_host_core_inquiry_response(p, scratch);
         const reply = memory().slice(bytes, bytes + lengthOut());
-        const at = x.shimmer_logandstream_inquiry_channel_ids(p, scratch);
+        const at = x.shimmer_host_core_inquiry_channel_ids(p, scratch);
         const ids = memory().slice(at, at + lengthOut());
         got.push(bytes ? `inquiry\t${hex(reply)}\t${hex(ids)}` : "inquiry\tnone");
       }
       if (op === "statusbytes") {
-        const bytes = x.shimmer_logandstream_status_bytes(p, scratch);
+        const bytes = x.shimmer_host_core_status_bytes(p, scratch);
         const status = memory().slice(bytes, bytes + lengthOut());
-        const pushed = x.shimmer_logandstream_status_pushed(p);
+        const pushed = x.shimmer_host_core_status_pushed(p);
         got.push(bytes ? `statusbytes\t${hex(status)}\t${pushed}` : "statusbytes\tnone");
       }
       if (op === "olderconfig") {
-        const c = x.shimmer_logandstream_config_new_from_older_device(p);
+        const c = x.shimmer_host_core_config_new_from_older_device(p);
         if (c) {
-          const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+          const bytes = x.shimmer_host_core_config_bytes(c, scratch);
           got.push(`olderconfig\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
-          x.shimmer_logandstream_config_free(c);
+          x.shimmer_host_core_config_free(c);
         } else {
           got.push("olderconfig\tnone");
         }
       }
       if (op === "eventchannel") {
-        got.push(`eventchannel\t${x.shimmer_logandstream_event_channel(p)}`);
+        got.push(`eventchannel\t${x.shimmer_host_core_event_channel(p)}`);
       }
       if (op === "audio") {
-        got.push(`audio\t${x.shimmer_logandstream_audio(p)}`);
+        got.push(`audio\t${x.shimmer_host_core_audio(p)}`);
       }
       if (op === "firmwarerules") {
         // A configuration of the trace's bytes for the connected device, then the firmware's
         // checks made on it for that device.
-        const device = DEVICE_ITEMS.map((item) => x.shimmer_logandstream_device(p, item));
-        const c = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_config_new(...device, ptr, len));
+        const device = DEVICE_ITEMS.map((item) => x.shimmer_host_core_device(p, item));
+        const c = withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_config_new(...device, ptr, len));
         if (c) {
-          const changed = x.shimmer_logandstream_config_apply_firmware_rules(p, c);
-          const bytes = x.shimmer_logandstream_config_bytes(c, scratch);
+          const changed = x.shimmer_host_core_config_apply_firmware_rules(p, c);
+          const bytes = x.shimmer_host_core_config_bytes(c, scratch);
           got.push(`firmwarerules\t${changed}\t${hex(memory().slice(bytes, bytes + lengthOut()))}`);
-          x.shimmer_logandstream_config_free(c);
+          x.shimmer_host_core_config_free(c);
         } else {
           got.push("firmwarerules\tnone");
         }
@@ -509,38 +509,38 @@ function replay(name, trace) {
         got.push(`${op}	${configView(p, op, arg, more)}`);
       }
       if (op === "names") {
-        const valid = x.shimmer_logandstream_names_valid(p);
-        const field = (f) => text(x.shimmer_logandstream_names(p, f));
+        const valid = x.shimmer_host_core_names_valid(p);
+        const field = (f) => text(x.shimmer_host_core_names(p, f));
         got.push(valid === -1 ? "names\tnone" : ["names", valid, field(0), field(1), field(2), field(3)].join("\t"));
       }
       if (op === "namecheck") {
         const field = Number(arg);
-        const limit = x.shimmer_logandstream_name_limit(p, field);
-        const problem = withText(more[0], (t) => text(x.shimmer_logandstream_name_problem(p, field, t))) ?? "none";
-        const preview = withText(more[0], (t) => text(x.shimmer_logandstream_name_preview(p, field, t)));
-        const stock = text(x.shimmer_logandstream_stock_name(p, field));
+        const limit = x.shimmer_host_core_name_limit(p, field);
+        const problem = withText(more[0], (t) => text(x.shimmer_host_core_name_problem(p, field, t))) ?? "none";
+        const preview = withText(more[0], (t) => text(x.shimmer_host_core_name_preview(p, field, t)));
+        const stock = text(x.shimmer_host_core_stock_name(p, field));
         got.push(["namecheck", limit, problem, preview, stock].join("\t"));
       }
       if (op === "sdbackuppath") {
         const path = withText(more[0], (card) =>
-          withText(arg, (stamp) => text(x.shimmer_logandstream_sd_backup_path(p, card, stamp))),
+          withText(arg, (stamp) => text(x.shimmer_host_core_sd_backup_path(p, card, stamp))),
         );
         // Null for a path that would leave the host's folder: an empty line, as the bindings give it.
         got.push(`sdbackuppath\t${path ?? ""}`);
       }
       if (op === "calibrations") {
-        for (let c = 0; c < x.shimmer_logandstream_calibration_count(p); c++) {
-          const at = x.shimmer_logandstream_calibration_values(p, c, scratch);
+        for (let c = 0; c < x.shimmer_host_core_calibration_count(p); c++) {
+          const at = x.shimmer_host_core_calibration_values(p, c, scratch);
           const values = Array.from({ length: lengthOut() }, (_, k) =>
             view().getBigUint64(at + 8 * k, true).toString(16).padStart(16, "0"),
           );
           got.push(
             [
               "calibration",
-              x.shimmer_logandstream_calibration_sensor_id(p, c),
-              x.shimmer_logandstream_calibration_range(p, c),
-              text(x.shimmer_logandstream_calibration_sensor_key(p, c)),
-              text(x.shimmer_logandstream_calibration_range_label(p, c)),
+              x.shimmer_host_core_calibration_sensor_id(p, c),
+              x.shimmer_host_core_calibration_range(p, c),
+              text(x.shimmer_host_core_calibration_sensor_key(p, c)),
+              text(x.shimmer_host_core_calibration_range_label(p, c)),
               values.join(" "),
             ].join("\t"),
           );
@@ -548,15 +548,15 @@ function replay(name, trace) {
       }
       if (op === "timeline") {
         // How the stream's RealTime values were placed (ABI 32): its 5 values, as their IEEE bits.
-        const values = valueBits(p, x.shimmer_logandstream_timeline_values);
+        const values = valueBits(p, x.shimmer_host_core_timeline_values);
         if (lengthOut() !== 5) throw new Error(`${name} line ${i + 1}: timeline_values gave ${lengthOut()} values`);
         got.push(`timeline\t${values}`);
       }
       if (op === "calibrationwarnings") {
         got.push(
-          ...calibrationWarningLines(x.shimmer_logandstream_calibration_warning_count(p), (k) => [
-            x.shimmer_logandstream_calibration_warning_key(p, k),
-            x.shimmer_logandstream_calibration_warning(p, k),
+          ...calibrationWarningLines(x.shimmer_host_core_calibration_warning_count(p), (k) => [
+            x.shimmer_host_core_calibration_warning_key(p, k),
+            x.shimmer_host_core_calibration_warning(p, k),
           ]),
         );
       }
@@ -573,7 +573,7 @@ function replay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_free(p);
+    x.shimmer_host_core_free(p);
   }
 }
 
@@ -593,27 +593,27 @@ function calibrationWarningLines(count, at) {
 /** What one call into an SD data file's reader produced: its events, then the records so far. */
 function sdDrain(f) {
   const lines = [];
-  for (let kind = x.shimmer_logandstream_sd_data_file_next_event(f); kind !== 0; kind = x.shimmer_logandstream_sd_data_file_next_event(f)) {
+  for (let kind = x.shimmer_host_core_sd_data_file_next_event(f); kind !== 0; kind = x.shimmer_host_core_sd_data_file_next_event(f)) {
     if (kind === 2) {
-      lines.push(`event\tinitialised\t${text(x.shimmer_logandstream_sd_data_file_event_text(f))}`);
-      const count = x.shimmer_logandstream_sd_data_file_channel_count(f);
+      lines.push(`event\tinitialised\t${text(x.shimmer_host_core_sd_data_file_event_text(f))}`);
+      const count = x.shimmer_host_core_sd_data_file_channel_count(f);
       for (let i = 0; i < count; i++) {
-        const format = x.shimmer_logandstream_sd_data_file_channel_format(f, i) === 0 ? "CAL" : "UNCAL";
-        const units = text(x.shimmer_logandstream_sd_data_file_channel_units(f, i));
-        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_logandstream_sd_data_file_channel_name(f, i))}`);
+        const format = x.shimmer_host_core_sd_data_file_channel_format(f, i) === 0 ? "CAL" : "UNCAL";
+        const units = text(x.shimmer_host_core_sd_data_file_channel_units(f, i));
+        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_host_core_sd_data_file_channel_name(f, i))}`);
       }
     } else if (kind === 3) {
-      const bits = valueBits(f, x.shimmer_logandstream_sd_data_file_event_values);
-      const record = x.shimmer_logandstream_sd_data_file_event_packet(f, scratch);
+      const bits = valueBits(f, x.shimmer_host_core_sd_data_file_event_values);
+      const record = x.shimmer_host_core_sd_data_file_event_packet(f, scratch);
       lines.push(`event\tsample\t${hex(memory().slice(record, record + lengthOut()))}\t${bits}`);
     } else if (kind === 4 || kind === 5) {
-      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_sd_data_file_event_text(f))}`);
+      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_host_core_sd_data_file_event_text(f))}`);
     } else {
       throw new Error(`an SD data file has no event kind ${kind}`);
     }
   }
-  const records = x.shimmer_logandstream_sd_data_file_records(f);
-  const dropped = x.shimmer_logandstream_sd_data_file_dropped_records(f);
+  const records = x.shimmer_host_core_sd_data_file_records(f);
+  const dropped = x.shimmer_host_core_sd_data_file_dropped_records(f);
   lines.push(`records\t${records}\t${dropped}`);
   return lines;
 }
@@ -621,16 +621,16 @@ function sdDrain(f) {
 function sdReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== SD_HEADER) throw new Error(`${name}: not a version 1 SD trace`);
-  const f = x.shimmer_logandstream_sd_data_file_new();
+  const f = x.shimmer_host_core_sd_data_file_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, arg] = lines[i].split("\t");
       if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
       let rc = 0;
       if (op === "receive") {
-        rc = withBytes(unhex(arg), (ptr, len) => x.shimmer_logandstream_sd_data_file_receive(f, ptr, len));
+        rc = withBytes(unhex(arg), (ptr, len) => x.shimmer_host_core_sd_data_file_receive(f, ptr, len));
       } else if (op === "finish") {
-        rc = x.shimmer_logandstream_sd_data_file_finish(f);
+        rc = x.shimmer_host_core_sd_data_file_finish(f);
       } else if (op !== "calibrationwarnings") {
         throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
       }
@@ -640,9 +640,9 @@ function sdReplay(name, trace) {
       // A query of the header's calibration warnings: its lines alone, no events or records.
       const got =
         op === "calibrationwarnings"
-          ? calibrationWarningLines(x.shimmer_logandstream_sd_data_file_calibration_warning_count(f), (k) => [
-              x.shimmer_logandstream_sd_data_file_calibration_warning_key(f, k),
-              x.shimmer_logandstream_sd_data_file_calibration_warning(f, k),
+          ? calibrationWarningLines(x.shimmer_host_core_sd_data_file_calibration_warning_count(f), (k) => [
+              x.shimmer_host_core_sd_data_file_calibration_warning_key(f, k),
+              x.shimmer_host_core_sd_data_file_calibration_warning(f, k),
             ])
           : sdDrain(f);
       const expected = lines.slice(i + 1, end);
@@ -657,7 +657,7 @@ function sdReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_sd_data_file_free(f);
+    x.shimmer_host_core_sd_data_file_free(f);
   }
 }
 
@@ -666,44 +666,44 @@ function sdReplay(name, trace) {
 /** What one call into an SD session's reader produced: its events, then the records so far. */
 function sdSessionDrain(s) {
   const lines = [];
-  for (let kind = x.shimmer_logandstream_sd_session_next_event(s); kind !== 0; kind = x.shimmer_logandstream_sd_session_next_event(s)) {
+  for (let kind = x.shimmer_host_core_sd_session_next_event(s); kind !== 0; kind = x.shimmer_host_core_sd_session_next_event(s)) {
     if (kind === 2) {
-      lines.push(`event\tinitialised\t${text(x.shimmer_logandstream_sd_session_event_text(s))}`);
-      const count = x.shimmer_logandstream_sd_session_channel_count(s);
+      lines.push(`event\tinitialised\t${text(x.shimmer_host_core_sd_session_event_text(s))}`);
+      const count = x.shimmer_host_core_sd_session_channel_count(s);
       for (let i = 0; i < count; i++) {
-        const format = x.shimmer_logandstream_sd_session_channel_format(s, i) === 0 ? "CAL" : "UNCAL";
-        const units = text(x.shimmer_logandstream_sd_session_channel_units(s, i));
-        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_logandstream_sd_session_channel_name(s, i))}`);
+        const format = x.shimmer_host_core_sd_session_channel_format(s, i) === 0 ? "CAL" : "UNCAL";
+        const units = text(x.shimmer_host_core_sd_session_channel_units(s, i));
+        lines.push(`channel\t${format}\t${units}\t${text(x.shimmer_host_core_sd_session_channel_name(s, i))}`);
       }
     } else if (kind === 3) {
-      const bits = valueBits(s, x.shimmer_logandstream_sd_session_event_values);
-      const record = x.shimmer_logandstream_sd_session_event_packet(s, scratch);
+      const bits = valueBits(s, x.shimmer_host_core_sd_session_event_values);
+      const record = x.shimmer_host_core_sd_session_event_packet(s, scratch);
       lines.push(`event\tsample\t${hex(memory().slice(record, record + lengthOut()))}\t${bits}`);
     } else if (kind === 4 || kind === 5) {
-      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_logandstream_sd_session_event_text(s))}`);
+      lines.push(`event\t${KINDS[kind]}\t${text(x.shimmer_host_core_sd_session_event_text(s))}`);
     } else {
       throw new Error(`an SD session has no event kind ${kind}`);
     }
   }
-  const records = x.shimmer_logandstream_sd_session_records(s);
-  const dropped = x.shimmer_logandstream_sd_session_dropped_records(s);
+  const records = x.shimmer_host_core_sd_session_records(s);
+  const dropped = x.shimmer_host_core_sd_session_dropped_records(s);
   lines.push(`records\t${records}\t${dropped}`);
   return lines;
 }
 
 /** sd_session_choose_files of the names, one per line: its answer line. */
 function sdSessionChoose(s, names) {
-  const rc = withText(names.join("\n"), (ptr) => x.shimmer_logandstream_sd_session_choose_files(s, ptr));
-  if (rc === -3) return `refused\t${text(x.shimmer_logandstream_sd_session_refusal(s))}`;
+  const rc = withText(names.join("\n"), (ptr) => x.shimmer_host_core_sd_session_choose_files(s, ptr));
+  if (rc === -3) return `refused\t${text(x.shimmer_host_core_sd_session_refusal(s))}`;
   if (rc < 0) throw new Error(`choose_files returned ${rc}`);
-  const files = Array.from({ length: rc }, (_, i) => text(x.shimmer_logandstream_sd_session_file_name(s, i)));
+  const files = Array.from({ length: rc }, (_, i) => text(x.shimmer_host_core_sd_session_file_name(s, i)));
   return ["files", files.join("\t")].join("\t");
 }
 
 function sdSessionReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== SD_SESSION_HEADER) throw new Error(`${name}: not a version 1 SD session trace`);
-  const s = x.shimmer_logandstream_sd_session_new();
+  const s = x.shimmer_host_core_sd_session_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, ...args] = lines[i].split("\t");
@@ -714,13 +714,13 @@ function sdSessionReplay(name, trace) {
       } else {
         let rc;
         if (op === "startfile") {
-          rc = withText(args[0], (ptr) => x.shimmer_logandstream_sd_session_start_file(s, ptr));
+          rc = withText(args[0], (ptr) => x.shimmer_host_core_sd_session_start_file(s, ptr));
         } else if (op === "receive") {
-          rc = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_sd_session_receive(s, ptr, len));
+          rc = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_sd_session_receive(s, ptr, len));
         } else if (op === "finishfile") {
-          rc = x.shimmer_logandstream_sd_session_finish_file(s);
+          rc = x.shimmer_host_core_sd_session_finish_file(s);
         } else if (op === "finish") {
-          rc = x.shimmer_logandstream_sd_session_finish(s);
+          rc = x.shimmer_host_core_sd_session_finish(s);
         } else {
           throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
         }
@@ -733,7 +733,7 @@ function sdSessionReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_sd_session_free(s);
+    x.shimmer_host_core_sd_session_free(s);
   }
 }
 
@@ -742,27 +742,27 @@ function sdSessionReplay(name, trace) {
 /** A report's records and failed bits, as the trace writes them; text fields as hex. */
 function reportLines(r) {
   const lines = [];
-  const records = x.shimmer_logandstream_factory_test_report_record_count(r);
+  const records = x.shimmer_host_core_factory_test_report_record_count(r);
   for (let record = 0; record < records; record++) {
     lines.push(`record\t${record}`);
-    const count = x.shimmer_logandstream_factory_test_report_field_count(r, record);
+    const count = x.shimmer_host_core_factory_test_report_field_count(r, record);
     for (let i = 0; i < count; i++) {
-      const key = text(x.shimmer_logandstream_factory_test_report_field_key(r, record, i));
-      const t = x.shimmer_logandstream_factory_test_report_field_text(r, record, i);
+      const key = text(x.shimmer_host_core_factory_test_report_field_key(r, record, i));
+      const t = x.shimmer_host_core_factory_test_report_field_text(r, record, i);
       if (t) {
         lines.push(`text\t${key}\t${hex(encoder.encode(text(t)))}`);
       } else {
-        const number = x.shimmer_logandstream_factory_test_report_field_number(r, record, i);
+        const number = x.shimmer_host_core_factory_test_report_field_number(r, record, i);
         const bits = new DataView(new ArrayBuffer(8));
         bits.setFloat64(0, number);
         lines.push(`number\t${key}\t${bits.getBigUint64(0).toString(16).padStart(16, "0")}`);
       }
     }
   }
-  const failed = x.shimmer_logandstream_factory_test_report_failed_count(r);
+  const failed = x.shimmer_host_core_factory_test_report_failed_count(r);
   for (let i = 0; i < failed; i++) {
-    const test = x.shimmer_logandstream_factory_test_report_failed_test(r, i);
-    lines.push(`failed\t${x.shimmer_logandstream_factory_test_report_failed_number(r, i)}\t${test ? text(test) : "none"}`);
+    const test = x.shimmer_host_core_factory_test_report_failed_test(r, i);
+    lines.push(`failed\t${x.shimmer_host_core_factory_test_report_failed_number(r, i)}\t${test ? text(test) : "none"}`);
   }
   return lines;
 }
@@ -777,15 +777,15 @@ function factoryReportReplay(name, trace) {
     }
     const parse =
       op === "parse"
-        ? x.shimmer_logandstream_factory_test_report_parse
-        : x.shimmer_logandstream_verisense_factory_test_report_parse;
+        ? x.shimmer_host_core_factory_test_report_parse
+        : x.shimmer_host_core_verisense_factory_test_report_parse;
     const r = withText(decoder.decode(unhex(arg)), (ptr) => parse(ptr));
     if (!r) throw new Error(`${name} line ${i + 1}: no report`);
     let got;
     try {
       got = reportLines(r);
     } finally {
-      x.shimmer_logandstream_factory_test_report_free(r);
+      x.shimmer_host_core_factory_test_report_free(r);
     }
     let end = i + 1;
     while (end < lines.length && !lines[end].startsWith("call\t")) end++;
@@ -798,20 +798,20 @@ function factoryReportReplay(name, trace) {
 
 /** What a file read holds, in the trace's form: why it does not read, or each record's fields. */
 function fileRecordsLines(r) {
-  const refusal = x.shimmer_logandstream_file_records_refusal(r);
+  const refusal = x.shimmer_host_core_file_records_refusal(r);
   if (refusal) return [`refused\t${text(refusal)}`];
   const lines = [];
-  const records = x.shimmer_logandstream_file_records_record_count(r);
+  const records = x.shimmer_host_core_file_records_record_count(r);
   for (let record = 0; record < records; record++) {
     lines.push(`record\t${record}`);
-    const count = x.shimmer_logandstream_file_records_field_count(r, record);
+    const count = x.shimmer_host_core_file_records_field_count(r, record);
     for (let i = 0; i < count; i++) {
-      const key = text(x.shimmer_logandstream_file_records_field_key(r, record, i));
-      const t = x.shimmer_logandstream_file_records_field_text(r, record, i);
+      const key = text(x.shimmer_host_core_file_records_field_key(r, record, i));
+      const t = x.shimmer_host_core_file_records_field_text(r, record, i);
       if (t) {
         lines.push(`text\t${key}\t${hex(encoder.encode(text(t)))}`);
       } else {
-        const number = x.shimmer_logandstream_file_records_field_number(r, record, i);
+        const number = x.shimmer_host_core_file_records_field_number(r, record, i);
         const bits = new DataView(new ArrayBuffer(8));
         bits.setFloat64(0, number);
         lines.push(`number\t${key}\t${bits.getBigUint64(0).toString(16).padStart(16, "0")}`);
@@ -829,14 +829,14 @@ function fileRecordsReplay(name, trace) {
     if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
     let r;
     if (op === "eventfile") {
-      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_event_file_parse(ptr, len));
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_event_file_parse(ptr, len));
     } else if (op === "audiowav") {
       // The file's length, a uint64_t, then the bytes.
       r = withBytes(unhex(args[1]), (ptr, len) =>
-        x.shimmer_logandstream_audio_wav_header_parse(ptr, len, BigInt(args[0])),
+        x.shimmer_host_core_audio_wav_header_parse(ptr, len, BigInt(args[0])),
       );
     } else if (op === "audiofingerprint") {
-      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_audio_fingerprint_file_parse(ptr, len));
+      r = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_audio_fingerprint_file_parse(ptr, len));
     } else {
       throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
     }
@@ -845,7 +845,7 @@ function fileRecordsReplay(name, trace) {
     try {
       got = fileRecordsLines(r);
     } finally {
-      x.shimmer_logandstream_file_records_free(r);
+      x.shimmer_host_core_file_records_free(r);
     }
     let end = i + 1;
     while (end < lines.length && !lines[end].startsWith("call\t")) end++;
@@ -874,16 +874,16 @@ const STEP = { NONE: 0, OPEN: 1, RECONNECT: 2, DROP: 3, WRITE: 4, PROGRESS: 5, S
 function if820Drain(u) {
   const lines = [];
   for (;;) {
-    const kind = x.shimmer_logandstream_if820_update_next_step(u);
+    const kind = x.shimmer_host_core_if820_update_next_step(u);
     if (kind === STEP.NONE) break;
-    const at = x.shimmer_logandstream_if820_update_step_values(u, scratch);
+    const at = x.shimmer_host_core_if820_update_step_values(u, scratch);
     const values = Array.from({ length: lengthOut() }, (_, i) => view().getFloat64(at + 8 * i, true));
-    const stepText = () => text(x.shimmer_logandstream_if820_update_step_text(u));
+    const stepText = () => text(x.shimmer_host_core_if820_update_step_text(u));
     if (kind === STEP.OPEN) lines.push(`step\topen\t${values[0]}`);
     else if (kind === STEP.RECONNECT) lines.push(`step\treconnect\t${values[0]}`);
     else if (kind === STEP.DROP) lines.push("step\tdrop");
     else if (kind === STEP.WRITE) {
-      const ptr = x.shimmer_logandstream_if820_update_step_bytes(u, scratch);
+      const ptr = x.shimmer_host_core_if820_update_step_bytes(u, scratch);
       const bytes = memory().slice(ptr, ptr + lengthOut());
       lines.push(`step\twrite\t${values[0]}\t${values[1]}\t${hex(bytes)}`);
     } else if (kind === STEP.PROGRESS) lines.push(`step\tprogress\t${values[0]}\t${values[1]}`);
@@ -891,7 +891,7 @@ function if820Drain(u) {
     else if (kind === STEP.FINISHED) lines.push(`step\tfinished\t${values.join("\t")}\t${stepText()}`);
     else throw new Error(`unknown step ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_if820_update_next_deadline(u);
+  const deadline = x.shimmer_host_core_if820_update_next_deadline(u);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
   return lines;
 }
@@ -900,7 +900,7 @@ function if820Replay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== IF820_HEADER) throw new Error(`${name}: not a version 1 module update trace`);
   const [, image, chunk] = lines[1].split("\t");
-  const u = withBytes(unhex(image), (ptr, len) => x.shimmer_logandstream_if820_update_new(ptr, len, Number(chunk)));
+  const u = withBytes(unhex(image), (ptr, len) => x.shimmer_host_core_if820_update_new(ptr, len, Number(chunk)));
   try {
     for (let i = 2; i < lines.length; ) {
       const [kind, op, ...args] = lines[i].split("\t");
@@ -908,15 +908,15 @@ function if820Replay(name, trace) {
       const n = (k) => Number(args[k]);
       const t = (k) => BigInt(args[k]);
       let rc;
-      if (op === "start") rc = x.shimmer_logandstream_if820_update_start(u, t(0));
-      else if (op === "opened") rc = x.shimmer_logandstream_if820_update_opened(u, n(0), n(1), t(2));
+      if (op === "start") rc = x.shimmer_host_core_if820_update_start(u, t(0));
+      else if (op === "opened") rc = x.shimmer_host_core_if820_update_opened(u, n(0), n(1), t(2));
       else if (op === "openfailed") {
-        rc = withText(args[3], (why) => x.shimmer_logandstream_if820_update_open_failed(u, n(0), why, n(1), t(2)));
-      } else if (op === "written") rc = x.shimmer_logandstream_if820_update_written(u, n(0), n(1), t(2));
-      else if (op === "status") rc = x.shimmer_logandstream_if820_update_status(u, n(0), t(1));
-      else if (op === "linklost") rc = x.shimmer_logandstream_if820_update_link_lost(u, t(0));
-      else if (op === "cancel") rc = x.shimmer_logandstream_if820_update_cancel(u, t(0));
-      else if (op === "tick") rc = x.shimmer_logandstream_if820_update_tick(u, t(0));
+        rc = withText(args[3], (why) => x.shimmer_host_core_if820_update_open_failed(u, n(0), why, n(1), t(2)));
+      } else if (op === "written") rc = x.shimmer_host_core_if820_update_written(u, n(0), n(1), t(2));
+      else if (op === "status") rc = x.shimmer_host_core_if820_update_status(u, n(0), t(1));
+      else if (op === "linklost") rc = x.shimmer_host_core_if820_update_link_lost(u, t(0));
+      else if (op === "cancel") rc = x.shimmer_host_core_if820_update_cancel(u, t(0));
+      else if (op === "tick") rc = x.shimmer_host_core_if820_update_tick(u, t(0));
       else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
       if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
       let end = i + 1;
@@ -934,7 +934,7 @@ function if820Replay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_if820_update_free(u);
+    x.shimmer_host_core_if820_update_free(u);
   }
 }
 
@@ -946,19 +946,19 @@ const DOCK_RESULT = 20;
 /** Everything one dock call produced, in the trace's form: writes, events, the next deadline. */
 function dockDrain(d) {
   const lines = [];
-  for (let w = x.shimmer_logandstream_dock_next_write(d, scratch); w; w = x.shimmer_logandstream_dock_next_write(d, scratch)) {
+  for (let w = x.shimmer_host_core_dock_next_write(d, scratch); w; w = x.shimmer_host_core_dock_next_write(d, scratch)) {
     lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
   }
-  const eventText = () => text(x.shimmer_logandstream_dock_event_text(d));
-  const bits = () => valueBits(d, x.shimmer_logandstream_dock_event_values);
-  for (let kind = x.shimmer_logandstream_dock_next_event(d); kind !== 0; kind = x.shimmer_logandstream_dock_next_event(d)) {
-    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_dock_event_state(d)]}`);
+  const eventText = () => text(x.shimmer_host_core_dock_event_text(d));
+  const bits = () => valueBits(d, x.shimmer_host_core_dock_event_values);
+  for (let kind = x.shimmer_host_core_dock_next_event(d); kind !== 0; kind = x.shimmer_host_core_dock_next_event(d)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_dock_event_state(d)]}`);
     else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
     else if (kind === 10) lines.push(`event\tbattery\t${bits()}\t${eventText()}`);
     else if (kind === REAL_TIME_CLOCK) lines.push(`event\tclock\t${bits()}`);
     else if (kind === EXPANSION_BOARD_MEMORY) {
       const offset = bits();
-      const ptr = x.shimmer_logandstream_dock_event_bytes(d, scratch);
+      const ptr = x.shimmer_host_core_dock_event_bytes(d, scratch);
       lines.push(`event\tmemory\t${offset}\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
     } else if (kind === DOCK_RESULT) lines.push(`event\tdockresult\t${bits()}\t${eventText()}`);
     else if (kind === FACTORY_TEST_RESULT) {
@@ -966,7 +966,7 @@ function dockDrain(d) {
     } else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a dock has no event kind ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_dock_next_deadline(d);
+  const deadline = x.shimmer_host_core_dock_next_deadline(d);
   lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
   return lines;
 }
@@ -975,22 +975,22 @@ function dockDrain(d) {
 function dockAnswer(d, op, args) {
   const maybe = (ptr) => text(ptr) ?? "none";
   if (op === "identity") {
-    const device = [1, 2, 3, 4, 5, 6, 7, 8].map((item) => x.shimmer_logandstream_dock_device(d, item));
-    const config = x.shimmer_logandstream_dock_configuration(d, scratch);
+    const device = [1, 2, 3, 4, 5, 6, 7, 8].map((item) => x.shimmer_host_core_dock_device(d, item));
+    const config = x.shimmer_host_core_dock_configuration(d, scratch);
     return [
-      `identity\t${maybe(x.shimmer_logandstream_dock_mac_address(d))}\t${device[0] === -1 ? "none" : device.join("\t")}`,
+      `identity\t${maybe(x.shimmer_host_core_dock_mac_address(d))}\t${device[0] === -1 ? "none" : device.join("\t")}`,
       `configuration\t${config ? hex(memory().slice(config, config + lengthOut())) : "none"}`,
     ];
   }
   if (op === "clocksettime") {
-    const ms = x.shimmer_logandstream_dock_clock_set_time(d);
+    const ms = x.shimmer_host_core_dock_clock_set_time(d);
     return [`clocksettime\t${Number.isNaN(ms) ? "none" : doubleBits(ms)}`];
   }
-  if (op === "namesunsupported") return [`namesunsupported\t${maybe(x.shimmer_logandstream_dock_names_unsupported(d))}`];
+  if (op === "namesunsupported") return [`namesunsupported\t${maybe(x.shimmer_host_core_dock_names_unsupported(d))}`];
   if (op === "readnames") {
-    const valid = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_read_names(d, ptr, len));
-    const names = [0, 1, 2, 3].map((f) => text(x.shimmer_logandstream_dock_names(d, f)));
-    return [`names\t${valid}\t${names.join("\t")}\t${maybe(x.shimmer_logandstream_dock_names_problem(d))}`];
+    const valid = withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_dock_read_names(d, ptr, len));
+    const names = [0, 1, 2, 3].map((f) => text(x.shimmer_host_core_dock_names(d, f)));
+    return [`names\t${valid}\t${names.join("\t")}\t${maybe(x.shimmer_host_core_dock_names_problem(d))}`];
   }
   if (op === "buildnames") {
     const [c, b, u, m] = args;
@@ -998,7 +998,7 @@ function dockAnswer(d, op, args) {
       withText(b, (bp) =>
         withText(u, (up) =>
           withText(m, (mp) => {
-            const ptr = x.shimmer_logandstream_dock_build_names(d, cp, bp, up, mp, scratch);
+            const ptr = x.shimmer_host_core_dock_build_names(d, cp, bp, up, mp, scratch);
             return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "none";
           }),
         ),
@@ -1008,27 +1008,27 @@ function dockAnswer(d, op, args) {
   }
   if (op === "namecheck") {
     const field = Number(args[0]);
-    const limit = x.shimmer_logandstream_dock_name_limit(d, field);
-    const problem = withText(args[1], (t) => maybe(x.shimmer_logandstream_dock_name_problem(d, field, t)));
-    const preview = withText(args[1], (t) => text(x.shimmer_logandstream_dock_name_preview(d, field, t)));
-    const stock = text(x.shimmer_logandstream_dock_stock_name(d, field));
+    const limit = x.shimmer_host_core_dock_name_limit(d, field);
+    const problem = withText(args[1], (t) => maybe(x.shimmer_host_core_dock_name_problem(d, field, t)));
+    const preview = withText(args[1], (t) => text(x.shimmer_host_core_dock_name_preview(d, field, t)));
+    const stock = text(x.shimmer_host_core_dock_stock_name(d, field));
     return [`namecheck\t${limit}\t${problem}\t${preview}\t${stock}`];
   }
   // ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
   if (op === "calibrations") {
     const lines = [];
-    for (let c = 0; c < x.shimmer_logandstream_dock_calibration_count(d); c++) {
-      const at = x.shimmer_logandstream_dock_calibration_values(d, c, scratch);
+    for (let c = 0; c < x.shimmer_host_core_dock_calibration_count(d); c++) {
+      const at = x.shimmer_host_core_dock_calibration_values(d, c, scratch);
       const values = Array.from({ length: lengthOut() }, (_, k) =>
         view().getBigUint64(at + 8 * k, true).toString(16).padStart(16, "0"),
       );
       lines.push(
         [
           "calibration",
-          x.shimmer_logandstream_dock_calibration_sensor_id(d, c),
-          x.shimmer_logandstream_dock_calibration_range(d, c),
-          text(x.shimmer_logandstream_dock_calibration_sensor_key(d, c)),
-          text(x.shimmer_logandstream_dock_calibration_range_label(d, c)),
+          x.shimmer_host_core_dock_calibration_sensor_id(d, c),
+          x.shimmer_host_core_dock_calibration_range(d, c),
+          text(x.shimmer_host_core_dock_calibration_sensor_key(d, c)),
+          text(x.shimmer_host_core_dock_calibration_range_label(d, c)),
           values.join(" "),
         ].join("\t"),
       );
@@ -1036,17 +1036,17 @@ function dockAnswer(d, op, args) {
     return lines;
   }
   if (op === "calibrationwarnings") {
-    return calibrationWarningLines(x.shimmer_logandstream_dock_calibration_warning_count(d), (k) => [
-      x.shimmer_logandstream_dock_calibration_warning_key(d, k),
-      x.shimmer_logandstream_dock_calibration_warning(d, k),
+    return calibrationWarningLines(x.shimmer_host_core_dock_calibration_warning_count(d), (k) => [
+      x.shimmer_host_core_dock_calibration_warning_key(d, k),
+      x.shimmer_host_core_dock_calibration_warning(d, k),
     ]);
   }
   if (op === "rewrittenbytes") {
     const ranges = [];
-    for (let r = 0; r < x.shimmer_logandstream_dock_config_rewritten_range_count(d); r++) {
-      const mask = x.shimmer_logandstream_dock_config_rewritten_range_mask(d, r).toString(16).padStart(2, "0");
+    for (let r = 0; r < x.shimmer_host_core_dock_config_rewritten_range_count(d); r++) {
+      const mask = x.shimmer_host_core_dock_config_rewritten_range_mask(d, r).toString(16).padStart(2, "0");
       ranges.push(
-        `${x.shimmer_logandstream_dock_config_rewritten_range_start(d, r)}+${x.shimmer_logandstream_dock_config_rewritten_range_length(d, r)}/${mask}`,
+        `${x.shimmer_host_core_dock_config_rewritten_range_start(d, r)}+${x.shimmer_host_core_dock_config_rewritten_range_length(d, r)}/${mask}`,
       );
     }
     return [`rewrittenbytes\t${ranges.length ? ranges.join(" ") : "none"}`];
@@ -1058,52 +1058,52 @@ function dockAnswer(d, op, args) {
 function dockCall(d, op, mono, wall, args) {
   switch (op) {
     case "connect":
-      return x.shimmer_logandstream_dock_connect(d, mono, wall);
+      return x.shimmer_host_core_dock_connect(d, mono, wall);
     case "receive":
-      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_receive(d, ptr, len, mono, wall));
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_dock_receive(d, ptr, len, mono, wall));
     case "tick":
-      return x.shimmer_logandstream_dock_tick(d, mono, wall);
+      return x.shimmer_host_core_dock_tick(d, mono, wall);
     case "linklost":
-      return withText(args[0] ?? "", (reason) => x.shimmer_logandstream_dock_link_lost(d, reason, mono, wall));
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_dock_link_lost(d, reason, mono, wall));
     case "readbattery":
-      return x.shimmer_logandstream_dock_read_battery(d, mono, wall);
+      return x.shimmer_host_core_dock_read_battery(d, mono, wall);
     case "readclock":
-      return x.shimmer_logandstream_dock_read_real_time_clock(d, mono, wall);
+      return x.shimmer_host_core_dock_read_real_time_clock(d, mono, wall);
     case "setclock":
-      return x.shimmer_logandstream_dock_set_real_time_clock(d, mono, wall);
+      return x.shimmer_host_core_dock_set_real_time_clock(d, mono, wall);
     case "readconfig":
-      return x.shimmer_logandstream_dock_read_configuration(d, mono, wall);
+      return x.shimmer_host_core_dock_read_configuration(d, mono, wall);
     case "clockwithconfig": {
       // Whether a configuration write sets the clock first (ABI 31); it sends nothing, and the
       // setting must then read back as set.
       const on = Number(args[0]);
-      const rc = x.shimmer_logandstream_dock_set_clock_with_configuration(d, on);
-      const now = x.shimmer_logandstream_dock_clock_with_configuration(d);
+      const rc = x.shimmer_host_core_dock_set_clock_with_configuration(d, on);
+      const now = x.shimmer_host_core_dock_clock_with_configuration(d);
       if (now !== on) throw new Error(`clockwithconfig ${on}: the setting reads back as ${now}`);
       return rc;
     }
     case "writeconfig":
-      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_dock_write_configuration(d, ptr, len, mono, wall));
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_dock_write_configuration(d, ptr, len, mono, wall));
     case "readmemory":
-      return x.shimmer_logandstream_dock_read_expansion_board_memory(d, Number(args[0]), Number(args[1]), mono, wall);
+      return x.shimmer_host_core_dock_read_expansion_board_memory(d, Number(args[0]), Number(args[1]), mono, wall);
     case "writememory":
       return withBytes(unhex(args[1]), (ptr, len) =>
-        x.shimmer_logandstream_dock_write_expansion_board_memory(d, Number(args[0]), ptr, len, mono, wall),
+        x.shimmer_host_core_dock_write_expansion_board_memory(d, Number(args[0]), ptr, len, mono, wall),
       );
     case "readbtversion":
-      return x.shimmer_logandstream_dock_read_bluetooth_module_version(d, mono, wall);
+      return x.shimmer_host_core_dock_read_bluetooth_module_version(d, mono, wall);
     case "factorytest":
-      return x.shimmer_logandstream_dock_start_factory_test(d, Number(args[0]), mono, wall);
+      return x.shimmer_host_core_dock_start_factory_test(d, Number(args[0]), mono, wall);
     case "readclocksettime":
-      return x.shimmer_logandstream_dock_read_clock_set_time(d, mono, wall);
+      return x.shimmer_host_core_dock_read_clock_set_time(d, mono, wall);
     case "writeboardid":
       return withBytes(unhex(args[1]), (ptr, len) =>
-        x.shimmer_logandstream_dock_write_expansion_board_id(d, Number(args[0]), ptr, len, mono, wall),
+        x.shimmer_host_core_dock_write_expansion_board_id(d, Number(args[0]), ptr, len, mono, wall),
       );
     case "enterbootloader":
-      return x.shimmer_logandstream_dock_enter_bootloader(d, Number(args[0]), mono, wall);
+      return x.shimmer_host_core_dock_enter_bootloader(d, Number(args[0]), mono, wall);
     case "writeboard":
-      return x.shimmer_logandstream_dock_write_expansion_board(d, Number(args[0]), Number(args[1]), Number(args[2]), mono, wall);
+      return x.shimmer_host_core_dock_write_expansion_board(d, Number(args[0]), Number(args[1]), Number(args[2]), mono, wall);
     case "clocksettime":
     case "identity":
     case "namesunsupported":
@@ -1122,7 +1122,7 @@ function dockCall(d, op, mono, wall, args) {
 function dockReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== DOCK_HEADER) throw new Error(`${name}: not a version 1 dock trace`);
-  const d = x.shimmer_logandstream_dock_new();
+  const d = x.shimmer_host_core_dock_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, mono, wall, ...args] = lines[i].split("\t");
@@ -1144,7 +1144,7 @@ function dockReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_dock_free(d);
+    x.shimmer_host_core_dock_free(d);
   }
 }
 
@@ -1158,13 +1158,13 @@ const BASE_RESULT = 24;
 /** Everything one base call produced, in the trace's form: writes, events, the next deadline. */
 function smartDockDrain(b) {
   const lines = [];
-  for (let w = x.shimmer_logandstream_smart_dock_next_write(b, scratch); w; w = x.shimmer_logandstream_smart_dock_next_write(b, scratch)) {
+  for (let w = x.shimmer_host_core_smart_dock_next_write(b, scratch); w; w = x.shimmer_host_core_smart_dock_next_write(b, scratch)) {
     lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
   }
-  const eventText = () => text(x.shimmer_logandstream_smart_dock_event_text(b));
-  const bits = () => valueBits(b, x.shimmer_logandstream_smart_dock_event_values);
-  for (let kind = x.shimmer_logandstream_smart_dock_next_event(b); kind !== 0; kind = x.shimmer_logandstream_smart_dock_next_event(b)) {
-    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_smart_dock_event_state(b)]}`);
+  const eventText = () => text(x.shimmer_host_core_smart_dock_event_text(b));
+  const bits = () => valueBits(b, x.shimmer_host_core_smart_dock_event_values);
+  for (let kind = x.shimmer_host_core_smart_dock_next_event(b); kind !== 0; kind = x.shimmer_host_core_smart_dock_next_event(b)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_smart_dock_event_state(b)]}`);
     else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
     else if (kind === OCCUPANCY) lines.push(`event\toccupancy\t${bits()}`);
     else if (kind === ACTIVE_SLOT) lines.push(`event\tactiveslot\t${bits()}`);
@@ -1173,7 +1173,7 @@ function smartDockDrain(b) {
     else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a base has no event kind ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_smart_dock_next_deadline(b);
+  const deadline = x.shimmer_host_core_smart_dock_next_deadline(b);
   lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
   return lines;
 }
@@ -1182,21 +1182,21 @@ function smartDockDrain(b) {
 function smartDockCall(b, op, mono, wall, args) {
   switch (op) {
     case "connect":
-      return x.shimmer_logandstream_smart_dock_connect(b, mono, wall);
+      return x.shimmer_host_core_smart_dock_connect(b, mono, wall);
     case "receive":
-      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_logandstream_smart_dock_receive(b, ptr, len, mono, wall));
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_smart_dock_receive(b, ptr, len, mono, wall));
     case "tick":
-      return x.shimmer_logandstream_smart_dock_tick(b, mono, wall);
+      return x.shimmer_host_core_smart_dock_tick(b, mono, wall);
     case "linklost":
-      return withText(args[0] ?? "", (reason) => x.shimmer_logandstream_smart_dock_link_lost(b, reason, mono, wall));
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_smart_dock_link_lost(b, reason, mono, wall));
     case "readoccupancy":
-      return x.shimmer_logandstream_smart_dock_read_occupancy(b, mono, wall);
+      return x.shimmer_host_core_smart_dock_read_occupancy(b, mono, wall);
     case "readactiveslot":
-      return x.shimmer_logandstream_smart_dock_read_active_slot(b, mono, wall);
+      return x.shimmer_host_core_smart_dock_read_active_slot(b, mono, wall);
     case "selectslot":
-      return x.shimmer_logandstream_smart_dock_select_slot(b, Number(args[0]), Number(args[1]), mono, wall);
+      return x.shimmer_host_core_smart_dock_select_slot(b, Number(args[0]), Number(args[1]), mono, wall);
     case "disconnectall":
-      return x.shimmer_logandstream_smart_dock_disconnect_all_slots(b, mono, wall);
+      return x.shimmer_host_core_smart_dock_disconnect_all_slots(b, mono, wall);
     case "base":
       return 0;
     default:
@@ -1207,8 +1207,8 @@ function smartDockCall(b, op, mono, wall, args) {
 /** A query's answer, the trace's lines before the deadline. */
 function smartDockAnswer(b, op) {
   if (op !== "base") return [];
-  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_logandstream_smart_dock_base(b, item));
-  const slots = x.shimmer_logandstream_smart_dock_slot_count(b);
+  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_smart_dock_base(b, item));
+  const slots = x.shimmer_host_core_smart_dock_slot_count(b);
   return [`base\t${version[0] === -1 ? "none" : version.join("\t")}\t${slots}`];
 }
 
@@ -1216,7 +1216,7 @@ function smartDockAnswer(b, op) {
 function smartDockReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== SMART_DOCK_HEADER) throw new Error(`${name}: not a version 1 smart dock trace`);
-  const b = x.shimmer_logandstream_smart_dock_new();
+  const b = x.shimmer_host_core_smart_dock_new();
   let uart = 0;
   try {
     for (let i = 1; i < lines.length; ) {
@@ -1226,8 +1226,8 @@ function smartDockReplay(name, trace) {
       if (op.startsWith("uart")) {
         const dockOp = op.slice("uart".length);
         if (dockOp === "connect") {
-          if (uart) x.shimmer_logandstream_dock_free(uart);
-          uart = x.shimmer_logandstream_dock_new();
+          if (uart) x.shimmer_host_core_dock_free(uart);
+          uart = x.shimmer_host_core_dock_new();
         }
         const rc = dockCall(uart, dockOp, BigInt(mono), BigInt(wall), args);
         if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
@@ -1251,8 +1251,8 @@ function smartDockReplay(name, trace) {
       i = end;
     }
   } finally {
-    if (uart) x.shimmer_logandstream_dock_free(uart);
-    x.shimmer_logandstream_smart_dock_free(b);
+    if (uart) x.shimmer_host_core_dock_free(uart);
+    x.shimmer_host_core_smart_dock_free(b);
   }
 }
 
@@ -1291,7 +1291,7 @@ const doubleBits = (value) => {
 const withKey = (key, f) => withBytes(encoder.encode(key + "\0"), (ptr) => f(ptr));
 
 function configBytes(c) {
-  const ptr = x.shimmer_logandstream_verisense_config_bytes(c, scratch);
+  const ptr = x.shimmer_host_core_verisense_config_bytes(c, scratch);
   return hex(memory().slice(ptr, ptr + lengthOut()));
 }
 
@@ -1299,10 +1299,10 @@ function configBytes(c) {
 function changed(c, rc) {
   const lines = [];
   if (rc === 0) lines.push("ok");
-  else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_logandstream_verisense_config_refusal(c))}`);
+  else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_host_core_verisense_config_refusal(c))}`);
   else throw new Error(`a change returned ${rc}`);
-  for (let i = 0, n = x.shimmer_logandstream_verisense_config_note_count(c); i < n; i++) {
-    lines.push(`note\t${text(x.shimmer_logandstream_verisense_config_note(c, i))}`);
+  for (let i = 0, n = x.shimmer_host_core_verisense_config_note_count(c); i < n; i++) {
+    lines.push(`note\t${text(x.shimmer_host_core_verisense_config_note(c, i))}`);
   }
   lines.push(`bytes\t${configBytes(c)}`);
   return lines;
@@ -1312,7 +1312,7 @@ function changed(c, rc) {
 function configGet(c, keyPtr) {
   return withBytes(new Uint8Array(15), (ptr) => {
     const at = Math.ceil(ptr / 8) * 8;
-    const rc = x.shimmer_logandstream_verisense_config_get(c, keyPtr, at);
+    const rc = x.shimmer_host_core_verisense_config_get(c, keyPtr, at);
     return [rc, view().getBigInt64(at, true)];
   });
 }
@@ -1341,47 +1341,47 @@ function blockBits(b, doubles) {
 /** A block as the vectors write it: its fields, its channels, its times, its values. */
 function blockLines(b) {
   const lines = fieldLines(
-    x.shimmer_logandstream_verisense_block_field_count(b),
-    (i) => x.shimmer_logandstream_verisense_block_field_key(b, i),
-    (i) => x.shimmer_logandstream_verisense_block_field_number(b, i),
-    (i) => x.shimmer_logandstream_verisense_block_field_text(b, i),
+    x.shimmer_host_core_verisense_block_field_count(b),
+    (i) => x.shimmer_host_core_verisense_block_field_key(b, i),
+    (i) => x.shimmer_host_core_verisense_block_field_number(b, i),
+    (i) => x.shimmer_host_core_verisense_block_field_text(b, i),
   );
-  for (let i = 0, n = x.shimmer_logandstream_verisense_block_channel_count(b); i < n; i++) {
-    const name = text(x.shimmer_logandstream_verisense_block_channel_name(b, i));
-    const units = text(x.shimmer_logandstream_verisense_block_channel_units(b, i));
-    lines.push(`channel\t${name}\t${units}\t${x.shimmer_logandstream_verisense_block_channel_has_raw(b, i)}`);
+  for (let i = 0, n = x.shimmer_host_core_verisense_block_channel_count(b); i < n; i++) {
+    const name = text(x.shimmer_host_core_verisense_block_channel_name(b, i));
+    const units = text(x.shimmer_host_core_verisense_block_channel_units(b, i));
+    lines.push(`channel\t${name}\t${units}\t${x.shimmer_host_core_verisense_block_channel_has_raw(b, i)}`);
   }
-  lines.push(`times\t${blockBits(b, x.shimmer_logandstream_verisense_block_times)}`);
-  lines.push(`calibrated\t${blockBits(b, x.shimmer_logandstream_verisense_block_calibrated)}`);
-  lines.push(`raw\t${blockBits(b, x.shimmer_logandstream_verisense_block_raw)}`);
+  lines.push(`times\t${blockBits(b, x.shimmer_host_core_verisense_block_times)}`);
+  lines.push(`calibrated\t${blockBits(b, x.shimmer_host_core_verisense_block_calibrated)}`);
+  lines.push(`raw\t${blockBits(b, x.shimmer_host_core_verisense_block_raw)}`);
   return lines;
 }
 
 /** File `i` of a files handle as the vectors write it. */
 function fileLines(f, i) {
   const lines = [`file\t${i}`];
-  for (let p = 0, n = x.shimmer_logandstream_verisense_files_payload_count(f, i); p < n; p++) {
+  for (let p = 0, n = x.shimmer_host_core_verisense_files_payload_count(f, i); p < n; p++) {
     lines.push(`payload\t${p}`);
     lines.push(
       ...fieldLines(
-        x.shimmer_logandstream_verisense_files_payload_field_count(f, i, p),
-        (k) => x.shimmer_logandstream_verisense_files_payload_field_key(f, i, p, k),
-        (k) => x.shimmer_logandstream_verisense_files_payload_field_number(f, i, p, k),
-        (k) => x.shimmer_logandstream_verisense_files_payload_field_text(f, i, p, k),
+        x.shimmer_host_core_verisense_files_payload_field_count(f, i, p),
+        (k) => x.shimmer_host_core_verisense_files_payload_field_key(f, i, p, k),
+        (k) => x.shimmer_host_core_verisense_files_payload_field_number(f, i, p, k),
+        (k) => x.shimmer_host_core_verisense_files_payload_field_text(f, i, p, k),
       ),
     );
-    for (let b = 0, k = x.shimmer_logandstream_verisense_files_block_count(f, i, p); b < k; b++) {
-      lines.push(`block\t${b}`, ...blockLines(x.shimmer_logandstream_verisense_files_block(f, i, p, b)));
+    for (let b = 0, k = x.shimmer_host_core_verisense_files_block_count(f, i, p); b < k; b++) {
+      lines.push(`block\t${b}`, ...blockLines(x.shimmer_host_core_verisense_files_block(f, i, p, b)));
     }
   }
-  for (let k = 0, n = x.shimmer_logandstream_verisense_files_problem_count(f, i); k < n; k++) {
+  for (let k = 0, n = x.shimmer_host_core_verisense_files_problem_count(f, i); k < n; k++) {
     lines.push(`problem\t${k}`);
     lines.push(
       ...fieldLines(
-        x.shimmer_logandstream_verisense_files_problem_field_count(f, i, k),
-        (j) => x.shimmer_logandstream_verisense_files_problem_field_key(f, i, k, j),
-        (j) => x.shimmer_logandstream_verisense_files_problem_field_number(f, i, k, j),
-        (j) => x.shimmer_logandstream_verisense_files_problem_field_text(f, i, k, j),
+        x.shimmer_host_core_verisense_files_problem_field_count(f, i, k),
+        (j) => x.shimmer_host_core_verisense_files_problem_field_key(f, i, k, j),
+        (j) => x.shimmer_host_core_verisense_files_problem_field_number(f, i, k, j),
+        (j) => x.shimmer_host_core_verisense_files_problem_field_text(f, i, k, j),
       ),
     );
   }
@@ -1394,28 +1394,28 @@ function verisenseCall(m, state, call) {
   switch (call[1]) {
     case "request": {
       const rc = withBytes(unhex(call[4]), (ptr, len) =>
-        x.shimmer_logandstream_verisense_request(m, codeOf(VERISENSE_REQUESTS, call[2]), BigInt(call[3]), ptr, len),
+        x.shimmer_host_core_verisense_request(m, codeOf(VERISENSE_REQUESTS, call[2]), BigInt(call[3]), ptr, len),
       );
       if (rc === 0) {
-        const ptr = x.shimmer_logandstream_verisense_request_bytes(m, scratch);
+        const ptr = x.shimmer_host_core_verisense_request_bytes(m, scratch);
         lines.push(`request\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
       } else if (rc === REFUSED) {
-        lines.push(`refused\t${text(x.shimmer_logandstream_verisense_refusal(m))}`);
+        lines.push(`refused\t${text(x.shimmer_host_core_verisense_refusal(m))}`);
       } else {
         throw new Error(`request returned ${rc}`);
       }
       break;
     }
     case "receive": {
-      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_receive(m, ptr, len));
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_host_core_verisense_receive(m, ptr, len));
       if (rc !== 0) throw new Error(`receive returned ${rc}`);
-      for (let kind = x.shimmer_logandstream_verisense_next_received(m); kind !== 0; kind = x.shimmer_logandstream_verisense_next_received(m)) {
+      for (let kind = x.shimmer_host_core_verisense_next_received(m); kind !== 0; kind = x.shimmer_host_core_verisense_next_received(m)) {
         if (kind === 1) {
-          const header = x.shimmer_logandstream_verisense_received_header(m).toString(16).padStart(2, "0");
-          const ptr = x.shimmer_logandstream_verisense_received_payload(m, scratch);
+          const header = x.shimmer_host_core_verisense_received_header(m).toString(16).padStart(2, "0");
+          const ptr = x.shimmer_host_core_verisense_received_payload(m, scratch);
           lines.push(`message\t${header}\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
         } else if (kind === 2) {
-          lines.push(`dropped\t${x.shimmer_logandstream_verisense_received_dropped(m)}`);
+          lines.push(`dropped\t${x.shimmer_host_core_verisense_received_dropped(m)}`);
         } else {
           throw new Error(`unknown kind received ${kind}`);
         }
@@ -1423,25 +1423,25 @@ function verisenseCall(m, state, call) {
       break;
     }
     case "reset":
-      if (x.shimmer_logandstream_verisense_reset(m) !== 0) throw new Error("reset failed");
+      if (x.shimmer_host_core_verisense_reset(m) !== 0) throw new Error("reset failed");
       break;
     case "payload": {
       const rc = withBytes(unhex(call[3]), (ptr, len) =>
-        x.shimmer_logandstream_verisense_parse_payload(m, codeOf(VERISENSE_PAYLOADS, call[2]), ptr, len),
+        x.shimmer_host_core_verisense_parse_payload(m, codeOf(VERISENSE_PAYLOADS, call[2]), ptr, len),
       );
       if (rc === REFUSED) {
-        lines.push(`refused\t${text(x.shimmer_logandstream_verisense_refusal(m))}`);
+        lines.push(`refused\t${text(x.shimmer_host_core_verisense_refusal(m))}`);
         break;
       }
       if (rc !== 0) throw new Error(`payload returned ${rc}`);
-      for (let r = 0, records = x.shimmer_logandstream_verisense_payload_record_count(m); r < records; r++) {
+      for (let r = 0, records = x.shimmer_host_core_verisense_payload_record_count(m); r < records; r++) {
         lines.push(`record\t${r}`);
-        for (let i = 0, n = x.shimmer_logandstream_verisense_payload_field_count(m, r); i < n; i++) {
-          const key = text(x.shimmer_logandstream_verisense_payload_field_key(m, r, i));
-          const t = text(x.shimmer_logandstream_verisense_payload_field_text(m, r, i));
+        for (let i = 0, n = x.shimmer_host_core_verisense_payload_field_count(m, r); i < n; i++) {
+          const key = text(x.shimmer_host_core_verisense_payload_field_key(m, r, i));
+          const t = text(x.shimmer_host_core_verisense_payload_field_text(m, r, i));
           lines.push(
             t === null
-              ? `number\t${key}\t${doubleBits(x.shimmer_logandstream_verisense_payload_field_number(m, r, i))}`
+              ? `number\t${key}\t${doubleBits(x.shimmer_host_core_verisense_payload_field_number(m, r, i))}`
               : `text\t${key}\t${t}`,
           );
         }
@@ -1449,13 +1449,13 @@ function verisenseCall(m, state, call) {
       break;
     }
     case "crccheck":
-      lines.push(`crccheck\t${withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_crc_check(ptr, len))}`);
+      lines.push(`crccheck\t${withBytes(unhex(call[2]), (ptr, len) => x.shimmer_host_core_verisense_crc_check(ptr, len))}`);
       break;
     case "config": {
-      x.shimmer_logandstream_verisense_config_free(state.config);
+      x.shimmer_host_core_verisense_config_free(state.config);
       const [major, minor, fwMajor, fwMinor, fwInternal] = call.slice(2, 7).map(Number);
       state.config = withBytes(unhex(call[7]), (ptr, len) =>
-        x.shimmer_logandstream_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
+        x.shimmer_host_core_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
       );
       const c = state.config;
       if (!c) {
@@ -1463,88 +1463,88 @@ function verisenseCall(m, state, call) {
         break;
       }
       lines.push(`bytes\t${configBytes(c)}`);
-      for (let i = 0, n = x.shimmer_logandstream_verisense_config_setting_count(c); i < n; i++) {
-        const keyPtr = x.shimmer_logandstream_verisense_config_setting_key(c, i);
+      for (let i = 0, n = x.shimmer_host_core_verisense_config_setting_count(c); i < n; i++) {
+        const keyPtr = x.shimmer_host_core_verisense_config_setting_key(c, i);
         const [rc, value] = configGet(c, keyPtr);
         if (rc !== 0) throw new Error(`get returned ${rc}`);
-        lines.push(`setting\t${text(keyPtr)}\t${text(x.shimmer_logandstream_verisense_config_setting_label(c, i))}\t${value}`);
-        for (let j = 0, k = x.shimmer_logandstream_verisense_config_setting_option_count(c, i); j < k; j++) {
-          const v = x.shimmer_logandstream_verisense_config_setting_option_value(c, i, j);
-          lines.push(`option\t${v}\t${text(x.shimmer_logandstream_verisense_config_setting_option_label(c, i, j))}`);
+        lines.push(`setting\t${text(keyPtr)}\t${text(x.shimmer_host_core_verisense_config_setting_label(c, i))}\t${value}`);
+        for (let j = 0, k = x.shimmer_host_core_verisense_config_setting_option_count(c, i); j < k; j++) {
+          const v = x.shimmer_host_core_verisense_config_setting_option_value(c, i, j);
+          lines.push(`option\t${v}\t${text(x.shimmer_host_core_verisense_config_setting_option_label(c, i, j))}`);
         }
       }
-      for (let i = 0, n = x.shimmer_logandstream_verisense_config_sensor_count(c); i < n; i++) {
-        const keyPtr = x.shimmer_logandstream_verisense_config_sensor_key(c, i);
-        lines.push(`sensor\t${text(keyPtr)}\t${x.shimmer_logandstream_verisense_config_sensor_enabled(c, keyPtr)}`);
+      for (let i = 0, n = x.shimmer_host_core_verisense_config_sensor_count(c); i < n; i++) {
+        const keyPtr = x.shimmer_host_core_verisense_config_sensor_key(c, i);
+        lines.push(`sensor\t${text(keyPtr)}\t${x.shimmer_host_core_verisense_config_sensor_enabled(c, keyPtr)}`);
       }
       break;
     }
     case "set": {
       const c = state.config;
-      const rc = withKey(call[2], (k) => x.shimmer_logandstream_verisense_config_set(c, k, BigInt(call[3])));
+      const rc = withKey(call[2], (k) => x.shimmer_host_core_verisense_config_set(c, k, BigInt(call[3])));
       lines.push(...changed(c, rc));
       break;
     }
     case "get": {
       const c = state.config;
       const [rc, value] = withKey(call[2], (k) => configGet(c, k));
-      lines.push(rc === 0 ? `value\t${value}` : `refused\t${text(x.shimmer_logandstream_verisense_config_refusal(c))}`);
+      lines.push(rc === 0 ? `value\t${value}` : `refused\t${text(x.shimmer_host_core_verisense_config_refusal(c))}`);
       break;
     }
     case "sensor": {
       const c = state.config;
-      const rc = withKey(call[2], (k) => x.shimmer_logandstream_verisense_config_set_sensor_enabled(c, k, Number(call[3])));
+      const rc = withKey(call[2], (k) => x.shimmer_host_core_verisense_config_set_sensor_enabled(c, k, Number(call[3])));
       lines.push(...changed(c, rc));
       break;
     }
     case "ppgneedshub":
-      lines.push(`ppgneedshub\t${x.shimmer_logandstream_verisense_config_ppg_needs_algorithm_hub(state.config)}`);
+      lines.push(`ppgneedshub\t${x.shimmer_host_core_verisense_config_ppg_needs_algorithm_hub(state.config)}`);
       break;
     case "hubissues": {
       const c = state.config;
-      const count = x.shimmer_logandstream_verisense_config_issue_count(c);
+      const count = x.shimmer_host_core_verisense_config_issue_count(c);
       lines.push(`issues\t${count}`);
       for (let i = 0; i < count; i++) {
         lines.push(
-          `issue\t${text(x.shimmer_logandstream_verisense_config_issue_key(c, i))}\t${text(x.shimmer_logandstream_verisense_config_issue(c, i))}`,
+          `issue\t${text(x.shimmer_host_core_verisense_config_issue_key(c, i))}\t${text(x.shimmer_host_core_verisense_config_issue(c, i))}`,
         );
       }
       break;
     }
     case "stream": {
-      x.shimmer_logandstream_verisense_stream_free(state.stream);
+      x.shimmer_host_core_verisense_stream_free(state.stream);
       const [major, minor, fwMajor, fwMinor, fwInternal] = call.slice(2, 7).map(Number);
       const c = withBytes(unhex(call[7]), (ptr, len) =>
-        x.shimmer_logandstream_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
+        x.shimmer_host_core_verisense_config_new(major, minor, fwMajor, fwMinor, fwInternal, ptr, len),
       );
       if (!c) throw new Error("no operational configuration for the stream");
-      state.stream = x.shimmer_logandstream_verisense_stream_new(c);
-      x.shimmer_logandstream_verisense_config_free(c);
+      state.stream = x.shimmer_host_core_verisense_stream_new(c);
+      x.shimmer_host_core_verisense_config_free(c);
       break;
     }
     case "decode": {
       const s = state.stream;
-      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_stream_decode(s, ptr, len));
-      if (rc === 0) lines.push(...blockLines(x.shimmer_logandstream_verisense_stream_block(s)));
-      else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_logandstream_verisense_stream_refusal(s))}`);
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_host_core_verisense_stream_decode(s, ptr, len));
+      if (rc === 0) lines.push(...blockLines(x.shimmer_host_core_verisense_stream_block(s)));
+      else if (rc === REFUSED) lines.push(`refused\t${text(x.shimmer_host_core_verisense_stream_refusal(s))}`);
       else throw new Error(`decode returned ${rc}`);
       break;
     }
     case "files":
-      x.shimmer_logandstream_verisense_files_free(state.files);
-      state.files = x.shimmer_logandstream_verisense_files_new();
+      x.shimmer_host_core_verisense_files_free(state.files);
+      state.files = x.shimmer_host_core_verisense_files_new();
       break;
     case "read": {
       const f = state.files;
-      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_logandstream_verisense_files_read(f, ptr, len));
+      const rc = withBytes(unhex(call[2]), (ptr, len) => x.shimmer_host_core_verisense_files_read(f, ptr, len));
       if (rc !== 0) throw new Error(`read returned ${rc}`);
-      lines.push(...fileLines(f, x.shimmer_logandstream_verisense_files_count(f) - 1));
+      lines.push(...fileLines(f, x.shimmer_host_core_verisense_files_count(f) - 1));
       break;
     }
     case "recover": {
       const f = state.files;
-      if (x.shimmer_logandstream_verisense_files_recover_rtc(f) !== 0) throw new Error("recover failed");
-      for (let i = 0, n = x.shimmer_logandstream_verisense_files_count(f); i < n; i++) lines.push(...fileLines(f, i));
+      if (x.shimmer_host_core_verisense_files_recover_rtc(f) !== 0) throw new Error("recover failed");
+      for (let i = 0, n = x.shimmer_host_core_verisense_files_count(f); i < n; i++) lines.push(...fileLines(f, i));
       break;
     }
     default: {
@@ -1559,7 +1559,7 @@ function verisenseCall(m, state, call) {
 function verisenseReplay(name, vectors) {
   const lines = vectors.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== VERISENSE_HEADER) throw new Error(`${name}: not version 1 Verisense vectors`);
-  const m = x.shimmer_logandstream_verisense_new();
+  const m = x.shimmer_host_core_verisense_new();
   const state = { config: 0, stream: 0, files: 0, calibration: 0 };
   try {
     for (let i = 1; i < lines.length; ) {
@@ -1580,18 +1580,18 @@ function verisenseReplay(name, vectors) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_verisense_config_free(state.config);
-    x.shimmer_logandstream_verisense_stream_free(state.stream);
-    x.shimmer_logandstream_verisense_files_free(state.files);
-    x.shimmer_logandstream_verisense_calibration_free(state.calibration);
-    x.shimmer_logandstream_verisense_free(m);
+    x.shimmer_host_core_verisense_config_free(state.config);
+    x.shimmer_host_core_verisense_stream_free(state.stream);
+    x.shimmer_host_core_verisense_files_free(state.files);
+    x.shimmer_host_core_verisense_calibration_free(state.calibration);
+    x.shimmer_host_core_verisense_free(m);
   }
 }
 
 // --- A Verisense on one link, and its firmware update (ABI 20) ------------------------------------
 
-const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
-const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+const VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1";
+const VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1";
 const VERISENSE_CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const VERISENSE_SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
 const VERISENSE_EVENT = {
@@ -1658,31 +1658,31 @@ const bytesAt = (ptr) => (ptr ? memory().slice(ptr, ptr + lengthOut()) : new Uin
 function verisenseSessionDrain(s) {
   const lines = [];
   for (;;) {
-    const ptr = x.shimmer_logandstream_verisense_session_next_write(s, scratch);
+    const ptr = x.shimmer_host_core_verisense_session_next_write(s, scratch);
     if (!ptr) break;
     const bytes = bytesAt(ptr);
-    lines.push(`write\t${x.shimmer_logandstream_verisense_session_write_with_response(s)}\t${hex(bytes)}`);
+    lines.push(`write\t${x.shimmer_host_core_verisense_session_write_with_response(s)}\t${hex(bytes)}`);
   }
   for (;;) {
-    const kind = x.shimmer_logandstream_verisense_session_next_event(s);
+    const kind = x.shimmer_host_core_verisense_session_next_event(s);
     if (kind === 0) break;
-    const values = doublesAt(x.shimmer_logandstream_verisense_session_event_values(s, scratch));
-    const eventText = () => text(x.shimmer_logandstream_verisense_session_event_text(s));
-    const bytes = () => hex(bytesAt(x.shimmer_logandstream_verisense_session_event_bytes(s, scratch)));
-    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_logandstream_verisense_session_event_state(s)]}`);
+    const values = doublesAt(x.shimmer_host_core_verisense_session_event_values(s, scratch));
+    const eventText = () => text(x.shimmer_host_core_verisense_session_event_text(s));
+    const bytes = () => hex(bytesAt(x.shimmer_host_core_verisense_session_event_bytes(s, scratch)));
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_verisense_session_event_state(s)]}`);
     else if (kind === VERISENSE_EVENT.READY) {
       lines.push("event\tready");
-      const n = x.shimmer_logandstream_verisense_session_production_field_count(s);
+      const n = x.shimmer_host_core_verisense_session_production_field_count(s);
       lines.push(`production\t${n}`);
       lines.push(
         ...fieldLines(
           n,
-          (i) => x.shimmer_logandstream_verisense_session_production_field_key(s, i),
-          (i) => x.shimmer_logandstream_verisense_session_production_field_number(s, i),
-          (i) => x.shimmer_logandstream_verisense_session_production_field_text(s, i),
+          (i) => x.shimmer_host_core_verisense_session_production_field_key(s, i),
+          (i) => x.shimmer_host_core_verisense_session_production_field_number(s, i),
+          (i) => x.shimmer_host_core_verisense_session_production_field_text(s, i),
         ),
       );
-      const op = x.shimmer_logandstream_verisense_session_operational(s, scratch);
+      const op = x.shimmer_host_core_verisense_session_operational(s, scratch);
       lines.push(op ? `operational\t${hex(bytesAt(op))}` : "operational\tnone");
     } else if (kind === VERISENSE_EVENT.RESULT) {
       lines.push(`event\tresult\t${VERISENSE_SESSION_REQUESTS[values[0]]}\t${values[1]}\t${eventText()}`);
@@ -1711,7 +1711,7 @@ function verisenseSessionDrain(s) {
       lines.push(`event\toperation\t${operation}\t${values[1]}\t${eventText()}`);
     } else throw new Error(`unknown event ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_verisense_session_next_deadline(s);
+  const deadline = x.shimmer_host_core_verisense_session_next_deadline(s);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
   return lines;
 }
@@ -1719,7 +1719,7 @@ function verisenseSessionDrain(s) {
 function verisenseSessionReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== VERISENSE_SESSION_HEADER) throw new Error(`${name}: not a version 1 Verisense session trace`);
-  let s = x.shimmer_logandstream_verisense_session_new();
+  let s = x.shimmer_host_core_verisense_session_new();
   let r = 0;
   try {
     for (let i = 1; i < lines.length; ) {
@@ -1731,32 +1731,32 @@ function verisenseSessionReplay(name, trace) {
         return verisenseSessionDrain(s);
       };
       let got = [];
-      if (op === "connect") got = input(x.shimmer_logandstream_verisense_session_connect(s, t()));
+      if (op === "connect") got = input(x.shimmer_host_core_verisense_session_connect(s, t()));
       else if (op === "receive") {
-        got = input(withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_receive(s, p, n, t())));
-      } else if (op === "tick") got = input(x.shimmer_logandstream_verisense_session_tick(s, t()));
-      else if (op === "linklost") got = input(x.shimmer_logandstream_verisense_session_link_lost(s, t()));
-      else if (op === "start") got = input(x.shimmer_logandstream_verisense_session_start_streaming(s, t()));
-      else if (op === "stop") got = input(x.shimmer_logandstream_verisense_session_stop_streaming(s, t()));
+        got = input(withBytes(unhex(args[1]), (p, n) => x.shimmer_host_core_verisense_session_receive(s, p, n, t())));
+      } else if (op === "tick") got = input(x.shimmer_host_core_verisense_session_tick(s, t()));
+      else if (op === "linklost") got = input(x.shimmer_host_core_verisense_session_link_lost(s, t()));
+      else if (op === "start") got = input(x.shimmer_host_core_verisense_session_start_streaming(s, t()));
+      else if (op === "stop") got = input(x.shimmer_host_core_verisense_session_stop_streaming(s, t()));
       else if (op === "writeconfig") {
         got = input(
-          withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_write_operational_config(s, p, n, t())),
+          withBytes(unhex(args[1]), (p, n) => x.shimmer_host_core_verisense_session_write_operational_config(s, p, n, t())),
         );
-      } else if (op === "sync") got = input(x.shimmer_logandstream_verisense_session_sync(s, t()));
-      else if (op === "readcalibration") got = input(x.shimmer_logandstream_verisense_session_read_calibration(s, t()));
+      } else if (op === "sync") got = input(x.shimmer_host_core_verisense_session_sync(s, t()));
+      else if (op === "readcalibration") got = input(x.shimmer_host_core_verisense_session_read_calibration(s, t()));
       else if (op === "writecalibration") {
         got = input(
-          withBytes(unhex(args[1]), (p, n) => x.shimmer_logandstream_verisense_session_write_calibration(s, p, n, t())),
+          withBytes(unhex(args[1]), (p, n) => x.shimmer_host_core_verisense_session_write_calibration(s, p, n, t())),
         );
       } else if (op === "ppgledtest") {
-        got = input(x.shimmer_logandstream_verisense_session_max86xxx_led_test(s, Number(args[1]), t()));
+        got = input(x.shimmer_host_core_verisense_session_max86xxx_led_test(s, Number(args[1]), t()));
       } else if (op === "debugcommand") {
         const [command, arg0, arg1] = debugCommandArguments(unhex(args[1]));
-        got = input(x.shimmer_logandstream_verisense_session_debug_command(s, command, arg0, arg1, t()));
+        got = input(x.shimmer_host_core_verisense_session_debug_command(s, command, arg0, arg1, t()));
       } else if (op === "factorytestreport") {
         const [major, minor, internal, suite] = args.slice(1, 5).map(Number);
         got = input(
-          x.shimmer_logandstream_verisense_session_run_factory_test_report(
+          x.shimmer_host_core_verisense_session_run_factory_test_report(
             s,
             major,
             minor,
@@ -1767,19 +1767,19 @@ function verisenseSessionReplay(name, trace) {
           ),
         );
       } else if (op === "new") {
-        x.shimmer_logandstream_verisense_session_free(s);
-        s = x.shimmer_logandstream_verisense_session_new();
+        x.shimmer_host_core_verisense_session_free(s);
+        s = x.shimmer_host_core_verisense_session_new();
       } else if (op === "retry") {
-        x.shimmer_logandstream_verisense_connect_retry_free(r);
-        r = x.shimmer_logandstream_verisense_connect_retry_new(Number(args[0]));
-      } else if (op === "retrybegin") x.shimmer_logandstream_verisense_connect_retry_begin(r);
-      else if (op === "retrycancel") x.shimmer_logandstream_verisense_connect_retry_cancel(r);
+        x.shimmer_host_core_verisense_connect_retry_free(r);
+        r = x.shimmer_host_core_verisense_connect_retry_new(Number(args[0]));
+      } else if (op === "retrybegin") x.shimmer_host_core_verisense_connect_retry_begin(r);
+      else if (op === "retrycancel") x.shimmer_host_core_verisense_connect_retry_cancel(r);
       else if (op === "retryfailed") {
         const cause = args[0] === "other" ? -1 : VERISENSE_CAUSES.indexOf(args[0]);
-        const retry = x.shimmer_logandstream_verisense_connect_retry_failed(r, cause);
+        const retry = x.shimmer_host_core_verisense_connect_retry_failed(r, cause);
         if (retry === RETRY.AGAIN) {
-          const reason = text(x.shimmer_logandstream_verisense_connect_retry_reason(r));
-          got = [`again\t${x.shimmer_logandstream_verisense_connect_retry_again(r)}\t${reason}`];
+          const reason = text(x.shimmer_host_core_verisense_connect_retry_reason(r));
+          got = [`again\t${x.shimmer_host_core_verisense_connect_retry_again(r)}\t${reason}`];
         } else if (retry === RETRY.CANCELLED) got = ["cancelled"];
         else if (retry === RETRY.GIVE_UP) got = ["giveup"];
         else throw new Error(`${name} line ${i + 1}: retryfailed returned ${retry}`);
@@ -1790,8 +1790,8 @@ function verisenseSessionReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_verisense_session_free(s);
-    x.shimmer_logandstream_verisense_connect_retry_free(r);
+    x.shimmer_host_core_verisense_session_free(s);
+    x.shimmer_host_core_verisense_connect_retry_free(r);
   }
 }
 
@@ -1799,12 +1799,12 @@ function verisenseSessionReplay(name, trace) {
 function verisenseDfuDrain(d) {
   const lines = [];
   for (;;) {
-    const kind = x.shimmer_logandstream_verisense_dfu_next_step(d);
+    const kind = x.shimmer_host_core_verisense_dfu_next_step(d);
     if (kind === DFU_STEP.NONE) break;
-    const v = doublesAt(x.shimmer_logandstream_verisense_dfu_step_values(d, scratch));
-    const stepText = () => text(x.shimmer_logandstream_verisense_dfu_step_text(d));
+    const v = doublesAt(x.shimmer_host_core_verisense_dfu_step_values(d, scratch));
+    const stepText = () => text(x.shimmer_host_core_verisense_dfu_step_text(d));
     if (kind === DFU_STEP.WRITE) {
-      const bytes = bytesAt(x.shimmer_logandstream_verisense_dfu_step_bytes(d, scratch));
+      const bytes = bytesAt(x.shimmer_host_core_verisense_dfu_step_bytes(d, scratch));
       lines.push(`step\twrite\t${v[0]}\t${DFU_CHANNELS[v[1]]}\t${hex(bytes)}`);
     } else if (kind === DFU_STEP.PROGRESS) lines.push(`step\tprogress\t${DFU_OBJECTS[v[0]]}\t${v[1]}\t${v[2]}`);
     else if (kind === DFU_STEP.STATUS) lines.push(`step\tstatus\t${stepText()}`);
@@ -1812,7 +1812,7 @@ function verisenseDfuDrain(d) {
     else if (kind === DFU_STEP.FINISHED) lines.push(`step\tfinished\t${v.join("\t")}\t${stepText()}`);
     else throw new Error(`unknown step ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_verisense_dfu_next_deadline(d);
+  const deadline = x.shimmer_host_core_verisense_dfu_next_deadline(d);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
   return lines;
 }
@@ -1823,7 +1823,7 @@ function verisenseDfuReplay(name, trace) {
   let d = 0;
   let a = 0;
   const attempt = () =>
-    `attempt\t${x.shimmer_logandstream_verisense_dfu_attempts_attempt(a)}\t${x.shimmer_logandstream_verisense_dfu_attempts_total(a)}`;
+    `attempt\t${x.shimmer_host_core_verisense_dfu_attempts_attempt(a)}\t${x.shimmer_host_core_verisense_dfu_attempts_total(a)}`;
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, ...args] = lines[i].split("\t");
@@ -1836,32 +1836,32 @@ function verisenseDfuReplay(name, trace) {
       };
       let got = [];
       if (op === "secure") {
-        x.shimmer_logandstream_verisense_dfu_free(d);
+        x.shimmer_host_core_verisense_dfu_free(d);
         const transport = args[0] === "serial" ? 0 : 1;
         d = withBytes(unhex(args[6]), (ip, il) =>
           withBytes(unhex(args[7]), (mp, ml) =>
-            x.shimmer_logandstream_verisense_dfu_new(transport, n(1), n(2), ip, il, mp, ml, n(3), n(4), n(5)),
+            x.shimmer_host_core_verisense_dfu_new(transport, n(1), n(2), ip, il, mp, ml, n(3), n(4), n(5)),
           ),
         );
         if (!d) throw new Error(`${name} line ${i + 1}: no DFU`);
       } else if (op === "buttonless") {
-        x.shimmer_logandstream_verisense_dfu_free(d);
-        d = x.shimmer_logandstream_verisense_dfu_new_buttonless();
-      } else if (op === "start") got = input(x.shimmer_logandstream_verisense_dfu_start(d, t(0)));
+        x.shimmer_host_core_verisense_dfu_free(d);
+        d = x.shimmer_host_core_verisense_dfu_new_buttonless();
+      } else if (op === "start") got = input(x.shimmer_host_core_verisense_dfu_start(d, t(0)));
       else if (op === "received") {
-        got = input(withBytes(unhex(args[1]), (p, len) => x.shimmer_logandstream_verisense_dfu_received(d, p, len, t(0))));
-      } else if (op === "written") got = input(x.shimmer_logandstream_verisense_dfu_written(d, n(0), n(1), t(2)));
-      else if (op === "linklost") got = input(x.shimmer_logandstream_verisense_dfu_link_lost(d, t(0)));
-      else if (op === "cancel") got = input(x.shimmer_logandstream_verisense_dfu_cancel(d, t(0)));
-      else if (op === "tick") got = input(x.shimmer_logandstream_verisense_dfu_tick(d, t(0)));
-      else if (op === "writesize") got = [`writesize\t${x.shimmer_logandstream_verisense_dfu_write_size(d)}`];
+        got = input(withBytes(unhex(args[1]), (p, len) => x.shimmer_host_core_verisense_dfu_received(d, p, len, t(0))));
+      } else if (op === "written") got = input(x.shimmer_host_core_verisense_dfu_written(d, n(0), n(1), t(2)));
+      else if (op === "linklost") got = input(x.shimmer_host_core_verisense_dfu_link_lost(d, t(0)));
+      else if (op === "cancel") got = input(x.shimmer_host_core_verisense_dfu_cancel(d, t(0)));
+      else if (op === "tick") got = input(x.shimmer_host_core_verisense_dfu_tick(d, t(0)));
+      else if (op === "writesize") got = [`writesize\t${x.shimmer_host_core_verisense_dfu_write_size(d)}`];
       else if (op === "attempts") {
-        x.shimmer_logandstream_verisense_dfu_attempts_free(a);
-        a = x.shimmer_logandstream_verisense_dfu_attempts_new(args[0] === "enterdfumode" ? 0 : 1, n(1));
+        x.shimmer_host_core_verisense_dfu_attempts_free(a);
+        a = x.shimmer_host_core_verisense_dfu_attempts_new(args[0] === "enterdfumode" ? 0 : 1, n(1));
         got = [attempt()];
       } else if (op === "attemptfailed") {
-        const next = x.shimmer_logandstream_verisense_dfu_attempts_failed(a, n(0), n(1), n(2));
-        const status = text(x.shimmer_logandstream_verisense_dfu_attempts_status(a));
+        const next = x.shimmer_host_core_verisense_dfu_attempts_failed(a, n(0), n(1), n(2));
+        const status = text(x.shimmer_host_core_verisense_dfu_attempts_status(a));
         got = [next === 0 ? "retry\tnone" : `retry\t${next}\t${DFU_RETRY_DELAY_MS}\t${status}`, attempt()];
       } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
       let end = i + 1;
@@ -1870,8 +1870,8 @@ function verisenseDfuReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_verisense_dfu_free(d);
-    x.shimmer_logandstream_verisense_dfu_attempts_free(a);
+    x.shimmer_host_core_verisense_dfu_free(d);
+    x.shimmer_host_core_verisense_dfu_attempts_free(a);
   }
 }
 
@@ -1879,12 +1879,12 @@ function verisenseDfuReplay(name, trace) {
 
 /** The blob a calibration handle holds, as the vectors write it. */
 function calibrationLines(b) {
-  const bytes = bytesAt(x.shimmer_logandstream_verisense_calibration_bytes(b, scratch));
+  const bytes = bytesAt(x.shimmer_host_core_verisense_calibration_bytes(b, scratch));
   const bits = (at) => doublesAt(at).map(doubleBits).join(" ");
-  const lines = [`bytes\t${hex(bytes)}`, `header\t${bits(x.shimmer_logandstream_verisense_calibration_values(b, scratch))}`];
-  for (let i = 0, n = x.shimmer_logandstream_verisense_calibration_block_count(b); i < n; i++) {
-    const values = bits(x.shimmer_logandstream_verisense_calibration_block_values(b, i, scratch));
-    const data = bytesAt(x.shimmer_logandstream_verisense_calibration_block_data(b, i, scratch));
+  const lines = [`bytes\t${hex(bytes)}`, `header\t${bits(x.shimmer_host_core_verisense_calibration_values(b, scratch))}`];
+  for (let i = 0, n = x.shimmer_host_core_verisense_calibration_block_count(b); i < n; i++) {
+    const values = bits(x.shimmer_host_core_verisense_calibration_block_values(b, i, scratch));
+    const data = bytesAt(x.shimmer_host_core_verisense_calibration_block_data(b, i, scratch));
     lines.push(`block\t${i}\t${values}\t${hex(data)}`);
   }
   return lines;
@@ -1895,43 +1895,43 @@ function verisenseCallAbi19(state, call) {
   const n = (k) => Number(call[k]);
   switch (call[1]) {
     case "usbdfurefused":
-      return [`usbdfurefused\t${x.shimmer_logandstream_verisense_usb_dfu_refused(parseInt(call[2], 16))}`];
+      return [`usbdfurefused\t${x.shimmer_host_core_verisense_usb_dfu_refused(parseInt(call[2], 16))}`];
     case "calibration":
-      x.shimmer_logandstream_verisense_calibration_free(state.calibration);
-      state.calibration = x.shimmer_logandstream_verisense_calibration_new();
+      x.shimmer_host_core_verisense_calibration_free(state.calibration);
+      state.calibration = x.shimmer_host_core_verisense_calibration_new();
       return [];
     case "parsecalibration": {
       const b = state.calibration;
-      const rc = withBytes(unhex(call[2]), (p, len) => x.shimmer_logandstream_verisense_calibration_parse(b, p, len));
+      const rc = withBytes(unhex(call[2]), (p, len) => x.shimmer_host_core_verisense_calibration_parse(b, p, len));
       if (rc === 0) return calibrationLines(b);
-      if (rc === REFUSED) return [`refused\t${text(x.shimmer_logandstream_verisense_calibration_refusal(b))}`];
+      if (rc === REFUSED) return [`refused\t${text(x.shimmer_host_core_verisense_calibration_refusal(b))}`];
       throw new Error(`parsecalibration returned ${rc}`);
     }
     case "seed": {
-      const rc = x.shimmer_logandstream_verisense_calibration_seed(state.calibration, n(2), n(3), n(4), n(5), n(6));
+      const rc = x.shimmer_host_core_verisense_calibration_seed(state.calibration, n(2), n(3), n(4), n(5), n(6));
       if (rc !== 0) throw new Error(`seed returned ${rc}`);
       return calibrationLines(state.calibration);
     }
     case "imu": {
-      const at = x.shimmer_logandstream_verisense_calibration_imu(state.calibration, n(2), n(3), scratch);
+      const at = x.shimmer_host_core_verisense_calibration_imu(state.calibration, n(2), n(3), scratch);
       return [at ? `imu\t${doublesAt(at).map(doubleBits).join(" ")}` : "imu\tnone"];
     }
     case "calibrationcrc":
-      return [`crc\t${withBytes(unhex(call[2]), (p, len) => x.shimmer_logandstream_verisense_calibration_crc(p, len))}`];
+      return [`crc\t${withBytes(unhex(call[2]), (p, len) => x.shimmer_host_core_verisense_calibration_crc(p, len))}`];
     case "calibrationsensors": {
-      const count = x.shimmer_logandstream_verisense_calibration_sensor_count(n(2), n(3));
-      const ids = Array.from({ length: count }, (_, i) => x.shimmer_logandstream_verisense_calibration_sensor(n(2), n(3), i));
+      const count = x.shimmer_host_core_verisense_calibration_sensor_count(n(2), n(3));
+      const ids = Array.from({ length: count }, (_, i) => x.shimmer_host_core_verisense_calibration_sensor(n(2), n(3), i));
       return [["sensors", ids.join("\t")].join("\t")];
     }
     case "hasblob":
-      return [`hasblob\t${x.shimmer_logandstream_verisense_calibration_firmware_has_blob(n(2), n(3), n(4))}`];
+      return [`hasblob\t${x.shimmer_host_core_verisense_calibration_firmware_has_blob(n(2), n(3), n(4))}`];
     case "streamcalibration":
-      if (x.shimmer_logandstream_verisense_stream_set_calibration(state.stream, n(2) === 1 ? state.calibration : 0) !== 0) {
+      if (x.shimmer_host_core_verisense_stream_set_calibration(state.stream, n(2) === 1 ? state.calibration : 0) !== 0) {
         throw new Error("streamcalibration failed");
       }
       return [];
     case "filescalibration":
-      if (x.shimmer_logandstream_verisense_files_set_calibration(state.files, n(2) === 1 ? state.calibration : 0) !== 0) {
+      if (x.shimmer_host_core_verisense_files_set_calibration(state.files, n(2) === 1 ? state.calibration : 0) !== 0) {
         throw new Error("filescalibration failed");
       }
       return [];
@@ -1948,7 +1948,7 @@ function verisenseUtilityCall(m, call) {
   const ms = (k) => BigInt(call[k]);
   // The text a call gave, or why it was refused.
   const given = (what, ptr) => {
-    const refusal = text(x.shimmer_logandstream_verisense_refusal(m));
+    const refusal = text(x.shimmer_host_core_verisense_refusal(m));
     if (!ptr) return `refused\t${refusal}`;
     if (refusal !== "") throw new Error(`${call[1]} gave text and a refusal`);
     return `${what}\t${text(ptr)}`;
@@ -1960,68 +1960,68 @@ function verisenseUtilityCall(m, call) {
     try {
       for (const s of strings) {
         const bytes = encoder.encode(s + "\0");
-        const ptr = x.shimmer_logandstream_buffer_alloc(bytes.length);
+        const ptr = x.shimmer_host_core_buffer_alloc(bytes.length);
         memory().set(bytes, ptr);
         ptrs.push([ptr, bytes.length]);
       }
       return f(...ptrs.map(([ptr]) => ptr));
     } finally {
-      for (const [ptr, len] of ptrs) x.shimmer_logandstream_buffer_free(ptr, len);
+      for (const [ptr, len] of ptrs) x.shimmer_host_core_buffer_free(ptr, len);
     }
   };
   switch (call[1]) {
     case "pairingpin":
-      return [withText(call[2], (p) => given("pin", x.shimmer_logandstream_verisense_pairing_pin(m, p)))];
+      return [withText(call[2], (p) => given("pin", x.shimmer_host_core_verisense_pairing_pin(m, p)))];
     case "defaultpasskey":
-      return [withText(call[2], (p) => maybe("passkey", x.shimmer_logandstream_verisense_default_passkey(p)))];
+      return [withText(call[2], (p) => maybe("passkey", x.shimmer_host_core_verisense_default_passkey(p)))];
     case "parsename":
       return [
         withText(call[2], (p) => {
-          const parts = [0, 1, 2].map((i) => text(x.shimmer_logandstream_verisense_advertised_name_part(m, p, i)));
+          const parts = [0, 1, 2].map((i) => text(x.shimmer_host_core_verisense_advertised_name_part(m, p, i)));
           return parts[0] === null ? "name\tnone" : `name\t${parts.join("\t")}`;
         }),
       ];
     case "buildname":
       return [
-        texts(call.slice(2, 5), (a, b, c) => maybe("name", x.shimmer_logandstream_verisense_build_advertised_name(m, a, b, c))),
+        texts(call.slice(2, 5), (a, b, c) => maybe("name", x.shimmer_host_core_verisense_build_advertised_name(m, a, b, c))),
       ];
     case "macid":
-      return [withText(call[2], (p) => maybe("macid", x.shimmer_logandstream_verisense_mac_id_from_name(m, p)))];
+      return [withText(call[2], (p) => maybe("macid", x.shimmer_host_core_verisense_mac_id_from_name(m, p)))];
     case "filetag":
-      return [withText(call[2], (p) => given("filetag", x.shimmer_logandstream_verisense_device_file_tag(m, p)))];
+      return [withText(call[2], (p) => given("filetag", x.shimmer_host_core_verisense_device_file_tag(m, p)))];
     case "binaryfilename":
-      return [given("filename", x.shimmer_logandstream_verisense_binary_file_name(m, ms(2), n(3)))];
+      return [given("filename", x.shimmer_host_core_verisense_binary_file_name(m, ms(2), n(3)))];
     case "calibrationfilename":
-      return [given("filename", x.shimmer_logandstream_verisense_calibration_file_name(m, ms(2), n(3)))];
+      return [given("filename", x.shimmer_host_core_verisense_calibration_file_name(m, ms(2), n(3)))];
     case "csvfilename":
       return [
-        withText(call[3], (p) => given("filename", x.shimmer_logandstream_verisense_parsed_csv_file_name(m, ms(2), p, n(4)))),
+        withText(call[3], (p) => given("filename", x.shimmer_host_core_verisense_parsed_csv_file_name(m, ms(2), p, n(4)))),
       ];
     case "folders":
       return ["folders\tBinaryFiles\tCalibrationParameters\tSensorCalibration"];
     case "sensorfolders":
       return [
         texts(call.slice(2, 5), (a, b, c) => {
-          const folder = (i) => x.shimmer_logandstream_verisense_sensor_folder(m, a, b, c, i);
+          const folder = (i) => x.shimmer_host_core_verisense_sensor_folder(m, a, b, c, i);
           const first = folder(0);
           if (!first) return given("segments", first);
           return `segments\t${[0, 1, 2].map((i) => text(folder(i))).join("\t")}`;
         }),
       ];
     case "duplicate":
-      return [withText(call[2], (p) => given("filename", x.shimmer_logandstream_verisense_duplicate_file_name(m, p, n(3))))];
+      return [withText(call[2], (p) => given("filename", x.shimmer_host_core_verisense_duplicate_file_name(m, p, n(3))))];
     case "nextavailable": {
       const existing = encoder.encode(call.slice(3).map((name) => name + "\0").join(""));
       return [
         withText(call[2], (p) =>
-          withBytes(existing, (e, len) => given("filename", x.shimmer_logandstream_verisense_next_available_file_name(m, p, e, len))),
+          withBytes(existing, (e, len) => given("filename", x.shimmer_host_core_verisense_next_available_file_name(m, p, e, len))),
         ),
       ];
     }
     case "chargerstatus":
-      return [maybe("charger", x.shimmer_logandstream_verisense_charger_status_text(n(2), n(3), n(4), n(5)))];
+      return [maybe("charger", x.shimmer_host_core_verisense_charger_status_text(n(2), n(3), n(4), n(5)))];
     case "firmwaretext":
-      return [given("firmware", x.shimmer_logandstream_verisense_firmware_version_text(m, n(2), n(3), n(4)))];
+      return [given("firmware", x.shimmer_host_core_verisense_firmware_version_text(m, n(2), n(3), n(4)))];
     default:
       return null;
   }
@@ -2041,17 +2041,17 @@ function buttonModeReplay(name, trace) {
     let got;
     if (op === "split") {
       got = [
-        `split\t${x.shimmer_logandstream_button_mode_records_presses(a[0])}\t${x.shimmer_logandstream_button_mode_logging(a[0])}`,
+        `split\t${x.shimmer_host_core_button_mode_records_presses(a[0])}\t${x.shimmer_host_core_button_mode_logging(a[0])}`,
       ];
     } else if (op === "join") {
-      const mode = x.shimmer_logandstream_join_button_mode(a[0], a[1]);
+      const mode = x.shimmer_host_core_join_button_mode(a[0], a[1]);
       got = [mode === REFUSED_JOIN ? "join\tnone" : `join\t${mode}`];
-    } else if (op === "canrecord") got = [`canrecord\t${x.shimmer_logandstream_can_record_presses_with(a[0])}`];
-    else if (op === "withrecording") got = [`withrecording\t${x.shimmer_logandstream_with_press_recording(a[0], a[1])}`];
+    } else if (op === "canrecord") got = [`canrecord\t${x.shimmer_host_core_can_record_presses_with(a[0])}`];
+    else if (op === "withrecording") got = [`withrecording\t${x.shimmer_host_core_with_press_recording(a[0], a[1])}`];
     else if (op === "options") {
-      got = Array.from({ length: x.shimmer_logandstream_button_logging_option_count() }, (_, j) => {
-        const value = x.shimmer_logandstream_button_logging_option_value(j);
-        return `option\t${value}\t${text(x.shimmer_logandstream_button_logging_option_label(j))}`;
+      got = Array.from({ length: x.shimmer_host_core_button_logging_option_count() }, (_, j) => {
+        const value = x.shimmer_host_core_button_logging_option_value(j);
+        return `option\t${value}\t${text(x.shimmer_host_core_button_logging_option_label(j))}`;
       });
     } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
     let end = i + 1;
@@ -2072,9 +2072,9 @@ const RESUMES = { 0: "none", 1: "start", 2: "startandlog" };
 function reconnectDrain(r) {
   const lines = [];
   for (;;) {
-    const kind = x.shimmer_logandstream_reconnector_next_action(r);
+    const kind = x.shimmer_host_core_reconnector_next_action(r);
     if (kind === RECONNECT_ACTION.NONE) break;
-    const at = x.shimmer_logandstream_reconnector_action_values(r, scratch);
+    const at = x.shimmer_host_core_reconnector_action_values(r, scratch);
     const count = lengthOut();
     if (count !== 3) throw new Error(`an action with ${count} values, not 3`);
     const [attempt, detail, delay] = Array.from({ length: count }, (_, i) => view().getFloat64(at + 8 * i, true));
@@ -2091,7 +2091,7 @@ function reconnectDrain(r) {
     else if (kind === RECONNECT_ACTION.FINISHED) lines.push(`action\tfinished\t${named(OUTCOMES, detail)}`);
     else throw new Error(`unknown action ${kind}`);
   }
-  const deadline = x.shimmer_logandstream_reconnector_next_deadline(r);
+  const deadline = x.shimmer_host_core_reconnector_next_deadline(r);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
   return lines;
 }
@@ -2104,7 +2104,7 @@ function reconnectReplay(name, trace) {
   // The waits, the factor (a double), the try timeout and the settle as uint64_t; the limits as
   // int64_t, -1 for none; then the time of the loss.
   const t = (k) => BigInt(p[k]);
-  const r = x.shimmer_logandstream_reconnector_new_with_policy(t(0), t(1), Number(p[2]), t(3), t(4), t(5), t(6), t(7), t(8));
+  const r = x.shimmer_host_core_reconnector_new_with_policy(t(0), t(1), Number(p[2]), t(3), t(4), t(5), t(6), t(7), t(8));
   if (!r) throw new Error(`${name}: no reconnector`);
   try {
     for (let i = 2; i < lines.length; ) {
@@ -2116,12 +2116,12 @@ function reconnectReplay(name, trace) {
         return reconnectDrain(r);
       };
       let got;
-      if (op === "tick") got = input(x.shimmer_logandstream_reconnector_tick(r, BigInt(args[0])));
-      else if (op === "succeeded") got = input(x.shimmer_logandstream_reconnector_attempt_succeeded(r, n(0), BigInt(args[1])));
-      else if (op === "failed") got = input(x.shimmer_logandstream_reconnector_attempt_failed(r, n(0), BigInt(args[1])));
-      else if (op === "cancel") got = input(x.shimmer_logandstream_reconnector_cancel(r));
+      if (op === "tick") got = input(x.shimmer_host_core_reconnector_tick(r, BigInt(args[0])));
+      else if (op === "succeeded") got = input(x.shimmer_host_core_reconnector_attempt_succeeded(r, n(0), BigInt(args[1])));
+      else if (op === "failed") got = input(x.shimmer_host_core_reconnector_attempt_failed(r, n(0), BigInt(args[1])));
+      else if (op === "cancel") got = input(x.shimmer_host_core_reconnector_cancel(r));
       else if (op === "resume") {
-        const resume = x.shimmer_logandstream_plan_stream_resume(n(0), n(1), n(2), n(3));
+        const resume = x.shimmer_host_core_plan_stream_resume(n(0), n(1), n(2), n(3));
         if (RESUMES[resume] === undefined) throw new Error(`${name} line ${i + 1}: no resume ${resume}`);
         got = [`resume\t${RESUMES[resume]}`];
       } else throw new Error(`${name} line ${i + 1}: unknown call ${op}`);
@@ -2131,7 +2131,7 @@ function reconnectReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_logandstream_reconnector_free(r);
+    x.shimmer_host_core_reconnector_free(r);
   }
 }
 
@@ -2181,6 +2181,6 @@ for (const name of vectorNames) {
     console.error(`FAIL ${e.message}`);
   }
 }
-console.log(`WebAssembly: ${names.length - failed} of ${names.length} traces replayed identically (ABI ${x.shimmer_logandstream_abi_version()})`);
+console.log(`WebAssembly: ${names.length - failed} of ${names.length} traces replayed identically (ABI ${x.shimmer_host_core_abi_version()})`);
 console.log(`WebAssembly: ${vectorNames.length - vectorsFailed} of ${vectorNames.length} Verisense vector files replayed identically`);
 process.exit(failed === 0 && names.length > 0 && vectorsFailed === 0 && vectorNames.length > 0 ? 0 : 1);

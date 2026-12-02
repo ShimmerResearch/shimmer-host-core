@@ -4,7 +4,7 @@
 // factory test (which writes a file to its SD card), setting its clock and the red LED.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's

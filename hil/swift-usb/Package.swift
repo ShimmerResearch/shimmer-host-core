@@ -7,7 +7,7 @@ let package = Package(
     dependencies: [.package(path: "../../bindings/swift")],
     targets: [
         .executableTarget(name: "SwiftUsbHIL", dependencies: [
-            .product(name: "ShimmerLogAndStream", package: "swift"),
+            .product(name: "ShimmerHostCore", package: "swift"),
         ], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -23,7 +23,7 @@ namespace ShimmerCapture
         {
 #if WINDOWS
             // Windows' own Bluetooth stack: the scan, and each BLE device's link.
-            var ble = new ShimmerResearch.LogAndStream.Ble.WinRtBle();
+            var ble = new ShimmerResearch.HostCore.Ble.WinRtBle();
             Target.Ble = ble;
             CaptureModel.BleScan = duration => ble.ScanAsync(duration);
 #endif

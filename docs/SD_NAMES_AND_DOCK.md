@@ -137,7 +137,7 @@ scripted after the firmware's dock handlers, every frame held to the Java driver
 carry it to every binding. Not yet run on a device. The Swift app's USB connection (macOS) and the
 Android app's (it needs a USB serial driver) are still to come.
 
-- **Through the C ABI:** a dock handle (`shimmer_logandstream_dock_*`), fed and drained as a
+- **Through the C ABI:** a dock handle (`shimmer_host_core_dock_*`), fed and drained as a
   protocol is. Its events are the protocol's kinds where they are the same thing, and two of its
   own: the expansion board memory a read gave, and each request's DOCK_RESULT, by the request's and
   the outcome's fixed codes. The configuration it read is edited with the configuration handle
@@ -211,7 +211,7 @@ Consensys' `com.shimmerresearch.managers.dockManager` (`SmartDockUart`, `SmartDo
   sends the next slot change. Keeping a slot's dock requests between its select and the next is
   the host's, since neither object sees the other's port.
 - **Through the C ABI (18) and every binding.** A `ShimmerSmartDock` handle
-  (`shimmer_logandstream_smart_dock_*`), fed and drained as the dock's is, with four events of its
+  (`shimmer_host_core_smart_dock_*`), fed and drained as the dock's is, with four events of its
   own (OCCUPANCY, ACTIVE_SLOT, BASE_RESTARTED, BASE_RESULT); `SmartDockProtocol` in Java (and
   Android), Python, TypeScript, Swift and C#, each replaying the 22 smart dock traces
   (`conformance/README.md`, "Smart dock traces"), one of which holds both ports. Dart expects ABI 18
@@ -233,7 +233,7 @@ characteristic. The Shimmer3R's MCU cannot reflash the module, since it reaches 
 PUART, so the host does it, on the BLE link it is already connected on. The Java driver has none of
 it.
 
-**The library** (done; `src/if820_update.rs`; C ABI 16, `shimmer_logandstream_if820_update_*`). `If820Update` runs one update with no
+**The library** (done; `src/if820_update.rs`; C ABI 16, `shimmer_host_core_if820_update_*`). `If820Update` runs one update with no
 I/O, as `SdDownload` runs a download: calls in (`opened`, `open_failed`, `written`, `status`,
 `link_lost`, `cancel`, `due`), steps out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic,
 `Progress`, `Status`, `Finished`).

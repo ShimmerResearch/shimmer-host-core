@@ -126,11 +126,11 @@ this rule, named for it and citing this section: `writable_differences` (Python)
 
 ## `report.json`
 
-Schema `shimmer-logandstream-hil-report/1`. One JSON object:
+Schema `shimmer-host-core-hil-report/1`. One JSON object:
 
 | Field | Type | What it holds |
 |---|---|---|
-| `schema` | string | `shimmer-logandstream-hil-report/1` |
+| `schema` | string | `shimmer-host-core-hil-report/1` |
 | `kind` | string | `automated` |
 | `binding` | string | The binding the runner tests: `python` (the Python HIL and the base runner), `web` (the browser and Web Serial runners), `swift`, `dart`, `csharp`, `java`, `android` or `react-native` |
 | `subject` | string | What was tested, in words: the library, and the app or link where it is not the library alone |

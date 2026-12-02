@@ -38,7 +38,7 @@
 | Python | `python -m pytest` in `bindings/python` | 537 passed, at `53423f1` |
 | Python's offline HIL | `python -m pytest hil` | 65 passed, 8 skipped (they need hardware) |
 | Python Capture | `python examples/capture --check recorded` and `--check recorded-usb` | Both passed: 42 and 13 steps |
-| C# and Capture | `dotnet test` in `bindings/csharp` | Passed at `865b2a9`: LogAndStream.Tests 417, ShimmerCapture.Tests 28, UiTests 4 |
+| C# and Capture | `dotnet test` in `bindings/csharp` | Passed at `865b2a9`: HostCore.Tests 417, ShimmerCapture.Tests 28, UiTests 4 |
 | Java | `gradlew test checkJar captureTest hilTest -PnativeDir=…` | Passed at `ba098d5`: 439, 60 and 28, and checkJar. `RecordedDeviceTest` ran again after `c0ba365`'s fix, and passed |
 | Java Capture | `gradlew runCapture -PcaptureArgs="--check recorded recorded-usb"` | 46 of 46 steps, and 19 of 19 |
 | Android Capture's JVM tests | `gradlew :capture:testDebugUnitTest -PnativeDir=… -x :cargoNdk` | 98 passed, at `ba098d5` |

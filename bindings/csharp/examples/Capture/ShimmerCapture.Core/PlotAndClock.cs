@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
-using ShimmerResearch.LogAndStream;
+using ShimmerResearch.HostCore;
 
 namespace ShimmerCapture
 {

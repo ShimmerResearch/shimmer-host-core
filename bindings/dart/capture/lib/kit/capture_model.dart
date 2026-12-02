@@ -6,8 +6,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
-import 'package:shimmer_logandstream_ble/shimmer_logandstream_ble.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core_ble/shimmer_host_core_ble.dart';
 
 import 'device.dart';
 import 'event_log.dart';
@@ -21,7 +21,7 @@ final class CaptureModel extends ChangeNotifier {
     say(
       LogLevel.info,
       '${Platform.operatingSystem} ${Platform.operatingSystemVersion}, '
-      'shimmer-logandstream ${libraryVersion()} (ABI ${libraryAbiVersion()})',
+      'shimmer-host-core ${libraryVersion()} (ABI ${libraryAbiVersion()})',
     );
     _timers = [
       Timer.periodic(const Duration(milliseconds: 250), (_) => notifyListeners()),
@@ -197,7 +197,7 @@ final class CaptureModel extends ChangeNotifier {
   String summary() {
     final lines = [
       'Shimmer Capture (Flutter), ${Platform.operatingSystem} ${Platform.operatingSystemVersion}, '
-          'shimmer-logandstream ${libraryVersion()} (ABI ${libraryAbiVersion()})',
+          'shimmer-host-core ${libraryVersion()} (ABI ${libraryAbiVersion()})',
     ];
     for (final d in devices) {
       final f = d.figures();

@@ -14,9 +14,9 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{BatteryStatus, DeviceModel, DeviceStatus, Format};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{BatteryStatus, DeviceModel, DeviceStatus, Format};
+use shimmer_host_core::protocol::{
     rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
     SETTLE_MS, SET_RWC_COMMAND, START_STREAMING_COMMAND, STOP_STREAMING_COMMAND,
 };

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     FactoryTestReport,
     State,
     VerisenseCalibration,

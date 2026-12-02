@@ -12,25 +12,25 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
 /// The checkout's traces; `dart test` runs from the package's root, bindings/dart.
 final traces = Directory('../../conformance/traces');
-const header = 'shimmer-logandstream-trace\t1';
-const sdHeader = 'shimmer-logandstream-sd-trace\t1';
-const if820Header = 'shimmer-logandstream-if820-trace\t1';
-const dockHeader = 'shimmer-logandstream-dock-trace\t1';
-const smartDockHeader = 'shimmer-logandstream-smart-dock-trace\t1';
-const sdSessionHeader = 'shimmer-logandstream-sd-session-trace\t1';
-const factoryReportHeader = 'shimmer-logandstream-factory-report-trace\t1';
-const verisenseSessionHeader = 'shimmer-logandstream-verisense-session-trace\t1';
-const verisenseDfuHeader = 'shimmer-logandstream-verisense-dfu-trace\t1';
-const fileRecordsHeader = 'shimmer-logandstream-file-records-trace\t1';
-const buttonModeHeader = 'shimmer-logandstream-button-mode-trace\t1';
-const reconnectHeader = 'shimmer-logandstream-reconnect-trace\t1';
+const header = 'shimmer-host-core-trace\t1';
+const sdHeader = 'shimmer-host-core-sd-trace\t1';
+const if820Header = 'shimmer-host-core-if820-trace\t1';
+const dockHeader = 'shimmer-host-core-dock-trace\t1';
+const smartDockHeader = 'shimmer-host-core-smart-dock-trace\t1';
+const sdSessionHeader = 'shimmer-host-core-sd-session-trace\t1';
+const factoryReportHeader = 'shimmer-host-core-factory-report-trace\t1';
+const verisenseSessionHeader = 'shimmer-host-core-verisense-session-trace\t1';
+const verisenseDfuHeader = 'shimmer-host-core-verisense-dfu-trace\t1';
+const fileRecordsHeader = 'shimmer-host-core-file-records-trace\t1';
+const buttonModeHeader = 'shimmer-host-core-button-mode-trace\t1';
+const reconnectHeader = 'shimmer-host-core-reconnect-trace\t1';
 
 void main() {
   final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()

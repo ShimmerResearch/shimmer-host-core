@@ -19,12 +19,12 @@ use common::companion_files::{
     chunk_header, fp_header, record, sample, wav_header, worked_event_file, Info,
 };
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::names::SET_FEATURE_COMMAND;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::names::SET_FEATURE_COMMAND;
+use shimmer_host_core::protocol::{
     Event, Output, State, GET_STATUS_COMMAND,
 };
-use shimmer_logandstream::sd_transfer::{
+use shimmer_host_core::sd_transfer::{
     SdResult, ABORT_WAIT_MS, BLOCK_BYTES, COMMAND_TIMEOUT_MS, FREE_SPACE_TIMEOUT_MS,
     SD_DELETE_COMMAND, SD_FILE_READ_COMMAND, SD_FILE_STAT_COMMAND, SD_FREE_SPACE_COMMAND,
     SD_LIST_DIR_COMMAND, SD_TRANSFER_ABORT_COMMAND, STALL_MS, STATUS_BAD_ARGS, STATUS_BUSY,
@@ -1579,7 +1579,7 @@ fn how_the_reads_cut_the_replies_makes_no_difference() {
 /// layout, MAC given in each form it takes, and without one.
 #[test]
 fn the_codecs_give_their_known_answers() {
-    use shimmer_logandstream::sd_transfer::{backup_path, fat_time_ms, one_shot_result, read_command};
+    use shimmer_host_core::sd_transfer::{backup_path, fat_time_ms, one_shot_result, read_command};
 
     for (n, expected) in [(8u8, 0x48AAu16), (9, 0x2A5D), (10, 0x8B17), (11, 0x794E)] {
         let bytes: Vec<u8> = (1..=n).collect();
@@ -1611,7 +1611,7 @@ fn the_codecs_give_their_known_answers() {
     payload.extend((entries.len() as u16).to_le_bytes());
     payload.extend([2, 1]);
     payload.extend(&entries);
-    let page = one_shot_result(&shimmer_logandstream::sd_transfer::list_command("data", 2), &payload);
+    let page = one_shot_result(&shimmer_host_core::sd_transfer::list_command("data", 2), &payload);
     assert!(page.complete);
     assert_eq!(page.numbers, [2.0, 1.0]);
     assert_eq!(page.entries[0].name, "Trial_123");
@@ -1657,7 +1657,7 @@ fn the_codecs_give_their_known_answers() {
 /// them.
 #[test]
 fn the_capture_apps_browse_download_and_delete() {
-    use shimmer_logandstream::sd_data_file::SdDataFile;
+    use shimmer_host_core::sd_data_file::SdDataFile;
 
     let (mut p, mut t, mut card) = ready("sd_card_browsed");
     let trial = "data/DefaultTrial_1790927000";
@@ -1719,7 +1719,7 @@ const COMPANION_SESSION: &str = "data/Trial_00/Shimmer_2F31-000";
 /// A data file's companions on the card, in the library's order of kinds and extensions: the
 /// event file, then the WAV and the fingerprint file (`sd_transfer::companion_path`).
 fn companions_of(data_path: &str) -> Vec<String> {
-    use shimmer_logandstream::sd_transfer::{companion_path, COMPANION_KINDS};
+    use shimmer_host_core::sd_transfer::{companion_path, COMPANION_KINDS};
     COMPANION_KINDS
         .iter()
         .flat_map(|kind| {
@@ -1781,9 +1781,9 @@ fn audio_files(number: u16, samples: u32) -> (Vec<u8>, Vec<u8>) {
 ///   under `data/`: each folder that what was listed shows empty, deepest first.
 #[test]
 fn the_capture_apps_download_a_session_with_the_files_written_beside_it() {
-    use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
-    use shimmer_logandstream::event_channel::{EventFile, FEATURE_EVENT_STREAM};
-    use shimmer_logandstream::sd_data_file::SdDataFile;
+    use shimmer_host_core::audio::{AudioFingerprintFile, AudioWavHeader};
+    use shimmer_host_core::event_channel::{EventFile, FEATURE_EVENT_STREAM};
+    use shimmer_host_core::sd_data_file::SdDataFile;
 
     let entries = shimmer3r_on((1, 1, 26));
     let mut p = Traced::new("sd_card_companions");

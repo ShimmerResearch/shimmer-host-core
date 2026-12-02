@@ -10,7 +10,7 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
 
 /**
  * SD logging started and stopped as the Java driver does it, as the reference for
- * shimmer-logandstream's start_logging and stop_logging (DEV-1339): ShimmerBluetooth.startSDLogging
+ * shimmer-host-core's start_logging and stop_logging (DEV-1339): ShimmerBluetooth.startSDLogging
  * and stopSDLogging, what the driver takes the device's logging state to be after each reply
  * (processAckFromSetCommand) and after no reply (checkForAckOrRespTask), and after a status
  * (parseStatusByte); and whether the handshake's status sets the device's clock

@@ -1,8 +1,8 @@
 {
-  "schema": "shimmer-logandstream-hil-report/1",
+  "schema": "shimmer-host-core-hil-report/1",
   "kind": "automated",
   "binding": "dart",
-  "subject": "shimmer-logandstream: Dart BLE",
+  "subject": "shimmer-host-core: Dart BLE",
   "commit": "3df230c0000000000000000000000000000000000",
   "library": {"version": "0.1.0", "abi": 19},
   "os": "macos Version 26.6.2 (Build 25G100)",

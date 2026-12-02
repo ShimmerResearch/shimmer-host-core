@@ -23,7 +23,7 @@ import {
 } from "../../src/index.ts";
 import { bits, expectedAfter, fileLines as textLines, hex, unhex, type Equal } from "./common.ts";
 
-const HEADER = "shimmer-logandstream-verisense-vectors\t1";
+const HEADER = "shimmer-host-core-verisense-vectors\t1";
 
 const refused = (e: unknown): string => {
   if (e instanceof RangeError) return `refused\t${e.message}`;

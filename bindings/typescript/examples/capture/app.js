@@ -1,5 +1,5 @@
 /**
- * Shimmer Capture on the shimmer-logandstream library alone: the LogAndStream protocol and the
+ * Shimmer Capture on the shimmer-host-core library alone: the LogAndStream protocol and the
  * device model in Rust, built as WebAssembly, behind the binding's `ShimmerSession` and its Web
  * Bluetooth and Web Serial links. No other Shimmer code runs on this page.
  *
@@ -41,8 +41,8 @@ import {
   monotonicMs,
   nameOf,
   tapLink,
-} from "./vendor/logandstream/index.js";
-import { loadWasm } from "./vendor/logandstream/wasm.js";
+} from "./vendor/host-core/index.js";
+import { loadWasm } from "./vendor/host-core/wasm.js";
 import {
   BleLink,
   SerialLink,
@@ -52,7 +52,7 @@ import {
   requestSerialPort,
   requestShimmer,
   requestUsbSerialPort,
-} from "./vendor/logandstream/web.js";
+} from "./vendor/host-core/web.js";
 import {
   FACTORY_SUITES,
   MarkersView,
@@ -117,7 +117,7 @@ import {
   steadyKibPerS,
   transportAdvice,
   writeChecked,
-} from "./vendor/logandstream/capture.js";
+} from "./vendor/host-core/capture.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
 import {
@@ -133,7 +133,7 @@ import {
   showToast,
 } from "./common/ui-chrome.js";
 
-const WASM_URL = "./vendor/logandstream/shimmer_logandstream.wasm";
+const WASM_URL = "./vendor/host-core/shimmer_host_core.wasm";
 /** The recorded sensor's answers: the first trace that records a write answers it. */
 const MOCK_TRACES = [
   // The event markers and audio view, first: the recorded Shimmer3R's handshake with its firmware
@@ -4298,9 +4298,9 @@ if (!support.webBluetooth && !support.webSerial) {
 render();
 try {
   lib = await loadWasm(fetch(WASM_URL));
-  $("libPill").textContent = `shimmer-logandstream ${lib.version}`;
+  $("libPill").textContent = `shimmer-host-core ${lib.version}`;
   $("libPill").className = "pill on";
-  log.log(`library loaded: shimmer-logandstream ${lib.version}, C ABI ${lib.abiVersion}`);
+  log.log(`library loaded: shimmer-host-core ${lib.version}, C ABI ${lib.abiVersion}`);
 } catch (e) {
   $("libPill").textContent = "library not loaded";
   $("libPill").className = "pill err";

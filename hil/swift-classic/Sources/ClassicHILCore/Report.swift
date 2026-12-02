@@ -1,5 +1,5 @@
 // The report, in the Python suite's format (hil/conftest.py): schema
-// shimmer-logandstream-hil-report/1, an item's status the worst of its runs (fail, then
+// shimmer-host-core-hil-report/1, an item's status the worst of its runs (fail, then
 // not_covered, then pass), and its notes joined, at most 2000 characters.
 
 import Foundation
@@ -97,10 +97,10 @@ public func reportObject(_ c: ReportContext, units: [UnitRecord], results: Resul
     let iso = ISO8601DateFormatter()
     func orNull(_ s: String?) -> Any { s ?? NSNull() }
     return [
-        "schema": "shimmer-logandstream-hil-report/1",
+        "schema": "shimmer-host-core-hil-report/1",
         "kind": "automated",
         "binding": "swift",
-        "subject": "shimmer-logandstream",
+        "subject": "shimmer-host-core",
         "commit": c.commit,
         "library": ["version": c.libraryVersion, "abi": Int(c.abi), "binding": "swift"] as [String: Any],
         "os": c.os,

@@ -4,12 +4,12 @@
 //! the firmware version's (`payloads::charger_status_text`, `FirmwareVersion`'s `Display`). The IDs
 //! are made up, of the shape a Verisense's take.
 
-use shimmer_logandstream::verisense::file_names::*;
-use shimmer_logandstream::verisense::identity::*;
-use shimmer_logandstream::verisense::payloads::{
+use shimmer_host_core::verisense::file_names::*;
+use shimmer_host_core::verisense::identity::*;
+use shimmer_host_core::verisense::payloads::{
     charger_chip, charger_status_text, ChargerChip, ProductionConfig, ProductionConfigExtension,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 // 2018-06-25 23:45:16, 2019-07-18 15:34:55 and 2018-06-27 00:01:10, UTC.
 const T_2018_06_25: i64 = 1_529_970_316_000;

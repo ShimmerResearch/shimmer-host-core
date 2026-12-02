@@ -26,7 +26,7 @@ import com.shimmerresearch.verisense.sensors.SensorGSRVerisense.GSR_RANGE;
 
 /**
  * The Verisense data blocks as the Java driver decodes them while streaming, as the reference for
- * shimmer-logandstream's verisense::data_block (DEV-1381).
+ * shimmer-host-core's verisense::data_block (DEV-1381).
  *
  * <pre>
  * java -cp &lt;the driver's classpath&gt;;. VerisenseDataReference

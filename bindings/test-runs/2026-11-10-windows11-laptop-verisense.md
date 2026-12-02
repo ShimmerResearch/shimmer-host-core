@@ -28,9 +28,9 @@ payloads, operational configuration, data blocks, data files, calibration and fi
 | Core and the C ABI | `cargo test --release --no-fail-fast` | the 17 `verisense_*` test targets: 434 passed, 0 failed, 0 ignored. `verisense_default_alignment` 6 of them | 1,473 passed, 0 failed, 0 ignored |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <wasm>` | 8 of 8 Verisense vector files and 21 of 21 Verisense traces replayed identically | 289 of 289 traces (ABI 21) |
 | Java | `./gradlew test --rerun-tasks -PnativeDir=<the release build>` | `VerisenseTest` 5, `VerisenseVectorsTest` 8 (a vector file each), `VerisenseSessionTest` 11: 24 run, 0 failures; and the 21 Verisense traces in `TraceReplayTest` | 359 run, 0 failures, 0 skipped |
-| Python | `python -X utf8 -m pytest -q tests -k verisense` in `bindings/python`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 42 passed: `test_verisense.py` 5, `test_verisense_vectors.py` 9, `test_verisense_session.py` 7, and the 21 Verisense traces in `test_traces.py` | 414 passed |
-| TypeScript | `npm test` in `bindings/typescript`, with `SHIMMER_LOGANDSTREAM_WASM` set | the two Verisense test files, `verisense` 5 and `verisenseVectors` 9, and the 21 Verisense traces: 35 passed | 385 passed, 0 failed |
-| C# | `dotnet test` in `bindings/csharp/tests/ShimmerResearch.LogAndStream.Tests`, then again with `--filter "DisplayName~erisense"` | 25 passed: 4 API tests (a session out of place, a firmware update's refusals, the calibration blob, the factory report) and the 21 Verisense traces. The binding has no Verisense vector replay | 352 passed |
+| Python | `python -X utf8 -m pytest -q tests -k verisense` in `bindings/python`, with `SHIMMER_HOST_CORE_LIBRARY` set | 42 passed: `test_verisense.py` 5, `test_verisense_vectors.py` 9, `test_verisense_session.py` 7, and the 21 Verisense traces in `test_traces.py` | 414 passed |
+| TypeScript | `npm test` in `bindings/typescript`, with `SHIMMER_HOST_CORE_WASM` set | the two Verisense test files, `verisense` 5 and `verisenseVectors` 9, and the 21 Verisense traces: 35 passed | 385 passed, 0 failed |
+| C# | `dotnet test` in `bindings/csharp/tests/ShimmerResearch.HostCore.Tests`, then again with `--filter "DisplayName~erisense"` | 25 passed: 4 API tests (a session out of place, a firmware update's refusals, the calibration blob, the factory report) and the 21 Verisense traces. The binding has no Verisense vector replay | 352 passed |
 
 ## Not run here, and why
 

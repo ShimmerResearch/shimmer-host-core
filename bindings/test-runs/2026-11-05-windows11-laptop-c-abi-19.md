@@ -19,9 +19,9 @@
 | clippy | `cargo clippy --release --all-targets -- -D warnings -A clippy::collapsible_match` | nothing new: main's own `tests/names.rs:799`, `tests/sd_transfer.rs:1091`, `tests/verisense_dfu.rs:931` |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs <wasm>` | 248 of 248 traces and 6 of 6 Verisense vector files replayed identically (ABI 19) |
 | Java | `./gradlew test checkJar --rerun-tasks -PnativeDir=<the release build>` | 302 run, 0 failures, 0 skipped |
-| Python, LogAndStream Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 361 passed |
-| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, with `SHIMMER_LOGANDSTREAM_WASM` set | typecheck and build clean; 328 passed, 0 failed |
-| React Native, the package | `npm test`, with `SHIMMER_LOGANDSTREAM_WASM` set | **22 of 23.** The one failure is the generated-file check (`test/core.test.ts`): the checkout's `NativeCoreFunctions.cpp` has CRLF line endings, from Git's autocrlf, and the generator writes LF. Generating from the committed header gives exactly the committed file. |
+| Python, Shimmer Capture's tests among them | `python -m pytest -q tests`, with `SHIMMER_HOST_CORE_LIBRARY` set | 361 passed |
+| TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, with `SHIMMER_HOST_CORE_WASM` set | typecheck and build clean; 328 passed, 0 failed |
+| React Native, the package | `npm test`, with `SHIMMER_HOST_CORE_WASM` set | **22 of 23.** The one failure is the generated-file check (`test/core.test.ts`): the checkout's `NativeCoreFunctions.cpp` has CRLF line endings, from Git's autocrlf, and the generator writes LF. Generating from the committed header gives exactly the committed file. |
 | C# and Shimmer Capture (Avalonia) | `dotnet test` in `bindings/csharp` | binding 305 passed; Capture 14 passed; Capture's UI test 1 passed |
 
 ## Not run here, and why

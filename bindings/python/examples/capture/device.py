@@ -1,4 +1,4 @@
-"""One device in LogAndStream Capture: its link, the LogAndStream protocol over it, and the latest of
+"""One device in Shimmer Capture: its link, the LogAndStream protocol over it, and the latest of
 everything it reported, for the device table and the chosen device's panels.
 
 The protocol is not thread-safe, so every call into it happens on the app's I/O event loop: the
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     CalibrationValues,
     Configuration,
     DockProtocol,

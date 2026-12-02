@@ -1,9 +1,9 @@
-# shimmer-logandstream for Dart and Flutter
+# shimmer-host-core for Dart and Flutter
 
 The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R), the device
-model behind it, and a Verisense's messages, configuration and data, from the shimmer-logandstream
+model behind it, and a Verisense's messages, configuration and data, from the shimmer-host-core
 library. It is the same implementation every other language uses, called through its C ABI
-(`include/shimmer_logandstream.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
+(`include/shimmer_host_core.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
 Every call through C ABI 36 is here, and every conformance trace and Verisense vector file replays
@@ -31,7 +31,7 @@ sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
 | Path | What it is |
 |---|---|
-| `ble/` | A BLE link for Flutter apps (`shimmer_logandstream_ble`), over universal_ble, with the Shimmer3R's module update channel |
+| `ble/` | A BLE link for Flutter apps (`shimmer_host_core_ble`), over universal_ble, with the Shimmer3R's module update channel |
 | `capture/` | Shimmer Capture in Flutter (`bindings/CAPTURE.md`), for macOS, Windows, Linux, iOS and Android |
 
 Where the build hook has been checked in a Flutter app (Flutter 3.47.9, on macOS, by hand): the
@@ -63,8 +63,8 @@ core from this checkout, the package is not published to pub.dev.
 
 ```yaml
 dependencies:
-  shimmer_logandstream:
-    path: ../shimmer-logandstream/bindings/dart
+  shimmer_host_core:
+    path: ../shimmer-host-core/bindings/dart
 ```
 
 ## Using it
@@ -73,7 +73,7 @@ The host owns the transport (a BLE plugin, say) and the clocks. The protocol onl
 bytes to write and events to deliver:
 
 ```dart
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 final p = LogAndStreamProtocol();
 var out = p.connect();                     // once the link is open

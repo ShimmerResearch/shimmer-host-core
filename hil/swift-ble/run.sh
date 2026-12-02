@@ -19,7 +19,7 @@ cp .build/release/shimmer-hil "$app/Contents/MacOS/"
 cp Info.plist "$app/Contents/"
 # Signed ad hoc, and known to macOS by its identifier alone, so that its answer about Bluetooth
 # holds across rebuilds rather than being asked again for each new signature.
-codesign --force --sign - -r='designated => identifier "com.shimmerresearch.logandstream.hil"' "$app"
+codesign --force --sign - -r='designated => identifier "com.shimmerresearch.hostcore.hil"' "$app"
 
 log=$(mktemp -t shimmer-hil)
 tail -n +1 -f "$log" &

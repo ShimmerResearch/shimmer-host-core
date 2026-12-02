@@ -1,4 +1,4 @@
-shimmer-logandstream-sd-trace	1
+shimmer-host-core-sd-trace	1
 call	receive	80020004000000
 records	0	0
 call	receive	00000000000000

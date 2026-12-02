@@ -22,7 +22,7 @@ import com.shimmerresearch.sensors.mpu9x50.SensorMPU9X50;
 
 /**
  * What the Java driver writes when a named setting is changed or a sensor is turned on or off, as
- * the reference for shimmer-logandstream's configuration editing (DEV-1256).
+ * the reference for shimmer-host-core's configuration editing (DEV-1256).
  *
  * <pre>
  * java -cp &lt;the driver's classpath&gt;;. ConfigSettingsReference settings|sensors|states \

@@ -1,5 +1,5 @@
 [package]
-name = "shimmer-logandstream"
+name = "shimmer-host-core"
 version = "0.1.0"
 edition = "2021"
 description = "The Shimmer LogAndStream protocol and device model: no I/O, a C ABI, for every platform"
@@ -8,7 +8,7 @@ publish = false
 
 [lib]
 # rlib for Rust users and the tests; cdylib, the shared library every other language loads (the C
-# ABI in include/shimmer_logandstream.h). iOS and Android link a static library instead:
+# ABI in include/shimmer_host_core.h). iOS and Android link a static library instead:
 # `cargo rustc --lib --release --crate-type staticlib --target ...` (see README).
 crate-type = ["rlib", "cdylib"]
 

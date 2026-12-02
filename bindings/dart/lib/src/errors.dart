@@ -17,7 +17,7 @@ final class InternalFailure extends LogAndStreamException {
   const InternalFailure();
 
   @override
-  String toString() => 'the shimmer-logandstream library failed internally; this object can no longer be used';
+  String toString() => 'the shimmer-host-core library failed internally; this object can no longer be used';
 }
 
 final class RefusedCall extends LogAndStreamException {
@@ -25,7 +25,7 @@ final class RefusedCall extends LogAndStreamException {
   final int code;
 
   @override
-  String toString() => 'the shimmer-logandstream library refused the call ($code)';
+  String toString() => 'the shimmer-host-core library refused the call ($code)';
 }
 
 /// A change refused, with the core's reason: no such setting or sensor, a read-only setting, a
@@ -54,7 +54,7 @@ final class UnknownEvent extends LogAndStreamException {
   final int kind;
 
   @override
-  String toString() => 'unknown event kind $kind from the shimmer-logandstream library';
+  String toString() => 'unknown event kind $kind from the shimmer-host-core library';
 }
 
 final class UnknownState extends LogAndStreamException {
@@ -62,5 +62,5 @@ final class UnknownState extends LogAndStreamException {
   final int state;
 
   @override
-  String toString() => 'unknown state $state from the shimmer-logandstream library';
+  String toString() => 'unknown state $state from the shimmer-host-core library';
 }

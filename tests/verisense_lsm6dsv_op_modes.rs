@@ -10,12 +10,12 @@
 //! second-generation configuration. The modes a payload header holds are read in
 //! tests/verisense_data_file_cases.rs.
 
-use shimmer_logandstream::verisense::data_block::DataConfig;
-use shimmer_logandstream::verisense::operational_config::{
+use shimmer_host_core::verisense::data_block::DataConfig;
+use shimmer_host_core::verisense::operational_config::{
     lsm6dsv_accel_rate_for_mode, lsm6dsv_gyro_rate_for_mode, lsm6dsv_op_modes_honoured,
     Lsm6dsvIssue, Lsm6dsvRun, OperationalConfig, LSM6DSV_OP_MODES_MIN_FIRMWARE,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 fn hw(major: u8, minor: u8) -> HardwareVersion {
     HardwareVersion { major, minor }

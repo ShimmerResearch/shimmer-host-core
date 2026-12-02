@@ -1,5 +1,5 @@
 {
-  "name": "@shimmerresearch/logandstream-react-native",
+  "name": "@shimmerresearch/host-core-react-native",
   "version": "0.1.0",
   "description": "The Shimmer LogAndStream library on React Native: the core as a native module, under the TypeScript binding's classes, and its BLE link over react-native-ble-plx",
   "private": true,
@@ -8,7 +8,7 @@
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {
     ".": {
-      "shimmerresearch-logandstream-react-native-source": "./src/index.ts",
+      "shimmerresearch-host-core-react-native-source": "./src/index.ts",
       "types": "./lib/typescript/src/index.d.ts",
       "default": "./lib/module/index.js"
     },
@@ -37,7 +37,7 @@
     "url": "git+https://github.com/ShimmerResearch/shimmer-host-core.git"
   },
   "dependencies": {
-    "@shimmerresearch/logandstream": "file:.."
+    "@shimmerresearch/host-core": "file:.."
   },
   "devDependencies": {
     "@react-native/babel-preset": "0.88.1",
@@ -74,11 +74,11 @@
     ]
   },
   "codegenConfig": {
-    "name": "ShimmerLogAndStreamSpec",
+    "name": "ShimmerHostCoreSpec",
     "type": "modules",
     "jsSrcsDir": "src",
     "android": {
-      "javaPackageName": "com.shimmerresearch.logandstream.reactnative"
+      "javaPackageName": "com.shimmerresearch.hostcore.reactnative"
     }
   },
   "peerDependenciesMeta": {

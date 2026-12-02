@@ -21,14 +21,14 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::factory_test::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::factory_test::{
     overall_result, FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_ICS,
     FACTORY_TEST_LEDS, FACTORY_TEST_LED_STATES, FACTORY_TEST_LIMIT_MS, FACTORY_TEST_MAIN,
     FACTORY_TEST_QUIET_MS,
 };
-use shimmer_logandstream::model::SHIMMER_3R;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::model::SHIMMER_3R;
+use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
     SET_FACTORY_TEST,
 };

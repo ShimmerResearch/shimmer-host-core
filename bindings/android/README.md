@@ -1,7 +1,7 @@
-# shimmer-logandstream for Android
+# shimmer-host-core for Android
 
-The Java binding (`../java`, package `com.shimmerresearch.logandstream`) as an Android library
-(AAR), with `libshimmer_logandstream.so` built for each Android ABI: `arm64-v8a`, `armeabi-v7a` and
+The Java binding (`../java`, package `com.shimmerresearch.hostcore`) as an Android library
+(AAR), with `libshimmer_host_core.so` built for each Android ABI: `arm64-v8a`, `armeabi-v7a` and
 `x86_64`. It compiles the Java binding's own sources, so Android and the desktop share one binding,
 and JNA loads the library as on the desktop, through JNA's Android build.
 
@@ -18,7 +18,7 @@ Needs the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`) with 
 ```
 cargo install cargo-ndk
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-./gradlew assembleRelease          # build/outputs/aar/shimmer-logandstream-android-release.aar
+./gradlew assembleRelease          # build/outputs/aar/shimmer-host-core-android-release.aar
 ```
 
 `assembleRelease` runs cargo-ndk itself. The 64-bit libraries are linked for 16 KB pages, as
@@ -231,7 +231,7 @@ unless `setUpdateOptions` says otherwise. What it answers is the library's; the 
 on a thread of its own, and moves bytes. The desktop's `RecordedDeviceTest` reads the traces from
 the checkout, so the instrumented tests leave it out.
 
-## LogAndStream Capture, the example app
+## Shimmer Capture, the example app
 
 `capture/` is an app over this library, doing what `bindings/CAPTURE.md` has every Capture app do,
 for one device at a time: a Shimmer3 or Shimmer3R over Android's own Bluetooth (BLE), or the
@@ -267,7 +267,7 @@ the app does.
   version, start and stop SD logging, and the SD configuration file. Commands run one at a time;
   the factory test holds the device, and the others wait.
 - **Record to CSV**, as `CAPTURE.md`'s Files has it, into the app's own storage
-  (`Android/data/com.shimmerresearch.logandstream.capture/files/`, which a computer also reaches
+  (`Android/data/com.shimmerresearch.hostcore.capture/files/`, which a computer also reaches
   over USB), each file shared from the app.
 - **The configuration editor, calibration, the event markers and audio, the names and the SD
   card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
@@ -310,7 +310,7 @@ module may not be updated, a configuration to edit, the firmware's checks made o
 adb install -r capture/build/outputs/apk/debug/capture-debug.apk
 ```
 
-CI builds the same APK on every push (the `logandstream-capture-apk` artifact). The app asks for
+CI builds the same APK on every push (the `host-core-capture-apk` artifact). The app asks for
 the Bluetooth permissions itself before it first scans: location up to Android 11 (with location
 turned on), Nearby devices from Android 12. The recorded sensor needs none.
 
@@ -321,7 +321,7 @@ hardware" lists them, through the app's own `Device`, and fails on any error. It
 
 ```
 # On a phone or an emulator, with no Bluetooth:
-./gradlew :capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shimmerresearch.logandstream.capture.CaptureCheckTest
+./gradlew :capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shimmerresearch.hostcore.capture.CaptureCheckTest
 # On the JVM, with a desktop build of the library (cargo build --release at the repository root; the folder is from capture/).
 # -x :cargoNdk leaves the Android libraries unbuilt, which every task here would otherwise build first and this needs none of:
 ./gradlew :capture:testDebugUnitTest -PnativeDir=../../../target/release -x :cargoNdk
@@ -347,8 +347,8 @@ connection priority, and streams or runs the firmware's data-rate test. It runs 
 
 ```
 ./gradlew assembleDebugAndroidTest
-adb install -r -t build/outputs/apk/androidTest/debug/shimmer-logandstream-android-debug-androidTest.apk
-adb shell am instrument -w -r -e class com.shimmerresearch.logandstream.LiveDeviceTest -e device Shimmer3R-2F31 -e mode stream -e seconds 10 com.shimmerresearch.logandstream.test/androidx.test.runner.AndroidJUnitRunner
+adb install -r -t build/outputs/apk/androidTest/debug/shimmer-host-core-android-debug-androidTest.apk
+adb shell am instrument -w -r -e class com.shimmerresearch.hostcore.LiveDeviceTest -e device Shimmer3R-2F31 -e mode stream -e seconds 10 com.shimmerresearch.hostcore.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 `mode` is `stream` or `rate`, `priority` is `high` (the default), `balanced` or `low_power`, and

@@ -66,7 +66,7 @@ fn new_reconnector(policy: ReconnectPolicy, now_ms: u64) -> *mut ShimmerReconnec
 /// tries at 1 s, then 2, 4, 8 and every 15 s after that, each allowed 30 s, a 5 s settle after an
 /// abandoned try, until cancelled (`ReconnectPolicy::default`).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_new(now_ms: u64) -> *mut ShimmerReconnector {
+pub extern "C" fn shimmer_host_core_reconnector_new(now_ms: u64) -> *mut ShimmerReconnector {
     new_reconnector(ReconnectPolicy::default(), now_ms)
 }
 
@@ -75,7 +75,7 @@ pub extern "C" fn shimmer_logandstream_reconnector_new(now_ms: u64) -> *mut Shim
 /// each -1 (any negative value) for none.
 #[allow(clippy::too_many_arguments)]
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_new_with_policy(
+pub extern "C" fn shimmer_host_core_reconnector_new_with_policy(
     initial_delay_ms: u64,
     retry_delay_ms: u64,
     backoff_factor: f64,
@@ -100,10 +100,10 @@ pub extern "C" fn shimmer_logandstream_reconnector_new_with_policy(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_logandstream_reconnector_new` (or `_new_with_policy`) and not be
+/// `r` must come from `shimmer_host_core_reconnector_new` (or `_new_with_policy`) and not be
 /// used afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_reconnector_free(r: *mut ShimmerReconnector) {
+pub unsafe extern "C" fn shimmer_host_core_reconnector_free(r: *mut ShimmerReconnector) {
     if !r.is_null() {
         drop(Box::from_raw(r));
     }
@@ -127,7 +127,7 @@ fn input(
 /// When the host should next call `reconnector_tick`, on the monotonic clock; -1 if nothing is
 /// due (a try under way that has not overrun, or the reconnect over), and for a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_next_deadline(
+pub extern "C" fn shimmer_host_core_reconnector_next_deadline(
     r: *mut ShimmerReconnector,
 ) -> i64 {
     with(r, -1, |r| {
@@ -139,7 +139,7 @@ pub extern "C" fn shimmer_logandstream_reconnector_next_deadline(
 
 /// The monotonic time has reached `next_deadline`: a try due starts, one that overran is abandoned.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_tick(
+pub extern "C" fn shimmer_host_core_reconnector_tick(
     r: *mut ShimmerReconnector,
     now_ms: u64,
 ) -> i32 {
@@ -148,7 +148,7 @@ pub extern "C" fn shimmer_logandstream_reconnector_tick(
 
 /// Try `attempt` connected and finished its handshake.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_attempt_succeeded(
+pub extern "C" fn shimmer_host_core_reconnector_attempt_succeeded(
     r: *mut ShimmerReconnector,
     attempt: u32,
     now_ms: u64,
@@ -158,7 +158,7 @@ pub extern "C" fn shimmer_logandstream_reconnector_attempt_succeeded(
 
 /// Try `attempt` failed, or, once abandoned, has unwound.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_attempt_failed(
+pub extern "C" fn shimmer_host_core_reconnector_attempt_failed(
     r: *mut ShimmerReconnector,
     attempt: u32,
     now_ms: u64,
@@ -168,14 +168,14 @@ pub extern "C" fn shimmer_logandstream_reconnector_attempt_failed(
 
 /// The host stops reconnecting: a try under way is abandoned, and the reconnect ends cancelled.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_cancel(r: *mut ShimmerReconnector) -> i32 {
+pub extern "C" fn shimmer_host_core_reconnector_cancel(r: *mut ShimmerReconnector) -> i32 {
     input(r, |r| r.cancel())
 }
 
 /// The next action, in order: SHIMMER_RECONNECT_ACTION_*; NONE when there are no more (and for a
 /// null handle). Its values are then `reconnector_action_values`.
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_reconnector_next_action(r: *mut ShimmerReconnector) -> i32 {
+pub extern "C" fn shimmer_host_core_reconnector_next_action(r: *mut ShimmerReconnector) -> i32 {
     with(r, SHIMMER_RECONNECT_ACTION_NONE, |r| {
         r.current = r.actions.pop_front();
         let none = -1.0;
@@ -231,7 +231,7 @@ pub extern "C" fn shimmer_logandstream_reconnector_next_action(r: *mut ShimmerRe
 /// # Safety
 /// `count` must be null or point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_logandstream_reconnector_action_values(
+pub unsafe extern "C" fn shimmer_host_core_reconnector_action_values(
     r: *mut ShimmerReconnector,
     count: *mut u32,
 ) -> *const f64 {
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn shimmer_logandstream_reconnector_action_values(
 /// streaming to this host and logging to its SD card (0 or not). After, as the status read once the
 /// link is back says: 1, 0, or -1 for unknown (both -1: no status).
 #[no_mangle]
-pub extern "C" fn shimmer_logandstream_plan_stream_resume(
+pub extern "C" fn shimmer_host_core_plan_stream_resume(
     streaming_before: i32,
     sd_logging_before: i32,
     streaming_after: i32,

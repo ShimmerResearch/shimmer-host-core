@@ -14,8 +14,8 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_MS, START_STREAMING_COMMAND,
 };
 

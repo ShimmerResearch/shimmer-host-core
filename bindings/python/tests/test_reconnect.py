@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     AbandonReason,
     ReconnectAction,
     ReconnectActionKind,
@@ -22,7 +22,7 @@ from shimmer_logandstream import (
     plan_stream_resume,
 )
 
-HEADER = Path(__file__).resolve().parents[3] / "include" / "shimmer_logandstream.h"
+HEADER = Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h"
 
 START = ReconnectActionKind.START_ATTEMPT
 ABANDON = ReconnectActionKind.ABANDON_ATTEMPT
@@ -45,7 +45,7 @@ def test_the_reconnect_codes_and_calls_are_the_header_s() -> None:
     # Each enum member is the header's code of the same name, and the header has no other: a swapped
     # pair would replay the traces unchanged only if the trace words were mapped the same wrong way.
     defined = header_defines()
-    assert defined["SHIMMER_LOGANDSTREAM_ABI_VERSION"] == _native.ABI_VERSION == 36
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 36
     assert defined["SHIMMER_RECONNECT_ACTION_NONE"] == _native.RECONNECT_ACTION_NONE == 0
     for enum_type, prefix in (
         (ReconnectActionKind, "SHIMMER_RECONNECT_ACTION_"),
@@ -58,7 +58,7 @@ def test_the_reconnect_codes_and_calls_are_the_header_s() -> None:
             del named["NONE"]  # no action: the end of the queue, never one returned
         assert {e.name: e.value for e in enum_type} == named, prefix
     # Every reconnect call the header declares, declared to ctypes.
-    calls = set(re.findall(r"\b(shimmer_logandstream_(?:reconnector_\w+|plan_stream_resume))\s*\(", HEADER.read_text()))
+    calls = set(re.findall(r"\b(shimmer_host_core_(?:reconnector_\w+|plan_stream_resume))\s*\(", HEADER.read_text()))
     assert len(calls) == 11
     assert calls <= set(_native._SIGNATURES)
 

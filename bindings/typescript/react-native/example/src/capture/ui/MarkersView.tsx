@@ -11,7 +11,7 @@
 import { errorCodes, isErrorWithCode, keepLocalCopy, pick } from '@react-native-documents/picker';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { askedText } from '@shimmerresearch/logandstream/capture';
+import { askedText } from '@shimmerresearch/host-core/capture';
 
 import { errorText, type Device } from '../device';
 import { readBytes } from '../files';

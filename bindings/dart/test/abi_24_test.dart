@@ -2,7 +2,7 @@
 // offers for the SR number, and the SR number's writes before the handshake and with a value that is
 // not a byte. The same checks as the library's own tests of its C ABI.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 void main() {

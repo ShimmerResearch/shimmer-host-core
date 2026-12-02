@@ -25,12 +25,12 @@ mod common;
 use std::collections::VecDeque;
 
 use common::*;
-use shimmer_logandstream::calibration::RADIO_DUMP;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{
+use shimmer_host_core::calibration::RADIO_DUMP;
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{
     SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::protocol::{
     Event, Output, State, SET_CRC_COMMAND, SET_INFOMEM_COMMAND, START_STREAMING_COMMAND,
     STOP_STREAMING_COMMAND,
 };

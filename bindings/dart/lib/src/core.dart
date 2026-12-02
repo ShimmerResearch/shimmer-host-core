@@ -10,15 +10,15 @@ import 'native.dart';
 import 'types.dart';
 
 /// The core library's version, e.g. "0.1.0".
-String libraryVersion() => shimmer_logandstream_version().cast<Utf8>().toDartString();
+String libraryVersion() => shimmer_host_core_version().cast<Utf8>().toDartString();
 
 /// The C ABI version of the library loaded, which is the version of the header it was built with
-/// (`SHIMMER_LOGANDSTREAM_ABI_VERSION`).
-int libraryAbiVersion() => shimmer_logandstream_abi_version();
+/// (`SHIMMER_HOST_CORE_ABI_VERSION`).
+int libraryAbiVersion() => shimmer_host_core_abi_version();
 
 /// The C ABI version this binding is written for: the header's, which `native.dart` is generated
 /// from.
-const int bindingAbiVersion = SHIMMER_LOGANDSTREAM_ABI_VERSION;
+const int bindingAbiVersion = SHIMMER_HOST_CORE_ABI_VERSION;
 
 bool _abiChecked = false;
 
@@ -29,7 +29,7 @@ void checkAbi() {
   final loaded = libraryAbiVersion();
   if (loaded != bindingAbiVersion) {
     throw StateError(
-      'the shimmer-logandstream library has C ABI version $loaded; this binding needs $bindingAbiVersion',
+      'the shimmer-host-core library has C ABI version $loaded; this binding needs $bindingAbiVersion',
     );
   }
   _abiChecked = true;

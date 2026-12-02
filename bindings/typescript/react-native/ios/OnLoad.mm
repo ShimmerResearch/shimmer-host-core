@@ -3,21 +3,21 @@
 #import <Foundation/Foundation.h>
 #import <ReactCommon/CxxTurboModuleUtils.h>
 
-#import "ShimmerLogAndStreamModule.h"
+#import "ShimmerHostCoreModule.h"
 
-@interface ShimmerLogAndStreamOnLoad : NSObject
+@interface ShimmerHostCoreOnLoad : NSObject
 @end
 
-@implementation ShimmerLogAndStreamOnLoad
+@implementation ShimmerHostCoreOnLoad
 
 using namespace facebook::react;
 
 + (void)load
 {
   registerCxxModuleToGlobalModuleMap(
-      std::string(ShimmerLogAndStreamModule::kModuleName),
+      std::string(ShimmerHostCoreModule::kModuleName),
       [](std::shared_ptr<CallInvoker> jsInvoker) {
-        return std::make_shared<ShimmerLogAndStreamModule>(jsInvoker);
+        return std::make_shared<ShimmerHostCoreModule>(jsInvoker);
       });
 }
 

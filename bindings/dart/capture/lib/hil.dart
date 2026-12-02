@@ -8,8 +8,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
-import 'package:shimmer_logandstream_ble/shimmer_logandstream_ble.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core_ble/shimmer_host_core_ble.dart';
 
 const _quickSeconds = 5;
 const _cycleSeconds = 5;
@@ -163,10 +163,10 @@ void main() async {
       .substring(0, 15);
   final out = Directory('$root/hil/out/$stamp-dart');
   final report = {
-    'schema': 'shimmer-logandstream-hil-report/1',
+    'schema': 'shimmer-host-core-hil-report/1',
     'kind': 'automated',
     'binding': 'dart',
-    'subject': 'shimmer-logandstream: Dart BLE',
+    'subject': 'shimmer-host-core: Dart BLE',
     'commit': await _gitHead(root),
     'library': {'version': libraryVersion(), 'abi': libraryAbiVersion()},
     'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',

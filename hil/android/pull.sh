@@ -6,12 +6,12 @@
 #     hil/android/pull.sh                     # the one phone adb sees
 #     ANDROID_SERIAL=<serial> hil/android/pull.sh
 set -eu
-app=com.shimmerresearch.logandstream.capture
+app=com.shimmerresearch.hostcore.capture
 out="$(cd "$(dirname "$0")/.." && pwd)/out/$(date +%Y%m%d-%H%M%S)-android"
 mkdir -p "$out/logs"
 adb exec-out run-as "$app" cat files/hil/report.json > "$out/report.json"
 adb exec-out run-as "$app" cat files/hil/log.txt > "$out/logs/android.log" || true
-if ! grep -q '"schema": "shimmer-logandstream-hil-report/1"' "$out/report.json"; then
+if ! grep -q '"schema": "shimmer-host-core-hil-report/1"' "$out/report.json"; then
     echo "no report on the phone (has HilTest run with -e hilUnit?):" >&2
     cat "$out/report.json" >&2
     rm -rf "$out"

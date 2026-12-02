@@ -1,5 +1,5 @@
 /**
- * A Shimmer3 or Shimmer3R over Web Bluetooth, through shimmer-logandstream: one session from
+ * A Shimmer3 or Shimmer3R over Web Bluetooth, through shimmer-host-core: one session from
  * connect to disconnect, on the binding's own host (`ShimmerSession`, in src/session.ts, and
  * `BleLink`, in src/ble.ts). browser/ is the page around it.
  */

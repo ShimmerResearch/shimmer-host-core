@@ -10,7 +10,7 @@
 //! test says otherwise: with it unknown there is no reorder window, as in the Java, and every
 //! step back is a wrap.
 
-use shimmer_logandstream::model::{DeviceModel, Format, SHIMMER_3R};
+use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3R};
 
 const TICKS_24: u32 = 1 << 24;
 

@@ -21,15 +21,15 @@ let package = Package(
         .target(
             name: "CaptureKit",
             dependencies: [
-                .product(name: "ShimmerLogAndStream", package: "swift"),
-                .product(name: "ShimmerLogAndStreamBLE", package: "swift"),
+                .product(name: "ShimmerHostCore", package: "swift"),
+                .product(name: "ShimmerHostCoreBLE", package: "swift"),
             ],
             // The recorded sensor's answers: copies of conformance/traces, which a test keeps equal.
             resources: [.copy("Traces")],
             swiftSettings: swift5),
         .target(
             name: "CaptureUI",
-            dependencies: ["CaptureKit", .product(name: "ShimmerLogAndStream", package: "swift")],
+            dependencies: ["CaptureKit", .product(name: "ShimmerHostCore", package: "swift")],
             swiftSettings: swift5),
         .executableTarget(name: "ShimmerCapture", dependencies: ["CaptureUI", "CaptureKit"], path: "App", swiftSettings: swift5),
         .testTarget(name: "CaptureKitTests", dependencies: ["CaptureKit"], swiftSettings: swift5),

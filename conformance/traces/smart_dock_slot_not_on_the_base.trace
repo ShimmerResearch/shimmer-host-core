@@ -1,4 +1,4 @@
-shimmer-logandstream-smart-dock-trace	1
+shimmer-host-core-smart-dock-trace	1
 call	connect	1000	1790960000000
 write	53445624
 event	state	CONNECTING

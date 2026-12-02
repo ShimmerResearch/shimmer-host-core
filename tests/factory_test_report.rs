@@ -16,9 +16,9 @@
 mod common;
 
 use common::trace::TracedFactoryReports;
-use shimmer_logandstream::factory_test::FactoryTestVerdict;
-use shimmer_logandstream::factory_test_report::*;
-use shimmer_logandstream::verisense::fields::{Record, Value};
+use shimmer_host_core::factory_test::FactoryTestVerdict;
+use shimmer_host_core::factory_test_report::*;
+use shimmer_host_core::verisense::fields::{Record, Value};
 
 /// Lines joined with CRLF, as the firmware ends them.
 fn crlf(lines: &[&str]) -> String {

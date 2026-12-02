@@ -8,7 +8,7 @@ import { errorCodes, isErrorWithCode, keepLocalCopy, pick } from '@react-native-
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
-import { fmtBytes } from '@shimmerresearch/logandstream/capture';
+import { fmtBytes } from '@shimmerresearch/host-core/capture';
 
 import { errorText, type Device } from '../device';
 import { readBytes } from '../files';

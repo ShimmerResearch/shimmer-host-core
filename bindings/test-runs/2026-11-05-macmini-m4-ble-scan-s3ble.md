@@ -21,10 +21,10 @@ The rule, now in `bindings/HOST.md` ("Finding a Shimmer over BLE"):
 
 | Binding | Command | Result |
 |---|---|---|
-| Swift | `swift test` | 33 passed, 5 of them new (`ShimmerLogAndStreamBLETests`) |
+| Swift | `swift test` | 33 passed, 5 of them new (`ShimmerHostCoreBLETests`) |
 | Swift Capture | `swift build -c release --product shimmer-capture` | builds |
-| C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests` | 264 passed, 5 of them new (`ShimmerNamesTests`) |
-| C# | `dotnet build src/ShimmerResearch.LogAndStream.Ble -f net8.0-windows10.0.22621.0` (`WinRtBle`) | builds. It was not run: that needs Windows |
+| C# | `dotnet test tests/ShimmerResearch.HostCore.Tests` | 264 passed, 5 of them new (`ShimmerNamesTests`) |
+| C# | `dotnet build src/ShimmerResearch.HostCore.Ble -f net8.0-windows10.0.22621.0` (`WinRtBle`) | builds. It was not run: that needs Windows |
 | C# Capture | `dotnet test examples/Capture/ShimmerCapture.Tests` | 14 passed |
 | Python | `pytest -q` | 317 passed, 5 of them new |
 | Python Capture | `examples/capture --self-test`, off-screen | passed |

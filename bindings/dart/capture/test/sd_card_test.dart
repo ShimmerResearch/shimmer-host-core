@@ -12,7 +12,7 @@ import 'package:shimmer_capture/kit/device.dart';
 import 'package:shimmer_capture/kit/event_log.dart';
 import 'package:shimmer_capture/kit/recorded.dart';
 import 'package:shimmer_capture/kit/sd_card.dart';
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 Future<String> loadTrace(String name) => File('assets/traces/$name.trace').readAsString();
 

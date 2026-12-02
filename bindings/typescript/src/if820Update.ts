@@ -1,4 +1,4 @@
-/** A Shimmer3R's Bluetooth module updated over BLE, run by the shimmer-logandstream library through
+/** A Shimmer3R's Bluetooth module updated over BLE, run by the shimmer-host-core library through
  * its C ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";
@@ -162,7 +162,7 @@ export class If820Update {
           },
         });
       } else {
-        throw new Error(`unknown update step ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown update step ${kind} from the shimmer-host-core library`);
       }
     }
     return steps;

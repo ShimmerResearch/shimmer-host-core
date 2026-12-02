@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
-import { FACTORY_SUITES, askedText, factoryVerdict, fmtDuration } from '@shimmerresearch/logandstream/capture';
+import { FACTORY_SUITES, askedText, factoryVerdict, fmtDuration } from '@shimmerresearch/host-core/capture';
 
 import { clockDifference, localTime } from '../clock';
 import type { Device } from '../device';

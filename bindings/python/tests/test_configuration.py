@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_logandstream import Configuration, LogAndStreamProtocol, Setting
+from shimmer_host_core import Configuration, LogAndStreamProtocol, Setting
 
 TRACE = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "config_bytes_unchanged.trace"
 

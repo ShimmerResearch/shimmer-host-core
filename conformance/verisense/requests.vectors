@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-vectors	1
+shimmer-host-core-verisense-vectors	1
 call	request	read_status	0	
 request	110000
 call	request	read_status2	0	

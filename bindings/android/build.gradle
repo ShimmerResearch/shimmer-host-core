@@ -1,4 +1,4 @@
-// The Android binding of shimmer-logandstream: the Java binding's own sources (../java) and the
+// The Android binding of shimmer-host-core: the Java binding's own sources (../java) and the
 // library built for each Android ABI with cargo-ndk, as an AAR. JNA reaches the library as on the
 // desktop, through its Android build. Needs the Android SDK (ANDROID_HOME, or sdk.dir in
 // local.properties) with the NDK version below, and cargo-ndk (`cargo install cargo-ndk`).
@@ -19,7 +19,7 @@ def abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
 def minApi = 24
 
 android {
-    namespace 'com.shimmerresearch.logandstream'
+    namespace 'com.shimmerresearch.hostcore'
     compileSdk 35
     // r28 onwards links 64-bit libraries for 16 KB pages, as Google Play requires.
     ndkVersion '30.0.16248370'
@@ -29,7 +29,7 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // The trace and Verisense vector replays only: the desktop tests are compiled in for the
         // replays they share, but read files a device does not have.
-        testInstrumentationRunnerArguments class: 'com.shimmerresearch.logandstream.AndroidTraceReplayTest,com.shimmerresearch.logandstream.AndroidVerisenseVectorsTest'
+        testInstrumentationRunnerArguments class: 'com.shimmerresearch.hostcore.AndroidTraceReplayTest,com.shimmerresearch.hostcore.AndroidVerisenseVectorsTest'
     }
 
     compileOptions {
@@ -61,7 +61,7 @@ dependencies {
 
 // The library for each ABI, into build/jniLibs/<abi>/, where the AAR takes it from.
 def cargoNdk = tasks.register('cargoNdk', Exec) {
-    description = 'Builds shimmer-logandstream for each Android ABI with cargo-ndk'
+    description = 'Builds shimmer-host-core for each Android ABI with cargo-ndk'
     workingDir coreRoot
     def cargo = new File(System.getProperty('user.home'), '.cargo/bin/cargo' + (org.gradle.internal.os.OperatingSystem.current().isWindows() ? '.exe' : ''))
     executable cargo.exists() ? cargo.absolutePath : 'cargo'

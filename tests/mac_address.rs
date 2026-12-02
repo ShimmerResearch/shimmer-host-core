@@ -14,9 +14,9 @@ mod common;
 use std::collections::HashMap;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::DeviceModel;
-use shimmer_logandstream::protocol::GET_INFOMEM_COMMAND;
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::DeviceModel;
+use shimmer_host_core::protocol::GET_INFOMEM_COMMAND;
 
 const START_MS: u64 = 1790960000000;
 

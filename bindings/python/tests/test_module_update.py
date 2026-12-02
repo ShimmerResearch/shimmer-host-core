@@ -12,8 +12,8 @@ import zlib
 import pytest
 from trace_link import TraceLink
 
-from shimmer_logandstream import Session, SessionError, State
-from shimmer_logandstream.ble import (
+from shimmer_host_core import Session, SessionError, State
+from shimmer_host_core.ble import (
     IF820_UPDATE_CONTROL_POINT,
     IF820_UPDATE_DATA,
     IF820_UPDATE_SECURE_SERVICE,

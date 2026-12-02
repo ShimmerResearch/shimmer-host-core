@@ -16,7 +16,7 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
 
 /**
  * The Bluetooth module's version, the MAC address and the red LED as the Java driver has them, as
- * the reference for shimmer-logandstream's read_bluetooth_module_version, mac_address and
+ * the reference for shimmer-host-core's read_bluetooth_module_version, mac_address and
  * toggle_led.
  *
  * For each device (hardware and firmware: the recorded units' and the oldest each platform

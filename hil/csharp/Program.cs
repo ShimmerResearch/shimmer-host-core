@@ -9,8 +9,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using ShimmerHil;
-using ShimmerResearch.LogAndStream;
-using ShimmerResearch.LogAndStream.Ble;
+using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.Ble;
 using static System.FormattableString;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
@@ -45,7 +45,7 @@ catch (Exception e)
     Console.Error.WriteLine($"FAIL: the library: {e.Message}");
     return 1;
 }
-Console.WriteLine($"shimmer-logandstream {libraryVersion} (ABI {abi}), C# binding, {options.Transport}, unit {options.Unit}");
+Console.WriteLine($"shimmer-host-core {libraryVersion} (ABI {abi}), C# binding, {options.Transport}, unit {options.Unit}");
 
 IBleCentral? ble = options.Transport == "ble" ? new WinRtBle() : null;
 var report = new Report();
@@ -113,7 +113,7 @@ foreach (var item in Item.All)
 var unit = new UnitInfo(options.Unit,
     Run.Platform ?? (options.Unit.StartsWith("Shimmer3R", StringComparison.OrdinalIgnoreCase) ? "shimmer3r" : "shimmer3"),
     Run.Mac ?? options.UnitMac ?? "", options.Transport, Run.Identity);
-var libraryPath = Environment.GetEnvironmentVariable("SHIMMER_LOGANDSTREAM_LIBRARY");
+var libraryPath = Environment.GetEnvironmentVariable("SHIMMER_HOST_CORE_LIBRARY");
 if (string.IsNullOrEmpty(libraryPath))
 {
     var built = Path.Combine(checkout, "target", "release", Library.FileName);
@@ -126,7 +126,7 @@ Directory.CreateDirectory(output);
 var path = Path.Combine(output, "report.json");
 File.WriteAllText(path, Report.Text(json));
 
-Console.WriteLine("\n======== shimmer-logandstream HIL (C#) ========");
+Console.WriteLine("\n======== shimmer-host-core HIL (C#) ========");
 foreach (var (id, status, _) in report.Results) Console.WriteLine($"{status.ToUpperInvariant(),-12} {id}");
 Console.WriteLine($"report: {path}");
 return report.Failed ? 1 : 0;

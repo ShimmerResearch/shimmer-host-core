@@ -12,7 +12,7 @@ customer who has used one binding's session knows them all. Each language keeps 
 (promises, blocking calls, futures, async/await); what a call does, when it completes and how it
 fails are the same.
 
-The engine under the session is the C ABI (`include/shimmer_logandstream.h`), which every binding
+The engine under the session is the C ABI (`include/shimmer_host_core.h`), which every binding
 wraps once. Only the TypeScript binding has two ways to load it (WebAssembly, and a native module on
 React Native: `typescript/REACT_NATIVE.md`), so only it has an interface of its own there: `Core`.
 
@@ -152,7 +152,7 @@ Over Classic, both are the standard serial port profile (SPP).
 A serial port that speaks the dock protocol rather than LogAndStream: a Shimmer3R's USB-C port (a
 USB CDC-ACM port), or a Shimmer3 in its dock, through the dock's UART (log-and-stream-common
 `docs/SHIMMER3_DOCK_PROTOCOL.md` §1). It is a link as above (`open`, `write`, `close`, `onLost`),
-carrying the bytes of the library's `DockProtocol` (C ABI 17, `shimmer_logandstream_dock_*`) instead
+carrying the bytes of the library's `DockProtocol` (C ABI 17, `shimmer_host_core_dock_*`) instead
 of `LogAndStreamProtocol`'s. The dock protocol has no streaming: the device's identity, its battery,
 clock and configuration, its expansion board's memory (its names are there), the Bluetooth module's
 version and the factory self-test. From C ABI 36 the dock also gives the calibrations the
@@ -192,7 +192,7 @@ so does a host here:
 | Channel | Port | What speaks on it |
 |---|---|---|
 | A | The base's bootloader | (not opened: the base's firmware update) |
-| B | **The base's command port** | The base's own protocol: the library's `SmartDockProtocol` (C ABI 18, `shimmer_logandstream_smart_dock_*`) |
+| B | **The base's command port** | The base's own protocol: the library's `SmartDockProtocol` (C ABI 18, `shimmer_host_core_smart_dock_*`) |
 | C | The Shimmer's bootloader | (not opened: a Shimmer3's firmware update) |
 | D | **The Shimmer's UART** | The dock protocol, to the Shimmer in the slot the base selected: a `DockProtocol`, as on the USB link above |
 
@@ -231,7 +231,7 @@ slot changes is the host's to keep.
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
 BLE connection as the serial service (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). A BLE link offers its
 **update channel** (`moduleUpdate()`); a Classic link has none. The library decides what is written
-when (`shimmer_logandstream_if820_update_*`); the channel only reaches the service.
+when (`shimmer_host_core_if820_update_*`); the channel only reaches the service.
 
 | Service | UUID | Control point (commands in; status out, notify) | Data (write with response) |
 |---|---|---|---|
@@ -358,7 +358,7 @@ go one at a time, but for battery and status reads, which may be asked while str
 **The Bluetooth module's update** runs the library's update over the link's update channel.
 - **Before it starts.** It is refused before anything is sent, unless:
   - the session is READY with nothing under way;
-  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_logandstream_if820_unsupported` says why not);
+  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_host_core_if820_unsupported` says why not);
   - the link has an update channel.
 - **While it runs:**
   - every other command fails, saying the update is running, a stream's start among them;
@@ -444,7 +444,7 @@ the application's factory (`bindings/typescript/README.md`). A session that offe
 | Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close`. Java Shimmer Capture (`examples/capture`) has a `Link` with `open` and `close`: a serial port (Bluetooth Classic, or the USB link) over the shared `SerialLink`, and the recorded sensor (on USB, the dock traces): to move into the binding | Commands return nothing; results come only as events. To return futures with their results. Java Shimmer Capture's own `Session` waits for each command's result, and runs `DockProtocol` the same way over USB: the shape to move into the binding |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |
-| C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.LogAndStream.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
+| C# | `ILink` meets it (with `IUpdateChannel`): `BleLink` (with the update channel) over any GATT, Windows' own through `WinRtBle` (`ShimmerResearch.HostCore.Ble`); `SerialLink` (Bluetooth Classic, a serial port; or any stream); `RecordedSensor` (with a recorded update channel). `DockProtocol` is in the package; the USB link is to come | `ShimmerSession` meets it, with async/await (opening is `OpenAsync()`) |
 | Dart (Flutter) | `Link` meets it: `BleLink` (`dart/ble`, over universal_ble, with the update channel), `TraceSensor` (with a recorded update channel). No Classic link yet. The dock (`DockProtocol`, C ABI 17) and the bases (`SmartDockProtocol`, C ABI 18) are in; a USB link and a dock session are to come | `ShimmerSession` meets it, with futures (opening is `start()`) |
 | React Native | `BlePlxLink` meets it (react-native-ble-plx, with the update channel): the TypeScript binding's shared link (`typescript/src/gatt.ts`), which `BleLink` runs too, over ble-plx; not yet run against a unit (`typescript/REACT_NATIVE.md`, S2) | TypeScript's |
 

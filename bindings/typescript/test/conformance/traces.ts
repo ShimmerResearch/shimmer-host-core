@@ -55,18 +55,18 @@ import {
 import type { RewrittenRange } from "../../src/types.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
-const HEADER = "shimmer-logandstream-trace\t1";
-const SD_HEADER = "shimmer-logandstream-sd-trace\t1";
-const IF820_HEADER = "shimmer-logandstream-if820-trace\t1";
-const RECONNECT_HEADER = "shimmer-logandstream-reconnect-trace\t1";
-const DOCK_HEADER = "shimmer-logandstream-dock-trace\t1";
-const SMART_DOCK_HEADER = "shimmer-logandstream-smart-dock-trace\t1";
-const SD_SESSION_HEADER = "shimmer-logandstream-sd-session-trace\t1";
-const FACTORY_REPORT_HEADER = "shimmer-logandstream-factory-report-trace\t1";
-const FILE_RECORDS_HEADER = "shimmer-logandstream-file-records-trace\t1";
-const BUTTON_MODE_HEADER = "shimmer-logandstream-button-mode-trace\t1";
-const VERISENSE_SESSION_HEADER = "shimmer-logandstream-verisense-session-trace\t1";
-const VERISENSE_DFU_HEADER = "shimmer-logandstream-verisense-dfu-trace\t1";
+const HEADER = "shimmer-host-core-trace\t1";
+const SD_HEADER = "shimmer-host-core-sd-trace\t1";
+const IF820_HEADER = "shimmer-host-core-if820-trace\t1";
+const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
+const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
+const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
+const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
+const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
+const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
+const BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1";
+const VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1";
+const VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1";
 
 function unknownCall(i: number, op: string | undefined): never {
   throw new Error(`line ${i + 1}: unknown call ${op}`);

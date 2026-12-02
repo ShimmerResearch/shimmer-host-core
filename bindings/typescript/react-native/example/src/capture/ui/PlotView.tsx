@@ -9,8 +9,8 @@ import { useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Line, Polyline, Text as SvgText } from 'react-native-svg';
 
-import { Format, type Channel } from '@shimmerresearch/logandstream';
-import { markerLabels, type MarkerInput, type PlotMarker } from '@shimmerresearch/logandstream/capture';
+import { Format, type Channel } from '@shimmerresearch/host-core';
+import { markerLabels, type MarkerInput, type PlotMarker } from '@shimmerresearch/host-core/capture';
 
 import type { Device } from '../device';
 import { formatted, percent, pointRate, type ReceptionPoint } from '../figures';

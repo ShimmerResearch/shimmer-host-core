@@ -8,7 +8,7 @@
 //! cases are the firmware's own gate test, case for case (log-and-stream-common
 //! Test/host/test_boards.c, test_bmp581_gate), so that host and firmware draw the same lines.
 
-use shimmer_logandstream::model::{
+use shimmer_host_core::model::{
     DeviceModel, Format, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP390,
     PRESSURE_SENSOR_BMP581,
 };

@@ -60,7 +60,7 @@ The C ABI test also drives the default policy's reconnector.
 | TypeScript | `npm run typecheck`, `npm run build`, `npm test` (in `bindings/typescript`) | Typecheck and build clean, 534 of 534 (the 5 reconnect traces, 14 `ReconnectingSession` tests over the recorded sensor and fake links, and a BLE close during an open) |
 | React Native, the package's tests | `node scripts/generate-core.mjs`, `--check`, then `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` regenerated (500 functions, a new handle kind), 40 of 40 |
 | Java | `gradlew test checkJar captureTest hilTest` | 502 of 502 (14 new unit tests, 5 traces), checkJar passed (ABI 33), Java Shimmer Capture's tests 61 of 61, the HIL runners' tests 28 of 28 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 480 of 480, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | HostCore.Tests 480 of 480, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 608 passed, on 3.10 (17 new unit tests, 5 traces) |
 
 **Each binding's new mapping was broken once on purpose.** That covers Java, Python, C#,

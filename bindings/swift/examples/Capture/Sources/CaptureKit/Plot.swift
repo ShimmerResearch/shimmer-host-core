@@ -3,7 +3,7 @@
 // markers drawn on them.
 
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 public enum PlotPanel: String, CaseIterable, Sendable {
     case lowNoiseAccel = "Low-noise accel"

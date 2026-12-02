@@ -5,9 +5,9 @@ import { registerHooks } from "node:module";
 
 const shared = new URL("../../src/", import.meta.url);
 const entries = {
-  "@shimmerresearch/logandstream": "index.ts",
-  "@shimmerresearch/logandstream/wasm": "wasm.ts",
-  "@shimmerresearch/logandstream/web": "web.ts",
+  "@shimmerresearch/host-core": "index.ts",
+  "@shimmerresearch/host-core/wasm": "wasm.ts",
+  "@shimmerresearch/host-core/web": "web.ts",
 };
 
 registerHooks({

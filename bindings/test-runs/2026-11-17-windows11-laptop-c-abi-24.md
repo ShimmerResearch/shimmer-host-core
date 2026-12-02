@@ -21,7 +21,7 @@
 | Core and the C ABI | `cargo +1.99.0-x86_64-pc-windows-gnu test --release` | 1,692 passed, 0 failed, 103 test binaries; four new traces, no existing trace changed. Again on 2026-11-18 with main's #106 merged in: 1,693 passed, 0 failed |
 | WebAssembly | `cargo +1.99.0-x86_64-pc-windows-gnu build --release --target wasm32-unknown-unknown`, then `node conformance/run_traces.mjs` | 334 of 334 traces and 9 of 9 Verisense vector files replayed identically (ABI 24), and again with #106 merged in |
 | Java | `./gradlew test -PnativeDir=<the release build>` | 437 passed, 0 failed: 334 traces, and the two new API tests |
-| Python | `python -m pytest -q`, with `SHIMMER_LOGANDSTREAM_LIBRARY` set | 531 passed on 3.10.11 |
+| Python | `python -m pytest -q`, with `SHIMMER_HOST_CORE_LIBRARY` set | 531 passed on 3.10.11 |
 | C# | `dotnet test` of the binding's tests | 415 passed, 0 failed |
 | TypeScript | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` | typecheck and build clean; 461 passed, 0 failed |
 | React Native, the package | `node scripts/generate-core.mjs`, then `--check`, then `npm test` | the native core regenerated from the header (434 functions, six new); 39 of 39 |
@@ -54,7 +54,7 @@ Not re-run after the merge: Java, Android, Python and C#, whose code main did no
 |---|---|
 | Swift | no Mac. Written on Windows and not compiled; each mapping read against `tests/abi.rs` instead of a mutation run |
 | Dart | no Dart toolchain on this machine. Written on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it (sorted, at 120 columns); not analyzed or run |
-| Android, the AAR and LogAndStream Capture's JVM tests | not run in this sitting; the AAR compiles the Java binding's sources, which ran above |
+| Android, the AAR and Shimmer Capture's JVM tests | not run in this sitting; the AAR compiles the Java binding's sources, which ran above |
 | The Capture apps' tests (Java, C#, Python, Flutter, SwiftUI, the web page) | no app changed in this sitting: no app offers the SR number yet (`bindings/CAPTURE.md`) |
 | The React Native native core on a device or simulator | not built in this sitting |
 | Python 3.14 and 3.9 | not installed here |

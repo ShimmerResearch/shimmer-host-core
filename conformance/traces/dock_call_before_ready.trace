@@ -1,4 +1,4 @@
-shimmer-logandstream-dock-trace	1
+shimmer-host-core-dock-trace	1
 call	readbattery	1000	1790960000000
 event	error	read_battery() called in state Disconnected
 event	state	FAILED

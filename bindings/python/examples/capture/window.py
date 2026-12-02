@@ -1,4 +1,4 @@
-"""LogAndStream Capture's window (bindings/CAPTURE.md): several Shimmers at once, each over BLE,
+"""Shimmer Capture's window (bindings/CAPTURE.md): several Shimmers at once, each over BLE,
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
 chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
 factory self-test, the device's clock and its drift, SD logging, the configuration editor, the
@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shimmer_logandstream import CalibrationValues, Configuration, Format, library_version
+from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
 
 from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name, write_edit
 from device import (
@@ -155,7 +155,7 @@ class CaptureWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self._on_ui.connect(self._run)
-        self.setWindowTitle("LogAndStream Capture")
+        self.setWindowTitle("Shimmer Capture")
         self.resize(1440, 900)
         self.io = IoLoop()
         self.sessions: list[DeviceSession] = []
@@ -202,7 +202,7 @@ class CaptureWindow(QMainWindow):
         self._timers()
         self._list_classic()
         self.log(None, f"{platform.platform()}, Python {platform.python_version()}, "
-                       f"shimmer-logandstream {library_version()}")
+                       f"shimmer-host-core {library_version()}")
 
     # --- Layout ----------------------------------------------------------------------------------
 
@@ -1300,7 +1300,7 @@ class CaptureWindow(QMainWindow):
 
     def _confirm(self, question: str) -> bool:
         """Asks before what cannot be undone."""
-        return QMessageBox.question(self, "LogAndStream Capture", question) == QMessageBox.StandardButton.Yes
+        return QMessageBox.question(self, "Shimmer Capture", question) == QMessageBox.StandardButton.Yes
 
     def _sd_tick(self, path: str, on: bool) -> None:
         if on:
@@ -1646,8 +1646,8 @@ class CaptureWindow(QMainWindow):
         self.log_view.setPlainText("\n".join(line for level, line in self._log_lines if level >= minimum))
 
     def summary(self) -> str:
-        lines = [f"LogAndStream Capture, {time.strftime('%Y-%m-%d %H:%M:%S')}",
-                 f"{platform.platform()}, Python {platform.python_version()}, shimmer-logandstream "
+        lines = [f"Shimmer Capture, {time.strftime('%Y-%m-%d %H:%M:%S')}",
+                 f"{platform.platform()}, Python {platform.python_version()}, shimmer-host-core "
                  f"{library_version()}, bleak {_version('bleak')}, pyserial {_version('pyserial')}"]
         for s in self.sessions:
             line = f"{s.name} [{s.link.description}] {s.state}"
@@ -1672,7 +1672,7 @@ class CaptureWindow(QMainWindow):
         self.log(None, "summary copied to the clipboard")
 
     def _save_log(self) -> None:
-        default = Path.cwd() / f"logandstream_capture_{time.strftime('%Y%m%d_%H%M%S')}.log"
+        default = Path.cwd() / f"shimmer_capture_{time.strftime('%Y%m%d_%H%M%S')}.log"
         path, _ = QFileDialog.getSaveFileName(self, "Save log", str(default), "Log (*.log *.txt)")
         if path:
             Path(path).write_text(self.summary() + "\n" + "\n".join(line for _, line in self._log_lines) + "\n",

@@ -19,16 +19,16 @@ import {
   TraceSensor,
   UpdateChannelError,
   type UpdateChannel,
-} from "@shimmerresearch/logandstream";
-import { loadWasm } from "@shimmerresearch/logandstream/wasm";
+} from "@shimmerresearch/host-core";
+import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 import { fromBase64, toBase64 } from "../src/base64.ts";
 import { BlePlxLink, scanForShimmers, whenModuleUpdateIdle, type BlePlxDevice, type BlePlxManager } from "../src/blePlx.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const wasm =
-  process.env.SHIMMER_LOGANDSTREAM_WASM ??
-  new URL("target/wasm32-unknown-unknown/release/shimmer_logandstream.wasm", root);
+  process.env.SHIMMER_HOST_CORE_WASM ??
+  new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const recorded = await readFile(new URL("conformance/traces/if820_shimmer3r_v1_01_022.trace", root), "utf8");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -10,7 +10,7 @@ import time
 import pytest
 from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 
-from shimmer_logandstream import (
+from shimmer_host_core import (
     AudioSupport,
     Battery,
     CalibrationWarning,

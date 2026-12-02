@@ -11,7 +11,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="LogAndStream Capture"
+        android:label="Shimmer Capture"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
         <activity
             android:name=".CaptureActivity"

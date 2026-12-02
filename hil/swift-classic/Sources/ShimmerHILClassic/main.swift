@@ -11,7 +11,7 @@
 
 import ClassicHILCore
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 setvbuf(stdout, nil, _IOLBF, 0)  // each line as it comes, also into a pipe
 
@@ -28,7 +28,7 @@ let started = Date()
 let bench = Bench(options.units)
 var results = Results()
 var linked = false
-print("shimmer-logandstream \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, Bluetooth Classic")
+print("shimmer-host-core \(libraryVersion()) (ABI \(libraryAbiVersion())), Swift binding, Bluetooth Classic")
 
 for unit in options.units {
     for (id, planned) in plan(options) {

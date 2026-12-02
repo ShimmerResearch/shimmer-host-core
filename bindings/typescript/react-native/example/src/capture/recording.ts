@@ -1,18 +1,18 @@
 /**
  * A recording, as shimmer-capture-web writes it (bindings/CAPTURE.md), the binding's own columns and
- * rows (`@shimmerresearch/logandstream/capture`): a CSV file per device and recording, written as it
+ * rows (`@shimmerresearch/host-core/capture`): a CSV file per device and recording, written as it
  * records, a few times a second, and closed with what it holds when the recording stops, when the
  * stream stops and when the link drops.
  */
 
-import type { Channel } from '@shimmerresearch/logandstream';
+import type { Channel } from '@shimmerresearch/host-core';
 import {
   recordingColumns,
   recordingHeader,
   recordingName,
   recordingRow,
   type RecordingColumns,
-} from '@shimmerresearch/logandstream/capture';
+} from '@shimmerresearch/host-core/capture';
 
 import { appendText, baseName, join, writeText } from './files';
 

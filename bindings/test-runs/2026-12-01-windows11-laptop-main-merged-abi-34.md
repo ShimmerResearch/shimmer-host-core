@@ -34,14 +34,14 @@ Following the review on PR #169, `DEV-1542_capture_parity` was re-aligned onto `
 | React Native (Node) | `node scripts/generate-core.mjs --check`, `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` matches the header (514 functions); 40 of 40 passed |
 | Python | `python -m pytest -q` (in `bindings/python`) | 616 passed on 3.11.9 |
 | Java | `.\gradlew test checkJar captureTest hilTest --console=plain` (in `bindings/java`, JDK 21) | `test` 509 of 509, `checkJar` passed (ABI 34), `captureTest` 61 of 61, `hilTest` 28 of 28 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | `ShimmerResearch.LogAndStream.Tests` 486 of 486, `ShimmerCapture.Tests` 29 of 29, `ShimmerCapture.UiTests` 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | `ShimmerResearch.HostCore.Tests` 486 of 486, `ShimmerCapture.Tests` 29 of 29, `ShimmerCapture.UiTests` 4 of 4 |
 
 ## Not run here, and why
 
 | What | Why |
 |---|---|
-| Dart and Flutter | No Dart/Flutter SDK on this machine. `lib/src/native.dart` checked against `include/shimmer_logandstream.h` (ABI 34, 0 missing/extra functions); not compiled or run |
-| Swift and SwiftUI Capture | No Mac. Binding checked against `include/shimmer_logandstream.h` (0 stale symbols); not compiled or run |
+| Dart and Flutter | No Dart/Flutter SDK on this machine. `lib/src/native.dart` checked against `include/shimmer_host_core.h` (ABI 34, 0 missing/extra functions); not compiled or run |
+| Swift and SwiftUI Capture | No Mac. Binding checked against `include/shimmer_host_core.h` (0 stale symbols); not compiled or run |
 | Android AAR / instrumented | Not built or run here |
 | Physical units | None in this run |
 
@@ -58,5 +58,5 @@ At `d7a85aa` (`DEV-1542_capture_parity`), after fixing the C ABI 34 core, bindin
 | React Native (Node) | `node scripts/generate-core.mjs --check`, `npm test` (in `bindings/typescript/react-native`) | `cpp/NativeCoreFunctions.cpp` matches the header (514 functions); 40 of 40 passed |
 | Python | `python -m pytest -q` (in `bindings/python`) and `python -m pytest hil/test_checks.py hil/test_base_offline.py -q` | 617 passed on 3.11.9; root offline HIL 20 passed |
 | Java | `.\gradlew test checkJar captureTest hilTest --console=plain` (in `bindings/java`, JDK 21) | `test` 510 of 510, `checkJar` passed (ABI 34), `captureTest` 61 of 61, `hilTest` 28 of 28 |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | `ShimmerResearch.LogAndStream.Tests` 487 of 487, `ShimmerCapture.Tests` 29 of 29, `ShimmerCapture.UiTests` 4 of 4 |
-| Dart & Swift parity | Header symbol check against `include/shimmer_logandstream.h` | `dart`: 516 of 516 functions (0 missing/extra); `swift`: 513 non-WASM/non-`recorded_is_open` functions (0 extra); neither compiled here (no Dart SDK / Mac) |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | `ShimmerResearch.HostCore.Tests` 487 of 487, `ShimmerCapture.Tests` 29 of 29, `ShimmerCapture.UiTests` 4 of 4 |
+| Dart & Swift parity | Header symbol check against `include/shimmer_host_core.h` | `dart`: 516 of 516 functions (0 missing/extra); `swift`: 513 non-WASM/non-`recorded_is_open` functions (0 extra); neither compiled here (no Dart SDK / Mac) |

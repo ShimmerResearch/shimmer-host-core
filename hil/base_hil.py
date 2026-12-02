@@ -36,12 +36,12 @@ from pathlib import Path
 from typing import Callable, Optional
 
 HERE = Path(__file__).resolve().parent
-SCHEMA = "shimmer-logandstream-hil-report/1"
+SCHEMA = "shimmer-host-core-hil-report/1"
 RANK = {"pass": 0, "not_covered": 1, "fail": 2}
 # Between two links to a Shimmer, its rest, as conftest.py's SETTLE_S: here, between one slot's
 # release and the next slot's select.
 SETTLE_S = 8.0
-LIBRARY = {"win32": "shimmer_logandstream.dll", "darwin": "libshimmer_logandstream.dylib"}
+LIBRARY = {"win32": "shimmer_host_core.dll", "darwin": "libshimmer_host_core.dylib"}
 ITEMS = ("base.connect", "base.active_slot", "base.select", "base.select_sd", "base.resend", "base.release")
 
 # How long each step is given. The protocols time a silent base or Shimmer out themselves: a base
@@ -77,8 +77,8 @@ def setup_paths(checkout: Path) -> None:
     for p in (python / "examples" / "capture", python / "src"):
         if str(p) not in sys.path:
             sys.path.insert(0, str(p))
-    library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_logandstream.so")
-    os.environ.setdefault("SHIMMER_LOGANDSTREAM_LIBRARY", str(library))
+    library = checkout / "target" / "release" / LIBRARY.get(sys.platform, "libshimmer_host_core.so")
+    os.environ.setdefault("SHIMMER_HOST_CORE_LIBRARY", str(library))
 
 
 class BaseHilError(Exception):
@@ -125,7 +125,7 @@ class Port:
 
     async def run(self, until: Callable[[], bool], seconds: float) -> bool:
         """Runs the loop until ``until()`` or ``seconds`` pass; whether ``until()`` came true."""
-        from shimmer_logandstream import State, monotonic_ms
+        from shimmer_host_core import State, monotonic_ms
 
         end = time.monotonic() + seconds
         while not until() and time.monotonic() < end:
@@ -193,17 +193,17 @@ class Report:
 
     def to_json(self, checkout: Path, bench: str) -> dict:
         import record  # hil/record.py, beside this file
-        import shimmer_logandstream as sls
-        from shimmer_logandstream import _native
+        import shimmer_host_core as sls
+        from shimmer_host_core import _native
 
         return {
             "schema": SCHEMA,
             "kind": "automated",
             "binding": "python",
-            "subject": "shimmer-logandstream: the Python binding's SmartDockProtocol and DockProtocol through a base",
+            "subject": "shimmer-host-core: the Python binding's SmartDockProtocol and DockProtocol through a base",
             "commit": commit_of(checkout),
             "library": {"version": sls.library_version(), "abi": _native.ABI_VERSION,
-                        "path": record.reported_path(os.environ.get("SHIMMER_LOGANDSTREAM_LIBRARY"), checkout)},
+                        "path": record.reported_path(os.environ.get("SHIMMER_HOST_CORE_LIBRARY"), checkout)},
             "os": platform.platform(terse=True),
             "bench": bench,
             "operator": "",  # never the user's name: hil/SPEC.md
@@ -271,7 +271,7 @@ class BaseHil:
         self.occupancy: tuple = ()
 
     async def run(self) -> Report:
-        from shimmer_logandstream import SmartDockProtocol
+        from shimmer_host_core import SmartDockProtocol
 
         r = self.report
         steps = (("base.connect", self.connect), ("base.active_slot", self.active_slot),
@@ -359,7 +359,7 @@ class BaseHil:
     # --- base.select, base.select_sd --------------------------------------------------------
 
     async def select(self) -> Optional[str]:
-        from shimmer_logandstream import SlotAccess
+        from shimmer_host_core import SlotAccess
 
         held = held_slots(self.occupancy)
         if not held:
@@ -378,7 +378,7 @@ class BaseHil:
         return None
 
     async def select_sd(self) -> Optional[str]:
-        from shimmer_logandstream import SlotAccess
+        from shimmer_host_core import SlotAccess
 
         held = held_slots(self.occupancy)
         if not held:
@@ -390,7 +390,7 @@ class BaseHil:
     async def _one_slot(self, slot: int, access, read: bool) -> str:
         """Selects ``slot``, connects its Shimmer over the dock protocol (and reads its battery and
         configuration if ``read``), then releases every slot, whatever happened."""
-        from shimmer_logandstream import ActiveSlot
+        from shimmer_host_core import ActiveSlot
 
         how = "with its SD card" if access.value else "without its SD card"
         note, error = "", None
@@ -438,7 +438,7 @@ class BaseHil:
         refuses, and SDP$ short its $, which it leaves unanswered. Each must be sent again, whole,
         and taken on its second try with the answer a whole command gets. One run per command.
         Ends with every slot released, whatever happened."""
-        from shimmer_logandstream import ActiveSlot, SlotAccess
+        from shimmer_host_core import ActiveSlot, SlotAccess
 
         r, p = self.report, self.base.p
         if not self.resend_on:
@@ -524,7 +524,7 @@ class BaseHil:
     async def _dock_session(self) -> Port:
         """A new DockProtocol on the Shimmer's UART, for the slot just selected: the UART opened if
         not open yet (bindings/HOST.md, the hand-over)."""
-        from shimmer_logandstream import DockProtocol
+        from shimmer_host_core import DockProtocol
 
         if self.uart is None:
             self.uart = Port("Shimmer's UART", None, self.uart_link(), self.report.say)
@@ -577,7 +577,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     a.add_argument("--write", action="store_true",
                    help="also the items that write to a unit (none yet: reported not_covered)")
     a.add_argument("--checkout", default=str(HERE.parent),
-                   help="the shimmer-logandstream checkout under test (default this one)")
+                   help="the shimmer-host-core checkout under test (default this one)")
     a.add_argument("--out", default=None, help="where the report goes (default hil/out/<time>-base)")
     a.add_argument("--bench", default="unnamed", help="the bench's name, for the report")
     a.add_argument("--settle", type=float, default=SETTLE_S, help=f"rest between slots, s (default {SETTLE_S:g})")

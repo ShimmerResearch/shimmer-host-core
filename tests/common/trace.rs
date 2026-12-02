@@ -8,45 +8,45 @@ use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use shimmer_logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
-use shimmer_logandstream::calibration::{CalibrationView, CalibrationWarning, Matrix};
-use shimmer_logandstream::dock::{DockEvent, DockOutput, DockProtocol};
-use shimmer_logandstream::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
-use shimmer_logandstream::factory_test_report::FactoryTestReport;
-use shimmer_logandstream::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
-use shimmer_logandstream::model::{Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::names::{self, NameField, NameRecord, Names};
-use shimmer_logandstream::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
-use shimmer_logandstream::sd_data_file::SdDataFile;
-use shimmer_logandstream::sd_session::{self, SdSession};
-use shimmer_logandstream::smart_dock::{
+use shimmer_host_core::audio::{AudioFingerprintFile, AudioWavHeader};
+use shimmer_host_core::calibration::{CalibrationView, CalibrationWarning, Matrix};
+use shimmer_host_core::dock::{DockEvent, DockOutput, DockProtocol};
+use shimmer_host_core::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
+use shimmer_host_core::factory_test_report::FactoryTestReport;
+use shimmer_host_core::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
+use shimmer_host_core::model::{Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::names::{self, NameField, NameRecord, Names};
+use shimmer_host_core::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
+use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::sd_session::{self, SdSession};
+use shimmer_host_core::smart_dock::{
     SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
 };
-use shimmer_logandstream::verisense::dfu::{
+use shimmer_host_core::verisense::dfu::{
     ButtonlessEntry, Channel as DfuChannel, DfuAttempts, Object as DfuObject, Outcome,
     Retry as DfuRetry, SecureDfu, Stage, Step as DfuStep, Transport,
 };
-use shimmer_logandstream::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
-use shimmer_logandstream::verisense::fields::{self, Record, Value};
-use shimmer_logandstream::verisense::session::{
+use shimmer_host_core::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
+use shimmer_host_core::verisense::fields::{self, Record, Value};
+use shimmer_host_core::verisense::session::{
     AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
     Operation as VOperation,
     OperationEvent as VOperationEvent, Output as VOutput, Query as VQuery, Request as VRequest,
     Retry as VRetry, State as VState, VerisenseSession,
 };
-use shimmer_logandstream::verisense::HardwareVersion;
+use shimmer_host_core::verisense::HardwareVersion;
 
-pub const TRACE_HEADER: &str = "shimmer-logandstream-trace\t1";
-pub const SD_TRACE_HEADER: &str = "shimmer-logandstream-sd-trace\t1";
-pub const IF820_TRACE_HEADER: &str = "shimmer-logandstream-if820-trace\t1";
-pub const DOCK_TRACE_HEADER: &str = "shimmer-logandstream-dock-trace\t1";
-pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-sd-session-trace\t1";
-pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-logandstream-factory-report-trace\t1";
-pub const FILE_RECORDS_TRACE_HEADER: &str = "shimmer-logandstream-file-records-trace\t1";
-pub const BUTTON_MODE_TRACE_HEADER: &str = "shimmer-logandstream-button-mode-trace\t1";
-pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-logandstream-verisense-session-trace\t1";
-pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-logandstream-verisense-dfu-trace\t1";
-pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-logandstream-smart-dock-trace\t1";
+pub const TRACE_HEADER: &str = "shimmer-host-core-trace\t1";
+pub const SD_TRACE_HEADER: &str = "shimmer-host-core-sd-trace\t1";
+pub const IF820_TRACE_HEADER: &str = "shimmer-host-core-if820-trace\t1";
+pub const DOCK_TRACE_HEADER: &str = "shimmer-host-core-dock-trace\t1";
+pub const SD_SESSION_TRACE_HEADER: &str = "shimmer-host-core-sd-session-trace\t1";
+pub const FACTORY_REPORT_TRACE_HEADER: &str = "shimmer-host-core-factory-report-trace\t1";
+pub const FILE_RECORDS_TRACE_HEADER: &str = "shimmer-host-core-file-records-trace\t1";
+pub const BUTTON_MODE_TRACE_HEADER: &str = "shimmer-host-core-button-mode-trace\t1";
+pub const VERISENSE_SESSION_TRACE_HEADER: &str = "shimmer-host-core-verisense-session-trace\t1";
+pub const VERISENSE_DFU_TRACE_HEADER: &str = "shimmer-host-core-verisense-dfu-trace\t1";
+pub const SMART_DOCK_TRACE_HEADER: &str = "shimmer-host-core-smart-dock-trace\t1";
 
 /// The tests keep one clock, the wall clock. The monotonic clock is derived from it with a
 /// different origin, so that a trace tells the two apart: a binding that swapped them would
@@ -87,10 +87,10 @@ fn format_name(format: Format) -> &'static str {
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
 /// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
-/// A stream's timeline as the C ABI gives it (`shimmer_logandstream_timeline_values`, ABI 32): the
+/// A stream's timeline as the C ABI gives it (`shimmer_host_core_timeline_values`, ABI 32): the
 /// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
 /// since 1970, its uncertainty in ms, the wraps added back, and the wrap margin in ms.
-pub fn timeline_values(state: Option<shimmer_logandstream::model::TimelineState>) -> [f64; 5] {
+pub fn timeline_values(state: Option<shimmer_host_core::model::TimelineState>) -> [f64; 5] {
     match state {
         None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
         Some(s) => [
@@ -454,7 +454,7 @@ impl Traced {
     /// config_new_from_older_device gives them to edit (C ABI 21), asked as a host asks them: a
     /// query, whose answer the trace keeps before the deadline: `olderconfig  <bytes, or none>`.
     pub fn older_configuration(&mut self, t: u64) -> Option<Vec<u8>> {
-        let bytes = shimmer_logandstream::configure::Configuration::of_older(self.p.model())
+        let bytes = shimmer_host_core::configure::Configuration::of_older(self.p.model())
             .map(|c| c.bytes().to_vec());
         self.lines.push(Self::call_line("olderconfig", time(t)));
         self.lines.push(format!(
@@ -630,7 +630,7 @@ impl Traced {
     ///   joined by `|`.
     /// - `settinggate`: the key, the reason.
     pub fn config_view(&mut self, op: &str, edits: &str, key: &str, t: u64) -> String {
-        let mut c = shimmer_logandstream::configure::Configuration::of(self.p.model())
+        let mut c = shimmer_host_core::configure::Configuration::of(self.p.model())
             .expect("a configuration after the handshake");
         if edits != "-" {
             for edit in edits.split(',') {
@@ -714,7 +714,7 @@ impl Traced {
 
     /// How the stream's `RealTime` values were placed (C ABI 32), asked as a host asks it: a query
     /// whose answer is `timeline  <values>`, the five values of `timeline_values`.
-    pub fn timeline(&mut self, t: u64) -> Option<shimmer_logandstream::model::TimelineState> {
+    pub fn timeline(&mut self, t: u64) -> Option<shimmer_host_core::model::TimelineState> {
         let state = self.p.model().timeline_state();
         self.lines.push(Self::call_line("timeline", time(t)));
         self.lines.push(format!("timeline\t{}", bits(&timeline_values(state))));
@@ -824,7 +824,7 @@ impl Traced {
         let mac = self.p.model().mac_address();
         // None (a path that would leave the host's folder) is an empty line, as every binding
         // gives it.
-        let path = shimmer_logandstream::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
+        let path = shimmer_host_core::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
             .unwrap_or_default();
         self.lines.push(format!(
             "{}\t{}\t{}",
@@ -969,7 +969,7 @@ impl Traced {
     /// after>`, or `firmwarerules  none` where the bytes make no configuration.
     pub fn firmware_rules(&mut self, bytes: &[u8], t: u64) -> Option<(usize, Vec<u8>)> {
         let m = self.p.model();
-        let answer = shimmer_logandstream::configure::Configuration::for_device(
+        let answer = shimmer_host_core::configure::Configuration::for_device(
             m.hardware_version,
             m.firmware_version,
             m.expansion_board,
@@ -1024,7 +1024,7 @@ impl Traced {
     pub fn if820_unsupported(&mut self, t: u64) -> Option<String> {
         let m = self.p.model();
         let known = m.hardware_version == SHIMMER_3 || m.hardware_version == SHIMMER_3R;
-        let why = shimmer_logandstream::if820_update::unsupported(
+        let why = shimmer_host_core::if820_update::unsupported(
             known.then_some(m.hardware_version),
             known.then_some(m.firmware_identifier),
             known.then_some(m.firmware_version),
@@ -2947,16 +2947,16 @@ impl Drop for TracedVerisenseDfu {
 
 // --- Reconnect traces (C ABI 33) ----------------------------------------------------------------
 
-pub const RECONNECT_TRACE_HEADER: &str = "shimmer-logandstream-reconnect-trace\t1";
+pub const RECONNECT_TRACE_HEADER: &str = "shimmer-host-core-reconnect-trace\t1";
 
-use shimmer_logandstream::reconnect::{
+use shimmer_host_core::reconnect::{
     plan_stream_resume, ActivityAtDrop, ReconnectAction, ReconnectPolicy, Reconnector, StatusAfter,
     StreamResumeAction,
 };
 
 /// A reconnect's action as a trace writes it.
 pub fn reconnect_action_line(a: &ReconnectAction) -> String {
-    use shimmer_logandstream::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
+    use shimmer_host_core::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
     match *a {
         ReconnectAction::StartAttempt { attempt } => format!("action\tstart\t{}", attempt),
         ReconnectAction::AbandonAttempt { attempt, reason } => format!(
@@ -3056,7 +3056,7 @@ impl TracedReconnector {
         streaming: bool,
         sd_logging: bool,
         after: Option<(Option<bool>, Option<bool>)>,
-    ) -> shimmer_logandstream::reconnect::StreamResumeAction {
+    ) -> shimmer_host_core::reconnect::StreamResumeAction {
         let code = |v: Option<bool>| v.map_or(-1, i32::from);
         let (sa, la) = after.unwrap_or((None, None));
         let action = plan_stream_resume(

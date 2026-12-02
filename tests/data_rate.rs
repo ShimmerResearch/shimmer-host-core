@@ -6,8 +6,8 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::protocol::{
     DataRate, Event, Output, State, DATA_RATE_PROGRESS_MS, DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS,
     SETTLE_MS, STATUS_READ_PERIOD_MS,
 };

@@ -9,15 +9,15 @@
 //! exposure control off the PPG reads 0xB7FFFF throughout. The Java driver has no
 //! algorithm hub.
 
-use shimmer_logandstream::verisense::data_block::{
+use shimmer_host_core::verisense::data_block::{
     decode_stream_payload, fw_ppg_rate_hz, fw_ppg_sample_rate_code, ppg_both_pds_active,
     ppg_fw_control_active, DataConfig, DataState, PPG,
 };
-use shimmer_logandstream::verisense::operational_config::{
+use shimmer_host_core::verisense::operational_config::{
     ppg_needs_algorithm_hub, AlgorithmHubIssue, OperationalConfig,
     HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE, LENGTH_SECOND_GENERATION,
 };
-use shimmer_logandstream::verisense::{FirmwareVersion, HardwareVersion};
+use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 fn hw(major: u8, minor: u8) -> HardwareVersion {
     HardwareVersion { major, minor }

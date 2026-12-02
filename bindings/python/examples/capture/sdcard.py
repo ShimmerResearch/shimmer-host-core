@@ -1,4 +1,4 @@
-"""A Shimmer3R's SD card over Bluetooth in LogAndStream Capture (bindings/CAPTURE.md, "The SD card"):
+"""A Shimmer3R's SD card over Bluetooth in Shimmer Capture (bindings/CAPTURE.md, "The SD card"):
 the card's folders and free space; the files ticked downloaded into the app's folder, under
 Consensys' backup layout or as the card lays them out, with progress, abort and resume; the files
 written beside each data file (its event file, WAV and fingerprint file) downloaded after it without
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
-from shimmer_logandstream import SdDataFile, SdDataFileError, SdResult, sd_companion_kinds
+from shimmer_host_core import SdDataFile, SdDataFileError, SdResult, sd_companion_kinds
 
 from device import DeviceSession
 from events import EVENT_FILE, FINGERPRINT_FILE, WAV, read_path

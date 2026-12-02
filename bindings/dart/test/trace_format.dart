@@ -2,7 +2,7 @@
 
 import 'dart:typed_data';
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart' show VerisenseRecord;
+import 'package:shimmer_host_core/shimmer_host_core.dart' show VerisenseRecord;
 
 /// Where the next call's line is: the end of what the call on line [i] produced.
 int nextCall(List<String> lines, int i) {

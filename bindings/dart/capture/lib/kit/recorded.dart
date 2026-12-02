@@ -4,7 +4,7 @@
 // device does. Its traces are copies in assets/traces, which a test keeps equal to
 // conformance/traces.
 
-import 'package:shimmer_logandstream/shimmer_logandstream.dart';
+import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 /// The traces it answers from, in order: the first that recorded a write answers it. The event
 /// markers and audio view's is first: its handshake makes the recorded sensor a Shimmer3R on

@@ -35,12 +35,12 @@ The C ABI is unchanged. No existing trace changed, and six were added:
 | TypeScript | `npm ci`, `npm run typecheck`, `npm test` | typecheck clean, 477 of 477 |
 | Java | `gradlew test checkJar` | 454 of 454; `checkJar` passed |
 | Java Shimmer Capture | `gradlew captureTest` | 61 of 61, its check against the recorded sensor among them |
-| C# | `dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release` | 431 of 431 |
+| C# | `dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release` | 431 of 431 |
 | C# Shimmer Capture | `dotnet test examples/Capture/ShimmerCapture.Tests` and `examples/Capture/ShimmerCapture.UiTests`, `--configuration Release` | 29 of 29; UI 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 552 passed, on 3.10 |
 | The offline HIL | `python -m pytest hil -q`, with no rig file and `HIL_RIG` unset | 67 passed, 8 skipped (they need a rig), 4 deselected |
 
-Java, C# and Python loaded the library from `target/release` through `SHIMMER_LOGANDSTREAM_LIBRARY`.
+Java, C# and Python loaded the library from `target/release` through `SHIMMER_HOST_CORE_LIBRARY`.
 
 **Not run:**
 
@@ -83,12 +83,12 @@ The C ABI is unchanged. One trace changed, and none was added: `sd_download_dock
 | Core (Rust) and the C ABI | `cargo test --release --no-fail-fast` | 108 suites, 1,787 passed, 0 failed. `sd_transfer` 38 of 38 |
 | The new tests against the core before the fix | the same, `--test sd_transfer`, with `src/` at `0036e68` and the changed tests | 33 passed, 5 failed: `a_0xff_in_a_bad_frame_is_not_the_aborts_ack` (ended before the abort's ACK), `a_0xff_in_a_bad_frame_leaves_the_next_command_its_own_reply` (`expected response 0x8A to GET_STATUS, got 0xF4`), `a_status_pushed_while_aborting_is_not_the_aborts_ack` (the push taken for the ACK), `a_status_pushed_mid_download_is_reported` (no status; 4 bytes dropped), and `a_device_docked_mid_download_loses_the_card` (no status, its push now prefixed) |
 | WebAssembly | `cargo build --release --target wasm32-unknown-unknown`, `node conformance/run_traces.mjs` | 342 of 342 traces and 9 of 9 Verisense vector files replayed identically (ABI 25) |
-| TypeScript, the traces | `node --test test/traces.test.ts`, with `SHIMMER_LOGANDSTREAM_WASM` naming the module above | 344 of 344 |
+| TypeScript, the traces | `node --test test/traces.test.ts`, with `SHIMMER_HOST_CORE_WASM` naming the module above | 344 of 344 |
 | Java, the traces | `gradlew test --tests '*TraceReplayTest'` | 342 of 342 |
-| C#, the traces | `dotnet test tests/ShimmerResearch.LogAndStream.Tests --configuration Release --filter FullyQualifiedName~TraceReplay` | 343 of 343 |
+| C#, the traces | `dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release --filter FullyQualifiedName~TraceReplay` | 343 of 343 |
 | Python, the traces | `python -m pytest -q tests/test_traces.py` (in `bindings/python`) | 343 passed, on 3.10 |
 
-Java, C# and Python loaded the library built above through `SHIMMER_LOGANDSTREAM_LIBRARY`.
+Java, C# and Python loaded the library built above through `SHIMMER_HOST_CORE_LIBRARY`.
 
 **Not run:**
 

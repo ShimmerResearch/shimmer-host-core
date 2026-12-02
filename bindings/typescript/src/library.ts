@@ -46,12 +46,12 @@ import {
 } from "./verisense.ts";
 
 /**
- * The shimmer-logandstream library, loaded: the one implementation of the Shimmer LogAndStream
+ * The shimmer-host-core library, loaded: the one implementation of the Shimmer LogAndStream
  * protocol and device model every platform uses. Its engine is a `Core`: in a browser, a worker or
  * Node, the core built as WebAssembly, which needs no imports (`loadWasm`, from the package's
  * `/wasm`); on React Native, which has no WebAssembly, a native module.
  *
- *     const lib = await loadWasm(fetch("shimmer_logandstream.wasm"));   // a browser
+ *     const lib = await loadWasm(fetch("shimmer_host_core.wasm"));   // a browser
  *     const lib = await loadWasm(await readFile(path));                 // Node
  *     const lib = new LogAndStream(core);                               // any engine
  *     const p = lib.protocol();

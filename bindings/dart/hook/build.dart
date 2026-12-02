@@ -60,7 +60,7 @@ void main(List<String> args) async {
       );
     }
 
-    final library = targetDir.resolve('$triple/release/${code.targetOS.dylibFileName('shimmer_logandstream')}');
+    final library = targetDir.resolve('$triple/release/${code.targetOS.dylibFileName('shimmer_host_core')}');
     output.assets.code.add(
       CodeAsset(package: input.packageName, name: 'src/native.dart', linkMode: DynamicLoadingBundled(), file: library),
     );
@@ -86,7 +86,7 @@ String cargo() {
 String rustTarget(CodeConfig code) {
   final os = code.targetOS;
   final arch = code.targetArchitecture;
-  String unsupported() => throw UnsupportedError('shimmer_logandstream is not built for $os $arch');
+  String unsupported() => throw UnsupportedError('shimmer_host_core is not built for $os $arch');
   final cpu = switch (arch) {
     Architecture.arm64 => 'aarch64',
     Architecture.x64 => 'x86_64',

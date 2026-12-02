@@ -20,7 +20,7 @@ import com.shimmerresearch.pcDriver.ShimmerPC;
 import com.shimmerresearch.sensors.AbstractSensor.SENSORS;
 
 /**
- * The channels shimmer-logandstream decoded last (DEV-1339): a Shimmer3R's high-g accel (ADXL371)
+ * The channels shimmer-host-core decoded last (DEV-1339): a Shimmer3R's high-g accel (ADXL371)
  * and second mag (LIS3MDL), the BMP581, a Shimmer3's BMP180, and the bridge amplifier, as the Java
  * driver decodes them, streamed and from SD data files.
  * <p>

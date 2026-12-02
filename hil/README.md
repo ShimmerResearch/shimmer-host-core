@@ -1,4 +1,4 @@
-# shimmer-logandstream on real Shimmers (HIL)
+# shimmer-host-core on real Shimmers (HIL)
 
 Hardware-in-the-loop tests of the library (DEV-1259): its Python binding, on real Shimmer3 and
 Shimmer3R units, over BLE (bleak) and Bluetooth Classic (the serial port the operating system makes
@@ -264,7 +264,7 @@ python hil/base_hil.py --command-port /dev/cu.usbserial-XXXXB --uart-port /dev/c
 python hil/base_hil.py --command-port COM5 --uart-port COM7 --checkout <another checkout>
 ```
 
-It needs `pyserial`, the library built (`cargo build --release`, or `SHIMMER_LOGANDSTREAM_LIBRARY`
+It needs `pyserial`, the library built (`cargo build --release`, or `SHIMMER_HOST_CORE_LIBRARY`
 naming it), a base on USB, and a Shimmer docked in at least one slot for the select items. Close
 Consensys, or anything else holding the base's ports, first. It prints PASS, FAIL or NOT_COVERED per
 item, writes `hil/out/<time>-base/report.json` in this suite's format, with the base's version and

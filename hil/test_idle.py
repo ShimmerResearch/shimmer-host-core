@@ -13,7 +13,7 @@ LIMIT_S = 0.5
 @pytest.mark.quick
 @pytest.mark.hil("classic.idle_start", transports=("classic",))
 def test_classic_idle_start(case, host_run):
-    from shimmer_logandstream import State
+    from shimmer_host_core import State
 
     async def scenario(h):
         await h.run(lambda: False, IDLE_SECONDS)

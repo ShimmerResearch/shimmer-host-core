@@ -1,4 +1,4 @@
-/** SD sessions, a logging session's files read as one recording by the shimmer-logandstream
+/** SD sessions, a logging session's files read as one recording by the shimmer-host-core
  * library through its C ABI. */
 
 import { check, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
@@ -157,7 +157,7 @@ export class SdSession {
       } else if (kind === EventType.DISCARDED || kind === EventType.ERROR) {
         events.push({ type: kind, message: text });
       } else {
-        throw new Error(`unknown event kind ${kind} from the shimmer-logandstream library`);
+        throw new Error(`unknown event kind ${kind} from the shimmer-host-core library`);
       }
     }
     return events;

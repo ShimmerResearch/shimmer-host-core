@@ -35,7 +35,7 @@ the parts before it, joined, are its report; the dock's three, which make no par
 | Java | `gradlew test` | 458 of 458 (345 trace replays) |
 | Java: the jar, Capture and the HIL runners | `gradlew checkJar captureTest hilTest` | checkJar passed; Java Shimmer Capture's tests 61 of 61, the HIL runners' tests 28 of 28 |
 | Java Shimmer Capture's checks | `gradlew runCapture -PcaptureArgs="--check recorded"`, then `"--check recorded-usb"` | 46 of 46 steps, and 19 of 19, the factory test's chips suite among them |
-| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | LogAndStream.Tests 435 of 435, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
+| C# | `dotnet test --configuration Release` (in `bindings/csharp`) | HostCore.Tests 435 of 435, ShimmerCapture.Tests 29 of 29, UiTests 4 of 4 |
 | Python | `python -m pytest -q` (in `bindings/python`) | 556 passed, on 3.10; the 4 new session tests then run on their own, passed |
 | Python's offline HIL | `python -m pytest hil -q`, from the repository root | 67 passed, 8 skipped (they need a rig), 4 deselected |
 | Python Capture | `python examples/capture --check recorded` and `--check recorded-usb` (in `bindings/python`, the binding's `src` on `PYTHONPATH`) | both passed: 42 and 13 steps |

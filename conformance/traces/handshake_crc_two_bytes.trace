@@ -1,4 +1,4 @@
-shimmer-logandstream-trace	1
+shimmer-host-core-trace	1
 call	handshakecrc	900	1790959999900	2
 deadline	none
 call	connect	1000	1790960000000

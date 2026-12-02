@@ -1,11 +1,11 @@
 /**
- * The core's C ABI (include/shimmer_logandstream.h) one to one, with values where it has pointers:
+ * The core's C ABI (include/shimmer_host_core.h) one to one, with values where it has pointers:
  * what the classes in this package call, and what an engine implements. The WebAssembly engine is
  * `WasmCore`; a React Native app's is a native module (REACT_NATIVE.md). The classes never see an
  * engine's memory.
  */
 
-/** The ABI version this binding is written for: SHIMMER_LOGANDSTREAM_ABI_VERSION. */
+/** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
 export const ABI_VERSION = 36;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
@@ -80,8 +80,8 @@ export const STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
 export type Handle = number;
 
 /**
- * The C ABI's functions, named without their `shimmer_logandstream_` prefix (a protocol's
- * `shimmer_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
+ * The C ABI's functions, named without their `shimmer_host_core_` prefix (a protocol's
+ * `shimmer_host_core_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
@@ -895,7 +895,7 @@ export function boardValues(boardId: number, revision: number, specialRevision: 
 /** Throws for a negative return code. */
 export function check(code: number, what: string): void {
   if (code === ERROR_INTERNAL) {
-    throw new Error(`the shimmer-logandstream library failed internally; this ${what} can no longer be used`);
+    throw new Error(`the shimmer-host-core library failed internally; this ${what} can no longer be used`);
   }
-  if (code < 0) throw new Error(`the shimmer-logandstream library refused the call (${code})`);
+  if (code < 0) throw new Error(`the shimmer-host-core library refused the call (${code})`);
 }

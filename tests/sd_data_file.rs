@@ -17,10 +17,10 @@
 mod common;
 
 use common::*;
-use shimmer_logandstream::model::{Format, SD_SYNC_NOT_SUPPORTED};
-use shimmer_logandstream::protocol::Event;
-use shimmer_logandstream::sd_data_file::SdDataFile;
-use shimmer_logandstream::sensors::{gsr, GSR_AUTO_RANGE};
+use shimmer_host_core::model::{Format, SD_SYNC_NOT_SUPPORTED};
+use shimmer_host_core::protocol::Event;
+use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::sensors::{gsr, GSR_AUTO_RANGE};
 
 /// The files with a Consensys export, and how far each first record was sampled from the header's
 /// initial timestamp, in ticks: the DEV-1095 lead their exports do not have.
@@ -619,7 +619,7 @@ fn timestamp_wraps_are_unwrapped_and_gaps_kept() {
 /// A recording's header and its first `records` records.
 fn head(name: &str, records: usize) -> Vec<u8> {
     let bytes = file(name);
-    let header = shimmer_logandstream::model::DeviceModel::sd_header_size(bytes[31]);
+    let header = shimmer_host_core::model::DeviceModel::sd_header_size(bytes[31]);
     let mut probe = SdDataFile::new();
     probe.receive(&bytes[..header]);
     bytes[..header + records * probe.model().packet_size].to_vec()

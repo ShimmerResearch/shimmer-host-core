@@ -28,7 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../ShimmerCapture.Core/ShimmerCapture.Core.csproj" />
-    <ProjectReference Include="../../../src/ShimmerResearch.LogAndStream.Ble/ShimmerResearch.LogAndStream.Ble.csproj" />
+    <ProjectReference Include="../../../src/ShimmerResearch.HostCore.Ble/ShimmerResearch.HostCore.Ble.csproj" />
   </ItemGroup>
 
 </Project>

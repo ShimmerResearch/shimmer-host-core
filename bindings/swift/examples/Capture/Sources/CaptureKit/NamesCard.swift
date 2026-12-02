@@ -5,7 +5,7 @@
 
 import Combine
 import Foundation
-import ShimmerLogAndStream
+import ShimmerHostCore
 
 @MainActor
 public final class NamesCard: ObservableObject {

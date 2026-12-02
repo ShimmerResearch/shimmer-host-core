@@ -5,9 +5,9 @@
  * react-native-ble-plx, which the BLE link runs over, is linked into the app and answers.
  */
 
-import type { Core, Handle } from '@shimmerresearch/logandstream';
+import type { Core, Handle } from '@shimmerresearch/host-core';
 import { BleManager } from 'react-native-ble-plx';
-import { nativeCore } from '@shimmerresearch/logandstream-react-native';
+import { nativeCore } from '@shimmerresearch/host-core-react-native';
 
 import conformance from './conformance.generated.json';
 

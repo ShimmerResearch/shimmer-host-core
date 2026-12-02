@@ -1,5 +1,5 @@
 /**
- * The example app's test mode (opened as logandstream://test): every conformance trace and Verisense
+ * The example app's test mode (opened as hostcore://test): every conformance trace and Verisense
  * vector file replayed through the native core, the native module's checks, and Shimmer Capture's
  * check against the recorded sensor, with the result on the screen and in the log, a line each
  * starting SHIMMER-REPLAY, which scripts/replay-android.sh and replay-ios.sh read.

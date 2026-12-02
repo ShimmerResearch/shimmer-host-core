@@ -16,15 +16,15 @@ mod common;
 use std::collections::{BTreeMap, VecDeque};
 
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::dock::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::dock::{
     DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest, ACK_RESPONSE, BAD_CMD_RESPONSE,
     COMPONENT_BAT, COMPONENT_DAUGHTER_CARD, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE,
     PROPERTY_BAT_VALUE, PROPERTY_CARD_ID, PROPERTY_INFOMEM, PROPERTY_MAC, PROPERTY_RTC_CFG_TIME,
     PROPERTY_VER, READ, WRITE,
 };
-use shimmer_logandstream::protocol::State;
-use shimmer_logandstream::smart_dock::{
+use shimmer_host_core::protocol::State;
+use shimmer_host_core::smart_dock::{
     select_slot_command, ActiveSlot, BaseOutcome, BaseRequest, BaseVersion, SlotAccess,
     SmartDockEvent, SmartDockOutput, SmartDockProtocol, BASE15, BASE6, DISCONNECT_ALL_SLOTS,
     GET_ACTIVE_SLOT, GET_CONNECTED_SLOTS, GET_VERSION, RESPONSE_TIMEOUT_MS, RETRY_INTERVAL_MS,
@@ -1645,7 +1645,7 @@ fn each_slot_selected_hands_the_shimmer_s_uart_to_a_new_dock_protocol() {
         });
         assert_eq!(
             battery,
-            Some(shimmer_logandstream::model::BatteryStatus::from_reply(
+            Some(shimmer_host_core::model::BatteryStatus::from_reply(
                 &bench.shimmers[&slot].battery
             ))
         );

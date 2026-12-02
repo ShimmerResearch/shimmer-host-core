@@ -17,7 +17,7 @@ import 'native.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerRecordedSensor>)>>(
-    shimmer_logandstream_recorded_free,
+    shimmer_host_core_recorded_free,
   ).cast(),
 );
 
@@ -48,12 +48,12 @@ final class HeldReplies {
   final int _id;
 
   /// How many writes are held, not yet answered.
-  int get held => shimmer_logandstream_recorded_held(_sensor._handle, _id);
+  int get held => shimmer_host_core_recorded_held(_sensor._handle, _id);
 
   /// Answers each held write, in order, as if it had just been made, on a link still open, and
   /// holds no more.
   void release() {
-    check(shimmer_logandstream_recorded_release(_sensor._handle, _id, monotonicMs()));
+    check(shimmer_host_core_recorded_release(_sensor._handle, _id, monotonicMs()));
     _sensor._carryOut();
   }
 }
@@ -87,7 +87,7 @@ final class RecordedSensor implements Finalizable {
   factory RecordedSensor(List<String> traces, {String? name, int? minReplyMs}) {
     final s = _make(traces);
     final protocol =
-        RecordedProtocol.fromCode(shimmer_logandstream_recorded_answers(s)) ?? RecordedProtocol.logAndStream;
+        RecordedProtocol.fromCode(shimmer_host_core_recorded_answers(s)) ?? RecordedProtocol.logAndStream;
     final sensor = RecordedSensor._(
       s,
       protocol,
@@ -103,12 +103,12 @@ final class RecordedSensor implements Finalizable {
 
   static Pointer<ShimmerRecordedSensor> _make(List<String> traces) {
     checkAbi();
-    final s = shimmer_logandstream_recorded_new();
-    if (s == nullptr) throw StateError('the shimmer-logandstream library could not make a recorded sensor');
+    final s = shimmer_host_core_recorded_new();
+    if (s == nullptr) throw StateError('the shimmer-host-core library could not make a recorded sensor');
     for (final trace in traces) {
-      final code = using((a) => shimmer_logandstream_recorded_add_trace(s, stringIn(a, trace)));
+      final code = using((a) => shimmer_host_core_recorded_add_trace(s, stringIn(a, trace)));
       if (code < 0) {
-        shimmer_logandstream_recorded_free(s);
+        shimmer_host_core_recorded_free(s);
         throw InvalidArgument('not a trace the recorded sensor answers from: ${trace.split('\n').first}');
       }
     }
@@ -135,7 +135,7 @@ final class RecordedSensor implements Finalizable {
   void dispose() {
     if (_s == nullptr) return;
     _finalizer.detach(this);
-    shimmer_logandstream_recorded_free(_s);
+    shimmer_host_core_recorded_free(_s);
     _s = nullptr;
   }
 
@@ -153,7 +153,7 @@ final class RecordedSensor implements Finalizable {
   /// link makes it: the write is taken, and answered only on [HeldReplies.release], if its link is
   /// still open.
   HeldReplies holdReplies(List<int> match) {
-    final id = using((a) => shimmer_logandstream_recorded_hold(_handle, bytesIn(a, match), match.length));
+    final id = using((a) => shimmer_host_core_recorded_hold(_handle, bytesIn(a, match), match.length));
     if (id == 0) throw const InvalidArgument('a hold matches the bytes a write starts with: at least one');
     return HeldReplies._(this, id);
   }
@@ -163,7 +163,7 @@ final class RecordedSensor implements Finalizable {
   /// LogAndStream the reply is a frame given without the link's checksum, which the device adds.
   void failNext(List<int> match, List<int> reply) => using(
     (a) => check(
-      shimmer_logandstream_recorded_fail_next(
+      shimmer_host_core_recorded_fail_next(
         _handle,
         bytesIn(a, match),
         match.length,
@@ -176,7 +176,7 @@ final class RecordedSensor implements Finalizable {
   /// The device sends these bytes now, unasked: a status push, an event record. On LogAndStream they
   /// are a frame without the link's checksum, which the device adds. Nothing if no link is open.
   void push(List<int> bytes) {
-    using((a) => check(shimmer_logandstream_recorded_push(_handle, bytesIn(a, bytes), bytes.length, monotonicMs())));
+    using((a) => check(shimmer_host_core_recorded_push(_handle, bytesIn(a, bytes), bytes.length, monotonicMs())));
     _carryOut();
   }
 
@@ -184,7 +184,7 @@ final class RecordedSensor implements Finalizable {
   /// writes fail. False if no link is open.
   bool drop([String reason = 'the link dropped']) {
     if (_open == null) return false;
-    using((a) => check(shimmer_logandstream_recorded_drop(_handle, stringIn(a, reason))));
+    using((a) => check(shimmer_host_core_recorded_drop(_handle, stringIn(a, reason))));
     _carryOut();
     return true;
   }
@@ -194,7 +194,7 @@ final class RecordedSensor implements Finalizable {
   /// What the Bluetooth module reports (GET_BT_VERSION_STR) once an update has been verified and the
   /// module has restarted. Unset, it reports what was recorded.
   void setVersionAfterUpdate(String text) =>
-      using((a) => check(shimmer_logandstream_recorded_set_version_after_update(_handle, stringIn(a, text))));
+      using((a) => check(shimmer_host_core_recorded_set_version_after_update(_handle, stringIn(a, text))));
 
   /// How the module update channel behaves, a healthy IF820's by default. A data write longer than
   /// [stallAbove] bytes is never written, as on a link short of airtime; each data byte takes
@@ -210,14 +210,14 @@ final class RecordedSensor implements Finalizable {
 
   // Internals
 
-  void _option(int option, int value) => check(shimmer_logandstream_recorded_set_option(_handle, option, value));
+  void _option(int option, int value) => check(shimmer_host_core_recorded_set_option(_handle, option, value));
 
   /// A link opens: another still open is over.
   void _opened(TraceSensor link) {
     final was = _open;
     if (was != null && !identical(was, link)) was._ended();
     _open = link;
-    check(shimmer_logandstream_recorded_open(_handle, monotonicMs()));
+    check(shimmer_host_core_recorded_open(_handle, monotonicMs()));
     _carryOut();
   }
 
@@ -226,7 +226,7 @@ final class RecordedSensor implements Finalizable {
     if (!identical(_open, link)) throw StateError('the link is closed');
     writes.add(Uint8List.fromList(bytes));
     final code = using(
-      (a) => shimmer_logandstream_recorded_write(_handle, bytesIn(a, bytes), bytes.length, monotonicMs()),
+      (a) => shimmer_host_core_recorded_write(_handle, bytesIn(a, bytes), bytes.length, monotonicMs()),
     );
     if (code == SHIMMER_ERROR_REFUSED) throw StateError('the link is closed');
     check(code);
@@ -238,7 +238,7 @@ final class RecordedSensor implements Finalizable {
     if (!identical(_open, link)) return;
     _open = null;
     if (_s == nullptr) return;
-    check(shimmer_logandstream_recorded_close(_s));
+    check(shimmer_host_core_recorded_close(_s));
     _carryOut();
   }
 
@@ -249,20 +249,20 @@ final class RecordedSensor implements Finalizable {
     using((a) {
       final count = a<Uint32>();
       for (
-        var kind = shimmer_logandstream_recorded_next_action(s);
+        var kind = shimmer_host_core_recorded_next_action(s);
         kind != SHIMMER_RECORDED_ACTION_NONE;
-        kind = shimmer_logandstream_recorded_next_action(s)
+        kind = shimmer_host_core_recorded_next_action(s)
       ) {
-        final after = Duration(milliseconds: shimmer_logandstream_recorded_action_after_ms(s));
+        final after = Duration(milliseconds: shimmer_host_core_recorded_action_after_ms(s));
         switch (kind) {
           case SHIMMER_RECORDED_ACTION_SEND:
-            final id = shimmer_logandstream_recorded_action_id(s);
-            final bytes = bytesOf(shimmer_logandstream_recorded_action_bytes(s, count), count.value);
+            final id = shimmer_host_core_recorded_action_id(s);
+            final bytes = bytesOf(shimmer_host_core_recorded_action_bytes(s, count), count.value);
             // Reported sent as it goes, before the host has it: a STOP made in answer then finds the
             // stream where it got to.
             _open?._schedule(after, () {
               if (_s != nullptr) {
-                check(shimmer_logandstream_recorded_sent(_s, id));
+                check(shimmer_host_core_recorded_sent(_s, id));
                 _carryOut();
               }
               return bytes;
@@ -270,12 +270,12 @@ final class RecordedSensor implements Finalizable {
           case SHIMMER_RECORDED_ACTION_CANCEL:
             _open?._cancel();
           case SHIMMER_RECORDED_ACTION_LOST:
-            final said = string(shimmer_logandstream_recorded_action_text(s)) ?? '';
+            final said = string(shimmer_host_core_recorded_action_text(s)) ?? '';
             final ended = _open;
             _open = null;
             ended?._lost(said.isEmpty ? 'the link dropped' : said);
           case SHIMMER_RECORDED_ACTION_DROP_AFTER:
-            final why = string(shimmer_logandstream_recorded_action_text(s)) ?? '';
+            final why = string(shimmer_host_core_recorded_action_text(s)) ?? '';
             Timer(after, () {
               if (_s != nullptr) drop(why.isEmpty ? 'the link dropped' : why);
             });
@@ -287,7 +287,7 @@ final class RecordedSensor implements Finalizable {
             Timer(after, () => written?._written());
           case SHIMMER_RECORDED_ACTION_UPDATE_STATUS:
             final channel = _update;
-            final status = shimmer_logandstream_recorded_action_status(s);
+            final status = shimmer_host_core_recorded_action_status(s);
             Timer(after, () => channel?._status(status));
         }
         // An action this binding does not know (the library is newer than it) is passed over.
@@ -418,7 +418,7 @@ final class _RecordedUpdateChannel implements UpdateChannel {
   Future<If820Service> open(void Function(int status) onStatus, void Function() onLost) {
     _onStatus = onStatus;
     _sensor._update = this;
-    return _opening((s, m) => shimmer_logandstream_recorded_update_open(s, m));
+    return _opening((s, m) => shimmer_host_core_recorded_update_open(s, m));
   }
 
   @override
@@ -427,7 +427,7 @@ final class _RecordedUpdateChannel implements UpdateChannel {
     // A write the module never took (a stall) is abandoned: its completion must not go to a later
     // write.
     _writes.clear();
-    return _opening((s, m) => shimmer_logandstream_recorded_update_reconnect(s, m));
+    return _opening((s, m) => shimmer_host_core_recorded_update_reconnect(s, m));
   }
 
   @override
@@ -437,7 +437,7 @@ final class _RecordedUpdateChannel implements UpdateChannel {
     try {
       using(
         (a) => check(
-          shimmer_logandstream_recorded_update_write(
+          shimmer_host_core_recorded_update_write(
             _sensor._handle,
             toData ? 1 : 0,
             bytesIn(a, bytes),
@@ -460,7 +460,7 @@ final class _RecordedUpdateChannel implements UpdateChannel {
   @override
   Future<void> close() async {
     _closed = true;
-    if (_sensor._s != nullptr) check(shimmer_logandstream_recorded_update_close(_sensor._s));
+    if (_sensor._s != nullptr) check(shimmer_host_core_recorded_update_close(_sensor._s));
   }
 
   /// The channel opened, after its time.

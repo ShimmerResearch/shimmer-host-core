@@ -1,4 +1,4 @@
-shimmer-logandstream-verisense-vectors	1
+shimmer-host-core-verisense-vectors	1
 call	payload	status	
 refused	a status is at least 24 bytes; this is 0
 call	payload	production_config	

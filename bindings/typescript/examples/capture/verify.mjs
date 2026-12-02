@@ -94,7 +94,7 @@ const checks = [
   [
     "loads the library",
     async () => {
-      await waitFor(`document.getElementById("libPill").textContent.startsWith("shimmer-logandstream ")`, 20000, "the library");
+      await waitFor(`document.getElementById("libPill").textContent.startsWith("shimmer-host-core ")`, 20000, "the library");
     },
   ],
   [

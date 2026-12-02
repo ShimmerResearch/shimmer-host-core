@@ -6,8 +6,8 @@
 // The window reads what it shows with `figures()` and `plot(...)`, which copy it out.
 
 import Foundation
-import ShimmerLogAndStream
-import ShimmerLogAndStreamBLE
+import ShimmerHostCore
+import ShimmerHostCoreBLE
 
 public final class DeviceSession: Identifiable, @unchecked Sendable {
     public let id = UUID()

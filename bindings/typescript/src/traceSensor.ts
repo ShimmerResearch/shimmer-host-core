@@ -111,7 +111,7 @@ export class RecordedSensor {
   constructor(lib: LogAndStream | Core, traces: string[], options: RecordedSensorOptions = {}) {
     this.core = "core" in lib ? lib.core : lib;
     this.handle = this.core.recordedNew();
-    if (!this.handle) throw new Error("the shimmer-logandstream library could not make a recorded sensor");
+    if (!this.handle) throw new Error("the shimmer-host-core library could not make a recorded sensor");
     for (const trace of traces) {
       if (this.core.recordedAddTrace(this.handle, trace) < 0) {
         throw new Error(`not a trace the recorded sensor answers from: ${trace.split("\n", 1)[0]}`);

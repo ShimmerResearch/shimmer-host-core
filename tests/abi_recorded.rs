@@ -5,10 +5,10 @@
 use std::ffi::{CStr, CString};
 use std::fs;
 
-use shimmer_logandstream::ffi::*;
+use shimmer_host_core::ffi::*;
 
 fn header() -> String {
-    fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_logandstream.h"))
+    fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"))
         .unwrap()
 }
 
@@ -29,7 +29,7 @@ struct Drained {
 fn drain(r: *mut ShimmerRecordedSensor) -> Drained {
     let mut d = Drained::default();
     loop {
-        let kind = shimmer_logandstream_recorded_next_action(r);
+        let kind = shimmer_host_core_recorded_next_action(r);
         if kind == SHIMMER_RECORDED_ACTION_NONE {
             return d;
         }
@@ -37,88 +37,88 @@ fn drain(r: *mut ShimmerRecordedSensor) -> Drained {
         match kind {
             SHIMMER_RECORDED_ACTION_SEND => {
                 let mut len = 0u32;
-                let p = unsafe { shimmer_logandstream_recorded_action_bytes(r, &mut len) };
+                let p = unsafe { shimmer_host_core_recorded_action_bytes(r, &mut len) };
                 d.sent.extend_from_slice(unsafe { std::slice::from_raw_parts(p, len as usize) });
-                assert!(shimmer_logandstream_recorded_action_after_ms(r) >= 2);
-                assert_eq!(shimmer_logandstream_recorded_sent(r, shimmer_logandstream_recorded_action_id(r)), SHIMMER_OK);
+                assert!(shimmer_host_core_recorded_action_after_ms(r) >= 2);
+                assert_eq!(shimmer_host_core_recorded_sent(r, shimmer_host_core_recorded_action_id(r)), SHIMMER_OK);
             }
             SHIMMER_RECORDED_ACTION_LOST | SHIMMER_RECORDED_ACTION_DROP_AFTER => {
-                let t = shimmer_logandstream_recorded_action_text(r);
+                let t = shimmer_host_core_recorded_action_text(r);
                 d.lost.push(unsafe { CStr::from_ptr(t) }.to_string_lossy().into_owned());
             }
-            SHIMMER_RECORDED_ACTION_UPDATE_STATUS => d.statuses.push(shimmer_logandstream_recorded_action_status(r)),
+            SHIMMER_RECORDED_ACTION_UPDATE_STATUS => d.statuses.push(shimmer_host_core_recorded_action_status(r)),
             _ => {}
         }
     }
 }
 
 fn write(r: *mut ShimmerRecordedSensor, bytes: &[u8]) -> Drained {
-    assert_eq!(unsafe { shimmer_logandstream_recorded_write(r, bytes.as_ptr(), bytes.len() as u32, 1000) }, SHIMMER_OK);
+    assert_eq!(unsafe { shimmer_host_core_recorded_write(r, bytes.as_ptr(), bytes.len() as u32, 1000) }, SHIMMER_OK);
     drain(r)
 }
 
 #[test]
 fn a_host_drives_the_recorded_sensor_through_the_abi() {
-    let r = shimmer_logandstream_recorded_new();
-    assert_eq!(shimmer_logandstream_recorded_answers(r), 0);
+    let r = shimmer_host_core_recorded_new();
+    assert_eq!(shimmer_host_core_recorded_answers(r), 0);
     let session = trace("shimmer3r_session");
-    assert_eq!(unsafe { shimmer_logandstream_recorded_add_trace(r, session.as_ptr()) }, SHIMMER_OK);
+    assert_eq!(unsafe { shimmer_host_core_recorded_add_trace(r, session.as_ptr()) }, SHIMMER_OK);
     let not_a_trace = CString::new("hello").unwrap();
-    assert_eq!(unsafe { shimmer_logandstream_recorded_add_trace(r, not_a_trace.as_ptr()) }, SHIMMER_ERROR_ARGUMENT);
-    assert_eq!(shimmer_logandstream_recorded_answers(r), SHIMMER_RECORDED_LOGANDSTREAM);
+    assert_eq!(unsafe { shimmer_host_core_recorded_add_trace(r, not_a_trace.as_ptr()) }, SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_host_core_recorded_answers(r), SHIMMER_RECORDED_LOGANDSTREAM);
 
     // No link yet: refused.
-    assert_eq!(unsafe { shimmer_logandstream_recorded_write(r, [0x3F].as_ptr(), 1, 0) }, SHIMMER_ERROR_REFUSED);
-    assert_eq!(shimmer_logandstream_recorded_open(r, 0), SHIMMER_OK);
-    assert_eq!(shimmer_logandstream_recorded_is_open(r), 1);
+    assert_eq!(unsafe { shimmer_host_core_recorded_write(r, [0x3F].as_ptr(), 1, 0) }, SHIMMER_ERROR_REFUSED);
+    assert_eq!(shimmer_host_core_recorded_open(r, 0), SHIMMER_OK);
+    assert_eq!(shimmer_host_core_recorded_is_open(r), 1);
     assert_eq!(write(r, &[0x3F]).sent, vec![0xFF, 0x25, 0x0A]);
     assert_eq!(write(r, &[0x8B, 0x02]).sent, vec![0xFF, 0xF4, 0x65]);
 
     // The hooks.
-    let hold = unsafe { shimmer_logandstream_recorded_hold(r, [0x72].as_ptr(), 1) };
+    let hold = unsafe { shimmer_host_core_recorded_hold(r, [0x72].as_ptr(), 1) };
     assert!(hold > 0);
     assert!(write(r, &[0x72]).sent.is_empty());
-    assert_eq!(shimmer_logandstream_recorded_held(r, hold), 1);
-    assert_eq!(shimmer_logandstream_recorded_release(r, hold, 1000), SHIMMER_OK);
+    assert_eq!(shimmer_host_core_recorded_held(r, hold), 1);
+    assert_eq!(shimmer_host_core_recorded_release(r, hold, 1000), SHIMMER_OK);
     let status = drain(r).sent;
     assert_eq!(&status[..3], &[0xFF, 0x8A, 0x71]);
     let nack = [0xFE];
     assert_eq!(
-        unsafe { shimmer_logandstream_recorded_fail_next(r, [0x92].as_ptr(), 1, nack.as_ptr(), 1) },
+        unsafe { shimmer_host_core_recorded_fail_next(r, [0x92].as_ptr(), 1, nack.as_ptr(), 1) },
         SHIMMER_OK
     );
     assert_eq!(write(r, &[0x92]).sent.len(), 3, "a NACK and a two-byte checksum");
     let push = [0x8A, 0x71, 0x25, 0x00];
-    assert_eq!(unsafe { shimmer_logandstream_recorded_push(r, push.as_ptr(), 4, 1000) }, SHIMMER_OK);
+    assert_eq!(unsafe { shimmer_host_core_recorded_push(r, push.as_ptr(), 4, 1000) }, SHIMMER_OK);
     assert_eq!(drain(r).sent.len(), 6);
 
     // Dropped, with a reason.
     let reason = CString::new("out of range").unwrap();
-    assert_eq!(unsafe { shimmer_logandstream_recorded_drop(r, reason.as_ptr()) }, SHIMMER_OK);
+    assert_eq!(unsafe { shimmer_host_core_recorded_drop(r, reason.as_ptr()) }, SHIMMER_OK);
     let d = drain(r);
     assert_eq!(d.kinds, vec![SHIMMER_RECORDED_ACTION_CANCEL, SHIMMER_RECORDED_ACTION_LOST]);
     assert_eq!(d.lost, vec!["out of range".to_string()]);
-    assert_eq!(shimmer_logandstream_recorded_is_open(r), 0);
-    unsafe { shimmer_logandstream_recorded_free(r) };
+    assert_eq!(shimmer_host_core_recorded_is_open(r), 0);
+    unsafe { shimmer_host_core_recorded_free(r) };
 }
 
 #[test]
 fn the_update_channel_through_the_abi() {
-    let r = shimmer_logandstream_recorded_new();
+    let r = shimmer_host_core_recorded_new();
     let session = trace("shimmer3r_session");
-    unsafe { shimmer_logandstream_recorded_add_trace(r, session.as_ptr()) };
-    assert_eq!(shimmer_logandstream_recorded_set_option(r, SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY, 1), SHIMMER_OK);
-    assert_eq!(shimmer_logandstream_recorded_set_option(r, 99, 1), SHIMMER_ERROR_ARGUMENT);
-    shimmer_logandstream_recorded_open(r, 0);
-    assert_eq!(shimmer_logandstream_recorded_update_open(r, 0), SHIMMER_OK);
+    unsafe { shimmer_host_core_recorded_add_trace(r, session.as_ptr()) };
+    assert_eq!(shimmer_host_core_recorded_set_option(r, SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY, 1), SHIMMER_OK);
+    assert_eq!(shimmer_host_core_recorded_set_option(r, 99, 1), SHIMMER_ERROR_ARGUMENT);
+    shimmer_host_core_recorded_open(r, 0);
+    assert_eq!(shimmer_host_core_recorded_update_open(r, 0), SHIMMER_OK);
     assert_eq!(drain(r).kinds, vec![SHIMMER_RECORDED_ACTION_UPDATE_OPENED]);
     let verify = [3, 0, 0, 0, 0];
-    unsafe { shimmer_logandstream_recorded_update_write(r, 0, verify.as_ptr(), 5, 0) };
+    unsafe { shimmer_host_core_recorded_update_write(r, 0, verify.as_ptr(), 5, 0) };
     let d = drain(r);
     assert_eq!(d.kinds, vec![SHIMMER_RECORDED_ACTION_UPDATE_WRITTEN, SHIMMER_RECORDED_ACTION_UPDATE_STATUS]);
     assert_eq!(d.statuses, vec![3]);
-    assert_eq!(shimmer_logandstream_recorded_update_close(r), SHIMMER_OK);
-    unsafe { shimmer_logandstream_recorded_free(r) };
+    assert_eq!(shimmer_host_core_recorded_update_close(r), SHIMMER_OK);
+    unsafe { shimmer_host_core_recorded_free(r) };
 }
 
 /// Every code the header gives the recorded sensor is the library's.
@@ -154,7 +154,7 @@ fn the_header_gives_the_recorded_sensor_codes_the_library_uses() {
     for (name, value) in codes {
         assert_eq!(defined(name), value, "{name}");
     }
-    assert_eq!(defined("SHIMMER_LOGANDSTREAM_ABI_VERSION") as u32, ABI_VERSION);
+    assert_eq!(defined("SHIMMER_HOST_CORE_ABI_VERSION") as u32, ABI_VERSION);
 }
 
 /// The header declares the recorded sensor's calls the library exports, and no others: each name
@@ -168,14 +168,14 @@ fn the_header_declares_every_recorded_sensor_call() {
             .split(after)
             .skip(1)
             .filter_map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next())
-            .map(|n| format!("shimmer_logandstream_recorded_{n}"))
+            .map(|n| format!("shimmer_host_core_recorded_{n}"))
             .collect();
         out.sort();
         out.dedup();
         out
     };
-    let declared = names(&header, "shimmer_logandstream_recorded_");
-    let exported = names(&source, "fn shimmer_logandstream_recorded_");
+    let declared = names(&header, "shimmer_host_core_recorded_");
+    let exported = names(&source, "fn shimmer_host_core_recorded_");
     assert_eq!(declared, exported);
     assert_eq!(exported.len(), 27);
 }

@@ -21,9 +21,9 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, OlderShimmer3};
 use common::*;
-use shimmer_logandstream::crc::crc;
-use shimmer_logandstream::model::{DeviceModel, DeviceStatus, Feature, SHIMMER_3, SHIMMER_3R};
-use shimmer_logandstream::protocol::{
+use shimmer_host_core::crc::crc;
+use shimmer_host_core::model::{DeviceModel, DeviceStatus, Feature, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_RWC_COMMAND,
     START_LOGGING_ONLY_COMMAND, START_SDBT_COMMAND, START_STREAMING_COMMAND, STOP_SDBT_COMMAND,
     STOP_STREAMING_COMMAND,

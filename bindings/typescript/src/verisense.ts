@@ -1,5 +1,5 @@
 /** A Verisense's messages, its operational configuration and its data, streamed and in the files it
- * logs, by the shimmer-logandstream library through its C ABI. */
+ * logs, by the shimmer-host-core library through its C ABI. */
 
 import {
   ERROR_INTERNAL,
@@ -111,9 +111,9 @@ export type VerisenseReceived =
 function check(code: number, refusal: () => string | null, what: string): void {
   if (code === ERROR_REFUSED) throw new RangeError(refusal() ?? "refused");
   if (code === ERROR_INTERNAL) {
-    throw new Error(`the shimmer-logandstream library failed internally; ${what} can no longer be used`);
+    throw new Error(`the shimmer-host-core library failed internally; ${what} can no longer be used`);
   }
-  if (code < 0) throw new Error(`the shimmer-logandstream library refused the call (${code})`);
+  if (code < 0) throw new Error(`the shimmer-host-core library refused the call (${code})`);
 }
 
 /**
@@ -556,7 +556,7 @@ export class VerisenseDataStream {
   constructor(core: Core, config: VerisenseOperationalConfig) {
     this.core = core;
     this.s = core.verisenseStreamNew(config.handle());
-    if (!this.s) throw new Error("the shimmer-logandstream library could not make a stream");
+    if (!this.s) throw new Error("the shimmer-host-core library could not make a stream");
   }
 
   /** Decodes a STREAMING message's payload (its CRC passed) into the stream's next block. Throws a
