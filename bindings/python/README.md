@@ -556,6 +556,22 @@ differ from that copy ("2 bytes differ from what this app held (at 232, 233)", t
 offsets and a count of the rest), in the editor and in the log; where the edit has changes not yet
 written it asks first, and reads nothing on a no. Nothing is written. Revert takes the edit again
 from the copy the app holds, without asking the device.
+
+**The configuration image.** **Save .bin** saves the configuration as the editor has it, edits
+included, to the working folder as `<platform>_<MAC>_config_<yyyymmdd_hhmmss>.bin`, named as a
+recording is. **Load .bin** puts a file's bytes in place of the edit, read as this device's
+configuration: a file of another length than the device's configuration is refused, saying so,
+and the edit stays as it was. A loaded image reaches the device only by Write, which asks first
+("Write the configuration image loaded from ... to the device?") and writes nothing on a no; the
+firmware's own checks are made on it like on any edit. After every configuration write (not the
+sampling rate's or a calibration's) the configuration read back is compared with the bytes
+written, apart from those the firmware rewrites, which the library lists
+(`config_rewritten_ranges`: the MAC address and the configuration-file flag's bit), and the
+verdict is shown in the editor, on the device's line and in the log: "Verified: ...", or how many
+bytes read back differently and the first one's offset, as a warning, since the device may have
+corrected them. The recorded sensor on USB answers a write's read-back from its recording, not from
+what was written, so there the verdict always names bytes; the dock protocol's own result counts
+the same ones. There is no hex view of the image yet.
 Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
 with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
 and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own
@@ -745,7 +761,8 @@ deleted, the layout ticked again), the data-rate test, the factory test (said to
 report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
 clock drift (3 readings, saved), the automatic reconnect (the link dropped while it streams and the
 next try refused: the banner, Disconnect reading Cancel, the second try's session streaming again
-in the same row), Read from device on that session, disconnect, remove. The check runs again under pytest
+in the same row), Read from device on that session, Save .bin, Load .bin (a file of another length
+refused, then the saved image loaded) and Revert, disconnect, remove. The check runs again under pytest
 (`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
 download aborted, one resumed after a reconnection (a whole file not read again, one part held
 continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >

@@ -38,7 +38,7 @@ from shimmer_host_core import (
 )
 
 from autoreconnect import Running
-from configure import (RANGE_SETTINGS, Verdict, configuration_read_verdict, keeps_raw_audio,
+from configure import (RANGE_SETTINGS, Verdict, configuration_read_verdict, keeps_raw_audio, read_back_verdict,
                        read_failed_verdict)
 from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
 from links import Target, make_link
@@ -120,6 +120,12 @@ def recording_name(platform: str, mac: Optional[str], started: float) -> str:
     hex_digits = re.sub(r"[^0-9A-Fa-f]", "", mac or "")
     tail = hex_digits[-4:].upper() if hex_digits else "0000"
     return f"{platform}_{tail}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(started))}.csv"
+
+
+def configuration_image_name(platform: str, mac: Optional[str], saved: float) -> str:
+    """``<platform>_<MAC>_config_<yyyymmdd_hhmmss>.bin``: a configuration image's file, named as a
+    recording is (``recording_name``), for when it was saved."""
+    return re.sub(r"_(\d{8}_\d{6})\.csv$", r"_config_\1.bin", recording_name(platform, mac, saved))
 
 
 def recording_columns(channels) -> tuple[Optional[int], list[tuple[int, str, str]]]:
@@ -397,6 +403,9 @@ class DeviceSession:
         self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
         # What the last Read from device found (configure.py's Verdict), a new one for each read ended.
         self.configuration_read: Optional[Verdict] = None
+        # What the last configuration write's read-back said against what was written; None where
+        # the write did not end written, and for a sampling-rate or a calibration write.
+        self.read_back: Optional[Verdict] = None
         self.platform: Optional[str] = None  # Shimmer3R or Shimmer3, from the handshake
         self.identity = None  # the handshake's DeviceIdentity: hardware, firmware and expansion board
         # What the library warns of the device's calibrations (calibration_warnings), afresh after each
@@ -440,6 +449,7 @@ class DeviceSession:
         self._steady_from: Optional[tuple[int, int]] = None
         self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
         self._configuration_held: Optional[bytes] = None  # a Read from device under way: the copy held before it
+        self._written: Optional[bytes] = None  # a configuration write under way: the bytes it writes
         self._clock_asked: Optional[tuple[float, bool]] = None  # a read under way: sent (wall ms), for the drift
         self._drift_task: Optional[asyncio.Task] = None
         self._sd_waiting: Optional[asyncio.Future] = None  # the SD call awaited: one at a time
@@ -650,6 +660,7 @@ class DeviceSession:
         if not self.idle:
             return
         self.configuration_result, self.configuration_complete = "writing the configuration", None
+        self._written, self.read_back = bytes(data), None
         exg = data[10:30]
         if len(exg) == 20 and exg != self._protocol.configuration[10:30]:
             self._configuration_after_exg = data
@@ -657,6 +668,26 @@ class DeviceSession:
             self._apply(self._protocol.write_exg_registers(exg))
         else:
             self._apply(self._protocol.write_configuration(data))
+
+    def _configuration_was_written(self, complete: bool) -> None:
+        """A write ended: where it was a configuration's and it was written, what its read-back says
+        against the bytes written, apart from those the firmware rewrites (the library's list)."""
+        written, self._written = self._written, None
+        self.read_back = None
+        if written is None or not complete:
+            return
+        self.read_back = read_back_verdict(written, self._protocol.configuration,
+                                           self._protocol.config_rewritten_ranges)
+        self.log(self.read_back.line)
+
+    def save_configuration_image(self, folder: Path, data: bytes) -> Path:
+        """Save .bin: configuration bytes (the edit's) to a file in ``folder``, named for the device
+        and now."""
+        path = folder / configuration_image_name(self.platform or "Shimmer3", self.mac_address, time.time())
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        self.log(f"saved the configuration image, {len(data)} bytes, to {path}")
+        return path
 
     def apply_firmware_rules(self, c: Configuration) -> int:
         """Makes on an edit the checks this device's firmware will make when it takes it, so that
@@ -933,6 +964,7 @@ class DeviceSession:
             if after is not None and complete:
                 self._apply(self._protocol.write_configuration(after))
             else:
+                self._configuration_was_written(complete)
                 self.configuration_writes += 1
         elif t is EventType.REAL_TIME_CLOCK:
             self._clock_read(e.real_time_clock_ms)
@@ -1300,6 +1332,7 @@ class DockDeviceSession(DeviceSession):
         if not self.idle:
             return
         self.configuration_result, self.configuration_complete = "writing the configuration", None
+        self._written, self.read_back = bytes(data), None
         self._apply(self._protocol.write_configuration(data))
 
     def _initialised(self, summary: str) -> None:
@@ -1346,7 +1379,10 @@ class DockDeviceSession(DeviceSession):
             self.configuration_result, self.configuration_complete = r.message, r.complete
             self.sampling_rate = self._configured_rate()
             self.calibration_warnings = list(self._protocol.calibration_warnings)
+            self.log(f"{warn}{r.message}")
+            self._configuration_was_written(r.complete)
             self.configuration_writes += 1
+            return
         elif r.request is DockRequest.READ_CONFIGURATION and self._configuration_held is not None:
             self.sampling_rate = self._configured_rate()
             self._configuration_was_read(r.complete, r.message)

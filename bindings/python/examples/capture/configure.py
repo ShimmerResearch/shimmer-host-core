@@ -2,8 +2,9 @@
 view show beside the library's own settings and calibrations, which are listed with their labels:
 the sensors' names, the same in every app, the Java driver's labels made plain, each calibrated
 sensor's range setting, and where a calibration was read; the editor's Write, with the
-firmware's own checks and the question asked before raw audio is recorded; and Read from device,
-with what it asks first and what it says of the bytes it read."""
+firmware's own checks and the question asked before raw audio is recorded; Read from device,
+with what it asks first and what it says of the bytes it read; and the configuration image: a
+file's fitness to be one, what Write asks of one loaded, and what a write's read-back says."""
 
 from __future__ import annotations
 
@@ -136,6 +137,60 @@ def configuration_read_verdict(held: bytes, read: bytes) -> Verdict:
 def read_failed_verdict(why: str) -> Verdict:
     """A read that did not end with the configuration read: the library's words for why."""
     return Verdict("err", f"Read from the device: {why}")
+
+
+# --- The configuration image: Save .bin, Load .bin, and a write's read-back ------------------------
+
+
+def configuration_image_problem(file_bytes: int, device_bytes: int) -> Optional[str]:
+    """Why a file cannot be the configuration under edit, or None if it can: a configuration image
+    is the device's own length, and a file of another length is not one for this device."""
+    if file_bytes == device_bytes:
+        return None
+    return (f"this file holds {file_bytes} byte(s), and this device's configuration is {device_bytes}: it is not "
+            "a configuration image for this device")
+
+
+def loaded_text(name: str, changed: int) -> str:
+    """What the editor says of an image loaded in place of the edit."""
+    return (f"Loaded {name} in place of the edit: {changed} byte(s) differ from the device's. Nothing reaches the "
+            "device until Write.")
+
+
+def loaded_question(name: str, changed: int) -> str:
+    """What Write asks before it writes an image loaded from a file."""
+    return (f"Write the configuration image loaded from {name} to the device? {changed} byte(s) differ from the "
+            "device's.")
+
+
+def read_back_verdict(written: bytes, read_back: bytes, rewritten=()) -> Verdict:
+    """What a configuration write's read-back says: the bytes read back against the bytes written,
+    apart from those the firmware rewrites on purpose, which the library lists
+    (``config_rewritten_ranges``, each with ``start``, ``length`` and the ``mask`` of the bits that
+    are the firmware's: the Bluetooth MAC address and the SD configuration-file flag's bit). A
+    different length is a failure; bytes that differ are a warning, since the device may have
+    corrected them. Given no ranges, every byte must match."""
+    if len(written) != len(read_back):
+        return Verdict("err", f"Not verified: the configuration read back is {len(read_back)} byte(s) and what was "
+                              f"written is {len(written)}.")
+
+    def compared(at: int) -> int:
+        """The bits of byte ``at`` that must match: all, but the firmware's own."""
+        for r in rewritten:
+            if r.start <= at < r.start + r.length:
+                return ~r.mask & 0xFF
+        return 0xFF
+
+    differ = tuple(i for i, (a, b) in enumerate(zip(written, read_back)) if (a ^ b) & compared(i))
+    if not differ:
+        apart = (", apart from the bytes the firmware rewrites (the MAC address and the configuration-file flag)"
+                 if rewritten else "")
+        return Verdict("ok", f"Verified: the configuration read back matches what was written{apart}.")
+    first = differ[0]
+    n = "1 byte" if len(differ) == 1 else f"{len(differ)} bytes"
+    return Verdict("warn", f"{n} read back differently from what was written (first at offset {first}, "
+                          f"0x{first:X}). The device may have corrected them, or the write may not have taken; "
+                          "Read from device shows its own.", differ)
 
 
 # --- The ExG card (bindings/CAPTURE.md, "The ExG card") ---------------------------------------------

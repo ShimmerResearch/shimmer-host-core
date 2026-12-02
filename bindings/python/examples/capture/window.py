@@ -61,9 +61,10 @@ from shimmer_host_core import CalibrationValues, Configuration, Format, library_
 
 import autoreconnect
 from autoreconnect import Reconnection
-from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_of, exg_bank_hex,
-                       exg_card_shown, exg_choices, exg_holds, held_sensors, held_settings, plain_label, rate_lines,
-                       read_question, sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
+from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_image_problem,
+                       configuration_of, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
+                       held_settings, loaded_question, loaded_text, plain_label, rate_lines, read_question,
+                       sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -196,6 +197,7 @@ class CaptureWindow(QMainWindow):
         self._edit_said = ""  # what the last change also changed, or why it was refused
         self._edit_identity = None  # the device the edit is read as, where not the session's own (a test's)
         self._edit_read = None  # the device's last Read from device the editor has shown
+        self._edit_loaded: Optional[str] = None  # the file the edit was loaded from (Load .bin), by name
         self._exg_advanced = False  # the ExG card's Advanced unfolded
         self._report_key: Optional[tuple] = None  # the factory test report shown
         # The calibration view's: the chosen device's calibrations as last read, the range each sensor
@@ -461,6 +463,15 @@ class CaptureWindow(QMainWindow):
                                      "where the edit has changes not yet written. Nothing is written")
         self.lbl_cfg_said = QLabel("")
         self.lbl_cfg_said.setWordWrap(True)
+        # The configuration image (bindings/CAPTURE.md's parity table): the edit's bytes saved to a
+        # file, and a file loaded in place of the edit.
+        self.btn_cfg_save = QPushButton("Save .bin")
+        self.btn_cfg_save.setToolTip(f"Saves the configuration as the editor has it, edits included, to a file in "
+                                     f"{Path.cwd()} (<platform>_<MAC>_config_<time>.bin)")
+        self.btn_cfg_load = QPushButton("Load .bin")
+        self.btn_cfg_load.setToolTip("Loads a configuration image from a file in place of the edit. A file of "
+                                     "another length than the device's configuration is refused. Nothing reaches "
+                                     "the device until Write, which asks first")
         self.cfg_scroll = QScrollArea()
         self.cfg_scroll.setWidgetResizable(True)
         self.cfg_sensor_boxes: dict[str, QCheckBox] = {}
@@ -480,6 +491,8 @@ class CaptureWindow(QMainWindow):
         layout = QVBoxLayout(tab)
         top = QHBoxLayout()
         top.addWidget(self.lbl_cfg, 1)
+        top.addWidget(self.btn_cfg_save)
+        top.addWidget(self.btn_cfg_load)
         top.addWidget(self.btn_cfg_read)
         top.addWidget(self.btn_cfg_revert)
         top.addWidget(self.btn_cfg_write)
@@ -739,6 +752,8 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_write.clicked.connect(self._write_configuration)
         self.btn_cfg_revert.clicked.connect(self._revert_configuration)
         self.btn_cfg_read.clicked.connect(self._read_configuration)
+        self.btn_cfg_save.clicked.connect(self._save_configuration_image)
+        self.btn_cfg_load.clicked.connect(self._load_configuration_image)
         self.combo_cal_sensor.currentIndexChanged.connect(lambda _: self._fill_ranges(keep=False))
         self.combo_cal_range.currentIndexChanged.connect(lambda _: self._render_calibration())
         self.btn_cal_write.clicked.connect(self._write_calibration)
@@ -1091,7 +1106,12 @@ class CaptureWindow(QMainWindow):
         s = self._chosen()
         s = s if s is not None and s.active and s.ready and s.probed else None
         if (id(s), s.configuration_writes if s else 0) != self._edit_key:
+            written = s is not None and s is self._edit_session  # the same device: a write of its ended
             self._take_edit(s)
+            if written and s.read_back is not None:
+                # What the write's read-back said against what was written, where it was a configuration's.
+                self._edit_said = s.read_back.text
+                self._render_config()
         elif s is not None and s.configuration_read is not self._edit_read:
             # A Read from device ended: the edit is taken from what it read, and what it found shown.
             self._take_edit(s)
@@ -1107,6 +1127,7 @@ class CaptureWindow(QMainWindow):
         self._edit_said = ""
         self._edit_identity = None
         self._edit_read = s.configuration_read if s is not None else None
+        self._edit_loaded = None
         self._render_config()
 
     def use_exg_board_for_test(self) -> bool:
@@ -1339,6 +1360,10 @@ class CaptureWindow(QMainWindow):
         nothing written on a no; then the write."""
         s, c = self._edit_session, self._edit
         if s is not None and c is not None and s.idle:
+            if self._edit_loaded is not None and not self._confirm(loaded_question(self._edit_loaded, self._edit_changed)):
+                self.log(s, f"WARN configuration: the image loaded from {self._edit_loaded} was not written: the "
+                            "answer was no")
+                return
             checked, written = write_edit(s, c, self._confirm, self.io.run)
             self._edit_said = (f"The firmware's own checks changed {checked} byte(s) of the edit"
                                + ("" if written else "; not written: raw audio records speech, and the answer was no"))
@@ -1357,6 +1382,53 @@ class CaptureWindow(QMainWindow):
             self.log(s, "reading the configuration from the device was cancelled; the edit is kept")
             return
         self.io.call(s.read_configuration)
+
+    def _save_configuration_image(self) -> None:
+        """Save .bin: the configuration as the editor has it, edits included, to the working folder,
+        as the recordings are."""
+        s, c = self._edit_session, self._edit
+        if s is None or c is None:
+            return
+        try:
+            path = s.save_configuration_image(Path.cwd(), c.bytes)
+        except OSError as e:
+            self.log(s, f"ERROR not saved: {e}")
+            return
+        self._edit_said = f"Saved to {path.name}"
+        self._render_config()
+
+    def _ask_image_file(self) -> str:
+        """The configuration image to load, chosen from this computer; empty if none."""
+        return QFileDialog.getOpenFileName(self, "Load a configuration image", str(Path.cwd()),
+                                           "Configuration images (*.bin);;All files (*)")[0]
+
+    def _load_configuration_image(self) -> None:
+        """Load .bin: a file's bytes in place of the edit, read as this device's configuration. A
+        file of another length is refused, saying so, and one the library does not take; the edit
+        is then left as it was. Nothing reaches the device until Write, which asks."""
+        s = self._edit_session
+        if s is None or self._edit is None:
+            return
+        name = self._ask_image_file()
+        if not name:
+            return
+        file = Path(name).name
+        try:
+            data = Path(name).read_bytes()
+            problem = configuration_image_problem(len(data), len(self._edit_device))
+            if problem is not None:
+                raise ValueError(problem)
+            loaded = configuration_of(data, self._edit_identity or s.identity, s.event_channel, s.audio)
+        except (OSError, ValueError) as e:
+            self._edit_said = f"{file}: not loaded: {e}"
+            self.log(s, f"WARN configuration: {file}: not loaded: {e}")
+            self._render_config()
+            return
+        self._edit.close()
+        self._edit, self._edit_loaded = loaded, file
+        self._edit_said = loaded_text(file, changed_bytes(loaded.bytes, self._edit_device))
+        self.log(s, f"configuration: {self._edit_said}")
+        self._render_config()
 
     def _revert_configuration(self) -> None:
         if self._edit_session is not None:
@@ -1735,6 +1807,8 @@ class CaptureWindow(QMainWindow):
             lines.append(f"Written: {s.configuration_result}")
         if s.firmware_checks is not None:
             lines.append(f"The firmware's own checks changed {s.firmware_checks} byte(s) of the last edit")
+        if s.read_back is not None:
+            lines.append(s.read_back.text)
         if s.data_rate_text:
             steady = f" (steady {s.data_rate_steady:.2f} KiB/s from 1 s)" if s.data_rate_steady else ""
             lines.append(f"Data-rate test: {s.data_rate_text}{steady}")
@@ -1866,6 +1940,8 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_write.setEnabled(editing and ready and self._edit_changed > 0)
         self.btn_cfg_revert.setEnabled(editing)
         self.btn_cfg_read.setEnabled(editing and ready)
+        self.btn_cfg_save.setEnabled(editing)
+        self.btn_cfg_load.setEnabled(editing)
         shown = self._cal_session is c and self._chosen_calibration() is not None
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)

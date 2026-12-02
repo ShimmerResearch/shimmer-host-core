@@ -11,8 +11,8 @@ paired device (on Windows a COM port, on macOS /dev/cu.<name>, on Linux /dev/rfc
 The recorded sensor answers from the conformance traces, for trying the app with no hardware. Each
 device's row shows how its samples are arriving; the Reception tab charts it each second. The
 Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
-logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
-tab its calibrations. The Events and audio tab says whether the firmware has the event markers and
+logging and the factory self-test; the Configure tab edits its configuration, reads it again from
+the device and saves and loads it as a .bin image, and the Calibration tab has its calibrations. The Events and audio tab says whether the firmware has the event markers and
 records audio (asked once, as the device connects), turns the event markers on and off, lists each
 record as it arrives and draws it on the plot while the device streams, reads the event channel's
 and the audio recorder's status, saves the list as CSV, and opens an event file, a WAV or a
@@ -459,6 +459,26 @@ def drive_window(window, folder: Path) -> list:
         window._tick()
         wait("what the read found", lambda: "Read from the device:" in window.lbl_cfg_said.text()
              and window._edit_changed == 0, 5)
+
+        # The configuration image: Save .bin writes the editor's bytes; Load .bin puts a file's in
+        # place of the edit, a file of another length refused; nothing is written by either.
+        writes = s.configuration_writes
+        press(window.btn_cfg_save)
+        images = list(folder.glob("Shimmer3R_2F31_config_*.bin"))
+        wait("Save .bin", lambda: len(images) == 1 and images[0].read_bytes() == window._edit.bytes, 1)
+        if images:
+            (folder / "short.bin").write_bytes(images[0].read_bytes()[:128])
+            window._ask_image_file = lambda: str(folder / "short.bin")
+            press(window.btn_cfg_load)
+            wait("Load .bin: a file of another length refused", lambda: "not loaded: this file holds 128 byte(s)"
+                 in window.lbl_cfg_said.text() and window._edit_loaded is None, 1)
+            window._ask_image_file = lambda: str(images[0])
+            press(window.btn_cfg_load)
+            wait("Load .bin", lambda: window._edit_loaded == images[0].name
+                 and window._edit.bytes == images[0].read_bytes(), 1)
+            press(window.btn_cfg_revert)
+            wait("Revert, and nothing written", lambda: window._edit_loaded is None
+                 and s.configuration_writes == writes, 1)
 
         press(window.btn_disconnect)
         wait("Disconnect", lambda: not s.active)
