@@ -258,7 +258,15 @@ final class Session<P> {
 			}
 			throw new Failed(ended);
 		}
-		ticker.scheduleWithFixedDelay(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+		synchronized (gate) {
+			if (closed) {
+				// Closed while the link was opening (Disconnect, or a reconnect's try given up on):
+				// closing then found no link to close, so the one that has opened since is closed here.
+				link.close();
+				throw new Failed("the session was closed while the link opened");
+			}
+			ticker.scheduleWithFixedDelay(this::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+		}
 		step(driver::connect, (e, p) -> e == null && driver.state(p) == State.READY, handshakeMs, "the handshake");
 	}
 
