@@ -1,14 +1,18 @@
 /**
  * The configuration editor (bindings/CAPTURE.md): the device's configuration edited as the Java
  * driver edits it, through the library's `Configuration`, taken from what the handshake read and
- * taken afresh after every configuration write and on Revert. Nothing reaches the device until Write,
+ * taken afresh after every configuration write, after Read from device and on Revert. Nothing reaches the device until Write,
  * which over Bluetooth makes the firmware's own checks on the edit first, and asks before an Audio
  * Recording that keeps raw audio. On a board with ExG the ExG card stands for its sensors and
- * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why.
+ * settings ("The ExG card"); what the library holds, sensors and settings, is shown with why. The
+ * configuration image is the edit's bytes: saved to a .bin, loaded from one in the edit's place
+ * (written only by Write), shown as hex, and after a write compared with what read back.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { errorCodes, isErrorWithCode, keepLocalCopy, pick } from '@react-native-documents/picker';
 
 import type { Configuration, Setting } from '@shimmerresearch/host-core';
 import { changedBytes, plainLabel } from '@shimmerresearch/host-core/capture';
@@ -28,6 +32,7 @@ import {
   listedSettings,
   rateLines,
 } from '../exgCard';
+import { baseName, readBytes } from '../files';
 import { LogLevel } from '../log';
 import { Button, Buttons, Choice, Field, Muted, Pill, Section, Toggle } from './controls';
 import { MONO, useTheme } from './theme';
@@ -48,7 +53,7 @@ function useEdit(d: Device): [Configuration | null, () => void, (next: Configura
     setVersion((n) => n + 1);
   };
   // Taken again once the device has connected: the probes made as it connects decide its settings.
-  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
+  const key = `${d.target.id}:${d.f.configurationWrites}:${d.f.configurationReads}:${d.f.hardware !== null}:${d.f.connecting}:${d.f.ended}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(take, [key]);
   useEffect(() => () => ref.current?.close(), []);
@@ -80,6 +85,36 @@ const askAboutSpeech = (question: string): Promise<boolean> =>
     );
   });
 
+/** Load .bin: a file the user picks, copied to the app's caches and read whole; the device says
+ * whether it can be this sensor's image, and the new edit is the view's to take. */
+async function pickImage(d: Device): Promise<Configuration | null> {
+  try {
+    const [file] = await pick({ mode: 'import' });
+    const name = file.name ?? 'configuration image';
+    const [copy] = await keepLocalCopy({ files: [{ uri: file.uri, fileName: name }], destination: 'cachesDirectory' });
+    if (copy.status !== 'success') throw new Error(copy.copyError);
+    return d.loadConfigurationImage(name, await readBytes(decodeURIComponent(copy.localUri.replace(/^file:\/\//, ''))));
+  } catch (e) {
+    if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) return null;
+    d.say(LogLevel.ERROR, `the file was not read: ${errorText(e)}`);
+    return null;
+  }
+}
+
+/** Read from device replaces unsaved edits: it asks first, and reads nothing on a no. */
+const askToRead = (question: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    Alert.alert(
+      'Read from device',
+      question,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Read', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+
 function Editor(props: { device: Device }) {
   const t = useTheme();
   const d = props.device;
@@ -87,6 +122,8 @@ function Editor(props: { device: Device }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [, bump] = useState(0);
+  const [savedImage, setSavedImage] = useState<string | null>(null);
+  const [showImage, setShowImage] = useState(false);
 
   if (!edit) {
     return (
@@ -114,6 +151,8 @@ function Editor(props: { device: Device }) {
 
   const changed = changedBytes(d.deviceConfiguration, edit.bytes);
   const writeBlocked = d.f.busy ? `${d.f.busy} is under way` : !d.ready ? `the device is ${d.f.state}: Write needs it READY` : changed === 0 ? 'no changes to write' : null;
+  const readBlocked = d.f.busy ? `${d.f.busy} is under way` : !d.ready ? `the device is ${d.f.state}: Read from device needs it READY` : null;
+  const image = d.f.configurationImage;
   const problems = edit.problems;
   const card = hasExgCard(edit);
   const heldRows = heldSensorRows(edit);
@@ -123,7 +162,7 @@ function Editor(props: { device: Device }) {
   return (
     <View>
       <Section title={`Configure: ${d.target.name}`} right={<Pill text={changed ? `${changed} bytes changed` : 'no changes'} tone={changed ? 'warn' : ''} />}>
-        <Buttons why={[writeBlocked]}>
+        <Buttons why={[writeBlocked, readBlocked]}>
           <Button title="Write" onPress={() => void d.writeConfiguration(edit, askAboutSpeech).then(() => bump((n) => n + 1))} blocked={writeBlocked} />
           <Button
             title="Revert"
@@ -135,13 +174,61 @@ function Editor(props: { device: Device }) {
               d.say(LogLevel.INFO, 'the configuration taken afresh from the sensor');
             }}
           />
+          <Button
+            title="Read from device"
+            kind="plain"
+            blocked={readBlocked}
+            onPress={() =>
+              void d.readConfiguration(changed, askToRead).then((verdict) => {
+                if (!verdict) return;
+                setNotes([]);
+                setRefused(null);
+              })
+            }
+          />
         </Buttons>
+        {image ? <Text style={{ color: image.tone === 'ok' ? t.ok : image.tone === 'err' ? t.err : t.warn }}>{image.text}</Text> : null}
         {d.f.configurationResult ? <Muted>Last write: {d.f.configurationResult}</Muted> : null}
         {d.f.firmwareChecks !== null ? <Muted>The firmware's checks changed {d.f.firmwareChecks} byte(s) of the edit.</Muted> : null}
         {refused ? <Text style={{ color: t.err }}>{refused}</Text> : null}
         {notes.length ? <Text style={{ color: t.warn }}>Also changed: {notes.join('; ')}</Text> : null}
         {problems.length ? <Text style={{ color: t.warn }}>As it stands: {problems.join('; ')}</Text> : null}
         {d.overUsb ? <Muted>Over USB the ExG registers go as configuration bytes; the changed 128-byte chunks are written and read back.</Muted> : null}
+      </Section>
+      <Section title="The configuration image" right={<Pill text={`${edit.bytes.length} bytes, ${changed ? `${changed} changed` : 'none changed'}`} tone={changed ? 'warn' : ''} />}>
+        <Buttons>
+          <Button title="Save .bin" kind="plain" onPress={() => void d.saveConfigurationImage(edit).then((path) => setSavedImage(baseName(path)), () => undefined)} />
+          <Button
+            title="Load .bin"
+            kind="plain"
+            onPress={() =>
+              void pickImage(d).then((next) => {
+                if (!next) return;
+                replace(next);
+                setNotes([]);
+                setRefused(null);
+              })
+            }
+          />
+          <Button title={showImage ? 'Hide the bytes' : 'Show the bytes'} kind="plain" onPress={() => setShowImage(!showImage)} />
+        </Buttons>
+        <Muted>The image is the edit as it stands, not what the sensor holds. A loaded file takes the edit's place, and reaches the sensor only by Write.</Muted>
+        {savedImage ? <Muted>Saved as {savedImage}, in the app's folder.</Muted> : null}
+        {showImage
+          ? d.imageRows(edit).map((row) => (
+              <Text key={row.address} style={[styles.hex, { color: t.text }]}>
+                <Text style={{ color: t.muted }}>{row.address} </Text>
+                {row.bytes.map((b) => (
+                  <Text
+                    key={b.at}
+                    style={[b.blank && { color: t.muted }, b.changed && { color: t.warn, fontWeight: '700' }, b.differs && { textDecorationLine: 'underline' }]}>
+                    {` ${b.hex}`}
+                  </Text>
+                ))}
+              </Text>
+            ))
+          : null}
+        {showImage ? <Muted>Bold: differs from the sensor's own. Underlined: what the last Read from device found different.</Muted> : null}
       </Section>
       <Section title="Sensors">
         {listedSensors(edit).map((key) => (
@@ -312,6 +399,7 @@ const styles = StyleSheet.create({
   setting: { marginBottom: 10 },
   settingLabel: { fontSize: 12, marginBottom: 3 },
   small: { fontSize: 12 },
+  hex: { fontFamily: MONO, fontSize: 11 },
   rates: { marginTop: 6 },
   radio: { paddingVertical: 5 },
   exgFront: { marginTop: 8 },

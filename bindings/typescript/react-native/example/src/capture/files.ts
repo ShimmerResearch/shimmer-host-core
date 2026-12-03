@@ -52,6 +52,12 @@ export async function writeText(path: string, text: string): Promise<void> {
   await fs.writeFile(path, text, 'utf8');
 }
 
+/** Writes bytes to a new file (or over one), its folder made first. */
+export async function writeBytes(path: string, bytes: Uint8Array): Promise<void> {
+  await ensureFolder(dirOf(path));
+  await fs.writeFile(path, bufferOf(bytes));
+}
+
 export const appendText = (path: string, text: string): Promise<void> => fs.appendFile(path, text, 'utf8');
 export const readText = (path: string): Promise<string> => fs.readFile(path, 'utf8');
 
