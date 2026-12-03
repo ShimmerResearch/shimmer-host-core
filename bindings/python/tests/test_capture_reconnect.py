@@ -242,6 +242,37 @@ def test_a_session_ended_while_its_link_opens_closes_the_link_that_opens_after()
     asyncio.run(run())
 
 
+def test_a_serial_port_that_opens_after_its_link_was_closed_is_closed() -> None:
+    """A Classic link closed while its port is still opening (Disconnect, or a reconnect's try given
+    up on): the port that opens after that is closed, and closing the link again raises nothing."""
+    import threading
+
+    class Port:
+        closed = 0
+
+        def close(self) -> None:
+            Port.closed += 1
+
+    release = threading.Event()
+
+    class Slow(links.SerialLink):
+        def _open(self):
+            release.wait(5)
+            return Port()
+
+    async def run() -> None:
+        link = Slow(links.Target("COM99", "a port", CLASSIC), lambda _message: None)
+        opening = asyncio.ensure_future(link.open(lambda _data: None, lambda _why: None))
+        await asyncio.sleep(0.05)
+        await link.close()  # the port has not opened yet
+        release.set()
+        await asyncio.wait_for(opening, 5)
+        await link.close()  # as the session does, now that it opened
+        assert Port.closed >= 1
+
+    asyncio.run(run())
+
+
 # --- The recorded sensor, its link dropped ---------------------------------------------------------
 
 FAST = ReconnectPolicy(initial_delay_ms=30, retry_delay_ms=30, backoff_factor=1.0, max_delay_ms=30)
@@ -323,6 +354,58 @@ def test_the_recorded_sensor_comes_back_with_its_stream_and_its_recording(tmp_pa
         assert "restarting the stream" in r.logged
         assert "the CSV recording was saved when the link dropped; recording goes on in a new file" in r.logged
         await new.disconnect()
+
+    asyncio.run(run())
+
+
+def test_a_try_whose_link_never_opens_is_ended_and_does_not_hold_up_the_next(no_refusals) -> None:
+    """A try given up on while its link is still opening, on a link that closing does not end (a BLE
+    connect to a sensor out of range): the try is ended, so the next has the app's one connect at
+    a time, and the sensor comes back on it."""
+
+    class Stuck:
+        transport, description = RECORDED, "a link that never opens"
+        cancelled = False
+
+        async def open(self, on_bytes, on_lost) -> None:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                Stuck.cancelled = True
+                raise
+
+        async def close(self) -> None:
+            pass
+
+    async def run() -> None:
+        r = Recorded()
+        lost = r.session
+        assert await lost.connect()
+        await r.drop()
+        turn = asyncio.Lock()
+        made: list = []
+
+        def make() -> DeviceSession:
+            s = r.make(lost)
+            if not made:
+                s.link = Stuck()
+            made.append(s)
+            return s
+
+        async def connect(s: DeviceSession) -> bool:
+            async with turn:
+                return await s.connect()
+
+        policy = ReconnectPolicy(initial_delay_ms=30, retry_delay_ms=30, backoff_factor=1.0, max_delay_ms=30,
+                                 attempt_timeout_ms=3000, settle_ms=30)
+        reconnection = Reconnection(lost, make, connect, None, policy)
+        try:
+            assert await asyncio.wait_for(reconnection.run(), 30) is ReconnectOutcome.CONNECTED
+        except asyncio.TimeoutError:
+            raise AssertionError(r.logged)
+        assert Stuck.cancelled and reconnection.session is made[1] and not made[0].active
+        assert "reconnect try 1 took too long; releasing it" in r.logged
+        await reconnection.session.disconnect()
 
     asyncio.run(run())
 

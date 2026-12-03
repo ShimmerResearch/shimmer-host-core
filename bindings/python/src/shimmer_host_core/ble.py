@@ -208,6 +208,14 @@ class BleLink:
                         await self._watch_windows_link()
                     return
                 why = "neither serial service is offered (Windows withholds it while it holds an earlier link)"
+            except asyncio.CancelledError:
+                # Given up on from outside: disconnecting ends a connect that has not settled, and
+                # closes a link it made.
+                try:
+                    await asyncio.wait_for(client.disconnect(), 5)
+                except Exception:
+                    pass
+                raise
             except Exception as e:
                 why = f"{type(e).__name__}: {e}"
             try:

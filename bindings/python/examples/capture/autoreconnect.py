@@ -272,6 +272,7 @@ class Reconnection:
         self._auto: Optional[AutoReconnect] = None
         self._cancelled = False
         self._tries: dict = {}
+        self._trying: dict = {}
         self._tasks: set = set()
 
     def cancel(self) -> None:
@@ -309,7 +310,7 @@ class Reconnection:
     def _start(self, attempt: int) -> None:
         session = self._tries[attempt] = self._make()
         self.banner = trying_text(self.label, attempt)
-        task = asyncio.ensure_future(self._try(attempt, session))
+        task = self._trying[attempt] = asyncio.ensure_future(self._try(attempt, session))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -325,10 +326,15 @@ class Reconnection:
 
     def _abandon(self, attempt: int, reason: AbandonReason, late: bool) -> None:
         self.lost.log(abandoned_line(attempt, reason, late))
+        trying = self._trying.pop(attempt, None)
+        if trying is not None and not trying.done():
+            # A connect still pending is ended, and gives up the app's one connect at a time: closing
+            # a link that has not opened yet does not end it (a BLE link goes on trying).
+            trying.cancel()
         session = self._tries.get(attempt)
         if session is not None:
-            # Ends the session and closes its link, which also ends a connect still pending; a link
-            # that opens after that is closed by the session itself.
+            # Ends the session and closes its link; a link that opens after that is closed by the
+            # session itself.
             task = asyncio.ensure_future(session.disconnect())
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)

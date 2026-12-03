@@ -721,7 +721,7 @@ Reconnecting over BLE (try 2)…", then the wait after a failed try) and a Cance
 the device's row reads RECONNECTING, and with it selected Disconnect reads Cancel, for the whole
 reconnect. Connect on that device only says it is being reconnected; the other devices go on as
 they were, and can be connected, since this app has several at once. A try that overruns is
-released (its session ended and its link closed, which for BLE disconnects the device), and a
+released (its connect, if still pending, cancelled, its session ended and its link closed), and a
 link a released or cancelled try makes after that is closed. The session that comes back takes
 the lost one's row, plot and link-loss count, the status is read, and `plan_stream_resume` says
 what to send: a stream that was running is started again (with the SD log only if the status says

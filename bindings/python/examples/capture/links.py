@@ -196,11 +196,19 @@ class SerialLink:
 
         loop = asyncio.get_running_loop()
         try:
-            self._port = await loop.run_in_executor(self._writer, self._open)
+            await loop.run_in_executor(self._writer, self._hold_port)
         except serial.SerialException as e:
             raise ConnectionError(f"cannot open {self._target.address}: {e}") from None
         threading.Thread(target=self._read, args=(loop, on_bytes, on_lost), daemon=True,
                          name=f"read-{self._target.address}").start()
+
+    def _hold_port(self) -> None:
+        """On the writer's thread: the port is held as soon as it opens, also when the task that
+        asked for it was cancelled meanwhile, so that close finds it; one that opens after close is
+        closed here."""
+        self._port = port = self._open()
+        if self._closing:
+            port.close()
 
     def _open(self):
         import serial
@@ -223,8 +231,14 @@ class SerialLink:
 
     async def close(self) -> None:
         self._closing = True
-        if self._port is not None:
-            await asyncio.get_running_loop().run_in_executor(self._writer, self._port.close)
+        port = self._port
+        if port is not None:
+            try:
+                await asyncio.get_running_loop().run_in_executor(self._writer, port.close)
+            except RuntimeError:
+                # Closed before, while the port was still opening, which shut the writer down: the
+                # port that opened after that is closed here.
+                port.close()
         self._writer.shutdown(wait=False)
 
 
