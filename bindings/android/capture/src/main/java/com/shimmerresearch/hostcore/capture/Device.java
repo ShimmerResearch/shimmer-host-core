@@ -26,6 +26,8 @@ import com.shimmerresearch.hostcore.Event;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
 import com.shimmerresearch.hostcore.LogAndStreamSession;
+import com.shimmerresearch.hostcore.Reconnector;
+import com.shimmerresearch.hostcore.StreamResumeAction;
 
 /**
  * One device in the app: the binding's {@link LogAndStreamSession} over a {@link CaptureLink}, and
@@ -73,6 +75,8 @@ final class Device implements LogAndStreamSession.Listener {
 	private static final int READ_BT_VERSION = 0xA1;
 	private static final int TOGGLE_LED = 0x06;
 	private static final int UPD_SDLOG_CFG = 0x9C;
+	/** The opcode a read of the whole configuration memory ends under (C ABI 34). */
+	private static final int READ_CONFIGURATION = 0x8E;
 
 	/** The app's clock, in seconds: arrival times and the figures' windows. */
 	static double now() {
@@ -121,6 +125,14 @@ final class Device implements LogAndStreamSession.Listener {
 	private volatile ModuleUpdate mModuleUpdate;
 	private volatile Consumer<Event> mTap;
 	private final EventMarkers mMarkers = new EventMarkers();
+	/** Hears a link that dropped once connected; null for none. */
+	private volatile Dropped mDropped;
+	/** The handshake has finished: a session that ends from now on is a connection lost. */
+	private boolean mConnectedOnce;
+	/** The Bluetooth module's update has run on this connection: a drop from then on is the update's own. */
+	private boolean mModuleUpdated;
+	/** What a stream that ended with its link was doing, kept from the state's change until the session ends. */
+	private AutoReconnect.Before mAtDrop;
 
 	Device(String name, CaptureLink link, Listener listener) {
 		this.name = name;
@@ -128,6 +140,20 @@ final class Device implements LogAndStreamSession.Listener {
 		mListener = listener;
 		mF.name = name;
 		mF.link = link.describe();
+	}
+
+	/**
+	 * Hears the link drop: a session that ended other than by Disconnect, once the device had
+	 * connected (one that never finished its handshake has nothing to come back to), with why, what
+	 * was running, and whether the Bluetooth module's update had run on the connection, which drops
+	 * the link itself. Called once, on the session's event thread: it queues what it hears.
+	 */
+	interface Dropped {
+		void onDropped(String reason, AutoReconnect.Before before, boolean moduleUpdate);
+	}
+
+	void onDropped(Dropped listener) {
+		mDropped = listener;
 	}
 
 	/** The binding's session; null before {@link #connect}. */
@@ -159,6 +185,8 @@ final class Device implements LogAndStreamSession.Listener {
 			mF.connecting = false;
 			if (ready == null) {
 				mF.ended = true;
+			} else {
+				mConnectedOnce = true;
 			}
 		}
 		if (ready == null) {
@@ -263,6 +291,73 @@ final class Device implements LogAndStreamSession.Listener {
 				LogAndStreamSession::stopStreaming) != null;
 	}
 
+	/**
+	 * Puts back what was running when the link dropped, on this device, which is the same sensor
+	 * connected again (bindings/CAPTURE.md, "Reconnecting automatically"). The status is read, and the
+	 * library's plan from it ({@link Reconnector#planStreamResume}) says what to start: the firmware
+	 * stops the stream on a lost link and leaves an SD log running, so a stream is started again, and
+	 * the log too only if the status says it ended with the link (the stream first, then the log,
+	 * which the firmware takes while it streams: the binding's session has no command for both at
+	 * once). A recording that was open was saved when the link dropped, and goes on in a new file in
+	 * {@code folder} once the stream is back. What to tell the user. On the worker.
+	 */
+	String resume(AutoReconnect.Before before, File folder) {
+		Event status = await("read status", e -> e.type == Event.Type.STATUS, STEP_MS, LogAndStreamSession::readStatus);
+		if (status == null) {
+			say(LogEntry.Level.WARNING, "could not read the sensor's status, so what it still does is not known");
+		}
+		StreamResumeAction action = Reconnector.planStreamResume(before.streaming, before.sdLogging,
+				status == null ? null : status.status);
+		if (before.streaming && before.sdLogging && status == null) {
+			say(LogEntry.Level.WARNING, "could not read whether the SD log is still running, so only the stream is restarted");
+		}
+		String line = AutoReconnect.resumeLine(action, before);
+		if (line != null) {
+			sayLine(line);
+		}
+		String told = "Reconnected to the sensor";
+		String noRecording = "the CSV recording was closed when the link dropped, its file saved; start a new one once it streams";
+		if (action != StreamResumeAction.NONE) {
+			if (!startStreaming()) {
+				if (before.recording) {
+					say(LogEntry.Level.WARNING, noRecording);
+				}
+				return "Reconnected, but the stream did not restart";
+			}
+			// The status read at the reconnect said the sensor was not yet streaming: read again now.
+			if (action == StreamResumeAction.START_STREAMING_AND_LOGGING) {
+				startLogging();
+			} else {
+				readStatus();
+			}
+			told = "Reconnected and streaming again";
+		}
+		if (before.recording && figures().streaming()) {
+			try {
+				startRecording(folder);
+				say(LogEntry.Level.INFO,
+						"the CSV recording was closed when the link dropped, its file saved; recording goes on in a new file");
+			} catch (IOException e) {
+				say(LogEntry.Level.WARNING, "the CSV recording was closed when the link dropped, its file saved, and a new one did not open: "
+						+ e.getMessage());
+			}
+		} else if (before.recording) {
+			say(LogEntry.Level.WARNING, noRecording);
+		}
+		return told;
+	}
+
+	/** A line as the shared rules give it, "WARN " or "ERROR " before a warning or an error, at its level. */
+	private void sayLine(String line) {
+		if (line.startsWith("WARN ")) {
+			say(LogEntry.Level.WARNING, line.substring(5));
+		} else if (line.startsWith("ERROR ")) {
+			say(LogEntry.Level.ERROR, line.substring(6));
+		} else {
+			say(LogEntry.Level.INFO, line);
+		}
+	}
+
 	/** {@code set_sampling_rate}; the result's rate and message in the figures. Whether it was complete. */
 	boolean setSamplingRate(double hz) {
 		synchronized (mLock) {
@@ -296,12 +391,36 @@ final class Device implements LogAndStreamSession.Listener {
 	}
 
 	/**
+	 * Read from device (bindings/CAPTURE.md, "The configuration"): reads the configuration again from
+	 * the sensor, which replaces the copy the library holds, and says which bytes differ from that
+	 * copy. A view that holds an edit takes it afresh, so unsaved edits go: the view asks first
+	 * ({@link ConfigImage#readQuestion}). Nothing is written. The verdict, or null if the read did not
+	 * finish. On the worker.
+	 */
+	ConfigImage.Verdict readConfiguration() {
+		byte[] held = deviceConfiguration();
+		if (!complete(await("read the configuration", commandResult(READ_CONFIGURATION), WRITE_MS,
+				LogAndStreamSession::readConfiguration))) {
+			return null;
+		}
+		ConfigImage.Verdict verdict = ConfigImage.read(held, deviceConfiguration());
+		synchronized (mLock) {
+			mF.configurationImage = verdict.text;
+			// A view takes the configuration afresh, as after a write.
+			mF.configurationWrites++;
+		}
+		sayLine(verdict.line());
+		return verdict;
+	}
+
+	/**
 	 * Writes configuration bytes (an edit's): the ExG registers first if they changed, which the chips
 	 * take from their own command, then the configuration, read back. Whether both were complete.
 	 */
 	boolean writeConfiguration(byte[] bytes) {
 		synchronized (mLock) {
 			mF.configurationResult = "writing the configuration";
+			mF.configurationImage = null;
 		}
 		byte[] held = deviceConfiguration();
 		if (bytes.length >= 30 && held.length >= 30
@@ -312,8 +431,76 @@ final class Device implements LogAndStreamSession.Listener {
 				return false;
 			}
 		}
-		return complete(await("write the configuration", e -> e.type == Event.Type.CONFIGURATION_RESULT, WRITE_MS,
+		boolean written = complete(await("write the configuration", e -> e.type == Event.Type.CONFIGURATION_RESULT, WRITE_MS,
 				s -> s.writeConfiguration(bytes)));
+		if (written) {
+			readBack(bytes);
+		}
+		return written;
+	}
+
+	/**
+	 * A complete write's verdict: the configuration as the device now holds it, read back, against
+	 * what was written, apart from the bytes the firmware rewrites ({@link ConfigImage#readBack}).
+	 */
+	private void readBack(byte[] written) {
+		LogAndStreamSession s = mSession;
+		if (s == null) {
+			return;
+		}
+		ConfigImage.Verdict verdict = ConfigImage.readBack(written, s.getConfiguration(),
+				ConfigImage.ranges(s.getConfigRewrittenRanges()));
+		synchronized (mLock) {
+			mF.configurationImage = verdict.text;
+		}
+		sayLine(verdict.line());
+	}
+
+	/**
+	 * Save .bin: the working configuration image, which is the edit's bytes and not what the sensor
+	 * holds, as a file in {@code folder}, named as a recording started now would be; its file.
+	 */
+	File saveConfigurationImage(File folder, byte[] bytes) throws IOException {
+		String platform;
+		String mac;
+		synchronized (mLock) {
+			platform = mF.hardware != null && mF.hardware.startsWith("Shimmer3R") ? "Shimmer3R" : "Shimmer3";
+			mac = mF.macAddress;
+		}
+		File file = new File(folder, ConfigImage
+				.name(CsvFiles.recordingFileName(platform, mac, System.currentTimeMillis(), java.util.TimeZone.getDefault())));
+		if (!folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("cannot make " + folder);
+		}
+		try (OutputStream out = new FileOutputStream(file)) {
+			out.write(bytes);
+		}
+		say(LogEntry.Level.INFO, ConfigImage.savedLine(file.getName(), bytes.length));
+		return file;
+	}
+
+	/**
+	 * Load .bin: a file's bytes as the working configuration image, to edit and write in the edit's
+	 * place. Nothing reaches the device until Write. Close it when done.
+	 *
+	 * @throws IllegalArgumentException saying why, for a file of another length than this sensor's
+	 *                                  configuration, or bytes the library does not take; logged
+	 */
+	Configuration loadConfigurationImage(String name, byte[] bytes) {
+		byte[] held = deviceConfiguration();
+		String problem = ConfigImage.problem(bytes.length, held.length);
+		if (problem == null) {
+			DeviceFigures now = figures();
+			try {
+				Configuration loaded = ExgCard.taker(identity(), now.eventChannel, now.audio).apply(bytes);
+				say(LogEntry.Level.INFO, ConfigImage.loadedLine(name, bytes.length, Text.changedBytes(bytes, held)));
+				return loaded;
+			} catch (IllegalArgumentException e) {
+				problem = e.getMessage();
+			}
+		}
+		say(LogEntry.Level.ERROR, name + ": " + problem);
+		throw new IllegalArgumentException(name + ": " + problem);
 	}
 
 	/** What Write found of an edit before writing it: the firmware's checks made, and whether to ask about raw audio. */
@@ -687,6 +874,7 @@ final class Device implements LogAndStreamSession.Listener {
 			}
 		});
 		synchronized (mLock) {
+			mModuleUpdated = true;
 			mF.updatingModule = true;
 			mF.moduleSent = 0;
 			mF.moduleTotal = image.length;
@@ -901,6 +1089,9 @@ final class Device implements LogAndStreamSession.Listener {
 		List<Object[]> logs = new ArrayList<Object[]>();
 		boolean ended = false;
 		String endedWhy = null;
+		Dropped dropped = null;
+		AutoReconnect.Before before = null;
+		boolean byUpdate = false;
 		EventMarkers.Marker marked = null;
 		double markedMs = 0;
 		synchronized (mLock) {
@@ -912,6 +1103,10 @@ final class Device implements LogAndStreamSession.Listener {
 				// A record before the stream's first sample, or while it does not stream, is not drawn.
 				mLatestTimestamp = -1;
 				if (was == State.STREAMING && e.state != State.STREAMING) {
+					if (e.state == State.DISCONNECTED || e.state == State.FAILED) {
+						// The stream ended with its link: what was running, for a reconnect to put back.
+						mAtDrop = new AutoReconnect.Before(true, mF.status != null && mF.status.sdLogging, mRecording != null);
+					}
 					closeRecording("the stream stopped");
 				}
 				if (e.state == State.DISCONNECTED || e.state == State.FAILED) {
@@ -1118,6 +1313,12 @@ final class Device implements LogAndStreamSession.Listener {
 				mF.ended = true;
 				closeRecording("the link was lost");
 				endDrift("the session ended");
+				if (mConnectedOnce) {
+					dropped = mDropped;
+					before = mAtDrop != null ? mAtDrop : new AutoReconnect.Before(false, mF.status != null && mF.status.sdLogging, false);
+					byUpdate = mModuleUpdated;
+				}
+				mAtDrop = null;
 			} else {
 				ended = false;
 			}
@@ -1148,6 +1349,9 @@ final class Device implements LogAndStreamSession.Listener {
 		if (ended) {
 			failWaiters(endedWhy);
 			say(LogEntry.Level.WARNING, "the session ended: " + endedWhy);
+			if (dropped != null) {
+				dropped.onDropped(endedWhy, before, byUpdate);
+			}
 		}
 	}
 

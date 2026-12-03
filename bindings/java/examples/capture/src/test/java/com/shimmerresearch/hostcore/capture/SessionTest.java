@@ -48,4 +48,66 @@ public class SessionTest {
 		assertFalse(device.readBattery());
 		device.disconnect();
 	}
+
+	/** A link that opens only when told to, and counts what was asked of it. */
+	private static final class SlowLink implements Link {
+		final java.util.concurrent.CountDownLatch opening = new java.util.concurrent.CountDownLatch(1);
+		final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+		volatile boolean open;
+		volatile int closedOnceOpen;
+
+		@Override
+		public String description() {
+			return "Slow";
+		}
+
+		@Override
+		public void open(Receiver receiver) throws java.io.IOException {
+			opening.countDown();
+			try {
+				release.await();
+			} catch (InterruptedException e) {
+				throw new java.io.IOException("interrupted");
+			}
+			open = true;
+		}
+
+		@Override
+		public void write(byte[] bytes) {
+		}
+
+		@Override
+		public void close() {
+			if (open) {
+				closedOnceOpen++;
+				open = false;
+			}
+		}
+	}
+
+	@Test
+	public void aLinkThatOpensAfterItsSessionWasClosedIsClosed() throws Exception {
+		// Disconnect, or a reconnect's try given up on, while the link is still opening (over Bluetooth
+		// Classic, opening the port is the connect, and takes seconds).
+		List<String> log = Collections.synchronizedList(new ArrayList<String>());
+		SlowLink link = new SlowLink();
+		Device device = new Device("Slow", link, false, log::add);
+		java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<Object>();
+		Thread connecting = new Thread(() -> {
+			try {
+				result.set(device.connect());
+			} catch (RuntimeException e) {
+				result.set(e);
+			}
+		});
+		connecting.start();
+		assertTrue(link.opening.await(5, java.util.concurrent.TimeUnit.SECONDS));
+		device.disconnect();
+		link.release.countDown();
+		connecting.join(5000);
+		assertFalse(connecting.isAlive());
+		assertEquals(log.toString(), Boolean.FALSE, result.get());
+		assertFalse("the link that opened is left open", link.open);
+		assertEquals(1, link.closedOnceOpen);
+	}
 }

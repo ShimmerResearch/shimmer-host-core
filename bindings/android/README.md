@@ -169,10 +169,10 @@ sdLoggingBefore, statusAfter)` says what to send, a `StreamResumeAction`: `NONE`
 `START_STREAMING`, or `START_STREAMING_AND_LOGGING`. The firmware stops the stream on a lost link
 and leaves an SD log running, so a log is started again only when the status read once back
 (`readStatus`) says it ended: never without one (`statusAfter` null, or `sdLoggingAfter` null in
-the overload that takes the two values as `Boolean`s). Neither `LogAndStreamSession`
-nor the example app reconnects by itself yet: a session whose link is lost stays ended, and an app
-that reconnects drives a `Reconnector` and opens each try's link itself. The instrumented tests
-replay the reconnect traces with the rest.
+the overload that takes the two values as `Boolean`s). `LogAndStreamSession` does not reconnect by
+itself: a session whose link is lost stays ended, and an app that reconnects drives a `Reconnector`
+and opens each try's link itself, as the example app does (below). The instrumented tests replay
+the reconnect traces with the rest.
 
 And C ABI 26's, shared with the Java binding: the bytes the protocol last read, for a host with its
 own device model. `LogAndStreamProtocol.getCalibrationDump()` is the device's calibration dump as
@@ -297,6 +297,39 @@ the app does.
   there is one, and the log says it once a connection. `ExgCard` and `FormRows` are the same classes
   as the Swing app's, with no Android views. The card has been exercised only by its JVM tests, on a
   configuration taken as an SR47 board's, never on a real ExG board or a phone.
+- **Read from device**, in the configuration editor: the configuration read again from the sensor
+  (the library's `readConfiguration`, C ABI 34), the app's copy and the edit replaced with it, and
+  the bytes that differ from what the app held said (the first eight offsets, and how many more);
+  with unsaved edits it asks first, and a no reads nothing. **Save .bin** writes the configuration
+  as edited, not as the sensor holds it, to `<platform>_<MAC's last four>_config_<date>_<time>.bin`
+  in the app's storage, and offers to share it. **Load .bin** takes a file picked with the system's
+  file picker in place of the edit: one of another length than this sensor's configuration is
+  refused and changes nothing, and a loaded image reaches the sensor only by Write, which asks
+  first, naming the file. After a complete write the configuration read back is compared with what
+  was written, apart from the bytes the firmware rewrites, which the library lists
+  (`getConfigRewrittenRanges`: the MAC address and the configuration-file flag's bit), and the
+  editor and the log say "Verified: ...", or how many bytes read back differently and the first
+  one's offset. There is no hex view yet. `ConfigImage` holds the rules, the same class as the
+  Swing app's, with no Android views. None of it has run on a phone: the file picker, the share
+  sheet and the dialogs were compiled, not opened.
+- **Reconnecting automatically** (`CAPTURE.md`, "Reconnecting automatically"): when the BLE link, or
+  the recorded sensor's, drops without Disconnect, the app connects again by itself to the same
+  device (the `BluetoothDevice` it connected, with no scan) and puts back what was running.
+  **Reconnect automatically if the link drops**, under the link's state, is on unless turned off,
+  and remembered (the activity's preferences). The tries are timed by the library's `Reconnector`:
+  1 s after the drop, then 2, 4, 8 and every 15 s, each allowed 30 s; a try is the connect a
+  device's row runs, and one that overruns or is cancelled has its link closed, which ends a
+  connect that never settles, as has one that connects after that. A banner says what is happening
+  ("The link dropped. Reconnecting over BLE (try 2)...", then the next wait after a failed try),
+  with **Cancel**; Disconnect reads Cancel for the whole reconnect, and a device's row only says a
+  reconnect is running. Once back, the status is read and the library's plan
+  (`Reconnector.planStreamResume`) says what to start: the stream, and the SD log too only if the
+  status says the log ended with the link (the stream, then the log's own start, as the binding's
+  session has no command for both at once). A recording that was open was saved when the link
+  dropped, and goes on in a new file. A connection on which the Bluetooth module's update has run
+  is not reconnected: the update drops the link itself. `AutoReconnect` is the same class as the
+  Swing app's, with no Android views. It has run only against the recorded sensor on the JVM, whose
+  link the tests drop; never on a phone, and never over BLE.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
   image is picked with the system's file picker; nothing is bundled.
@@ -313,6 +346,7 @@ module may not be updated, a configuration to edit, the firmware's checks made o
   (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
   by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial
   driver, which the app does not have yet; Classic needs an RFCOMM link of its own.
+- **The configuration image's hex view,** with the bytes that differ from the sensor's marked.
 - **The plot's window (5, 10 or 30 s), raw values and Clear,** and the **Reception** chart: the
   plot shows the last 1024 calibrated samples of the panel chosen.
 - **The event log's filter and saving, and Copy summary:** the log shows the last 200 lines.
@@ -349,7 +383,26 @@ with an SR47 board and with a GSR+ board: the modes offered, the gain and resolu
 the rest under Advanced, the test signal's banks at gain 1, a bank edited to gain 6, a bank that is
 not hex refused.
 
-Without `-PnativeDir`, the JVM's check, `DeviceJvmTest`, `RecordedSensorTest` (the recorded
+`ConfigImageTest` checks the configuration image's rules: the question before a read that replaces
+unsaved edits, a read's verdict with the offsets that differ, an image's name, a file of another
+length refused, and a write's read-back apart from the bytes and bits the firmware rewrites.
+`ConfigImageDeviceJvmTest` reads the configuration again from the recorded sensor through the app's
+`Device`: the two bytes that differ said, the editor's count moved, and a second read all the same;
+then an image saved under its name and loaded in place of the edit, reaching the device only by a
+write; a file of another length refused; a write's read-back verified; and an edit written without
+the firmware's checks said to read back differently, with its first offset.
+
+`AutoReconnectTest` runs the reconnect on a clock the test moves: the first try after 1 s, the
+waits of 2, 4, 8 and 15 s and the banner's words for each, Cancel between tries and during one, a
+try that overruns its 30 s released and the next made, a late link closed, and giving up at a
+limit. `DeviceReconnectJvmTest` drops the recorded sensor's link while the app's `Device` streams
+and records, has the next two tries refused, and checks that the recording was saved whole, the
+third try connects, and the stream and a new recording come back; that a log the status says
+ended is started again after the stream; and that neither Disconnect nor a handshake that never
+finished is taken for a drop.
+
+Without `-PnativeDir`, the JVM's check, `DeviceJvmTest`, `ConfigImageDeviceJvmTest`, `DeviceReconnectJvmTest`, the tests of
+`AutoReconnectTest` that run a reconnect, `RecordedSensorTest` (the recorded
 sensor's answers, which are the library's) and `ExgCardTest`'s tests on a configuration are skipped, and the app's other unit tests (its files,
 figures, words, the event markers' placing on the plot and their CSV) run alone.
 

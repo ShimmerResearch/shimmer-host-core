@@ -58,6 +58,20 @@ port has a USB vendor. Connect, then the tabs:
   Calibration shows the library's calibration warning (a Shimmer3's low-noise accelerometer still on
   the pre-2025 default) while there is one, and the log says it once a connection. The card has been
   exercised only on a configuration taken as an SR47 board's (its tests), never on a real ExG board.
+  **Read from device** reads the configuration again from the sensor (the library's
+  `readConfiguration`, C ABI 34; over USB the dock's own read), replaces the app's copy and the edit
+  with it, and says which bytes differ from what the app held (the first eight offsets, and how many
+  more); with unsaved edits it asks first, and a no reads nothing. What it found is shown above the
+  editor, in the log and in the device's details ("Configuration image"). **Save .bin** writes the
+  configuration as edited, not as the sensor holds it, to `<platform>_<MAC's last four>_config_<date>_<time>.bin`
+  where recordings go. **Load .bin** takes a file in place of the edit: one of another length than
+  this sensor's configuration is refused and changes nothing, and a loaded image reaches the sensor
+  only by Write, which asks first, naming the file. After a complete write the configuration read
+  back is compared with what was written, apart from the bytes the firmware rewrites, which the
+  library lists (`getConfigRewrittenRanges`: the MAC address and the configuration-file flag's bit),
+  and the verdict is shown in the same place: "Verified: ...", or how many bytes read back
+  differently and the first one's offset. The recorded sensor on USB keeps no write, so its
+  read-back says the bytes differ. There is no hex view yet.
 - **Markers and audio:** the event markers and audio view of `CAPTURE.md`. The app asks the device
   once, when it connects over Bluetooth, whether its firmware records audio and whether it has the
   event markers, and the view shows what each said. Their settings (Button Mode, What Else Starts
@@ -107,6 +121,28 @@ disconnect, the event markers and audio) is greyed out, its tooltip saying why.
 Recordings, reports, clock drifts, the event markers' CSV and SD card downloads go to
 `Shimmer Capture` in Documents.
 
+## Reconnecting automatically
+
+`CAPTURE.md`'s "Reconnecting automatically". When a Bluetooth Classic link, or the recorded sensor's,
+drops without Disconnect, the app connects again by itself to the same serial port (or the same
+recorded sensor) and puts back what was running. **Reconnect automatically if the link drops**, beside
+Disconnect, is on unless turned off, and remembered (the JDK's `Preferences`). A USB link is not
+reconnected, and the log says why.
+
+- The tries are timed by the library's `Reconnector` (C ABI 33): 1 s after the drop, then 2, 4, 8
+  and every 15 s, each allowed 30 s. A try is the connect the Connect button runs. One that
+  overruns, or is cancelled, is disconnected, and so is one that connects after that.
+- A banner under the device row says what is happening ("The link dropped. Reconnecting over
+  Classic, COM7 (try 2)...", then the next wait after a failed try), with **Cancel**. Disconnect
+  reads Cancel for the whole reconnect, and Connect and the device list are held.
+- Once back, the status is read and the library's plan (`Reconnector.planStreamResume`) says what
+  to start: the stream, and the SD log with it only if the status says the log ended with the link.
+  A recording that was open was saved when the link dropped, and goes on in a new file.
+- If the policy's limits run out (none by default), the banner says "The sensor did not come back.
+  Connect again by hand."
+
+Not run on a unit: checked against the recorded sensor only, whose link the tests drop.
+
 ## The check
 
 The check `CAPTURE.md` asks for ("Checked with no hardware") drives every command and fails on any
@@ -141,7 +177,22 @@ and the rest under Advanced, the test signal's banks at gain 1, a bank edited to
 that is not hex refused; the calibration, names and SD card views; the event markers and audio view (the
 probes, the three settings written as the recorded view writes them, the records listed and those
 lost counted from a gap, both statuses, and the raw-audio question: a no writes nothing, and a mode
-that keeps no raw audio is not asked about); the records on the plot, held to `CAPTURE.md`'s two
+that keeps no raw audio is not asked about); the configuration image's rules
+(`ConfigImage`: the question before a read that replaces unsaved edits, a read's verdict with the
+offsets that differ, an image's name, a file of another length refused, and a write's read-back
+apart from the bytes and bits the firmware rewrites); the configuration read again from the
+recorded sensor over Bluetooth and on USB, the bytes that differ said and the edit taken afresh;
+the image saved under its name and loaded in place of the edit, reaching the device only by a
+write, and a file of another length refused; a write's read-back verified over Bluetooth, and said
+to differ on the recorded sensor on USB;
+reconnecting automatically (`AutoReconnect` on a clock
+the test moves: the first try after 1 s, the waits of 2, 4, 8 and 15 s and the banner's words for
+each, Cancel between tries and during one, a try that overruns its 30 s released and the next made,
+a late link closed, giving up at a limit; and the device against the recorded sensor, its link
+dropped by the test while it streams and records and the next two tries refused: the recording
+saved whole, the third try connected, the stream started again and the recording going on in a new
+file, the stream and the SD log started together where the status says the log ended, and neither
+Disconnect nor a connect that never finished taken for a drop); the records on the plot, held to `CAPTURE.md`'s two
 tables of cases (where each is drawn, and its `unix_ms` and `time_utc`); the CSV's name, names and
 rows; an event file, a WAV and a fingerprint file opened, each from the library's conformance
 traces, and a refusal that leaves the list as it was; the SD card's files written beside a data
@@ -159,6 +210,8 @@ the check.
 | `Link`, `SerialPortLink`, `RecordedSensor` | The links: a serial port (over the shared `SerialLink` in `src/serial`), and a connection to the recorded sensor (the binding's `RecordedDevice`) |
 | `NamesCard`, `SdCard`, `Markers` | The names and SD card views' state, and the event markers listed, placed and saved as CSV; no Swing |
 | `OpenedFile` | An event file, a WAV or a fingerprint file opened from disk, as the library read it |
+| `AutoReconnect` | Reconnecting automatically: the library's `Reconnector` run on a clock, the tries, and the rules and words beside it; no Swing, the same class as the Android app's |
+| `ConfigImage` | The configuration image's rules: a read from the device against the app's copy, the image's name, a file that is not one, a write's read-back; no Swing, the same class as the Android app's |
 | `ExgCard`, `FormRows` | The ExG card's logic, and the held sensors, held settings and rate rows; no Swing, the same classes as the Android app's |
 | `Configure`, `Text`, `ClockDrift`, `ReceptionStats`, `Recording` | Words, numbers, the drift's fit, the figures' arithmetic, the CSV |
 | `Panels`, `PlotView`, `PlotBuffer` | The plot |
@@ -176,6 +229,7 @@ What `CAPTURE.md` asks for that this app does not do yet:
 - **BLE,** and so the Bluetooth module's update (over BLE only). Desktop Java has no Bluetooth LE of
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.
+- **The configuration image's hex view,** with the bytes that differ from the sensor's marked.
 - **The Reception chart,** and the event log's filters, Save and Copy summary.
 - **The firmware's checks over USB:** Write makes them over Bluetooth only, since the binding makes
   them for a LogAndStream link's device.
