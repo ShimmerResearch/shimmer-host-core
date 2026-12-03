@@ -37,7 +37,9 @@ from shimmer_host_core import (
     monotonic_ms,
 )
 
-from configure import RANGE_SETTINGS, keeps_raw_audio
+from autoreconnect import Running
+from configure import (RANGE_SETTINGS, Verdict, configuration_read_verdict, keeps_raw_audio, read_back_verdict,
+                       read_failed_verdict)
 from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
 from links import Target, make_link
 
@@ -51,6 +53,7 @@ FACTORY_SECONDS = (35, 18, 15, 75)
 CLOCK_STEP_MS = 1000  # this host's wall clock moving this far against its monotonic one was a step
 # The commands that end in a COMMAND_RESULT, by opcode, and DeviceSession.results' names for them.
 BT_VERSION, TOGGLE_LED, UPDATE_SD_LOG_CONFIG = 0xA1, 0x06, 0x9C
+READ_CONFIGURATION = 0x8E  # the configuration read again from the device (read_configuration)
 RESULT_LOGGING_START, RESULT_LOGGING_STOP, RESULT_SD_CONFIG, RESULT_LED, RESULT_BT_MODULE = (
     "SD logging start", "SD logging stop", "SD configuration file", "red LED", "Bluetooth module")
 COMMAND_RESULTS = {BT_VERSION: RESULT_BT_MODULE, TOGGLE_LED: RESULT_LED, UPDATE_SD_LOG_CONFIG: RESULT_SD_CONFIG}
@@ -117,6 +120,12 @@ def recording_name(platform: str, mac: Optional[str], started: float) -> str:
     hex_digits = re.sub(r"[^0-9A-Fa-f]", "", mac or "")
     tail = hex_digits[-4:].upper() if hex_digits else "0000"
     return f"{platform}_{tail}_{time.strftime('%Y%m%d_%H%M%S', time.localtime(started))}.csv"
+
+
+def configuration_image_name(platform: str, mac: Optional[str], saved: float) -> str:
+    """``<platform>_<MAC>_config_<yyyymmdd_hhmmss>.bin``: a configuration image's file, named as a
+    recording is (``recording_name``), for when it was saved."""
+    return re.sub(r"_(\d{8}_\d{6})\.csv$", r"_config_\1.bin", recording_name(platform, mac, saved))
 
 
 def recording_columns(channels) -> tuple[Optional[int], list[tuple[int, str, str]]]:
@@ -348,10 +357,13 @@ class DeviceSession:
     over_usb = False
     """It speaks the dock protocol (DockDeviceSession)."""
 
-    def __init__(self, target: Target, log: Callable[["DeviceSession", str], None]):
+    def __init__(self, target: Target, log: Callable[["DeviceSession", str], None],
+                 after: Optional["DeviceSession"] = None):
+        """``after``: the session to the same device whose link dropped, which this one reconnects
+        (autoreconnect.py): its link losses are counted on, and the recorded sensor stays one device."""
         self.target = target
         self._log_to = log
-        self.link = make_link(target, self.log)
+        self.link = make_link(target, self.log, after.link if after is not None else None)
         self.protocol_state: Optional[State] = None
         self.state = "QUEUED"
         self.active = True  # until disconnected, lost or failed
@@ -359,7 +371,12 @@ class DeviceSession:
         self.summary: Optional[str] = None
         self.sampling_rate = math.nan
         self.channels: tuple = ()
-        self.link_losses = 0
+        self.link_losses = after.link_losses if after is not None else 0
+        # What it was doing when its link dropped, unasked, once it was ready (bindings/CAPTURE.md,
+        # "Reconnecting automatically"): None for any other end. And who is told, on the I/O loop,
+        # once such a session has ended, its link closed and its recording saved.
+        self.dropped: Optional[Running] = None
+        self.on_dropped: Optional[Callable[["DeviceSession", str], None]] = None
         self.errors = 0
         self.last_error: Optional[str] = None
         self.prr = math.nan  # the protocol's own count, Packet_Reception_Rate_Trial
@@ -384,6 +401,11 @@ class DeviceSession:
         self.configuration_result: Optional[str] = None  # the last configuration write's message
         self.configuration_complete: Optional[bool] = None
         self.configuration_writes = 0  # configuration writes ended, the sampling rate's included
+        # What the last Read from device found (configure.py's Verdict), a new one for each read ended.
+        self.configuration_read: Optional[Verdict] = None
+        # What the last configuration write's read-back said against what was written; None where
+        # the write did not end written, and for a sampling-rate or a calibration write.
+        self.read_back: Optional[Verdict] = None
         self.platform: Optional[str] = None  # Shimmer3R or Shimmer3, from the handshake
         self.identity = None  # the handshake's DeviceIdentity: hardware, firmware and expansion board
         # What the library warns of the device's calibrations (calibration_warnings), afresh after each
@@ -426,6 +448,8 @@ class DeviceSession:
         self._record_on_stream: Optional[Path] = None
         self._steady_from: Optional[tuple[int, int]] = None
         self._configuration_after_exg: Optional[bytes] = None  # written once the ExG registers before it are
+        self._configuration_held: Optional[bytes] = None  # a Read from device under way: the copy held before it
+        self._written: Optional[bytes] = None  # a configuration write under way: the bytes it writes
         self._clock_asked: Optional[tuple[float, bool]] = None  # a read under way: sent (wall ms), for the drift
         self._drift_task: Optional[asyncio.Task] = None
         self._sd_waiting: Optional[asyncio.Future] = None  # the SD call awaited: one at a time
@@ -481,6 +505,11 @@ class DeviceSession:
             self.state = "DISCONNECTED"
             self.active = False
             return False
+        if not self.active:
+            # Ended while the link was opening (Disconnect, or a reconnect's try given up on): the
+            # link that opened after that is closed, and nothing is asked on it.
+            await self.link.close()
+            return False
         self.log(f"{self.link.description}: open in {time.monotonic() - started:.1f} s")
         self._writes = asyncio.Queue()
         self._settled = asyncio.Event()
@@ -516,9 +545,11 @@ class DeviceSession:
             self.log(f"WARN the probes for event markers and audio recording did not end in {PROBE_WAIT_S} s")
         self.probed = True
 
-    def start_streaming(self, record_to: Optional[Path] = None) -> int:
-        """Starts streaming; with ``record_to``, records it to a CSV file there once it streams.
-        Returns the run's number, for ``stop_streaming``."""
+    def start_streaming(self, record_to: Optional[Path] = None, and_logging: bool = False) -> int:
+        """Starts streaming; with ``record_to``, records it to a CSV file there once it streams; with
+        ``and_logging``, starts logging to the SD card with it, as the Java driver's
+        startDataLogAndStreaming does (for a reconnect, where the log ended with the link). Returns
+        the run's number, for ``stop_streaming``."""
         if not self.idle:
             return self._run
         self._stream_rate = self.sampling_rate
@@ -526,8 +557,9 @@ class DeviceSession:
         self._last_sample = None
         self._record_on_stream = record_to
         self._run += 1
-        self.log(f"start streaming at {self._stream_rate:g} Hz")
-        self._apply(self._protocol.start_streaming())
+        self.log(f"start streaming at {self._stream_rate:g} Hz" + (", and logging" if and_logging else ""))
+        self._apply(self._protocol.start_streaming_and_logging() if and_logging
+                    else self._protocol.start_streaming())
         return self._run
 
     def stop_streaming(self, run: Optional[int] = None) -> None:
@@ -574,6 +606,25 @@ class DeviceSession:
             return None, b""
         return self._protocol.edit_configuration(), self._protocol.configuration
 
+    def read_configuration(self) -> None:
+        """Read from device: reads the device's whole configuration again, which replaces the copy
+        the library holds, and says which bytes differ from that copy (``configuration_read``).
+        Nothing is written. From READY."""
+        if not self.idle:
+            return
+        self._configuration_held = self._protocol.configuration
+        self.log("configuration: reading it again from the device")
+        self._apply(self._protocol.read_configuration())
+
+    def _configuration_was_read(self, complete: bool, message: str) -> None:
+        """A Read from device ended: what it found, kept to show and logged."""
+        held, self._configuration_held = self._configuration_held, None
+        verdict = (configuration_read_verdict(held, self._protocol.configuration) if complete
+                   else read_failed_verdict(message))
+        self.calibration_warnings = list(self._protocol.calibration_warnings)
+        self.configuration_read = verdict
+        self.log(verdict.line)
+
     def read_calibrations(self) -> tuple[list, dict[str, int]]:
         """The device's calibrations (bindings/CAPTURE.md, "Calibration"), each sensor and range as
         the library last read them, and the range each sensor's configuration has in use; nothing
@@ -609,6 +660,7 @@ class DeviceSession:
         if not self.idle:
             return
         self.configuration_result, self.configuration_complete = "writing the configuration", None
+        self._written, self.read_back = bytes(data), None
         exg = data[10:30]
         if len(exg) == 20 and exg != self._protocol.configuration[10:30]:
             self._configuration_after_exg = data
@@ -616,6 +668,26 @@ class DeviceSession:
             self._apply(self._protocol.write_exg_registers(exg))
         else:
             self._apply(self._protocol.write_configuration(data))
+
+    def _configuration_was_written(self, complete: bool) -> None:
+        """A write ended: where it was a configuration's and it was written, what its read-back says
+        against the bytes written, apart from those the firmware rewrites (the library's list)."""
+        written, self._written = self._written, None
+        self.read_back = None
+        if written is None or not complete:
+            return
+        self.read_back = read_back_verdict(written, self._protocol.configuration,
+                                           self._protocol.config_rewritten_ranges)
+        self.log(self.read_back.line)
+
+    def save_configuration_image(self, folder: Path, data: bytes) -> Path:
+        """Save .bin: configuration bytes (the edit's) to a file in ``folder``, named for the device
+        and now."""
+        path = folder / configuration_image_name(self.platform or "Shimmer3", self.mac_address, time.time())
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        self.log(f"saved the configuration image, {len(data)} bytes, to {path}")
+        return path
 
     def apply_firmware_rules(self, c: Configuration) -> int:
         """Makes on an edit the checks this device's firmware will make when it takes it, so that
@@ -815,6 +887,9 @@ class DeviceSession:
     def _on_lost(self, reason: str) -> None:
         if self._protocol is not None and self.active:
             self.link_losses += 1
+            if self.ready:  # a link lost before the handshake ended has nothing to put back
+                logging = self.status is not None and self.status.sd_logging
+                self.dropped = Running(self.streaming, logging, self.recording.parent if self.is_recording else None)
             self._apply(self._protocol.link_lost(reason))
             asyncio.ensure_future(self._shut(reason))
 
@@ -889,6 +964,7 @@ class DeviceSession:
             if after is not None and complete:
                 self._apply(self._protocol.write_configuration(after))
             else:
+                self._configuration_was_written(complete)
                 self.configuration_writes += 1
         elif t is EventType.REAL_TIME_CLOCK:
             self._clock_read(e.real_time_clock_ms)
@@ -1000,6 +1076,9 @@ class DeviceSession:
         complete = bool(e.values) and e.values[0] == 1
         opcode = int(e.values[1]) if len(e.values) > 1 else -1
         warn = "" if complete else "WARN "
+        if opcode == READ_CONFIGURATION and self._configuration_held is not None:
+            self._configuration_was_read(complete, e.message)
+            return
         if opcode in COMMAND_RESULTS:
             self.results[COMMAND_RESULTS[opcode]] = (complete, e.message)
         if opcode == BT_VERSION and complete:
@@ -1108,6 +1187,8 @@ class DeviceSession:
             self._protocol = None
         self.protocol_state = None
         self.state = "DISCONNECTED" if why == "disconnected" else f"ENDED ({why})"
+        if self.dropped is not None and self.on_dropped is not None:
+            self.on_dropped(self, why)
 
     # --- CSV -------------------------------------------------------------------------------------
 
@@ -1190,7 +1271,7 @@ class DockDeviceSession(DeviceSession):
     def _refused(self, command: str) -> None:
         self.log(f"WARN {NOT_OVER_USB[command]}")
 
-    def start_streaming(self, record_to: Optional[Path] = None) -> int:
+    def start_streaming(self, record_to: Optional[Path] = None, and_logging: bool = False) -> int:
         self._refused("start_streaming")
         return self._run
 
@@ -1251,6 +1332,7 @@ class DockDeviceSession(DeviceSession):
         if not self.idle:
             return
         self.configuration_result, self.configuration_complete = "writing the configuration", None
+        self._written, self.read_back = bytes(data), None
         self._apply(self._protocol.write_configuration(data))
 
     def _initialised(self, summary: str) -> None:
@@ -1297,7 +1379,14 @@ class DockDeviceSession(DeviceSession):
             self.configuration_result, self.configuration_complete = r.message, r.complete
             self.sampling_rate = self._configured_rate()
             self.calibration_warnings = list(self._protocol.calibration_warnings)
+            self.log(f"{warn}{r.message}")
+            self._configuration_was_written(r.complete)
             self.configuration_writes += 1
+            return
+        elif r.request is DockRequest.READ_CONFIGURATION and self._configuration_held is not None:
+            self.sampling_rate = self._configured_rate()
+            self._configuration_was_read(r.complete, r.message)
+            return
         elif r.request is DockRequest.READ_REAL_TIME_CLOCK and not r.complete:
             self._clock_asked = None  # the next read may go
         elif r.complete:
@@ -1305,6 +1394,7 @@ class DockDeviceSession(DeviceSession):
         self.log(f"{warn}{r.message}")
 
 
-def make_session(target: Target, log: Callable[[DeviceSession, str], None]) -> DeviceSession:
-    """The session for a target: over USB, the dock protocol's."""
-    return DockDeviceSession(target, log) if target.over_usb else DeviceSession(target, log)
+def make_session(target: Target, log: Callable[[DeviceSession, str], None],
+                 after: Optional[DeviceSession] = None) -> DeviceSession:
+    """The session for a target: over USB, the dock protocol's. ``after``: the session it reconnects."""
+    return DockDeviceSession(target, log, after) if target.over_usb else DeviceSession(target, log, after)

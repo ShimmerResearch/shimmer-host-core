@@ -1,12 +1,15 @@
 """Configuring a device (bindings/CAPTURE.md): what the configuration editor and the calibration
 view show beside the library's own settings and calibrations, which are listed with their labels:
 the sensors' names, the same in every app, the Java driver's labels made plain, each calibrated
-sensor's range setting, and where a calibration was read; and the editor's Write, with the
-firmware's own checks and the question asked before raw audio is recorded."""
+sensor's range setting, and where a calibration was read; the editor's Write, with the
+firmware's own checks and the question asked before raw audio is recorded; Read from device,
+with what it asks first and what it says of the bytes it read; and the configuration image: a
+file's fitness to be one, what Write asks of one loaded, and what a write's read-back says."""
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 from shimmer_host_core import Configuration, audio_mode_records_speech
@@ -79,6 +82,115 @@ def write_edit(s, c, confirm: Callable[[str], bool], on_loop: Callable = lambda 
         return checked, False
     on_loop(s.write_configuration, c.bytes)
     return checked, True
+
+
+# --- Read from device ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What a check of configuration bytes found, to show and to log."""
+
+    tone: str
+    """"ok", "warn" or "err"."""
+    text: str
+    differ: tuple = ()
+    """The offsets of the bytes that differ."""
+
+    @property
+    def line(self) -> str:
+        """The verdict as the log has it: a warning or an error marked as one."""
+        return {"warn": "WARN ", "err": "ERROR "}.get(self.tone, "") + self.text
+
+
+OFFSETS_SHOWN = 8  # of the bytes that differ, in a verdict's text; the rest are counted
+
+
+def offsets(differ) -> str:
+    """The first offsets of the bytes that differ, and how many more there are."""
+    more = len(differ) - OFFSETS_SHOWN
+    return ", ".join(str(at) for at in differ[:OFFSETS_SHOWN]) + (f" and {more} more" if more > 0 else "")
+
+
+def read_question(unsaved: int) -> str:
+    """What Read from device asks first, where the edit has ``unsaved`` bytes not yet written: the
+    read replaces the edit."""
+    return (f"Read from device replaces your edit ({unsaved} byte(s) changed, not yet written) with what the "
+            "device holds now. Read it?")
+
+
+def configuration_read_verdict(held: bytes, read: bytes) -> Verdict:
+    """Compares ``read``, the configuration read from the device now, with ``held``, the copy the app
+    held before the read (the library has replaced it, and the edit is taken from the new one), and
+    says which bytes differ."""
+    head = "Read from the device:"
+    if len(read) != len(held):
+        return Verdict("err", f"{head} read {len(read)} bytes, this app held {len(held)}; not compared.")
+    differ = tuple(i for i, (a, b) in enumerate(zip(held, read)) if a != b)
+    if not differ:
+        return Verdict("ok", f"{head} all {len(held)} bytes are what this app held.")
+    n = "1 byte differs" if len(differ) == 1 else f"{len(differ)} bytes differ"
+    return Verdict("warn", f"{head} {n} from what this app held (at {offsets(differ)}); the app now holds the "
+                           "device's.", differ)
+
+
+def read_failed_verdict(why: str) -> Verdict:
+    """A read that did not end with the configuration read: the library's words for why."""
+    return Verdict("err", f"Read from the device: {why}")
+
+
+# --- The configuration image: Save .bin, Load .bin, and a write's read-back ------------------------
+
+
+def configuration_image_problem(file_bytes: int, device_bytes: int) -> Optional[str]:
+    """Why a file cannot be the configuration under edit, or None if it can: a configuration image
+    is the device's own length, and a file of another length is not one for this device."""
+    if file_bytes == device_bytes:
+        return None
+    return (f"this file holds {file_bytes} byte(s), and this device's configuration is {device_bytes}: it is not "
+            "a configuration image for this device")
+
+
+def loaded_text(name: str, changed: int) -> str:
+    """What the editor says of an image loaded in place of the edit."""
+    return (f"Loaded {name} in place of the edit: {changed} byte(s) differ from the device's. Nothing reaches the "
+            "device until Write.")
+
+
+def loaded_question(name: str, changed: int) -> str:
+    """What Write asks before it writes an image loaded from a file."""
+    return (f"Write the configuration image loaded from {name} to the device? {changed} byte(s) differ from the "
+            "device's.")
+
+
+def read_back_verdict(written: bytes, read_back: bytes, rewritten=()) -> Verdict:
+    """What a configuration write's read-back says: the bytes read back against the bytes written,
+    apart from those the firmware rewrites on purpose, which the library lists
+    (``config_rewritten_ranges``, each with ``start``, ``length`` and the ``mask`` of the bits that
+    are the firmware's: the Bluetooth MAC address and the SD configuration-file flag's bit). A
+    different length is a failure; bytes that differ are a warning, since the device may have
+    corrected them. Given no ranges, every byte must match."""
+    if len(written) != len(read_back):
+        return Verdict("err", f"Not verified: the configuration read back is {len(read_back)} byte(s) and what was "
+                              f"written is {len(written)}.")
+
+    def compared(at: int) -> int:
+        """The bits of byte ``at`` that must match: all, but the firmware's own."""
+        for r in rewritten:
+            if r.start <= at < r.start + r.length:
+                return ~r.mask & 0xFF
+        return 0xFF
+
+    differ = tuple(i for i, (a, b) in enumerate(zip(written, read_back)) if (a ^ b) & compared(i))
+    if not differ:
+        apart = (", apart from the bytes the firmware rewrites (the MAC address and the configuration-file flag)"
+                 if rewritten else "")
+        return Verdict("ok", f"Verified: the configuration read back matches what was written{apart}.")
+    first = differ[0]
+    n = "1 byte" if len(differ) == 1 else f"{len(differ)} bytes"
+    return Verdict("warn", f"{n} read back differently from what was written (first at offset {first}, "
+                          f"0x{first:X}). The device may have corrected them, or the write may not have taken; "
+                          "Read from device shows its own.", differ)
 
 
 # --- The ExG card (bindings/CAPTURE.md, "The ExG card") ---------------------------------------------

@@ -131,6 +131,29 @@ def test_an_attempt_that_fails_is_closed_and_the_next_one_opens() -> None:
     assert link.profile is SHIMMER3R_GATT
 
 
+def test_an_open_given_up_on_from_outside_ends_the_connect_still_pending() -> None:
+    """The task opening the link cancelled while a connect has not settled (a sensor out of range):
+    the client is disconnected, which ends the connect, and no further attempt is made."""
+    client_class = fake_client(offered={SHIMMER3R_GATT.service})
+
+    async def never(self):
+        await asyncio.Event().wait()
+
+    client_class.connect = never
+
+    async def go():
+        link = BleLink("AA:BB:CC:DD:EE:FF", None, open_s=5.0, client_class=client_class)
+        opening = asyncio.ensure_future(link.open(lambda _data: None, lambda _why: None))
+        await asyncio.sleep(0.05)
+        opening.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await opening
+
+    asyncio.run(go())
+    (client,) = client_class.made
+    assert client.disconnected
+
+
 def test_a_dropped_link_is_reported_and_a_closed_one_is_not() -> None:
     client_class = fake_client(offered={SHIMMER3R_GATT.service})
     link, _, lost = open_link(client_class)

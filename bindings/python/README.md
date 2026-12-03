@@ -550,6 +550,28 @@ firmware's own checks on the edit first (`apply_firmware_rules`), and shows how 
 changed; where the edit's Audio Recording would keep raw audio, which records speech, and the
 device's own does not already, it asks first and writes nothing on a no; then the ExG registers if
 they changed, then the configuration. It is taken afresh after every configuration write.
+**Read from device** reads the configuration again from the device (`read_configuration`, over
+Bluetooth and over USB), in place of the copy the app holds and of the edit, and says which bytes
+differ from that copy ("2 bytes differ from what this app held (at 232, 233)", the first eight
+offsets and a count of the rest), in the editor and in the log; where the edit has changes not yet
+written it asks first, and reads nothing on a no. Nothing is written. Revert takes the edit again
+from the copy the app holds, without asking the device.
+
+**The configuration image.** **Save .bin** saves the configuration as the editor has it, edits
+included, to the working folder as `<platform>_<MAC>_config_<yyyymmdd_hhmmss>.bin`, named as a
+recording is. **Load .bin** puts a file's bytes in place of the edit, read as this device's
+configuration: a file of another length than the device's configuration is refused, saying so,
+and the edit stays as it was. A loaded image reaches the device only by Write, which asks first
+("Write the configuration image loaded from ... to the device?") and writes nothing on a no; the
+firmware's own checks are made on it like on any edit. After every configuration write (not the
+sampling rate's or a calibration's) the configuration read back is compared with the bytes
+written, apart from those the firmware rewrites, which the library lists
+(`config_rewritten_ranges`: the MAC address and the configuration-file flag's bit), and the
+verdict is shown in the editor, on the device's line and in the log: "Verified: ...", or how many
+bytes read back differently and the first one's offset, as a warning, since the device may have
+corrected them. The recorded sensor on USB answers a write's read-back from its recording, not from
+what was written, so there the verdict always names bytes; the dock protocol's own result counts
+the same ones. There is no hex view of the image yet.
 Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
 with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
 and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own
@@ -688,6 +710,29 @@ v1.01.026. It answers what was recorded, and keeps what a device keeps:
   files each have an event file, a WAV and a fingerprint file beside them. Its root lists no
   `events/` or `audio/`, as `sd_card_browsed` recorded it.
 
+**It reconnects automatically** (`bindings/CAPTURE.md`, "Reconnecting automatically";
+`examples/capture/autoreconnect.py`). When a BLE or Classic link drops without Disconnect, and
+"Reconnect automatically if the link drops" is ticked (it is by default, and the app remembers it,
+in its `QSettings`), the app connects to the same device again by itself: each try is the connect
+the Connect button runs, on the BLE address or the serial port the session had, and the library's
+`Reconnector` says when (1 s after the drop, then 2, 4, 8 and every 15 s, each allowed 30 s). A
+banner above the table has a line for each device being reconnected ("The link dropped.
+Reconnecting over BLE (try 2)…", then the wait after a failed try) and a Cancel for all of them;
+the device's row reads RECONNECTING, and with it selected Disconnect reads Cancel, for the whole
+reconnect. Connect on that device only says it is being reconnected; the other devices go on as
+they were, and can be connected, since this app has several at once. A try that overruns is
+released (its connect, if still pending, cancelled, its session ended and its link closed), and a
+link a released or cancelled try makes after that is closed. The session that comes back takes
+the lost one's row, plot and link-loss count, the status is read, and `plan_stream_resume` says
+what to send: a stream that was running is started again (with the SD log only if the status says
+it ended with the link), and a CSV recording, saved whole when the link dropped, goes on in a new
+file in the same folder. It gives up only with a policy that has limits, which the app's has not.
+Not reconnected: a USB link, a session ended by Disconnect or by a protocol failure, and a link
+lost before the handshake finished. The recorded sensor reconnects too, as one device across its
+links, so the tests and the self-test drop its link and have its next tries refused. No reconnect
+has run against a device: a real drop (out of range, power off) over BLE and over Classic, and a
+BLE try that overruns, are untested.
+
 On Windows 11 it asks for a short BLE connection interval (Windows' throughput-optimized
 parameters, 7.5-15 ms), as the Java driver's native BLE library does for the Shimmer3; untick
 "Short BLE interval" to compare. On the interval Windows chose itself, a Shimmer3R's samples at
@@ -714,7 +759,10 @@ event files said to be left on the card, then deleted with their folders, the co
 accepted; the layout unticked, the second session's files downloaded with their companions and
 deleted, the layout ticked again), the data-rate test, the factory test (said to hold the device, every other command waiting, then the
 report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
-clock drift (3 readings, saved), disconnect, remove. The check runs again under pytest
+clock drift (3 readings, saved), the automatic reconnect (the link dropped while it streams and the
+next try refused: the banner, Disconnect reading Cancel, the second try's session streaming again
+in the same row), Read from device on that session, Save .bin, Load .bin (a file of another length
+refused, then the saved image loaded) and Revert, disconnect, remove. The check runs again under pytest
 (`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
 download aborted, one resumed after a reconnection (a whole file not read again, one part held
 continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >
