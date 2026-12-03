@@ -126,6 +126,13 @@ namespace ShimmerCapture
             return path;
         }
 
+        /// <summary>Asks where to save a file; its path, or null. The caller writes it.</summary>
+        public static async Task<string?> SavePath(Window owner, string suggested)
+        {
+            var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedFileName = suggested, ShowOverwritePrompt = true });
+            return file?.TryGetLocalPath();
+        }
+
         /// <summary>Asks for a folder; its path, or null.</summary>
         public static async Task<string?> PickFolder(Window owner, string title)
         {

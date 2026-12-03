@@ -346,5 +346,122 @@ namespace ShimmerCapture.UiTests
             await device.DisconnectAsync();
             window.Close();
         }
+        [AvaloniaFact]
+        public async Task TheBannerShowsAReconnectWithCancel()
+        {
+            // The recorded sensor's link dropped, and its next tries refused: the banner says the link
+            // dropped, with Cancel; Disconnect reads Cancel; and the sensor comes back by itself.
+            var model = new CaptureModel(Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid()))
+            {
+                ReconnectPolicy = new ShimmerResearch.HostCore.ReconnectPolicy { InitialDelayMs = 600, RetryDelayMs = 600, BackoffFactor = 1, MaxDelayMs = 600 },
+            };
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            Assert.True(window.AutoReconnectBox.IsChecked, "the setting, on by default");
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready), "the handshake");
+            await Run(0.3);
+            Assert.Null(window.ReconnectBanner);
+            Assert.Equal("Disconnect", window.ConnectText);
+
+            model.RefuseRecorded(2);
+            Assert.True(model.DropRecorded());
+            Assert.True(await Until(5, () => window.ReconnectBanner != null), "the banner");
+            Assert.StartsWith("The link dropped. ", window.ReconnectBanner);
+            Assert.Equal("Cancel", window.ConnectText);
+            Assert.True(window.ReconnectCancel.IsEffectivelyVisible, "the banner's Cancel");
+            Save(window, "16-reconnecting");
+            Assert.True(await Until(30, () => window.ReconnectBanner == null && model.Selected != device && model.Selected?.Figures().Ready == true), "the sensor back");
+            await Run(0.3);
+            Assert.Equal("Disconnect", window.ConnectText);
+
+            // The banner's Cancel ends the next reconnect for good; the setting's box turns it off.
+            model.RefuseRecorded(1000);
+            Assert.True(model.DropRecorded());
+            Assert.True(await Until(5, () => window.ReconnectBanner != null), "the banner again");
+            window.ReconnectCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await Until(10, () => window.ReconnectBanner == null && !model.IsReconnecting(Target.Recorded.Id)), "cancelled");
+            await Run(0.3);
+            Assert.Equal("Connect", window.ConnectText);
+            window.AutoReconnectBox.IsChecked = false;
+            Assert.False(model.ReconnectAutomatically);
+            window.Close();
+        }
+        [AvaloniaFact]
+        public async Task TheConfigurationEditorReadsFromTheDeviceAndSavesAndLoadsAnImage()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "capture-ui-" + Guid.NewGuid());
+            Directory.CreateDirectory(folder);
+            var model = new CaptureModel(folder);
+            var window = new MainWindow(model) { Width = 1360, Height = 900 };
+            window.Show();
+            var device = model.Connect(Target.Recorded);
+            Assert.True(await Until(30, () => device.Figures().Ready && device.Figures().Audio != null && device.Figures().EventChannel != null && !device.Figures().Busy),
+                "the handshake and the probes");
+            var view = new ConfigureWindow(device);
+            view.Show(window);
+            await Run(0.6);
+            Button Named(string text) => view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+            bool Says(string start) => view.GetVisualDescendants().OfType<TextBlock>().Any(t => (t.Text ?? "").Contains(start));
+            foreach (var name in new[] { "Read from device", "Save .bin...", "Load .bin..." }) Assert.True(Named(name).IsEnabled, name);
+
+            // With no edit, Read from device asks nothing, and says what it found.
+            Named("Read from device").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await Until(10, () => device.Figures().ConfigurationRead != null && Says("Read from the device: ")), "the read");
+            Assert.Empty(view.OwnedWindows);
+
+            // With an edit not written, it asks first: Cancel keeps the edit and reads nothing.
+            var box = view.GetVisualDescendants().OfType<CheckBox>().First(b => b.IsEnabled);
+            var was = box.IsChecked == true;
+            box.IsChecked = !was;
+            await Run(0.6);
+            var before = device.Figures().ConfigurationRead;
+            async Task Ask(string answer)
+            {
+                Named("Read from device").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await Until(5, () => view.OwnedWindows.Count == 1), "the question");
+                var question = view.OwnedWindows[0];
+                Assert.Contains(question.GetVisualDescendants().OfType<TextBlock>(), t => (t.Text ?? "").EndsWith("Reading from the device discards them. Read?", StringComparison.Ordinal));
+                Save(question, "17-read-from-device-question");
+                question.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == answer).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await Until(5, () => view.OwnedWindows.Count == 0), "the question closed");
+                await Run(0.6);
+            }
+            await Ask("Cancel");
+            Assert.Same(before, device.Figures().ConfigurationRead);
+            Assert.Equal(!was, view.GetVisualDescendants().OfType<CheckBox>().First(b => b.IsEnabled).IsChecked == true);
+
+            // Save .bin: the edit as it stands. Then Read: the edit is the device's again.
+            var image = Path.Combine(folder, device.ConfigurationImageName());
+            Assert.Null(view.SaveImage(image));
+            var saved = File.ReadAllBytes(image);
+            Assert.Equal(device.DeviceConfiguration().Length, saved.Length);
+            Assert.NotEqual(device.DeviceConfiguration(), saved);
+            await Ask("Read");
+            Assert.True(await Until(10, () => !ReferenceEquals(before, device.Figures().ConfigurationRead)), "the second read");
+            await Run(0.6);
+            Assert.Equal(was, view.GetVisualDescendants().OfType<CheckBox>().First(b => b.IsEnabled).IsChecked == true);
+
+            // Load .bin: a file of another length is refused, saying so; the image saved takes the edit's place, and nothing is written.
+            var wrong = Path.Combine(folder, "wrong.bin");
+            File.WriteAllBytes(wrong, saved.Take(100).ToArray());
+            Assert.EndsWith("it is not a configuration image for this sensor", view.LoadImage(wrong));
+            Assert.Null(view.LoadImage(image));
+            await Run(0.6);
+            Assert.True(Says("Loaded " + Path.GetFileName(image) + " in place of the edit."));
+            Assert.Equal(!was, view.GetVisualDescendants().OfType<CheckBox>().First(b => b.IsEnabled).IsChecked == true);
+            Assert.Equal(0, device.Figures().ConfigurationWrites);
+            Save(view, "18-configuration-image-loaded");
+
+            // Write: the image reaches the device, and the read-back is compared with what was written.
+            Named("Write").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await Until(10, () => device.Figures().ConfigurationWrites == 1 && device.Figures().ReadBack != null), "the write");
+            await Run(0.6);
+            Assert.True(Says("Verified: the configuration read back matches what was written"));
+            Assert.True(device.Figures().Errors == 0, device.Figures().LastError);
+            view.Close();
+            await device.DisconnectAsync();
+            window.Close();
+        }
     }
 }

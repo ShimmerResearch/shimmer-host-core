@@ -125,6 +125,10 @@ namespace ShimmerCapture
         /// <summary>Configuration writes ended, for a window to take the configuration afresh after each.</summary>
         public int ConfigurationWrites { get; set; }
         public bool? ConfigurationComplete { get; set; }
+        /// <summary>What the last configuration write's read-back said, against what was written; null before one, and after one that did not finish.</summary>
+        public Verdict? ReadBack { get; set; }
+        /// <summary>What the last Read from device found, against the copy the app held; null before one.</summary>
+        public Verdict? ConfigurationRead { get; set; }
         /// <summary>How many bytes the firmware's own checks changed of the last edit written; null before one.</summary>
         public int? FirmwareChecksChanged { get; set; }
         /// <summary>Whether the firmware has the event markers, as its probe at READY found; null until asked.</summary>

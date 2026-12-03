@@ -72,11 +72,61 @@ dotnet run --project bindings/csharp/examples/Capture/ShimmerCapture -- --check 
 `ShimmerCapture.UiTests` renders the window headless (Avalonia.Headless, drawn with Skia), drives it
 against the recorded sensor, and saves each view as a picture in its output's `Views/`.
 
+## Reconnecting automatically
+
+When a link drops without the user asking, the app connects to the same sensor again by itself and
+puts back what was running, as `bindings/CAPTURE.md` says ("Reconnecting automatically"). The setting
+is the box under the device list, **Reconnect automatically if the link drops**, on by default and
+remembered (a file in the user's application data).
+
+- **The policy is the library's** (the binding's `Reconnector`, C ABI 33): the first try 1 s after the
+  drop, then 2, 4, 8 and every 15 s, each allowed 30 s, until the sensor is back or the user cancels.
+  `AutoReconnect` (`ShimmerCapture.Core/Reconnect.cs`) runs it over timers.
+- **A try is the connect the buttons run,** on the BLE address or the serial port the device was
+  found by: a new device in the same row. A try that overruns is released by closing its link.
+- **A banner on the chosen device** says the link dropped, which try is running and the wait after a
+  failed one, with Cancel. Disconnect reads Cancel for the whole reconnect, Connect is held, and the
+  device's state reads `reconnecting`. Cancel ends it for good.
+- **What comes back** is the library's plan (`Reconnector.PlanStreamResume`) from the status read
+  once the handshake is done: a stream is started again, and the SD log too only if its status says
+  it ended with the link (the log is started first, then the stream, as two commands: the binding's
+  session has no single start for both). A recording that was open is saved whole when the link
+  drops and goes on in a new file once the stream is back.
+- **Not reconnected:** a disconnect the user asked for, a connect that never finished, and the link
+  the Bluetooth module's update drops. The app has no USB link yet; when it has, a cable is not
+  reconnected either (`Reconnecting.Reconnects`).
+- **The recorded sensor reconnects too.** A test drops its link (`CaptureModel.DropRecorded`) and has
+  its next tries refused (`RefuseRecorded`).
+- A view open on the device (Configure..., SD card...) is over the session that ended: open it again
+  on the device that came back.
+
+It has run against the recorded sensor only, never on a unit: whether closing a BLE link ends a
+connect that is still pending on Windows is not checked.
+
+## Read from device, and the configuration image
+
+In Configure..., beside Revert and Write (`bindings/CAPTURE.md`, the configuration):
+
+- **Read from device** reads the configuration again from the sensor (the library's
+  `ReadConfiguration`), which replaces the app's copy, takes the edit from it, and says which bytes
+  differ from the copy held before: "1 byte differs from what the app held (at 10)". With an edit
+  not written it asks first, and reads nothing on a no.
+- **Save .bin...** saves the edit's bytes as they stand, as `Shimmer3R_2F31_config_20261103_142501.bin`.
+- **Load .bin...** takes a file in place of the edit. A file of another length than the sensor's
+  configuration is refused, saying so. Nothing reaches the sensor until Write.
+- **After a write** the configuration read back is compared with what was written, apart from the
+  bytes the firmware rewrites, which the library lists (`ConfigRewrittenRanges`: the MAC address and
+  the configuration-file flag's bit): "Verified: ...", or how many bytes read back differently and
+  where the first is.
+
+There is no hex view of the image yet. The rules are `Configure.ReadVerdict`, `UnsavedQuestion`,
+`ImageProblem` and `ReadBackVerdict`, and `Files.ConfigurationImageName`, in `Files.cs`.
+
 ## What is where
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words), `Exg.cs` (the ExG card's modes, settings and register banks), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words, and the verdicts of a read from the device and of a write's read-back), `Exg.cs` (the ExG card's modes, settings and register banks), `Reconnect.cs` (the automatic reconnect: its rules and words, and the run over the library's policy), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |
