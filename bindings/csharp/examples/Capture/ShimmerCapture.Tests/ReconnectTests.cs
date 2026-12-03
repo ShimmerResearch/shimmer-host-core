@@ -376,6 +376,23 @@ namespace ShimmerCapture.Tests
         }
 
         [Fact]
+        public async Task ATryWhoseConnectNeverSettlesIsEndedWhenItIsGivenUpOn()
+        {
+            // A BLE connect to a sensor out of range goes on trying after its link is closed: the try's
+            // own cancellation ends it, so it does not run on beside the next try.
+            var model = new CaptureModel(Folder()) { ReconnectPolicy = new ReconnectPolicy { InitialDelayMs = 30, RetryDelayMs = 30, BackoffFactor = 1, MaxDelayMs = 30, AttemptTimeoutMs = 5000, SettleMs = 30 } };
+            var first = model.Connect(Target.Recorded);
+            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            model.StallRecorded(1);
+            Assert.True(model.DropRecorded());
+            Assert.True(await Until(30, () => !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true),
+                string.Join("\n", Lines(model)));
+            Assert.Contains("reconnect try 1 took too long; releasing it", Lines(model));
+            Assert.True(await Until(5, () => model.StalledOpensEnded == 1), "the connect given up on still runs");
+            await model.DisconnectAsync(model.Selected!);
+        }
+
+        [Fact]
         public async Task TriesTheSensorRefusesAreMadeAgainUntilItIsBack()
         {
             var model = new CaptureModel(Folder()) { ReconnectPolicy = Quick(300) };

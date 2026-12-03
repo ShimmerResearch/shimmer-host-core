@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
@@ -37,6 +38,8 @@ namespace ShimmerCapture
         private readonly string? _settingsFile;
         private bool _autoReconnect = true;
         private int _refuseRecorded;
+        private int _stallRecorded;
+        private int _stalledOpensEnded;
 
         /// <param name="recordingFolder">Where recordings, reports and downloads go; Shimmer Capture in Documents if null.</param>
         /// <param name="settingsFile">Where the app remembers its settings; null to remember nothing (a test).</param>
@@ -197,7 +200,12 @@ namespace ShimmerCapture
             _devices.Add(device);
             if (target.Transport == Transport.Recorded)
             {
-                if (_refuseRecorded > 0)
+                if (_stallRecorded > 0)
+                {
+                    _stallRecorded--;
+                    link = new StalledLink(target.Name, () => Interlocked.Increment(ref _stalledOpensEnded));
+                }
+                else if (_refuseRecorded > 0)
                 {
                     _refuseRecorded--;
                     link = new RefusedLink(target.Name);
@@ -248,6 +256,8 @@ namespace ShimmerCapture
             public bool Cancelled { get; set; }
             public Dictionary<int, Device> Tries { get; } = new Dictionary<int, Device>();
             public HashSet<int> Abandoned { get; } = new HashSet<int>();
+            /// <summary>Each try's own cancellation, which ends a connect still pending.</summary>
+            public Dictionary<int, CancellationTokenSource> Pending { get; } = new Dictionary<int, CancellationTokenSource>();
         }
 
         /// <summary>The setting, on by default, which the app remembers: Reconnect automatically if the link drops.</summary>
@@ -307,6 +317,12 @@ namespace ShimmerCapture
         /// <summary>For a test with the recorded sensor: its next <paramref name="tries"/> connects are refused.</summary>
         public void RefuseRecorded(int tries) { lock (_gate) _refuseRecorded = Math.Max(0, tries); }
 
+        /// <summary>For a test with the recorded sensor: its next <paramref name="tries"/> connects never settle, and closing the link does not end them, as a BLE connect to a sensor out of range.</summary>
+        public void StallRecorded(int tries) { lock (_gate) _stallRecorded = Math.Max(0, tries); }
+
+        /// <summary>How many of those connects have been ended.</summary>
+        public int StalledOpensEnded => Volatile.Read(ref _stalledOpensEnded);
+
         private void OnDropped(Device device, DropInfo before)
         {
             var target = device.Target;
@@ -347,21 +363,31 @@ namespace ShimmerCapture
         {
             Device device;
             ILink? link;
+            var pending = new CancellationTokenSource();
             lock (_gate)
             {
                 if (r.Cancelled) throw new InvalidOperationException("the reconnect was cancelled");
                 r.Banner = Reconnecting.BannerTry(label, attempt);
                 device = Open(r.Target, out link);
                 r.Tries[attempt] = device;
+                r.Pending[attempt] = pending;
             }
-            await device.ConnectAsync(link).ConfigureAwait(false);
+            try
+            {
+                await device.ConnectAsync(link, pending.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate) r.Pending.Remove(attempt);
+                pending.Dispose();
+            }
             bool abandoned;
             lock (_gate) abandoned = r.Abandoned.Contains(attempt);
             if (abandoned) throw new InvalidOperationException("the try was abandoned");
             if (!device.Ready) throw new InvalidOperationException("the sensor did not come back");
         }
 
-        /// <summary>Releases a try the reconnect has given up on, or closes the link that came back after: closing a BLE link disconnects the device, which ends a connect still pending.</summary>
+        /// <summary>Releases a try the reconnect has given up on, or closes the link that came back after. A connect still pending is ended by the try's own cancellation: closing a BLE link that has not connected yet does not end it.</summary>
         private void Abandon(Reconnection r, int attempt, AbandonReason why, bool late)
         {
             Device? device;
@@ -369,6 +395,8 @@ namespace ShimmerCapture
             {
                 r.Abandoned.Add(attempt);
                 r.Tries.TryGetValue(attempt, out device);
+                // Under the lock, as the try disposes of it under the lock once its connect has returned.
+                if (r.Pending.TryGetValue(attempt, out var pending)) pending.Cancel();
             }
             SayFor(r.Target, LogLevel.Info, $"reconnect try {attempt} " +
                 (late ? "connected after it was given up on; closing that link" : why == AbandonReason.Timeout ? "took too long; releasing it" : "cancelled; releasing it"));
@@ -443,6 +471,23 @@ namespace ShimmerCapture
             public string Description => "Recorded";
             public Task OpenAsync(Action<byte[]> onBytes, Action<string> onLost, System.Threading.CancellationToken cancellationToken = default) =>
                 Task.FromException(new IOException("the recorded sensor refused the link, as a test asked"));
+            public Task WriteAsync(byte[] bytes) => Task.FromException(new IOException("the link is closed"));
+            public Task CloseAsync() => Task.CompletedTask;
+            public IUpdateChannel? ModuleUpdate() => null;
+        }
+
+        /// <summary>A link whose open never settles, which only cancelling it ends: the recorded sensor's, for a test's try that overruns.</summary>
+        private sealed class StalledLink : ILink
+        {
+            private readonly Action _ended;
+            public StalledLink(string name, Action ended) { Name = name; _ended = ended; }
+            public string Name { get; }
+            public string Description => "Recorded";
+            public async Task OpenAsync(Action<byte[]> onBytes, Action<string> onLost, System.Threading.CancellationToken cancellationToken = default)
+            {
+                try { await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false); }
+                finally { _ended(); }
+            }
             public Task WriteAsync(byte[] bytes) => Task.FromException(new IOException("the link is closed"));
             public Task CloseAsync() => Task.CompletedTask;
             public IUpdateChannel? ModuleUpdate() => null;

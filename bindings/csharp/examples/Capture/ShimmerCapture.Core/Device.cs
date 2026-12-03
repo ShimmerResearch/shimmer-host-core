@@ -121,7 +121,7 @@ namespace ShimmerCapture
         // --- Connecting --------------------------------------------------------------------------
 
         /// <summary>Opens the link and runs the handshake; throws if either fails, the link closed again.</summary>
-        public async Task ConnectAsync(ILink? link = null)
+        public async Task ConnectAsync(ILink? link = null, System.Threading.CancellationToken cancellationToken = default)
         {
             link ??= Target.CreateLink();
             var session = new ShimmerSession(link);
@@ -139,7 +139,7 @@ namespace ShimmerCapture
             Say(LogLevel.Info, $"connecting over {link.Description}");
             try
             {
-                await session.OpenAsync().ConfigureAwait(false);
+                await session.OpenAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e)
             {
