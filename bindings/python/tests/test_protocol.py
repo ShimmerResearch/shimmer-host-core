@@ -65,15 +65,15 @@ def test_a_closed_protocol_refuses_calls() -> None:
         p.connect(MONO, WALL)
 
 
-def test_a_factory_test_asked_for_before_the_handshake_fails_the_protocol() -> None:
-    """The factory test is run from READY only; asked for before, it fails the protocol."""
+def test_a_factory_test_asked_for_before_the_handshake_is_refused() -> None:
+    """The factory test is run from READY only; asked for before, it is refused unsent."""
     with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)
         out = p.start_factory_test(2, MONO + 10, WALL + 10)
         assert not out.writes
-        assert out.events[0].type is EventType.ERROR
-        assert out.events[0].message == "start_factory_test() called in state Connecting"
-        assert p.state is State.FAILED
+        assert out.events[0].type is EventType.DISCARDED
+        assert out.events[0].message == "start_factory_test() not sent; called in state Connecting"
+        assert p.state is State.CONNECTING
 
 
 def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
@@ -117,15 +117,15 @@ def test_a_link_lost_reason_comes_back_as_given() -> None:
         assert p.state is State.DISCONNECTED
 
 
-def test_logging_asked_for_before_the_handshake_fails_the_protocol() -> None:
-    """Logging is started and stopped from READY only; asked for before, it fails the protocol."""
+def test_logging_asked_for_before_the_handshake_is_refused() -> None:
+    """Logging is started and stopped from READY only; asked for before, it is refused unsent."""
     with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)
         out = p.stop_logging(MONO + 10, WALL + 10)
         assert not out.writes
-        assert out.events[0].type is EventType.ERROR
-        assert out.events[0].message == "stop_logging() called in state Connecting"
-        assert p.state is State.FAILED
+        assert out.events[0].type is EventType.DISCARDED
+        assert out.events[0].message == "stop_logging() not sent; called in state Connecting"
+        assert p.state is State.CONNECTING
 
 
 def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
@@ -189,20 +189,20 @@ def test_streaming_and_logging_start_and_stop_together() -> None:
             p.connect(MONO, WALL)
             out = getattr(p, call)(MONO + 10, WALL + 10)
             assert not out.writes
-            assert out.events[0].message == f"{call}() called in state Connecting"
-            assert p.state is State.FAILED
+            assert out.events[0].message == f"{call}() not sent; called in state Connecting"
+            assert p.state is State.CONNECTING
 
 
 def test_no_mac_address_before_the_handshake_and_the_version_is_read_from_ready_only() -> None:
     """The MAC comes from the configuration the handshake reads; the Bluetooth module's version is
-    read from READY only, and asked for before, it fails the protocol."""
+    read from READY only, and asked for before, it is refused unsent."""
     with LogAndStreamProtocol() as p:
         assert p.mac_address is None
         p.connect(MONO, WALL)
         out = p.read_bluetooth_module_version(MONO + 10, WALL + 10)
         assert not out.writes
-        assert out.events[0].message == "read_bluetooth_module_version() called in state Connecting"
-        assert p.state is State.FAILED
+        assert out.events[0].message == "read_bluetooth_module_version() not sent; called in state Connecting"
+        assert p.state is State.CONNECTING
 
 
 def test_receive_takes_any_bytes_like_object() -> None:
@@ -279,7 +279,7 @@ def test_the_dock_request_codes_are_the_header_s() -> None:
 
 def test_the_last_small_commands_before_the_handshake() -> None:
     """Before the handshake: checksums off, none failed, nothing read by address and no older
-    settings; each call fails the protocol, as any call from the wrong state does, and a mode that
+    settings; each call is refused unsent, as any call from the wrong state is, and a mode that
     is not a byte is refused as an argument."""
     for call, run in (
         ("set_crc_mode", lambda p: p.set_crc_mode(0, MONO + 10, WALL + 10)),
@@ -301,9 +301,9 @@ def test_the_last_small_commands_before_the_handshake() -> None:
             p.connect(MONO, WALL)
             out = run(p)
             assert not out.writes, call
-            assert out.events[0].message.endswith("() called in state Connecting"), call
+            assert out.events[0].message.endswith("() not sent; called in state Connecting"), call
             assert out.events[0].message.startswith(call) or call == "configure"
-            assert p.state is State.FAILED
+            assert p.state is State.CONNECTING
     with LogAndStreamProtocol() as p:
         with pytest.raises(ValueError):
             p.set_crc_mode(256, MONO, WALL)
@@ -323,8 +323,8 @@ def test_running_settings_arguments_are_checked_before_anything_is_sent() -> Non
 
 def test_the_bytes_read_and_the_dump_write_before_the_handshake() -> None:
     """Before the handshake (C ABI 26): no calibration dump, inquiry or status is held, nor whether
-    a status was pushed; the calibration dump's write fails the protocol, as any call from the
-    wrong state does."""
+    a status was pushed; the calibration dump's write is refused unsent, as any call from the
+    wrong state is."""
     with LogAndStreamProtocol() as p:
         assert p.calibration_dump is None
         assert (p.inquiry_response, p.inquiry_channel_ids) == (None, None)
@@ -332,8 +332,8 @@ def test_the_bytes_read_and_the_dump_write_before_the_handshake() -> None:
         p.connect(MONO, WALL)
         out = p.write_calibration_dump(b"\x02\x00\x01\x02", MONO + 10, WALL + 10)
         assert not out.writes
-        assert out.events[0].message == "write_calibration_dump() called in state Connecting"
-        assert p.state is State.FAILED
+        assert out.events[0].message == "write_calibration_dump() not sent; called in state Connecting"
+        assert p.state is State.CONNECTING
         assert p.calibration_dump is None
 
 
@@ -350,14 +350,14 @@ def test_the_sr_boards_are_listed_for_each_hardware() -> None:
 
 
 def test_the_sr_number_write_before_the_handshake() -> None:
-    """Before the handshake the SR number's write fails the protocol, as any call from the wrong
-    state does; a value that is not a byte is refused as an argument, on the dock too."""
+    """Before the handshake the SR number's write is refused unsent, as any call from the wrong
+    state is; a value that is not a byte is refused as an argument, on the dock too."""
     with LogAndStreamProtocol() as p:
         p.connect(MONO, WALL)
         out = p.write_expansion_board(47, 8, 1, MONO + 10, WALL + 10)
         assert not out.writes
-        assert out.events[0].message == "write_expansion_board() called in state Connecting"
-        assert p.state is State.FAILED
+        assert out.events[0].message == "write_expansion_board() not sent; called in state Connecting"
+        assert p.state is State.CONNECTING
     with LogAndStreamProtocol() as p:
         with pytest.raises(ValueError):
             p.write_expansion_board(256, 8, 1, MONO, WALL)

@@ -864,8 +864,9 @@ impl DockProtocol {
     /// (ShimConfig_checkAndCorrectConfig) and owns the MAC (bytes 224-229) and its configuration
     /// file's flag (byte 230, bit 0). The result counts the other bytes it stored otherwise. If a
     /// chunk fails, the chunks after it are not sent, and what the device holds is still read
-    /// back. Bytes of another length than the device's configuration fail the protocol, as a
-    /// call in the wrong state does. Unless a host turned it off
+    /// back. Each ExG chip's CONFIG2 is written with VREF_4V clear, the 2.42 V reference
+    /// (`exg::CONFIG2_VREF_4V`). Bytes of another length than the device's configuration fail the
+    /// protocol, as a call in the wrong state does. Unless a host turned it off
     /// (`set_clock_with_configuration`), the device's clock is set to the wall clock first, as
     /// Consensys does, and if it is not, no chunk is sent.
     pub fn write_configuration(&mut self, bytes: &[u8], now: Time) -> DockOutput {
@@ -885,6 +886,8 @@ impl DockProtocol {
         }
         let mut call = Call::new(Job::Request(DockRequest::WriteConfiguration));
         call.bytes = bytes.to_vec();
+        // Never the 4.033 V ExG reference (`exg::CONFIG2_VREF_4V`).
+        crate::exg::config_reference_at_2v42(&mut call.bytes);
         call.set_clock = self.clock_with_configuration;
         self.queue(call, now, out)
     }

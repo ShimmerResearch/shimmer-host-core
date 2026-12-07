@@ -253,8 +253,8 @@ final class LogAndStreamProtocol implements Finalizable {
   Output updateSdLogConfig({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_host_core_update_sd_log_config(p, m, w));
 
-  // The last small commands (C ABI 21). Each from READY; a call in another state fails the
-  // protocol.
+  // The last small commands (C ABI 21). Each from READY; a call in another state is refused
+  // unsent, a DISCARDED saying why, and the session goes on.
 
   /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
   /// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends
@@ -448,7 +448,7 @@ final class LogAndStreamProtocol implements Finalizable {
   );
 
   // The event channel and audio recording (C ABI 22). Each from READY; a call in another state
-  // fails the protocol. No version says whether a firmware has the event channel, and one release
+  // is refused unsent, a DISCARDED saying why, and the session goes on. No version says whether a firmware has the event channel, and one release
   // has to be asked whether it records audio, so a host asks: the two probes. [editConfiguration]
   // offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only once the
   // device has said it has the event channel, and byte 233's (audio_mode, sound_level) only once

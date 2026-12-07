@@ -1418,7 +1418,7 @@ pub extern "C" fn shimmer_host_core_crc_failures(p: *mut ShimmerHostCore) -> u64
 /// configuration with it (GET_INFOMEM in chunks of 128, then the inquiry): CONFIGURING,
 /// INITIALISED, one COMMAND_RESULT (0x8E, saying how many bytes differ from what was held) and
 /// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
-/// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
+/// LogAndStream v0.5.4; not READY (streaming), it is refused unsent, as a write is.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_read_configuration(
     p: *mut ShimmerHostCore,

@@ -215,7 +215,8 @@ namespace ShimmerResearch.HostCore
             Call(Native.shimmer_host_core_update_sd_log_config, monotonicMs, wallMs);
 
         // --- The last small commands ------------------------------------------------------------
-        // Each from READY; a call in another state fails the protocol.
+        // Each from READY; a call in another state is refused unsent, a Discarded saying why, and the
+        // session goes on.
 
         /// <summary>
         /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
@@ -508,7 +509,8 @@ namespace ShimmerResearch.HostCore
         }
 
         // --- The event channel and audio recording ----------------------------------------------
-        // C ABI 22. Each from READY; a call in another state fails the protocol.
+        // C ABI 22. Each from READY; a call in another state is refused unsent, a Discarded saying why,
+        // and the session goes on.
 
         /// <summary>
         /// Asks whether the firmware has the event channel, without changing anything (SET_FEATURE

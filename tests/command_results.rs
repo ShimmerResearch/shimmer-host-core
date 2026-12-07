@@ -452,17 +452,14 @@ fn a_reply_cut_short_ends_as_an_unanswered_one() {
 }
 
 /// The firmware answers it while streaming too, but not in-stream, so it is sent only from READY;
-/// anywhere else it fails the protocol, as a call in the wrong state does.
+/// anywhere else it is refused unsent, as a call in the wrong state is, with no `CommandResult` of
+/// its own, and the stream goes on (DEV-1694).
 #[test]
 fn the_version_is_read_only_from_ready() {
     let (mut p, t0) = streaming("");
     let out = p.read_bluetooth_module_version(t0 + 100);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["read_bluetooth_module_version() called in state Streaming"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "read_bluetooth_module_version", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 // --- The red LED ---------------------------------------------------------------------------------
@@ -640,19 +637,15 @@ fn a_toggle_unanswered_while_ready_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
-/// A toggle anywhere but READY or streaming fails the protocol, as a call in the wrong state does;
-/// one awaited while streaming ends unfinished when the link goes, before LINK_LOST.
+/// A toggle anywhere but READY or streaming is refused unsent, as a call in the wrong state is
+/// (DEV-1694); one awaited while streaming ends unfinished when the link goes, before LINK_LOST.
 #[test]
-fn a_toggle_outside_ready_or_streaming_fails_and_a_lost_link_ends_one_unfinished() {
+fn a_toggle_outside_ready_or_streaming_is_refused_and_a_lost_link_ends_one_unfinished() {
     let mut p = Traced::untraced();
     p.connect(START_MS);
     let out = p.toggle_led(START_MS + 10);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["toggle_led() called in state Connecting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "toggle_led", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 
     let (mut p, t0) = streaming("");
     p.toggle_led(t0 + 100);
@@ -752,14 +745,12 @@ fn the_sd_configuration_file_update_unanswered_fails_the_protocol() {
         .any(|f| f[..3] == ["TIMEOUT", "shimmer3_v1.01.003", "9c"] && f[3..] == ["0", "1", "1"]));
 }
 
-/// Refused by the firmware while streaming, it is sent only from READY.
+/// Refused by the firmware while streaming, it is sent only from READY: otherwise refused unsent,
+/// and the stream goes on (DEV-1694).
 #[test]
 fn the_sd_configuration_file_update_is_sent_only_from_ready() {
     let (mut p, t0) = streaming("");
     let out = p.update_sd_log_config(t0 + 100);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["update_sd_log_config() called in state Streaming"]
-    );
+    assert_refused_in_state(&out, "update_sd_log_config", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }

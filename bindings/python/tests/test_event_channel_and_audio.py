@@ -89,8 +89,8 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
 
 
 def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:
-    """Before the handshake the device has not been asked, and each call fails the protocol, as any
-    call from the wrong state does."""
+    """Before the handshake the device has not been asked, and each call is refused unsent, as any
+    call from the wrong state is."""
     for call, run in (
         ("probe_event_channel", lambda p: p.probe_event_channel(MONO + 10, WALL + 10)),
         ("set_event_stream", lambda p: p.set_event_stream(True, MONO + 10, WALL + 10)),
@@ -103,9 +103,9 @@ def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:
             p.connect(MONO, WALL)
             out = run(p)
             assert not out.writes, call
-            assert out.events[0].type is EventType.ERROR
-            assert out.events[0].message == f"{call}() called in state Connecting"
-            assert p.state is State.FAILED
+            assert out.events[0].type is EventType.DISCARDED
+            assert out.events[0].message == f"{call}() not sent; called in state Connecting"
+            assert p.state is State.CONNECTING
             assert (p.event_channel, p.audio) == (None, None)
 
 

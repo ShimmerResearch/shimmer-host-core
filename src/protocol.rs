@@ -1312,8 +1312,8 @@ impl LogAndStreamProtocol {
             ));
             return out;
         }
-        if self.state != State::Disconnected {
-            return self.failed(out, format!("connect() called in state {:?}", self.state));
+        if let Some(refused) = self.refused_in_state("connect", &[State::Disconnected]) {
+            return refused;
         }
         self.set_state(State::Connecting, &mut out);
         self.settling = true;
@@ -1375,9 +1375,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Streaming {
-            let why = format!("stop_streaming() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("stop_streaming", &[State::Streaming]) {
+            return refused;
         }
         let mut out = out;
         self.set_state(State::Stopping, &mut out);
@@ -1415,12 +1414,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if !matches!(self.state, State::Streaming | State::Ready) {
-            let why = format!(
-                "stop_streaming_and_logging() called in state {:?}",
-                self.state
-            );
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("stop_streaming_and_logging", &[State::Streaming, State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if let Some(why) = self.model.lacks(Feature::StreamingAndLoggingCommands) {
@@ -1455,9 +1450,8 @@ impl LogAndStreamProtocol {
         } else {
             "start_streaming"
         };
-        if self.state != State::Ready {
-            let why = format!("{}() called in state {:?}", call, self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if let Some(why) = combined
@@ -1487,9 +1481,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("start_data_rate_test() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("start_data_rate_test", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if let Some(why) = self.model.lacks(Feature::DataRateTest) {
@@ -1525,9 +1518,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("set_sampling_rate() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("set_sampling_rate", &[State::Ready]) {
+            return refused;
         }
         let what = format!(
             "sampling rate {} Hz",
@@ -1552,7 +1544,7 @@ impl LogAndStreamProtocol {
     /// read it), with the host's changes in it, such as a Java device model's configBytesGenerate.
     /// It is written and read back as `set_sampling_rate` writes, and ends the same way: an
     /// INITIALISED, one `ConfigurationResult` and READY. Bytes of another length than the device's
-    /// configuration fail the protocol, as a call in the wrong state does. On a Shimmer3 before
+    /// configuration fail the protocol, as an argument a call does not take does. On a Shimmer3 before
     /// LogAndStream v0.5.4 it is `configure`: the bytes are the settings `Configuration::of_older`
     /// edits, written by their own commands.
     pub fn write_configuration(&mut self, bytes: &[u8], now: Time) -> Output {
@@ -1560,9 +1552,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_configuration() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_configuration", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if self.older_configuration().is_some() {
@@ -1595,7 +1586,7 @@ impl LogAndStreamProtocol {
     /// `ConfigurationResult` and READY. A refusal (NACK) ends the commands there, with a result
     /// that is not complete. Bytes that change what no command carries (the names, the trial and
     /// Bluetooth settings, the derived channels) are refused unsent; bytes of another length than
-    /// the settings' fail the protocol, as a call in the wrong state does.
+    /// the settings' fail the protocol, as an argument a call does not take does.
     pub fn configure(&mut self, bytes: &[u8], now: Time) -> Output {
         if self.model.has(Feature::ConfigurationMemory) {
             return self.write_configuration(bytes, now);
@@ -1604,9 +1595,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("configure() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("configure", &[State::Ready]) {
+            return refused;
         }
         self.configure_older("configure", bytes, "configuration".into(), now, out)
     }
@@ -1650,6 +1640,10 @@ impl LogAndStreamProtocol {
             );
             return self.failed(out, why);
         }
+        // Never the 4.033 V ExG reference (`exg::CONFIG2_VREF_4V`).
+        let mut bytes = bytes.to_vec();
+        crate::exg::config_reference_at_2v42(&mut bytes);
+        let bytes = bytes.as_slice();
         let commands = match setting_commands::commands(&held, bytes) {
             Ok(commands) => commands,
             Err(uncarried) => {
@@ -1725,7 +1719,8 @@ impl LogAndStreamProtocol {
     /// CONFIGURING meanwhile, then an INITIALISED, one `ConfigurationResult`, and READY. A device
     /// that logs to its SD card refuses the commands (a result that is not complete). A Shimmer3
     /// before LogAndStream v0.5.4 has no stored configuration: its settings are the ones written,
-    /// as `configure` writes them. Not READY (streaming, or already busy) fails the protocol.
+    /// as `configure` writes them. Not READY (streaming, or already busy), it is refused unsent
+    /// (`refused_in_state`).
     pub fn write_running_settings(
         &mut self,
         rate_hz: f64,
@@ -1738,9 +1733,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_running_settings() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_running_settings", &[State::Ready]) {
+            return refused;
         }
         let held = match self.model.older_config() {
             Some(older) => older.to_vec(),
@@ -1808,9 +1802,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_calibration_dump() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_calibration_dump", &[State::Ready]) {
+            return refused;
         }
         if self.configuration_refused("calibration dump", Feature::CalibrationDump, &mut out) {
             return out;
@@ -1909,9 +1902,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("update_calibration_dump() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("update_calibration_dump", &[State::Ready]) {
+            return refused;
         }
         let what = "calibration dump update";
         if self.configuration_refused(what, Feature::CalibrationDump, &mut out) {
@@ -1943,16 +1935,15 @@ impl LogAndStreamProtocol {
     /// the configuration decides. Nothing is written. It ends with one `CommandResult`
     /// (`GET_INFOMEM_COMMAND`) that says how many configuration bytes differ from what was held,
     /// an INITIALISED and READY. A Shimmer3 before LogAndStream v0.5.4 has no configuration
-    /// memory: the result says so, and nothing is sent. Not READY (streaming, or already busy)
-    /// fails the protocol, as a configuration write does. Unanswered, the protocol fails.
+    /// memory: the result says so, and nothing is sent. Not READY (streaming, or already busy),
+    /// it is refused unsent, as a configuration write is. Unanswered, the protocol fails.
     pub fn read_configuration(&mut self, now: Time) -> Output {
         let mut out = Output::default();
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("read_configuration() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_configuration", &[State::Ready]) {
+            return refused;
         }
         if let Some(why) = self.model.lacks(Feature::ConfigurationMemory) {
             let how = format!("{}: not sent; {}", memory_what(GET_INFOMEM_COMMAND), why);
@@ -1996,9 +1987,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_calibration() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_calibration", &[State::Ready]) {
+            return refused;
         }
         if self.configuration_refused("calibration", Feature::CalibrationDump, &mut out) {
             return out;
@@ -2024,8 +2014,10 @@ impl LogAndStreamProtocol {
     /// The driver queues the command whatever the state, and takes the registers into its model
     /// once the ACK comes. The firmware refuses it while it is sensing, streaming or logging to its
     /// SD card (ShimBt_isCmdBlockedWhileSensing): so it is sent only from READY, and a refusal, from
-    /// a device logging to its SD card, ends with a result that is not complete. Registers of
-    /// another length than two chips' fail the protocol, as a call in the wrong state does. On a
+    /// a device logging to its SD card, ends with a result that is not complete. Each chip's CONFIG2
+    /// is written with VREF_4V clear, the 2.42 V reference, whatever `registers` hold
+    /// (`exg::CONFIG2_VREF_4V`). Registers of
+    /// another length than two chips' fail the protocol, as an argument a call does not take does. On a
     /// Shimmer3 before LogAndStream v0.5.4 they are put in its settings (`Configuration::of_older`)
     /// and written as `configure` writes them: SET_EXG_REGS for each chip that changed, then an
     /// INQUIRY.
@@ -2034,9 +2026,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_exg_registers() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_exg_registers", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if registers.len() != 2 * EXG_REGISTERS {
@@ -2047,6 +2038,11 @@ impl LogAndStreamProtocol {
             );
             return self.failed(out, why);
         }
+        // Never the 4.033 V reference (`exg::CONFIG2_VREF_4V`): each chip is written 2.42 V, and a
+        // chip that holds 4.033 V differs from these, so it is written again.
+        let mut registers = registers.to_vec();
+        crate::exg::reference_at_2v42(&mut registers);
+        let registers = registers.as_slice();
         if let Some(older) = self.older_configuration() {
             let mut bytes = older.into_bytes();
             bytes[EXG_CHIP_1_REGISTERS..EXG_CHIP_1_REGISTERS + 2 * EXG_REGISTERS]
@@ -2124,9 +2120,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("read_real_time_clock() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_real_time_clock", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         self.real_time_clock = None;
@@ -2148,9 +2143,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("set_real_time_clock() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("set_real_time_clock", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         self.queue
@@ -2163,7 +2157,7 @@ impl LogAndStreamProtocol {
     /// READY (C ABI 27): SET_RWC with that time in the device's ticks (`rtc_bytes`), as the Java
     /// driver's writeRealWorldClock(long) writes a time it is given (over the dock; over Bluetooth
     /// its writeRealTimeClock writes the PC's time, as `set_real_time_clock` does). It goes as
-    /// `set_real_time_clock` goes: from READY only, a call in another state failing the protocol;
+    /// `set_real_time_clock` goes: from READY only, a call in another state refused unsent;
     /// acknowledged, it ends with no event; unanswered, the protocol fails. The firmware takes any
     /// time (log-and-stream-common `RTC/shimmer_rtc.c`, ShimRtc_setRwc). From LogAndStream_Shimmer3R
     /// v1.01.028, a device that is sensing applies it when sensing stops, as if made when it came;
@@ -2175,9 +2169,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("set_real_time_clock_at() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("set_real_time_clock_at", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         let data = std::iter::once(SET_RWC_COMMAND)
@@ -2203,9 +2196,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("inquire() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("inquire", &[State::Ready]) {
+            return refused;
         }
         self.queue.push_back(Command::reply(
             "INQUIRY",
@@ -2238,9 +2230,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("read_calibration_dump() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_calibration_dump", &[State::Ready]) {
+            return refused;
         }
         if let Some(why) = self.model.lacks(Feature::CalibrationDump) {
             HostRead::CalibrationDump.result(false, &format!("not sent; {}", why), &mut out);
@@ -2344,14 +2335,13 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if !matches!(self.state, State::Ready | State::Streaming) {
-            let call = if start {
-                "start_logging"
-            } else {
-                "stop_logging"
-            };
-            let why = format!("{}() called in state {:?}", call, self.state);
-            return self.failed(out, why);
+        let call = if start {
+            "start_logging"
+        } else {
+            "stop_logging"
+        };
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready, State::Streaming]) {
+            return refused;
         }
         let mut out = out;
         if let Some(why) = self.model.lacks(Feature::SdLoggingCommands) {
@@ -2386,7 +2376,7 @@ impl LogAndStreamProtocol {
     /// states). The firmware acknowledges it, then runs the suite with its main loop blocked and
     /// prints its report on the link as plain text, which is collected, from its `TEST START` line
     /// to the end of its `TEST END` line, however the bytes arrive; any after it go on as replies.
-    /// The state is FACTORY_TESTING meanwhile: every call that needs READY fails the protocol, and
+    /// The state is FACTORY_TESTING meanwhile: every call that needs READY is refused unsent, and
     /// the battery and status reads wait for READY. It ends with one `FactoryTestResult` (complete,
     /// refused, unanswered, incomplete or the link lost), and READY again. A report that runs past
     /// its suite's `FACTORY_TEST_LIMIT_MS` ends incomplete, and what is left of it is swallowed
@@ -2412,9 +2402,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("start_factory_test() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("start_factory_test", &[State::Ready]) {
+            return refused;
         }
         if !self.model.runs_factory_test_suite(suite) {
             let why = if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
@@ -2506,12 +2495,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!(
-                "read_bluetooth_module_version() called in state {:?}",
-                self.state
-            );
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_bluetooth_module_version", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if self.command_refused(
@@ -2548,14 +2533,15 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        match self.state {
-            State::Ready => {
-                self.queue
-                    .push_back(Command::ack("TOGGLE_LED", vec![TOGGLE_LED_COMMAND]));
-                self.send_next(now, &mut out);
-            }
-            State::Streaming => self.send_while_streaming(vec![TOGGLE_LED_COMMAND], now, &mut out),
-            state => return self.failed(out, format!("toggle_led() called in state {:?}", state)),
+        if let Some(refused) = self.refused_in_state("toggle_led", &[State::Ready, State::Streaming]) {
+            return refused;
+        }
+        if self.state == State::Ready {
+            self.queue
+                .push_back(Command::ack("TOGGLE_LED", vec![TOGGLE_LED_COMMAND]));
+            self.send_next(now, &mut out);
+        } else {
+            self.send_while_streaming(vec![TOGGLE_LED_COMMAND], now, &mut out);
         }
         out
     }
@@ -2640,9 +2626,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("update_sd_log_config() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("update_sd_log_config", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if self.command_refused(UPD_SDLOG_CFG_COMMAND, Feature::SdLoggingCommands, &mut out) {
@@ -2669,9 +2654,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("set_crc_mode() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("set_crc_mode", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         if let Some(why) = self.model.crc_mode_refusal(mode) {
@@ -2710,9 +2694,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_expansion_board() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_expansion_board", &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         let command = SET_DAUGHTER_CARD_ID_COMMAND;
@@ -2798,8 +2781,8 @@ impl LogAndStreamProtocol {
         });
     }
 
-    /// Why a memory call cannot be sent: not READY, or a range outside the memory, fails the
-    /// protocol (as a call in the wrong state, or an argument it does not take, does); a firmware
+    /// Why a memory call cannot be sent: not READY, a `Discarded` event (`refused_in_state`); a
+    /// range outside the memory fails the protocol, as an argument a call does not take does; a firmware
     /// without the commands, its result. True if it was not sent.
     fn memory_refused(
         &mut self,
@@ -2809,9 +2792,8 @@ impl LogAndStreamProtocol {
         length: usize,
         out: &mut Output,
     ) -> bool {
-        if self.state != State::Ready {
-            let why = format!("{}() called in state {:?}", call, self.state);
-            self.fail_in_place(out, why);
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready]) {
+            out.events.extend(refused.events);
             return true;
         }
         let (size, feature) = if command == GET_INFOMEM_COMMAND {
@@ -2972,9 +2954,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("write_configuration_memory() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("write_configuration_memory", &[State::Ready]) {
+            return refused;
         }
         let held = self.model.config.len();
         if bytes.is_empty() || offset + bytes.len() > held {
@@ -3086,12 +3067,11 @@ impl LogAndStreamProtocol {
         });
     }
 
-    /// Why a names call cannot be sent: not READY fails the protocol (as any call does); a firmware
+    /// Why a names call cannot be sent: not READY, a `Discarded` event (`refused_in_state`); a firmware
     /// without the record, its result. True if it was not sent.
     fn names_refused(&mut self, call: &str, what: &str, command: u8, out: &mut Output) -> bool {
-        if self.state != State::Ready {
-            let why = format!("{}() called in state {:?}", call, self.state);
-            self.fail_in_place(out, why);
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready]) {
+            out.events.extend(refused.events);
             return true;
         }
         let m = &self.model;
@@ -3178,9 +3158,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("set_reboot_on_disconnect() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("set_reboot_on_disconnect", &[State::Ready]) {
+            return refused;
         }
         let m = &self.model;
         if let Some(why) = names::unsupported(m.hardware_version, m.firmware_version, &m.firmware_version_text()) {
@@ -3381,9 +3360,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if !matches!(self.state, State::Ready | State::Streaming) {
-            let why = format!("{}() called in state {:?}", call, self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready, State::Streaming]) {
+            return refused;
         }
         let m = &self.model;
         let unsupported = event_channel::set_feature_unsupported(
@@ -3428,9 +3406,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("read_event_channel_status() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_event_channel_status", &[State::Ready]) {
+            return refused;
         }
         let why = match self.model.event_channel {
             Some(true) => None,
@@ -3522,9 +3499,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("probe_audio() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("probe_audio", &[State::Ready]) {
+            return refused;
         }
         let m = &self.model;
         if !audio::may_record_audio(m.hardware_version, m.firmware_identifier, m.firmware_version) {
@@ -3570,9 +3546,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            let why = format!("read_audio_status() called in state {:?}", self.state);
-            return self.failed(out, why);
+        if let Some(refused) = self.refused_in_state("read_audio_status", &[State::Ready]) {
+            return refused;
         }
         let why = match self.model.audio {
             Some(true) => None,
@@ -3695,8 +3670,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            return self.failed(out, format!("{}() called in state {:?}", call, self.state));
+        if let Some(refused) = self.refused_in_state(call, &[State::Ready]) {
+            return refused;
         }
         let mut out = out;
         let opcode = command[0];
@@ -3795,8 +3770,8 @@ impl LogAndStreamProtocol {
         if self.link_lost {
             return out;
         }
-        if self.state != State::Ready {
-            return self.failed(out, format!("sd_download() called in state {:?}", self.state));
+        if let Some(refused) = self.refused_in_state("sd_download", &[State::Ready]) {
+            return refused;
         }
         let what = sd_transfer::command_name(sd_transfer::SD_FILE_READ_COMMAND, path);
         let refusal = self
@@ -4049,6 +4024,24 @@ impl LogAndStreamProtocol {
             )));
         }
         ignored
+    }
+
+    /// A call made in a state that cannot take it (any but `states`): refused, and nothing is sent.
+    /// It ends with the `Discarded` event that says why, and not with the call's own result: a call
+    /// of the same kind may be under way, its result still to come, and the refusal must not be
+    /// taken for it. The session goes on, as it does for a call the firmware has no command for
+    /// (`DeviceModel::lacks`). Only a command left unanswered fails the protocol, since the link's
+    /// state is not known then.
+    fn refused_in_state(&self, call: &str, states: &[State]) -> Option<Output> {
+        if states.contains(&self.state) {
+            return None;
+        }
+        let mut out = Output::default();
+        out.events.push(Event::Discarded(format!(
+            "{}() not sent; called in state {:?}",
+            call, self.state
+        )));
+        Some(out)
     }
 
     /// A read the firmware does not answer (`DeviceModel::lacks`): said, and not sent. Before the
@@ -4484,6 +4477,10 @@ impl LogAndStreamProtocol {
     /// does: the firmware may have corrected what it was sent, and on a write at offset 0 it
     /// rebuilds the calibration dump's first half from the configuration.
     fn write_config(&mut self, bytes: Vec<u8>, what: String, now: Time, mut out: Output) -> Output {
+        // Never the 4.033 V ExG reference (`exg::CONFIG2_VREF_4V`): a device that holds it is
+        // written 2.42 V.
+        let mut bytes = bytes;
+        crate::exg::config_reference_at_2v42(&mut bytes);
         // What the device runs, not only what was last stored: setting commands may have changed it.
         let held = self.model.running_config();
         let chunks: Vec<usize> = (0..bytes.len().min(held.len()))

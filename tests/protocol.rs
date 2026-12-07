@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::Traced;
+use common::{assert_refused_in_state, Traced};
 use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
 };
@@ -428,5 +428,7 @@ fn starting_to_stream_before_the_handshake_is_refused() {
 
     let out = p.start_streaming(T1 + 20);
 
-    assert!(errors(&out)[0].contains("start_streaming() called in state Connecting"));
+    // Refused unsent, and the handshake goes on (DEV-1694).
+    assert_refused_in_state(&out, "start_streaming", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 }

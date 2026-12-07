@@ -117,24 +117,24 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(try p.state == .disconnected)
     }
 
-    @Test func loggingAskedForBeforeTheHandshakeFailsTheProtocol() throws {
+    @Test func loggingAskedForBeforeTheHandshakeIsRefused() throws {
         let p = LogAndStreamProtocol()
         _ = try p.connect(monotonicMs: mono, wallMs: wall)
         let out = try p.stopLogging(monotonicMs: mono + 10, wallMs: wall + 10)
         #expect(out.writes.isEmpty)
-        #expect(out.events.first?.type == .error)
-        #expect(out.events.first?.message == "stop_logging() called in state Connecting")
-        #expect(try p.state == .failed)
+        #expect(out.events.first?.type == .discarded)
+        #expect(out.events.first?.message == "stop_logging() not sent; called in state Connecting")
+        #expect(try p.state == .connecting)
     }
 
-    @Test func aFactoryTestAskedForBeforeTheHandshakeFailsTheProtocol() throws {
+    @Test func aFactoryTestAskedForBeforeTheHandshakeIsRefused() throws {
         let p = LogAndStreamProtocol()
         _ = try p.connect(monotonicMs: mono, wallMs: wall)
         let out = try p.startFactoryTest(suite: 2, monotonicMs: mono + 10, wallMs: wall + 10)
         #expect(out.writes.isEmpty)
-        #expect(out.events.first?.type == .error)
-        #expect(out.events.first?.message == "start_factory_test() called in state Connecting")
-        #expect(try p.state == .failed)
+        #expect(out.events.first?.type == .discarded)
+        #expect(out.events.first?.message == "start_factory_test() not sent; called in state Connecting")
+        #expect(try p.state == .connecting)
     }
 
     @Test func aFactoryTestEndsWithItsReport() throws {
@@ -168,8 +168,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         _ = try p.connect(monotonicMs: mono, wallMs: wall)
         let out = try p.readBluetoothModuleVersion(monotonicMs: mono + 10, wallMs: wall + 10)
         #expect(out.writes.isEmpty)
-        #expect(out.events.first?.message == "read_bluetooth_module_version() called in state Connecting")
-        #expect(try p.state == .failed)
+        #expect(out.events.first?.message == "read_bluetooth_module_version() not sent; called in state Connecting")
+        #expect(try p.state == .connecting)
     }
 
     @Test func theLastSmallCommandsAreFromReadyOnly() throws {
@@ -193,8 +193,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
             let out = try call(p)
             #expect(out.writes.isEmpty)
-            #expect(out.events.first?.message == "\(name)() called in state Connecting")
-            #expect(try p.state == .failed)
+            #expect(out.events.first?.message == "\(name)() not sent; called in state Connecting")
+            #expect(try p.state == .connecting)
         }
         #expect(DockProtocol().clockSetTime == nil)
         #expect(DockRequest.enterBootloader.rawValue == 10)
@@ -215,8 +215,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
         let out = try p.writeExpansionBoard(boardId: 47, revision: 8, specialRevision: 1, monotonicMs: 1010, wallMs: 2010)
         #expect(out.writes.isEmpty)
-        #expect(out.events.first?.message == "write_expansion_board() called in state Connecting")
-        #expect(try p.state == .failed)
+        #expect(out.events.first?.message == "write_expansion_board() not sent; called in state Connecting")
+        #expect(try p.state == .connecting)
         #expect(throws: LogAndStreamError.self) {
             try LogAndStreamProtocol().writeExpansionBoard(
                 boardId: 256, revision: 8, specialRevision: 1, monotonicMs: 1000, wallMs: 2000)
@@ -266,8 +266,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             _ = try p.connect(monotonicMs: 1000, wallMs: 2000)
             let out = try call(p)
             #expect(out.writes.isEmpty)
-            #expect(out.events.first?.message == "\(name)() called in state Connecting")
-            #expect(try p.state == .failed)
+            #expect(out.events.first?.message == "\(name)() not sent; called in state Connecting")
+            #expect(try p.state == .connecting)
             #expect(p.eventChannel == nil && p.audio == nil)
         }
         #expect(EventType.eventStreamResult.rawValue == 30 && EventType.audioStatus.rawValue == 34)

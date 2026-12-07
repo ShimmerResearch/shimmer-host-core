@@ -37,8 +37,8 @@ void main() {
         p.connect(monotonicMs: 1000, wallMs: 2000);
         final out = call(p);
         expect(out.writes, isEmpty);
-        expect(out.events.first.message, '$name() called in state Connecting');
-        expect(p.state, State.failed);
+        expect(out.events.first.message, '$name() not sent; called in state Connecting');
+        expect(p.state, State.connecting);
         p.dispose();
       });
     }

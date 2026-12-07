@@ -796,16 +796,13 @@ fn a_status_pushed_while_a_start_awaits_its_ack_answers_nothing() {
 }
 
 #[test]
-fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
+fn logging_calls_outside_ready_are_refused_and_send_nothing() {
+    // Refused unsent, with no result of their own, and the session goes on (DEV-1694).
     let mut p = Traced::untraced();
     p.connect(START_MS);
     let out = p.start_logging(START_MS + 10);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_logging() called in state Connecting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_logging", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 
     // While streaming they are taken (tests/framing.rs), but not while a stream starts or stops:
     // its own command is in flight.
@@ -813,12 +810,10 @@ fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
     p.start_streaming(t + 10);
     assert_eq!(p.state(), State::Starting);
     let out = p.start_logging(t + 20);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_logging() called in state Starting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_logging", State::Starting);
+    assert_eq!(p.state(), State::Starting);
+    p.receive(&framed(vec![0xFF]), t + 30);
+    assert_eq!(p.state(), State::Streaming, "the stream's start goes on");
 
     let (mut p, t, _) = ready("", SHIMMER3R_SESSION);
     p.start_streaming(t + 10);
@@ -827,12 +822,8 @@ fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
     p.stop_streaming(t + 40);
     assert_eq!(p.state(), State::Stopping);
     let out = p.stop_logging(t + 50);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["stop_logging() called in state Stopping"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "stop_logging", State::Stopping);
+    assert_eq!(p.state(), State::Stopping);
 }
 
 /// The link lost before the ACK: the result says the start did not finish, before LINK_LOST.

@@ -113,6 +113,5 @@ call	receive	3507	1790960002507	fff4
 event	state	STREAMING
 deadline	63487
 call	probeaudio	3517	1790960002517
-event	error	probe_audio() called in state Streaming
-event	state	FAILED
-deadline	none
+event	discarded	probe_audio() not sent; called in state Streaming
+deadline	63487

@@ -1109,8 +1109,8 @@ class LogAndStreamProtocol:
         """Writes configuration bytes the host built, from READY, as the Java driver's
         writeConfigBytes does: the device's whole configuration (``configuration``) with the host's
         changes in it. Written, read back and reported as ``set_sampling_rate``. Bytes of another
-        length than the device's configuration fail the protocol, as a call in the wrong state
-        does."""
+        length than the device's configuration fail the protocol, as an argument a call does not
+        take does."""
         data = bytes(data)
         return self._call(
             lambda p, m, w: self._lib.shimmer_host_core_write_configuration(p, data, len(data), m, w),
@@ -1125,7 +1125,7 @@ class LogAndStreamProtocol:
         writeEXGConfiguration does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29,
         as a ``Configuration`` edits them). Each chip that differs from the device's is sent, then
         the configuration is read back and reported as ``set_sampling_rate``. Another length fails
-        the protocol, as a call in the wrong state does."""
+        the protocol, as an argument a call does not take does."""
         registers = bytes(registers)
         return self._call(
             lambda p, m, w: self._lib.shimmer_host_core_write_exg_registers(p, registers, len(registers), m, w),
@@ -1282,8 +1282,8 @@ class LogAndStreamProtocol:
         everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The
         everything and chips suites test the SD card by creating, writing, reading and deleting a
         file on it. The device prints its report on the link as plain text, which the protocol
-        collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
-        protocol. It ends with one FACTORY_TEST_RESULT, then READY. The device's status is read
+        collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY is refused
+        unsent. It ends with one FACTORY_TEST_RESULT, then READY. The device's status is read
         first (GET_STATUS): a device that is sensing (streaming, or logging to its SD card), which
         would refuse the test, is not sent it, a DISCARDED event says why, and the test ends refused;
         a status read that goes unanswered does not stop the test. A suite the firmware does not run
@@ -1326,7 +1326,8 @@ class LogAndStreamProtocol:
 
     # --- The last small commands ----------------------------------------------------------
     #
-    # Each from READY; a call in another state fails the protocol.
+    # Each from READY; a call in another state is refused unsent, a DISCARDED saying why, and the
+    # session goes on.
 
     def set_crc_mode(
         self, mode: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1643,8 +1644,8 @@ class LogAndStreamProtocol:
     # Firmware with the event channel records the user button's and the TTL input's edges, each
     # with its own time, in an event file beside every SD data file, and sends them to a host that
     # opts in. A Shimmer3R whose firmware records audio captures its microphone while it logs, into
-    # files beside each data file. Each call is from READY; a call in another state fails the
-    # protocol.
+    # files beside each data file. Each call is from READY; a call in another state is refused
+    # unsent, a DISCARDED saying why, and the session goes on.
 
     def probe_event_channel(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None

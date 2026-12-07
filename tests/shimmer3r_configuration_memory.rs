@@ -261,6 +261,15 @@ fn pattern_config() -> Vec<u8> {
     (0..384).map(|i| i as u8).collect()
 }
 
+/// `image` as the library sends it: each ExG chip's CONFIG2 (bytes 11 and 21) with VREF_4V, bit
+/// 4, clear, the 2.42 V reference (DEV-1692). The pattern's byte 21, 0x15, has it set.
+fn sent_as(image: &[u8]) -> Vec<u8> {
+    let mut written = image.to_vec();
+    written[11] &= !0x10;
+    written[21] &= !0x10;
+    written
+}
+
 /// A calibration record's bytes (CalibDetailsKinematic): offsets and sensitivities as big-endian
 /// i16, then the alignment matrix, each entry in hundredths, as an i8.
 fn kinematic(offset: [i16; 3], sensitivity: [i16; 3]) -> Vec<u8> {
@@ -526,7 +535,10 @@ fn a_whole_configuration_goes_in_three_chunks_each_acknowledged_then_is_read_bac
         let events = run(&mut p, &mut device, out, &mut t, ready);
 
         // [0x8C][length][address LSB][address MSB][bytes], from address 0; each chunk only once
-        // the one before is acknowledged, and the read-back after the last.
+        // the one before is acknowledged, and the read-back after the last. The ExG reference
+        // goes as 2.42 V, whatever the image holds.
+        assert_eq!(image[21] & 0x10, 0x10, "the image holds 4.033 V on chip 2");
+        let image = sent_as(&image);
         let chunk = |at: usize| {
             [
                 &[SET_INFOMEM_COMMAND, 0x80, at as u8, (at >> 8) as u8][..],
@@ -602,9 +614,9 @@ fn a_byte_the_device_stored_other_than_written_is_reported() {
 
 #[test]
 fn a_configuration_write_while_streaming_puts_nothing_on_the_wire() {
-    // A write is taken only from READY. While streaming, the call fails the protocol, as any call
-    // made in the wrong state does, and nothing is sent: the firmware refuses a configuration
-    // while it is sensing.
+    // A write is taken only from READY. While streaming, the call is refused, as any call made in
+    // the wrong state is, and nothing is sent: the firmware refuses a configuration while it is
+    // sensing. The stream goes on (DEV-1694).
     for set_the_rate in [false, true] {
         let mut p = Traced::untraced();
         let mut device = Shimmer3R::new(plain_config(), &dump(&[]));
@@ -622,10 +634,9 @@ fn a_configuration_write_while_streaming_puts_nothing_on_the_wire() {
             p.write_configuration(&pattern_config(), t + 10)
         };
 
-        assert!(out.writes.is_empty());
-        assert!(out.events.iter().any(|e| matches!(e,
-            Event::Error(m) if m.ends_with("called in state Streaming"))));
-        assert_eq!(p.state(), State::Failed);
+        let call = if set_the_rate { "set_sampling_rate" } else { "write_configuration" };
+        assert_refused_in_state(&out, call, State::Streaming);
+        assert_eq!(p.state(), State::Streaming);
         assert_eq!(device.config, plain_config());
     }
 }
@@ -647,5 +658,5 @@ fn a_configuration_write_once_streaming_has_stopped_goes_ahead() {
     let events = run(&mut p, &mut device, out, &mut t, ready);
 
     assert!(result(&events).0);
-    assert_eq!(p.model().config, pattern_config());
+    assert_eq!(p.model().config, sent_as(&pattern_config()));
 }

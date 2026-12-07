@@ -5284,9 +5284,9 @@ fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
 // --- Streaming and logging together, and the factory test's status read (ABI 19) ----------------
 
 /// Both new protocol calls take a null handle as an argument error, and from a state they cannot
-/// go in fail the protocol, as every call does.
+/// go in are refused unsent, as every call is, and the session goes on (DEV-1694).
 #[test]
-fn streaming_and_logging_together_refuse_a_null_handle_and_fail_out_of_place() {
+fn streaming_and_logging_together_refuse_a_null_handle_and_a_call_out_of_place() {
     let null = std::ptr::null_mut();
     assert_eq!(
         shimmer_host_core_start_streaming_and_logging(null, 0, 0),
@@ -5306,12 +5306,13 @@ fn streaming_and_logging_together_refuse_a_null_handle_and_fail_out_of_place() {
     let lines = drain(p);
     assert!(
         lines.contains(
-            &"event\terror\tstart_streaming_and_logging() called in state Connecting".to_string()
+            &"event\tdiscarded\tstart_streaming_and_logging() not sent; called in state Connecting"
+                .to_string()
         ),
         "{:?}",
         lines
     );
-    assert_eq!(shimmer_host_core_state(p), 6, "FAILED");
+    assert_eq!(shimmer_host_core_state(p), 1, "still CONNECTING");
     unsafe { shimmer_host_core_free(p) };
 }
 
@@ -7071,12 +7072,20 @@ fn the_event_channel_and_audio_calls_refuse_a_null_handle() {
     assert_eq!(shimmer_host_core_event_channel(null), -1);
     assert_eq!(shimmer_host_core_audio(null), -1);
 
-    // Before the link is open: not known, and a probe fails the protocol.
+    // Before the link is open: not known, and a probe is refused unsent (DEV-1694).
     let p = shimmer_host_core_new();
     assert_eq!(shimmer_host_core_event_channel(p), -1);
     assert_eq!(shimmer_host_core_audio(p), -1);
     assert_eq!(shimmer_host_core_probe_audio(p, 1, 2), SHIMMER_OK);
-    assert_eq!(shimmer_host_core_state(p), 6, "FAILED");
+    let lines = drain(p);
+    assert!(
+        lines.contains(
+            &"event\tdiscarded\tprobe_audio() not sent; called in state Disconnected".to_string()
+        ),
+        "{:?}",
+        lines
+    );
+    assert_eq!(shimmer_host_core_state(p), 0, "still DISCONNECTED");
     unsafe { shimmer_host_core_free(p) };
 }
 
@@ -7279,8 +7288,8 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
             assert_eq!(f(p, 0), -1, "out of range before the handshake");
             assert_eq!(f(std::ptr::null_mut(), 0), -1);
         }
-        // A dump with no bytes behind its pointer; before READY the call fails the protocol, as
-        // any call in the wrong state, and sends nothing.
+        // A dump with no bytes behind its pointer; before READY the call is refused, as any call
+        // in the wrong state is, and sends nothing (DEV-1694).
         assert_eq!(
             shimmer_host_core_write_calibration_dump(p, std::ptr::null(), 4, 1, 2),
             SHIMMER_ERROR_ARGUMENT
@@ -7293,7 +7302,8 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
     let lines = drain(p);
     assert!(
         lines.contains(
-            &"event	error	write_calibration_dump() called in state Disconnected".to_string()
+            &"event	discarded	write_calibration_dump() not sent; called in state Disconnected"
+                .to_string()
         ),
         "{:?}",
         lines
@@ -7399,7 +7409,10 @@ fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
         }
         let lines = drain(p);
         assert!(
-            lines.contains(&format!("event	error	{}() called in state Disconnected", call)),
+            lines.contains(&format!(
+                "event	discarded	{}() not sent; called in state Disconnected",
+                call
+            )),
             "{:?}",
             lines
         );
@@ -7409,8 +7422,8 @@ fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
 
 /// The bytes the protocol last read (C ABI 26): each query refuses a null handle or `len` and gives
 /// none before anything is read, and status_pushed -1; write_calibration_dump refuses a null handle
-/// and a null pointer with a length, sends nothing, and fails the protocol outside READY as the
-/// library's call does.
+/// and a null pointer with a length, sends nothing, and is refused outside READY as the library's
+/// call is (DEV-1694).
 #[test]
 fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() {
     type Query = unsafe extern "C" fn(*mut ShimmerHostCore, *mut u32) -> *const u8;
@@ -7461,8 +7474,8 @@ fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() 
         assert!(shimmer_host_core_next_write(p, &mut len).is_null());
         assert_eq!(
             shimmer_host_core_state(p),
-            6,
-            "FAILED: called in state Disconnected"
+            0,
+            "still DISCONNECTED: refused, called in state Disconnected"
         );
         shimmer_host_core_free(p);
     }

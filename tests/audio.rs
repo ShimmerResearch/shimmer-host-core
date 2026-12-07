@@ -662,13 +662,15 @@ fn the_calls_are_taken_only_from_ready() {
         ("audio_probe_out_of_place", false),
         ("audio_status_read_out_of_place", true),
     ];
+    // Elsewhere each is refused unsent, and the stream goes on (DEV-1694).
     for (name, read) in runs {
         let (mut p, t, _) = ready(name, (1, 1, 25), true);
         p.start_streaming(t);
         p.receive(&framed(vec![0xFF]), t + 20);
         let out = if read { p.read_audio_status(t + 30) } else { p.probe_audio(t + 30) };
-        assert!(out.writes.is_empty());
-        assert_eq!(p.state(), State::Failed);
+        let call = if read { "read_audio_status" } else { "probe_audio" };
+        assert_refused_in_state(&out, call, State::Streaming);
+        assert_eq!(p.state(), State::Streaming);
     }
 }
 

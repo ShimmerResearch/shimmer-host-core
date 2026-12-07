@@ -106,7 +106,7 @@ core. The host starts from what the core read: `configuration`, the 384 bytes th
 needs. The bytes go through the same write as the sampling rate: the changed chunks, the read back,
 INITIALISED and one CONFIGURATION_RESULT, refused while logging. The core does not check what the
 host changed; the device corrects what it must, and the result counts the bytes it stored otherwise.
-Bytes of another length fail the protocol, as a call in the wrong state does. Checked against the
+Bytes of another length fail the protocol, as an argument a call does not take does. Checked against the
 Java driver: for each of the 36 rates, the bytes its `configBytesGenerate` writes, written as they
 are, leave the recorded Shimmer3R holding exactly those bytes, at the rate the driver's divider
 gives.
@@ -146,7 +146,7 @@ the Java driver changes them; the host then writes them with `write_configuratio
   `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
 - **The configuration read again** (C ABI 34, in every binding): `read_configuration` re-reads the
   whole configuration memory in chunks (the handshake's own read, GET_INFOMEM, then the inquiry) and
-  replaces the held configuration. From READY only, as a write is: streaming fails the protocol.
+  replaces the held configuration. From READY only, as a write is: while streaming it is refused unsent.
   Nothing is written. It ends with one COMMAND_RESULT, 0x8E saying how many bytes differ from what was
   held; refused unsent, with its COMMAND_RESULT, on a Shimmer3 before LogAndStream v0.5.4. The
   calibration dump is read again by `read_calibration_dump` (C ABI 27).

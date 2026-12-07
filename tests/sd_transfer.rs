@@ -840,7 +840,8 @@ fn only_a_shimmer3r_from_v1_01_011_transfers() {
     assert_eq!(out.writes, [vec![SD_FREE_SPACE_COMMAND]]);
 }
 
-/// From READY only: while streaming, any of them fails the protocol, as the other calls do.
+/// From READY only: while streaming, any of them is refused unsent, as the other calls are, with
+/// no `SdResult` of its own, and the stream goes on (DEV-1694).
 #[test]
 fn the_card_is_reached_only_from_ready() {
     let (mut p, t, _) = ready("");
@@ -848,11 +849,10 @@ fn the_card_is_reached_only_from_ready() {
     p.receive(&ack(), t + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.sd_download("data/a", 0, t + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(p.state(), State::Failed);
-    assert!(out
-        .events
-        .contains(&Event::Error("sd_download() called in state Streaming".into())));
+    assert_refused_in_state(&out, "sd_download", State::Streaming);
+    let out = p.sd_free_space(t + 50);
+    assert_refused_in_state(&out, "sd_free_space", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 // --- Downloads -----------------------------------------------------------------------------------

@@ -357,10 +357,10 @@ fn setting_the_sampling_rate_before_the_handshake_is_refused() {
 
     let out = p.set_sampling_rate(256.0, START_MS + 10);
 
-    assert!(out.writes.is_empty());
-    assert!(out.events.iter().any(|e| matches!(e,
-        Event::Error(m) if m.contains("set_sampling_rate() called in state Connecting"))));
-    assert_eq!(p.state(), State::Failed);
+    // Refused unsent, with no `ConfigurationResult` of its own, and the handshake goes on
+    // (DEV-1694).
+    assert_refused_in_state(&out, "set_sampling_rate", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 }
 
 // --- Configuration bytes from the host --------------------------------------------------------
@@ -513,10 +513,9 @@ fn writing_configuration_bytes_before_the_handshake_is_refused() {
 
     let out = p.write_configuration(&[0; 384], START_MS + 10);
 
-    assert!(out.writes.is_empty());
-    assert!(out.events.iter().any(|e| matches!(e,
-        Event::Error(m) if m.contains("write_configuration() called in state Connecting"))));
-    assert_eq!(p.state(), State::Failed);
+    // Refused unsent, and the handshake goes on (DEV-1694).
+    assert_refused_in_state(&out, "write_configuration", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 }
 
 #[test]
@@ -837,7 +836,6 @@ fn a_device_that_logs_refuses_the_running_settings() {
 fn running_settings_are_for_ready_only() {
     let mut p = Traced::untraced();
     let out = p.write_running_settings(128.0, None, None, None, START_MS);
-    assert!(out.writes.is_empty());
-    assert!(out.events.iter().any(|e| matches!(e,
-        Event::Error(m) if m.starts_with("write_running_settings() called in state"))), "{:?}", out.events);
+    assert_refused_in_state(&out, "write_running_settings", State::Disconnected);
+    assert_eq!(p.state(), State::Disconnected);
 }
