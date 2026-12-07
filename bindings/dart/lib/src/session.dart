@@ -89,10 +89,20 @@ final class ShimmerSession {
   /// handshake and before a logging start ([LogAndStreamProtocol.autoClock], C ABI 27): it is then
   /// set only by [setRealTimeClock]. [handshakeCrcMode] is the checksum mode the handshake turns
   /// on, 0 none, 1 (the default) or 2 bytes ([LogAndStreamProtocol.handshakeCrcMode], C ABI 28).
+  /// [keepAlive] is whether the library keeps a quiet READY link awake with a status read
+  /// ([LogAndStreamProtocol.keepAlive], C ABI 38): if not given, the link's own
+  /// ([KeepAliveLink.keepAlive], false for a BLE link), and true for a link that does not say.
   ShimmerSession(this.link,
-      {this.onEvent, this.onSample, this.onEnded, bool autoClock = true, int handshakeCrcMode = 1}) {
+      {this.onEvent,
+      this.onSample,
+      this.onEnded,
+      bool autoClock = true,
+      int handshakeCrcMode = 1,
+      bool? keepAlive}) {
     if (!autoClock) protocol.autoClock = false;
     if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
+    final l = link;
+    protocol.keepAlive = keepAlive ?? (l is KeepAliveLink ? l.keepAlive : true);
   }
 
   final Link link;

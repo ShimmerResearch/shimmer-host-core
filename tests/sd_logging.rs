@@ -27,7 +27,7 @@ use shimmer_host_core::protocol::{
     rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND,
     GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_CALIB_DUMP_COMMAND,
     SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND, SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND,
-    START_SDBT_COMMAND, START_STREAMING_COMMAND, STOP_LOGGING_ONLY_COMMAND,
+    START_SDBT_COMMAND, START_STREAMING_COMMAND, STATUS_READ_PERIOD_MS, STOP_LOGGING_ONLY_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -927,4 +927,27 @@ fn the_auto_clock_can_change_at_any_time_and_sends_nothing() {
     let out = p.start_logging(r.end + 20);
     assert_eq!(out.writes.len(), 1);
     assert_eq!(out.writes[0][0], SET_RWC_COMMAND, "set first again");
+}
+
+/// C ABI 38: no keep-alive status read while the device logs to its SD card, whose own work the
+/// read would only interrupt, though the keep-alive is on; once logging stops, the read is due
+/// STATUS_READ_PERIOD_MS after the last traffic again.
+#[test]
+fn the_keep_alive_pauses_while_the_device_logs() {
+    let (mut p, t, mut device) = ready("keep_alive_paused_while_logging", SHIMMER3R_SESSION);
+    assert!(p.keep_alive());
+    let out = p.start_logging(t + 10);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+    assert!(p.sd_logging());
+    assert_ne!(p.next_deadline(), Some(r.end + STATUS_READ_PERIOD_MS));
+    assert!(p.tick(r.end + STATUS_READ_PERIOD_MS).is_empty());
+    assert!(p.tick(r.end + 3 * STATUS_READ_PERIOD_MS).is_empty());
+
+    let stop = r.end + 3 * STATUS_READ_PERIOD_MS + 10;
+    let out = p.stop_logging(stop);
+    let r = run(&mut p, &mut device, out, stop, is_logging_result);
+    assert!(!p.sd_logging());
+    let due = r.end + STATUS_READ_PERIOD_MS;
+    assert_eq!(p.next_deadline(), Some(due));
+    assert_eq!(p.tick(due).writes, vec![vec![GET_STATUS_COMMAND]]);
 }

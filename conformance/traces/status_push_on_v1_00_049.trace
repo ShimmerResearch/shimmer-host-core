@@ -130,7 +130,7 @@ event	state	STOPPING
 deadline	3610
 call	receive	1600	1790960000600	fff4
 event	state	READY
-deadline	6600
+deadline	61460
 call	readstatus	1700	1790960000700
 write	72
 deadline	3700

@@ -35,6 +35,15 @@ public final class LogAndStreamSession implements AutoCloseable {
 		 * protocol thread, one write at a time and in order.
 		 */
 		void write(byte[] bytes) throws Exception;
+
+		/**
+		 * Whether the session keeps the link awake while it is quiet
+		 * ({@link LogAndStreamProtocol#setKeepAlive}): true for a byte stream (Bluetooth Classic, USB),
+		 * which slows when left quiet; a BLE link, which does not, returns false.
+		 */
+		default boolean keepAlive() {
+			return true;
+		}
 	}
 
 	/** Receives the protocol's events, in order, on the host's event thread. */
@@ -81,6 +90,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mListener = listener;
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
+		mProtocol.setKeepAlive(transport.keepAlive());
 		ThreadFactory protocolThreads = daemon("LogAndStreamSession-protocol");
 		mProtocolThread = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread t = protocolThreads.newThread(r);
@@ -182,6 +192,14 @@ public final class LogAndStreamSession implements AutoCloseable {
 	 */
 	public void setAutoClock(boolean on) {
 		post(() -> mProtocol.setAutoClock(on));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setKeepAlive} (C ABI 38): whether the library keeps a quiet READY
+	 * link awake with a status read. The transport's {@link Transport#keepAlive} to begin with.
+	 */
+	public void setKeepAlive(boolean on) {
+		post(() -> mProtocol.setKeepAlive(on));
 	}
 
 	/**

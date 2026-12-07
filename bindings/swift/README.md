@@ -353,3 +353,5 @@ C ABI 35: `LogAndStreamProtocol.writeRunningSettings(rateHz:sensors:gsrRange:int
 C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`: the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. Written on Windows, not compiled.
 
 C ABI 37: `Timeline.skewMs`, the device's clock minus the host's at the clock read that anchored the stream (NaN on the host's clock), and the trace replay's six timeline values. Written on Windows, not compiled.
+
+C ABI 38: a call made in a state that does not take it is refused unsent, a `.discarded` event saying why, and the protocol goes on (it failed the protocol before; an argument a call does not take still does); and `keepAlive`, false to turn off the status read that keeps a quiet READY link awake, as a host does for BLE, which does not slow when left quiet. None is read while the device logs to its SD card. Written on Windows, not compiled.

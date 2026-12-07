@@ -143,6 +143,20 @@ namespace ShimmerResearch.HostCore
         }
 
         /// <summary>
+        /// Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+        /// timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs
+        /// to its SD card. True unless turned off. A byte stream (Bluetooth Classic, USB) slows when it is
+        /// left quiet, and its next command could miss its time; BLE does not, so a BLE link turns it off.
+        /// A status asked for (<see cref="ReadStatus"/>) is read either way. Setting it sends nothing, and
+        /// it can change at any time.
+        /// </summary>
+        public bool KeepAlive
+        {
+            get => Native.shimmer_host_core_keep_alive(Handle) == 1;
+            set => Library.Check(Native.shimmer_host_core_set_keep_alive(Handle, value ? 1 : 0), "protocol");
+        }
+
+        /// <summary>
         /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         /// device's clock, calibrated, in ms since the Unix epoch, last of the channels. False unless
         /// turned on. Setting it sends nothing; it takes effect when the channels are next listed (the

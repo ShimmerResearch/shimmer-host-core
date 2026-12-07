@@ -186,10 +186,11 @@ pub const MIN_CALIB_DUMP_WRITE: usize = 10;
 pub const BATTERY_READ_PERIOD_MS: u64 = 60_000;
 /// While another command holds the link, how long a due battery read waits before trying again.
 const BATTERY_RETRY_MS: u64 = 1000;
-/// How long a READY link may carry nothing before GET_STATUS is sent to keep it awake: the Java
-/// driver's TIMER_READ_STATUS_PERIOD, at which it reads the status while not streaming. A
-/// Bluetooth Classic link left quiet for 10-20 s answers its next command only after about 1.8 s
-/// (Windows, a Shimmer3 and a Shimmer3R alike), close to DEFAULT_TIMEOUT_MS; BLE does not slow.
+/// How long a READY link may carry nothing before GET_STATUS is sent to keep it awake
+/// (`set_keep_alive`): the Java driver's TIMER_READ_STATUS_PERIOD, at which it reads the status
+/// while not streaming. A Bluetooth Classic link left quiet for 10-20 s answers its next command
+/// only after about 1.8 s (Windows, a Shimmer3 and a Shimmer3R alike), close to
+/// DEFAULT_TIMEOUT_MS; BLE does not slow.
 pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 /// After the ACK of a configuration chunk that is not the last, how long before the next command,
 /// and after the last: the Java driver's pauses (LiteProtocol DELAY_AFTER_CONFIG_BYTE_WRITE and
@@ -847,6 +848,8 @@ pub struct LogAndStreamProtocol {
     /// Whether the core sets the device's clock on its own (`set_auto_clock`): at the handshake,
     /// and before a logging start from READY.
     auto_clock: bool,
+    /// Whether the core keeps a quiet READY link awake with a status read (`set_keep_alive`).
+    keep_alive: bool,
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
     handshake_crc: u8,
 }
@@ -1049,6 +1052,7 @@ impl LogAndStreamProtocol {
             memory_read: None,
             host_read: None,
             auto_clock: true,
+            keep_alive: true,
             handshake_crc: CRC_ONE_BYTE,
         }
     }
@@ -1166,6 +1170,30 @@ impl LogAndStreamProtocol {
         self.auto_clock
     }
 
+    /// Whether the core keeps a quiet READY link awake (`set_keep_alive`); true unless a host
+    /// turned it off.
+    pub fn keep_alive(&self) -> bool {
+        self.keep_alive
+    }
+
+    /// Whether the core keeps a READY link awake, as the Java driver's status timer does: GET_STATUS
+    /// once the link has carried nothing for STATUS_READ_PERIOD_MS, on firmware that answers it
+    /// (C ABI 38). A byte stream slows when it is left quiet (Bluetooth Classic, and USB), and its
+    /// next command could then miss its time; BLE does not, so a host turns this off for a BLE
+    /// link. On by default. Whichever it is, nothing is sent while the device logs to its SD card
+    /// (`sd_logging`), whose own work the read would only interrupt: the first command after a
+    /// quiet spell is answered late, within its time. A status the host asks for (`read_status`)
+    /// is read either way. It can be changed at any time, and sends nothing.
+    pub fn set_keep_alive(&mut self, on: bool) {
+        self.keep_alive = on;
+    }
+
+    /// Whether the keep-alive's status read may go once the link is quiet: it is on, the device
+    /// does not log, and its firmware answers GET_STATUS (`set_keep_alive`).
+    fn keep_alive_wanted(&self) -> bool {
+        self.keep_alive && !self.sd_logging && self.model.has(Feature::StatusRead)
+    }
+
     /// Whether a stream gets the `RealTime` channel, each sample's time on the device's clock in
     /// ms since 1970 (C ABI 32; `DeviceModel::set_sensor_clock_time`). Off by default. It takes
     /// effect when the channels are next listed, so a host turns it on before `connect`. The
@@ -1280,7 +1308,7 @@ impl LogAndStreamProtocol {
                 Some(self.last_traffic_at)
             }
             // The keep-alive read, on firmware that answers GET_STATUS.
-            State::Ready if self.in_flight.is_none() && self.model.has(Feature::StatusRead) => {
+            State::Ready if self.in_flight.is_none() && self.keep_alive_wanted() => {
                 Some(self.last_traffic_at + STATUS_READ_PERIOD_MS)
             }
             _ => None,
@@ -5868,8 +5896,9 @@ impl LogAndStreamProtocol {
 
     /// Reads the status when the host asked (`read_status`), and keeps a READY link awake, as the
     /// Java driver's status timer does: GET_STATUS once the link has carried nothing for
-    /// STATUS_READ_PERIOD_MS. While READY it goes as a command; if its answer does not come, carry
-    /// on. While streaming, it is sent at once and its reply taken from among the packets.
+    /// STATUS_READ_PERIOD_MS, unless the keep-alive is off or the device logs (`set_keep_alive`).
+    /// While READY it goes as a command; if its answer does not come, carry on. While streaming,
+    /// it is sent at once and its reply taken from among the packets.
     fn read_status_if_due(&mut self, now: Time, out: &mut Output) {
         if self.status_asked_at.is_some() || self.command_awaits(Reply::Status) {
             // The read on its way answers the host's too.
@@ -5881,7 +5910,7 @@ impl LogAndStreamProtocol {
         match self.state {
             State::Ready if link_free => {
                 let idle = now.monotonic_ms >= self.last_traffic_at + STATUS_READ_PERIOD_MS
-                    && self.model.has(Feature::StatusRead);
+                    && self.keep_alive_wanted();
                 if self.status_requested || idle {
                     self.status_requested = false;
                     self.queue.push_back(Self::status_read());

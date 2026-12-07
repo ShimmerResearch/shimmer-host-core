@@ -96,6 +96,7 @@ namespace ShimmerResearch.HostCore
         public ShimmerSession(ILink link)
         {
             Link = link ?? throw new ArgumentNullException(nameof(link));
+            _protocol.KeepAlive = !(link is IKeepAliveLink k) || k.KeepAlive;
             _timer = new Timer(_ => OnTimer(), null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -277,6 +278,17 @@ namespace ShimmerResearch.HostCore
         {
             get { lock (_gate) return _protocol.AutoClock; }
             set { lock (_gate) _protocol.AutoClock = value; }
+        }
+
+        /// <summary>
+        /// Whether the library keeps a quiet READY link awake with a status read
+        /// (<see cref="LogAndStreamProtocol.KeepAlive"/>, C ABI 38): the link's own
+        /// <see cref="IKeepAliveLink.KeepAlive"/> to begin with (off for a BLE link), else on.
+        /// </summary>
+        public bool KeepAlive
+        {
+            get { lock (_gate) return _protocol.KeepAlive; }
+            set { lock (_gate) _protocol.KeepAlive = value; }
         }
 
         /// <summary>

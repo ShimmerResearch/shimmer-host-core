@@ -212,6 +212,16 @@ final class LogAndStreamProtocol implements Finalizable {
 
   set autoClock(bool on) => check(shimmer_host_core_set_auto_clock(_handle, on ? 1 : 0));
 
+  /// Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+  /// timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs
+  /// to its SD card. True unless turned off. A byte stream (Bluetooth Classic, USB) slows when it is
+  /// left quiet, and its next command could miss its time; BLE does not, so a BLE link turns it off.
+  /// A status asked for ([readStatus]) is read either way. Setting it sends nothing, and it can
+  /// change at any time.
+  bool get keepAlive => shimmer_host_core_keep_alive(_handle) == 1;
+
+  set keepAlive(bool on) => check(shimmer_host_core_set_keep_alive(_handle, on ? 1 : 0));
+
   /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
   /// device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels, as
   /// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute

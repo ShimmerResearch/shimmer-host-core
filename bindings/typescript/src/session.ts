@@ -67,6 +67,10 @@ export interface SessionOptions extends SessionHandlers {
    * (`LogAndStreamProtocol.setAutoClock`). True if not given; false leaves the device's clock alone
    * unless `setRealTimeClock` is called. */
   autoClock?: boolean;
+  /** Whether the library keeps a quiet READY link awake with a status read
+   * (`LogAndStreamProtocol.setKeepAlive`, C ABI 38). The link's own `keepAlive` if not given: off
+   * for a BLE link, on for a byte stream. */
+  keepAlive?: boolean;
   /** The checksum mode the handshake turns on (`LogAndStreamProtocol.setHandshakeCrcMode`): 0 none,
    * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
    * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
@@ -197,6 +201,7 @@ export class ShimmerSession {
     this.handlers = handlers;
     this.protocol = lib.protocol();
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
+    this.protocol.setKeepAlive(handlers.keepAlive ?? link.keepAlive ?? true);
     if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
     if (handlers.sensorClockTime !== undefined) this.protocol.setSensorClockTime(handlers.sensorClockTime);
   }

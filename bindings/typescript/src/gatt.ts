@@ -89,6 +89,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
  */
 export class GattLink implements Link {
   readonly name: string;
+  /** BLE does not slow when it is left quiet: a session runs it without the keep-alive. */
+  readonly keepAlive = false;
 
   private readonly gatt: GattDevice;
   private readonly options: OpenOptions;

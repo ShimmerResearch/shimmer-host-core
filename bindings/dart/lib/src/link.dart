@@ -8,6 +8,15 @@ import 'if820_update.dart';
 
 /// A byte link to one device: all a `ShimmerSession` needs from a transport, as bindings/HOST.md
 /// defines a link in every binding. It moves bytes and does no protocol work. The session opens it.
+/// A link that says whether a session keeps it awake while it is quiet
+/// ([LogAndStreamProtocol.keepAlive]). A link that is not one is kept awake, as a byte stream
+/// (Bluetooth Classic, USB) needs: it slows when left quiet. BLE does not, and its `BleLink` says
+/// false.
+abstract interface class KeepAliveLink {
+  /// Whether the session keeps this link awake while it is quiet.
+  bool get keepAlive;
+}
+
 abstract interface class Link {
   /// The device's name, for showing; its id if it gave none.
   String get name;

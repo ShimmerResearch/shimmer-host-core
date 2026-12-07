@@ -42,6 +42,18 @@ namespace ShimmerResearch.HostCore
     }
 
     /// <summary>
+    /// A link that says whether a <see cref="ShimmerSession"/> keeps it awake while it is quiet
+    /// (<see cref="LogAndStreamProtocol.KeepAlive"/>). A link that is not one is kept awake, as a byte
+    /// stream (Bluetooth Classic, USB) needs: it slows when left quiet. BLE does not, and its
+    /// <c>BleLink</c> says false.
+    /// </summary>
+    public interface IKeepAliveLink
+    {
+        /// <summary>Whether the session keeps this link awake while it is quiet.</summary>
+        bool KeepAlive { get; }
+    }
+
+    /// <summary>
     /// A Shimmer3R's Bluetooth module update channel: Infineon's OTA firmware upgrade service, beside
     /// the serial service on the same BLE connection (bindings/HOST.md). It only reaches the service;
     /// <see cref="ShimmerSession.UpdateModuleAsync"/> runs the library's update over it.

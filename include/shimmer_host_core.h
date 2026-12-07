@@ -40,8 +40,10 @@
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
- * (ABI 27; see "The device's clock"); and, before connect, set_handshake_crc_mode to choose the
- * checksum mode the handshake turns on (ABI 28; see set_crc_mode).
+ * (ABI 27; see "The device's clock"), and set_keep_alive to keep it from reading the status of a
+ * quiet link (ABI 38; see "The battery and the status"); and, before connect,
+ * set_handshake_crc_mode to choose the checksum mode the handshake turns on (ABI 28; see
+ * set_crc_mode).
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
  *
@@ -129,8 +131,9 @@
  * The battery and the status. A BATTERY event comes with every reply to GET_VBATT: the handshake
  * reads the battery, the core reads it again every minute, and read_battery reads it now. A STATUS
  * event comes with every reply to GET_STATUS (the handshake reads the status, the core sends one
- * while READY whenever the link has been quiet for 5 s, and read_status sends one now), and
- * whenever the device pushes its status
+ * while READY whenever the link has been quiet for 5 s, unless a host turned that off with
+ * set_keep_alive or the device logs to its SD card, and read_status sends one now), and whenever
+ * the device pushes its status
  * unasked (a dock, the button). Both replies are in-stream, so while streaming they come among the
  * packets. read_battery and read_status send at once while READY with the link free or while
  * streaming; otherwise once the device is READY or streaming again; never twice for one reply
@@ -1348,7 +1351,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 37
+#define SHIMMER_HOST_CORE_ABI_VERSION 38
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1559,6 +1562,14 @@ int32_t shimmer_host_core_set_real_time_clock_at(ShimmerHostCore *protocol, uint
 int32_t shimmer_host_core_set_auto_clock(ShimmerHostCore *protocol, int32_t on);
 /* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol);
+/* ABI 38: on 0 the core never reads the status of a quiet READY link on its own, otherwise it sends
+ * GET_STATUS once the link has carried nothing for 5 s (the default), as the Java driver does. A
+ * byte stream (Bluetooth Classic, USB) left quiet answers its next command late; BLE does not, so a
+ * host turns it off for BLE. Either way nothing is sent while the device logs to its SD card, and
+ * read_status still reads. At any time, sending nothing (see "The battery and the status") */
+int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on);
+/* ABI 38: 1 or 0 as set_keep_alive left it; -1 for a null or failed handle */
+int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
 /* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
 int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */

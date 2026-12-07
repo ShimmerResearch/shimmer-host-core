@@ -285,6 +285,12 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  // The keep-alive (C ABI 38): it sends nothing, and the setting must then read back as set.
+  keepalive: (p, _m, _w, on) => {
+    p.setKeepAlive(on === "1");
+    if (p.keepAlive !== (on === "1")) throw new Error(`keepAlive reads ${p.keepAlive} after keepalive ${on}`);
+    return { writes: [], events: [] };
+  },
   // Whether a stream gets the RealTime channel (C ABI 32): it sends nothing, and the setting must
   // then read back as set.
   sensorclocktime: (p, _m, _w, on) => {

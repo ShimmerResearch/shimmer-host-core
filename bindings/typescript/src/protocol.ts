@@ -199,6 +199,21 @@ export class LogAndStreamProtocol {
     check(this.core.setAutoClock(this.handle(), on), "protocol");
   }
 
+  /** Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+   * timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs to
+   * its SD card. True unless turned off. */
+  get keepAlive(): boolean {
+    return this.core.keepAlive(this.handle()) === 1;
+  }
+
+  /** Turns the keep-alive off (false) or back on (C ABI 38). A byte stream (Bluetooth Classic, USB)
+   * slows when it is left quiet, and its next command could miss its time; BLE does not, so a BLE
+   * link turns it off. A status asked for (`readStatus`) is read either way. It sends nothing, and
+   * can change at any time. */
+  setKeepAlive(on: boolean): void {
+    check(this.core.setKeepAlive(this.handle(), on), "protocol");
+  }
+
   /** Whether a stream gets the RealTime channel (C ABI 32), each sample's time on the device's clock
    * in milliseconds since the Unix epoch, last of the channels. False unless turned on. */
   get sensorClockTime(): boolean {

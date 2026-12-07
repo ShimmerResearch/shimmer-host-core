@@ -144,6 +144,7 @@ class Session:
         auto_clock: bool = True,
         handshake_crc_mode: int = 1,
         sensor_clock_time: bool = False,
+        keep_alive: Optional[bool] = None,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
@@ -157,7 +158,11 @@ class Session:
         ``sensor_clock_time`` True gives a stream the RealTime channel, each sample's time on the
         device's clock (``LogAndStreamProtocol.set_sensor_clock_time``, C ABI 32), set here before
         the handshake lists the channels; ``read_real_time_clock()`` before ``start_streaming``
-        anchors it on the device's clock, and ``timeline`` says how it was placed."""
+        anchors it on the device's clock, and ``timeline`` says how it was placed. ``keep_alive``
+        is whether the library keeps a quiet READY link awake with a status read
+        (``LogAndStreamProtocol.set_keep_alive``, C ABI 38): if not given, the link's own
+        ``keep_alive`` attribute, False on ``BleLink``, and True for a link without one, as a byte
+        stream (Bluetooth Classic, USB) needs."""
         self.link = link
         self.identity: Optional[str] = None
         """The handshake's summary: the device, its firmware, sampling rate and packet size."""
@@ -171,6 +176,7 @@ class Session:
         self._p.set_auto_clock(auto_clock)
         self._p.set_handshake_crc_mode(handshake_crc_mode)
         self._p.set_sensor_clock_time(sensor_clock_time)
+        self._p.set_keep_alive(keep_alive if keep_alive is not None else getattr(link, "keep_alive", True))
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False

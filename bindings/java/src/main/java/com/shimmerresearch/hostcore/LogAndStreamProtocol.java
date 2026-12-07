@@ -211,6 +211,25 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+	 * timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs to
+	 * its SD card. True unless turned off.
+	 */
+	public boolean isKeepAlive() {
+		return mLib.shimmer_host_core_keep_alive(protocol()) == 1;
+	}
+
+	/**
+	 * Turns the keep-alive off (false) or back on (C ABI 38). A byte stream (Bluetooth Classic, USB)
+	 * slows when it is left quiet, and its next command could miss its time; BLE does not, so a BLE
+	 * link turns it off. A status asked for ({@link #readStatus}) is read either way. It sends
+	 * nothing, and can change at any time.
+	 */
+	public void setKeepAlive(boolean on) {
+		check(mLib.shimmer_host_core_set_keep_alive(protocol(), on ? 1 : 0));
+	}
+
+	/**
 	 * Whether a Bluetooth stream gets the RealTime channel (C ABI 32), as {@link #setSensorClockTime}
 	 * left it. False unless turned on.
 	 */

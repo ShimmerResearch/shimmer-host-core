@@ -1205,6 +1205,20 @@ class LogAndStreamProtocol:
         self._check(self._lib.shimmer_host_core_set_auto_clock(self._protocol(), 1 if on else 0))
 
     @property
+    def keep_alive(self) -> bool:
+        """Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's
+        status timer does: GET_STATUS once the link has carried nothing for 5 s, never while the
+        device logs to its SD card. True unless turned off."""
+        return self._lib.shimmer_host_core_keep_alive(self._protocol()) == 1
+
+    def set_keep_alive(self, on: bool) -> None:
+        """Turns the keep-alive off (False) or back on (C ABI 38). A byte stream (Bluetooth
+        Classic, USB) slows when it is left quiet, and its next command could miss its time; BLE
+        does not, so a BLE link turns it off. A status asked for (``read_status``) is read either
+        way. It sends nothing, and can change at any time."""
+        self._check(self._lib.shimmer_host_core_set_keep_alive(self._protocol(), 1 if on else 0))
+
+    @property
     def sensor_clock_time(self) -> bool:
         """Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels.

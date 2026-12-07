@@ -436,6 +436,8 @@ Capture has no base view yet: it is to come.
 
 **The device's clock against the host's** (C ABI 37): `Timeline.skew_ms`, the device's clock minus the host's at the clock read that anchored the stream (the value read against the host's clock at the read's midpoint; NaN on the host's clock).
 
+**Calls in the wrong state, and the keep-alive** (C ABI 38): a call made in a state that does not take it is refused unsent, a DISCARDED event saying why, and the session goes on (it failed the protocol before; an argument a call does not take still does); on `Session` it raises `SessionError` with that reason at once. `set_keep_alive(False)` turns off the status read that keeps a quiet READY link awake, and `keep_alive` says which it does. `Session(link, keep_alive=None)` takes the link's own `keep_alive` if not given (True for a link without one), and `BleLink`'s is False, since BLE does not slow when left quiet. None is read while the device logs to its SD card.
+
 **Running settings** (C ABI 35): `write_running_settings(rate_hz=None, sensors=None, gsr_range=None, internal_exp_power=None)` (also on `Session`, until its `ConfigurationResult`) sets what the unit runs by setting commands, not a configuration write: the sampling rate, the enabled sensors (the three bytes of the configuration's enabled-sensors bitmap), the GSR range (0 to 7) and the internal expansion power (0 or 1); `None` leaves one as it is. READY only; one `CONFIGURATION_RESULT`. The firmware copies each value into its configuration image, as a configuration write does; the held configuration is not changed (read it afresh). A unit that logs to its SD card refuses them.
 
 
