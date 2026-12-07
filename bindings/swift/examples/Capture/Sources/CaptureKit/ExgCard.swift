@@ -9,7 +9,8 @@ import Foundation
 import ShimmerHostCore
 
 /// The ExG modes a unit holds but the card does not offer to pick: they show only while held.
-public let exgHeldOnly: Set<String> = ["exg_three_unipolar", "exg_custom"]
+/// Custom alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+public let exgHeldOnly: Set<String> = ["exg_custom"]
 
 /// The ExG settings the card shows up front; the rest are folded under Advanced.
 public let exgFront = ["exg_gain", "exg_resolution"]
@@ -31,8 +32,8 @@ public struct ExgChoice: Equatable, Sendable {
     public var index: Int
 }
 
-/// The card's choices: Off, then each of the board's modes in the library's order; three unipolar
-/// inputs and custom only while the chips hold them, since the card does not offer them.
+/// The card's choices: Off, then each of the board's modes in the library's order; custom only
+/// while the chips hold it, since the card does not offer it.
 public func exgChoices(_ c: Configuration) -> [ExgChoice] {
     let current = c.exgMode
     let modes = c.exgModes.enumerated().map { ExgChoice(sensor: $0.element.sensor, label: $0.element.label, index: $0.offset) }

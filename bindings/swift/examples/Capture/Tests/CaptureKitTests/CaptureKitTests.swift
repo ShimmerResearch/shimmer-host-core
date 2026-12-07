@@ -465,11 +465,11 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         if f.audio == true { try c.setAudio(true) }
         #expect(showsExgCard(c))
 
-        // Off and each mode the card offers; three unipolar inputs and custom only while held.
+        // Off and each mode the card offers, three unipolar inputs included; custom only while held.
         let choices = exgChoices(c)
-        #expect(choices.map(\.label) == ["Off", "ECG", "EMG", "Test signal", "Respiration"])
-        #expect(choices.map(\.sensor) == ["", "ecg", "emg", "exg_test", "exg_respiration"])
-        #expect(choices.map(\.index) == [-1, 0, 1, 2, 3])
+        #expect(choices.map(\.label) == ["Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs"])
+        #expect(choices.map(\.sensor) == ["", "ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar"])
+        #expect(choices.map(\.index) == [-1, 0, 1, 2, 3, 4])
         #expect(c.exgMode == -1 && exgHolds(c).hasPrefix("The chips hold: Off."))
 
         // The gain and resolution up front, the rest under Advanced, none of them in the list.
@@ -498,6 +498,18 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         #expect(try c.sensorEnabled("emg"))
         #expect(try c.sensorEnabled("ecg") == false)
         #expect(exgHolds(c).hasPrefix("The chips hold: EMG."))
+
+        // Three unipolar inputs, picked: held, custom still not offered, the reference at Fixed
+        // Potential of the mode's two, and lead-off under Advanced.
+        try c.setExgMode(4)
+        #expect(c.exgMode == 4)
+        #expect(exgHolds(c).hasPrefix("The chips hold: Three unipolar inputs."))
+        #expect(!exgChoices(c).contains { $0.sensor == "exg_custom" })
+        let unipolar = exgSettings(c).advanced
+        let reference = try #require(unipolar.first { $0.key == "exg_reference_electrode" })
+        #expect(reference.options.map(\.label) == ["Fixed Potential", "Inverse of Ch1+Ch2"])
+        #expect(try c.get("exg_reference_electrode") == 0)
+        #expect(unipolar.contains { $0.key == "exg_lead_off_detection" })
 
         // The test signal at the Java driver's gain 1: 0x15 in CH1SET and CH2SET, bytes 3 and 4 of each bank.
         try c.setExgMode(2)

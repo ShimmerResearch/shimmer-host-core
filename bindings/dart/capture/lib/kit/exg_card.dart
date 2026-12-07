@@ -10,7 +10,8 @@ import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'configure.dart';
 
 /// The ExG modes a unit holds but the card does not offer to pick: they show only while held.
-const exgHeldOnly = {'exg_three_unipolar', 'exg_custom'};
+/// Custom alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+const exgHeldOnly = {'exg_custom'};
 
 /// The ExG settings the card shows up front; the rest are folded under Advanced.
 const exgFront = ['exg_gain', 'exg_resolution'];
@@ -33,8 +34,8 @@ final class ExgChoice {
   final int index;
 }
 
-/// The card's choices: Off, then each of the board's modes in the library's order; three unipolar
-/// inputs and custom only while the chips hold them, since the card does not offer them.
+/// The card's choices: Off, then each of the board's modes in the library's order; custom only
+/// while the chips hold it, since the card does not offer it.
 List<ExgChoice> exgChoices(Configuration c) {
   final int current = c.exgMode;
   final List<ExgMode> modes = c.exgModes;

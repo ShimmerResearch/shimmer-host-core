@@ -16,8 +16,8 @@ In both apps, as `bindings/CAPTURE.md` ("The configuration", "The ExG card") and
 have it:
 
 - **The ExG card** on a board with ExG (`exgModes` not empty), in place of the ExG sensors: Off and
-  the board's modes (three unipolar inputs and custom only while the chips hold them), picked one
-  at a time with `setExgMode`; what the chips hold (`exgMode`), with any ExG mode the library holds
+  the board's modes, three unipolar inputs among them (custom only while the chips hold it), picked
+  one at a time with `setExgMode`; what the chips hold (`exgMode`), with any ExG mode the library holds
   and its reason; the gain and resolution up front; under Advanced (a SwiftUI `DisclosureGroup`, a
   Flutter `ExpansionTile`) the rest of the library's `exg_*` settings and chip 1's and chip 2's
   register banks (configuration bytes 10-19 and 20-29) as editable hex. A bank edit makes a new
@@ -44,12 +44,20 @@ The pure logic is in `bindings/swift/examples/Capture/Sources/CaptureKit/ExgCard
 | Shimmer Capture (Flutter) | `flutter analyze --fatal-infos && flutter test` in `bindings/dart/capture` | **Not run.** Added `test/exg_card_test.dart` |
 
 What the tests expect, on the recorded sensor's configuration taken as an SR47-8-1 board's: the
-modes Off, ECG, EMG, Test signal and Respiration; the gain and resolution up front, the rate,
-reference electrode and respiration settings under Advanced, none of them in the list; ECG, then
-EMG with ECG off; the test signal's banks with 0x15 at bytes 3 and 4 of each and gain "1"; chip 1's
+modes Off, ECG, EMG, Test signal, Respiration and Three unipolar inputs; the gain and resolution
+up front, the rate, reference electrode and respiration settings under Advanced, none of them in
+the list; ECG, then EMG with ECG off; three unipolar inputs picked, held, custom still not offered,
+its reference Fixed Potential of Fixed Potential and Inverse of Ch1+Ch2, lead-off under Advanced;
+the test signal's banks with 0x15 at bytes 3 and 4 of each and gain "1"; chip 1's
 bank with 0x05 at bytes 3 and 4 giving gain "6", the configuration it was made from unchanged; a
 bank of "zz" refused, changing nothing; Off turning the ExG sensors off. On the recording's own
 board (GSR+): no card, ECG held with the SR48 and SR47 boards named, the TCXO held.
+
+## 2026-12-07: three unipolar inputs offered
+
+As the other Capture apps have done since #215 (DEV-1684), both cards now offer three unipolar
+inputs, as Consensys's ECG/EMG tile does: `exgHeldOnly` is custom alone in each. The test above
+expects it in the modes, and picks it. Still written on Windows, and not compiled or run.
 
 ## Not run
 

@@ -103,11 +103,11 @@ void main() {
     if (f.audio == true) c.setAudio(true);
     expect(showsExgCard(c), isTrue);
 
-    // Off and each mode the card offers; three unipolar inputs and custom only while held.
+    // Off and each mode the card offers, three unipolar inputs included; custom only while held.
     final List<ExgChoice> choices = exgChoices(c);
-    expect(choices.map((m) => m.label), ['Off', 'ECG', 'EMG', 'Test signal', 'Respiration']);
-    expect(choices.map((m) => m.sensor), ['', 'ecg', 'emg', 'exg_test', 'exg_respiration']);
-    expect(choices.map((m) => m.index), [-1, 0, 1, 2, 3]);
+    expect(choices.map((m) => m.label), ['Off', 'ECG', 'EMG', 'Test signal', 'Respiration', 'Three unipolar inputs']);
+    expect(choices.map((m) => m.sensor), ['', 'ecg', 'emg', 'exg_test', 'exg_respiration', 'exg_three_unipolar']);
+    expect(choices.map((m) => m.index), [-1, 0, 1, 2, 3, 4]);
     expect(c.exgMode, -1);
     expect(exgHolds(c), startsWith('The chips hold: Off.'));
 
@@ -131,6 +131,18 @@ void main() {
     expect(c.sensorEnabled('emg'), isTrue);
     expect(c.sensorEnabled('ecg'), isFalse);
     expect(exgHolds(c), startsWith('The chips hold: EMG.'));
+
+    // Three unipolar inputs, picked: held, custom still not offered, the reference at Fixed
+    // Potential of the mode's two, and lead-off under Advanced.
+    c.setExgMode(4);
+    expect(c.exgMode, 4);
+    expect(exgHolds(c), startsWith('The chips hold: Three unipolar inputs.'));
+    expect(exgChoices(c).any((m) => m.sensor == 'exg_custom'), isFalse);
+    final List<Setting> unipolar = exgSettings(c).advanced;
+    final Setting reference = unipolar.firstWhere((Setting s) => s.key == 'exg_reference_electrode');
+    expect(reference.options.map((o) => o.label), ['Fixed Potential', 'Inverse of Ch1+Ch2']);
+    expect(c.get('exg_reference_electrode'), 0);
+    expect(unipolar.any((Setting s) => s.key == 'exg_lead_off_detection'), isTrue);
 
     // The test signal at the Java driver's gain 1: 0x15 in CH1SET and CH2SET, bytes 3 and 4 of each bank.
     c.setExgMode(2);
