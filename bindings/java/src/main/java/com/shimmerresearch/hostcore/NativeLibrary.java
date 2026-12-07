@@ -1224,7 +1224,8 @@ interface NativeLibrary extends Library {
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
 	// Reconnecting after a lost link, and what to send once back (ABI 33).
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
-	int ABI_VERSION = 36;
+	// The device's clock against the host's, a 6th timeline value (ABI 37).
+	int ABI_VERSION = 37;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

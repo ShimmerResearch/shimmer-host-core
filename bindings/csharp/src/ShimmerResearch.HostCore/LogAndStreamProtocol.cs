@@ -848,8 +848,8 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var v = Utf8.Doubles(Native.shimmer_host_core_timeline_values(Handle, out var n), n);
-                if (v.Length < 5 || v[0] == 0) return null;
-                return new Timeline((TimelineSource)(int)v[0], v[1], v[2], (int)v[3], v[4]);
+                if (v.Length < 6 || v[0] == 0) return null;
+                return new Timeline((TimelineSource)(int)v[0], v[1], v[2], (int)v[3], v[4], v[5]);
             }
         }
 

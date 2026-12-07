@@ -105,6 +105,11 @@ fn a_shimmer3r_stream_is_placed_on_its_clock_to_the_tick() {
     assert_eq!(state.uncertainty_ms, 0.0);
     assert_eq!(state.recovered_wraps, 0);
     assert!(state.wrap_margin_ms > 250_000.0, "{:?}", state);
+    // The device's clock against the host's at the read: the value read, less the read's
+    // midpoint (sent at t + 10, answered at t + 30).
+    let read = (high + raw0 - 1000.0 * PER_MS) as u64;
+    let skew = read as f64 / PER_MS - (t + 20) as f64;
+    assert!((state.skew_ms - skew).abs() < 1e-6, "{:?} vs {}", state, skew);
 }
 
 /// Where the estimated rule places a Shimmer3 stream's first sample: each packet's arrival, less
@@ -145,6 +150,10 @@ fn a_shimmer3_stream_is_placed_by_its_fastest_packet_in_the_first_half_second() 
     assert_eq!(state.source, TimelineSource::Estimated);
     assert!((state.first_sample_ms - values[0].0).abs() < 1e-3, "{:?}", state);
     assert_eq!(state.uncertainty_ms, 10.0);
+    // The device's clock against the host's at the read, whichever packet places the stream.
+    let skew = rwc as f64 / PER_MS - (t + 20) as f64;
+    assert!((state.skew_ms - skew).abs() < 1e-6, "{:?} vs {}", state, skew);
+    assert!(state.skew_ms > 0.0, "the device is ahead here: {:?}", state);
 }
 
 #[test]
@@ -306,6 +315,7 @@ fn without_a_clock_read_the_first_arrival_places_it_and_a_long_gap_s_wraps_come_
     let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
     assert_eq!(state.source, TimelineSource::Host);
     assert_eq!(state.recovered_wraps, 1);
+    assert!(state.skew_ms.is_nan(), "no read, no skew: {:?}", state);
     // Before the gap the samples are spaced by the counter; across it, a wrap more.
     let jump = values
         .windows(2)
@@ -390,6 +400,8 @@ fn a_shimmer3_whose_status_says_its_clock_was_never_set_streams_on_the_host_s_cl
     let state = p.timeline(samples.last().unwrap().0 + 10).unwrap();
     assert_eq!(state.source, TimelineSource::Host, "{:?}", state);
     assert!(state.uncertainty_ms.is_nan());
+    // A clock that does not tell the time gives no skew either, though it was read.
+    assert!(state.skew_ms.is_nan());
 }
 
 #[test]

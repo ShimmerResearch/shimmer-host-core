@@ -493,13 +493,13 @@ function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equ
   }
 }
 
-/** A `timeline` query's answer (C ABI 32): timeline_values' 5 values, as a trace writes them. Null,
- * not placed yet, is the C ABI's source 0, with NaN for the times and 0 wraps. */
+/** A `timeline` query's answer (C ABI 32): timeline_values' 6 values (C ABI 37), as a trace writes
+ * them. Null, not placed yet, is the C ABI's source 0, with NaN for the times and 0 wraps. */
 function timelineLine(t: Timeline | null): string {
   const values =
     t === null
-      ? [0, NaN, NaN, 0, NaN]
-      : [t.source, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps, t.wrapMarginMs];
+      ? [0, NaN, NaN, 0, NaN, NaN]
+      : [t.source, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps, t.wrapMarginMs, t.skewMs];
   return `timeline\t${values.map(bits).join(" ")}`;
 }
 

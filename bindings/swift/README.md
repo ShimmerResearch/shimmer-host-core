@@ -188,8 +188,9 @@ stream (`readRealTimeClock`) anchors it, exact on a Shimmer3R, estimated on a Sh
 first packet's arrival without one; samples are spaced by the device's counter, and wraps a gap hid
 are added back from the host's clock. `timeline`, nil until a stream's first sample is placed, says
 how: a `Timeline` with its `TimelineSource` (`.host`, `.estimated`, `.exact`), `firstSampleMs`,
-`uncertaintyMs`, `recoveredWraps` and `wrapMarginMs`. Written by hand on Windows, not compiled or
-run.
+`uncertaintyMs`, `recoveredWraps`, `wrapMarginMs` and, from C ABI 37, `skewMs` (the device's clock
+minus the host's at the clock read, NaN on the host's clock). Written by hand on Windows, not
+compiled or run.
 
 C ABI 33's: reconnecting after a lost link. A `Reconnector`, made when the link is lost
 (`Reconnector(_:)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every 15 s after
@@ -350,3 +351,5 @@ C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the un
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings(rateHz:sensors:gsrRange:internalExpPower:)`: the sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write. Written on Windows, not compiled.
 
 C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`: the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. Written on Windows, not compiled.
+
+C ABI 37: `Timeline.skewMs`, the device's clock minus the host's at the clock read that anchored the stream (NaN on the host's clock), and the trace replay's six timeline values. Written on Windows, not compiled.

@@ -283,12 +283,19 @@ def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
 
 
 def timeline_line(t: Optional[Timeline]) -> str:
-    """A timeline call's answer: the C ABI's five values written back from the typed result, so
+    """A timeline call's answer: the C ABI's six values written back from the typed result, so
     that its reading of them is checked too; None as the values of a stream not placed yet."""
     if t is None:
-        values = (0.0, math.nan, math.nan, 0.0, math.nan)
+        values = (0.0, math.nan, math.nan, 0.0, math.nan, math.nan)
     else:
-        values = (float(t.source), t.first_sample_ms, t.uncertainty_ms, float(t.recovered_wraps), t.wrap_margin_ms)
+        values = (
+            float(t.source),
+            t.first_sample_ms,
+            t.uncertainty_ms,
+            float(t.recovered_wraps),
+            t.wrap_margin_ms,
+            t.skew_ms,
+        )
     return f"timeline\t{' '.join(bits(v) for v in values)}"
 
 

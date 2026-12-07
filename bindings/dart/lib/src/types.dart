@@ -852,11 +852,12 @@ final class Timeline {
     required this.uncertaintyMs,
     required this.recoveredWraps,
     required this.wrapMarginMs,
+    required this.skewMs,
   });
 
-  /// From the C ABI's 5 values, in its order; null when the source is 0 (not placed yet).
+  /// From the C ABI's 6 values, in its order; null when the source is 0 (not placed yet).
   static Timeline? fromC(List<double> v) {
-    if (v.length < 5) return null;
+    if (v.length < 6) return null;
     final source = TimelineSource.values.where((s) => s.code == _integer(v[0])).firstOrNull;
     if (source == null) return null;
     return Timeline(
@@ -865,6 +866,7 @@ final class Timeline {
       uncertaintyMs: v[2],
       recoveredWraps: _integer(v[3]),
       wrapMarginMs: v[4],
+      skewMs: v[5],
     );
   }
 
@@ -883,6 +885,11 @@ final class Timeline {
   /// Exact only: how much further the host's estimate of the first sample could have been off before
   /// another wrap's value would have been nearer, in milliseconds; NaN otherwise.
   final double wrapMarginMs;
+
+  /// The device's clock minus the host's, in milliseconds, from the clock read that anchored the
+  /// stream: the value read against the host's clock at the read's midpoint, give or take half its
+  /// round trip. Above 0 when the device is ahead; NaN on the host's clock (C ABI 37).
+  final double skewMs;
 }
 
 final class Event {
