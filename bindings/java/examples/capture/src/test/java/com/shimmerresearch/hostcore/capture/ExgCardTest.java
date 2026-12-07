@@ -113,8 +113,8 @@ public class ExgCardTest {
 				keys.add(m.sensor + (m.chosen ? "*" : ""));
 				labels.add(m.label);
 			}
-			assertEquals("*,ecg,emg,exg_test,exg_respiration", String.join(",", keys));
-			assertEquals("Off,ECG,EMG,Test signal,Respiration", String.join(",", labels));
+			assertEquals("*,ecg,emg,exg_test,exg_respiration,exg_three_unipolar", String.join(",", keys));
+			assertEquals("Off,ECG,EMG,Test signal,Respiration,Three unipolar inputs", String.join(",", labels));
 			assertEquals("The chips hold: Off.", ExgCard.holds(c, Configure::sensorName));
 			// The gain and resolution up front, the rest under Advanced, none of them in the settings list.
 			List<String> front = new ArrayList<String>();
@@ -188,7 +188,7 @@ public class ExgCardTest {
 	}
 
 	@Test
-	public void threeUnipolarAndCustomShowOnlyWhileHeld() throws IOException {
+	public void customShowsOnlyWhileHeld() throws IOException {
 		try (Configuration c = sr47(connect()).apply(device.deviceConfiguration())) {
 			List<Configuration.ExgMode> modes = c.getExgModes();
 			for (int i = 0; i < modes.size(); i++) {

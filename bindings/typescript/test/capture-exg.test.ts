@@ -49,12 +49,12 @@ const gainLabel = (c: Configuration) => {
   return st.options.find((o) => o.value === c.get("exg_gain"))?.label;
 };
 
-test("the card offers Off and the board's modes; three unipolar inputs and custom only while held", async () => {
+test("the card offers Off and the board's modes, three unipolar inputs included; custom only while held", async () => {
   const { s, c } = await exgBoard();
   try {
     assert.deepEqual(
       exgChoices(c).map((m) => m.key + (m.chosen ? "*" : "")),
-      ["*", "ecg", "emg", "exg_test", "exg_respiration"],
+      ["*", "ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar"],
     );
     assert.deepEqual(exgHolds(c), { sensor: "", label: "Off" });
     pick(c, "emg");
@@ -64,9 +64,17 @@ test("the card offers Off and the board's modes; three unipolar inputs and custo
       ["emg"],
     );
     pick(c, "exg_three_unipolar");
-    assert.equal(exgHolds(c).sensor, "exg_three_unipolar");
-    assert.ok(exgChoices(c).some((m) => m.key === "exg_three_unipolar" && m.chosen), "shown while held");
+    assert.deepEqual(exgHolds(c), { sensor: "exg_three_unipolar", label: "Three unipolar inputs" });
+    assert.ok(exgChoices(c).some((m) => m.key === "exg_three_unipolar" && m.chosen));
     assert.ok(!exgChoices(c).some((m) => m.key === "exg_custom"), "custom still not offered");
+    // Its reference starts at Fixed Potential, of the mode's two, and lead-off is there.
+    const { advanced } = exgSettings(c);
+    const ref = advanced.find((st) => st.key === "exg_reference_electrode")!;
+    assert.deepEqual(ref.options.map((o) => o.label), ["Fixed Potential", "Inverse of Ch1+Ch2"]);
+    assert.equal(c.get("exg_reference_electrode"), 0);
+    assert.ok(advanced.some((st) => st.key === "exg_lead_off_detection"));
+    pick(c, "exg_custom");
+    assert.ok(exgChoices(c).some((m) => m.key === "exg_custom" && m.chosen), "custom shown while held");
   } finally {
     c.close();
     await s.close();

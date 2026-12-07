@@ -62,10 +62,10 @@ namespace ShimmerCapture.Tests
             try
             {
                 Assert.True(ExgCard.Shown(c));
-                // Off and each mode the board has, by the library's labels; three unipolar and custom only while held.
+                // Off and each mode the board has, by the library's labels, three unipolar inputs included; custom only while held.
                 var choices = ExgCard.Choices(c);
-                Assert.Equal(new[] { "", "ecg", "emg", "exg_test", "exg_respiration" }, choices.Select(m => m.Sensor));
-                Assert.Equal(new[] { "Off", "ECG", "EMG", "Test signal", "Respiration" }, choices.Select(m => m.Label));
+                Assert.Equal(new[] { "", "ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar" }, choices.Select(m => m.Sensor));
+                Assert.Equal(new[] { "Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs" }, choices.Select(m => m.Label));
                 Assert.Equal(-1, choices[0].At);
                 Assert.Equal("The chips hold: Off.", ExgCard.Holds(c));
 

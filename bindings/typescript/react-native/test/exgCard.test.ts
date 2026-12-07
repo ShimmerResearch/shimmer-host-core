@@ -73,7 +73,7 @@ test("a board without ExG: no card, its ExG sensors held with the boards that ca
   }
 });
 
-test("the SR47 card: Off, ECG, EMG, the test signal and respiration; gain and resolution up front, the rest under Advanced, none in the list", () => {
+test("the SR47 card: Off, ECG, EMG, the test signal, respiration and three unipolar inputs; gain and resolution up front, the rest under Advanced, none in the list", () => {
   const { own, exg: c } = boards();
   own.close();
   try {
@@ -81,8 +81,8 @@ test("the SR47 card: Off, ECG, EMG, the test signal and respiration; gain and re
     const choices = card.exgChoices(c);
     assert.deepEqual(
       choices.map((m) => m.key + (m.chosen ? "*" : "")),
-      ["*", "ecg", "emg", "exg_test", "exg_respiration"],
-      "three unipolar and custom only while held",
+      ["*", "ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar"],
+      "custom only while held",
     );
     assert.equal(choices[0]!.label, "Off");
     assert.deepEqual(card.exgHolds(c), { sensor: "", label: "Off" });

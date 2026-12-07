@@ -783,8 +783,9 @@ def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_sign
     c, identity, s = recorded_edit_as(SR47)
     with c:
         assert exg_card_shown(c)
-        # Off and the modes the board has, three unipolar inputs and custom only while held.
-        assert [label for _, label, _ in exg_choices(c)] == ["Off", "ECG", "EMG", "Test signal", "Respiration"]
+        # Off and the modes the board has, three unipolar inputs included; custom only while held.
+        assert [label for _, label, _ in exg_choices(c)] == [
+            "Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs"]
         assert exg_holds(c) == "The chips hold: Off."
         assert all(key in {st.key for st in c.settings} for key in EXG_FRONT)
         # The ExG sensors are the card's, not held elsewhere; what the board lacks is held with the reason.
@@ -893,7 +894,8 @@ def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypat
 
         assert window.use_exg_board_for_test()
         assert window.cfg_exg_card is not None
-        assert [b.text() for b in window.cfg_exg_modes.values()] == ["Off", "ECG", "EMG", "Test signal", "Respiration"]
+        assert [b.text() for b in window.cfg_exg_modes.values()] == [
+            "Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs"]
         assert window.cfg_exg_modes[""].isChecked()
         assert window.lbl_cfg_exg_holds.text() == "The chips hold: Off."
         assert not any(k in window.cfg_sensor_boxes for k in ("ecg", "emg", "exg_test", "exg_respiration"))

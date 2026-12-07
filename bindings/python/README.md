@@ -578,8 +578,8 @@ and the TCXO's settings, where `setting_gate` says why they are held; and each e
 rate against the sampling rate (`rate_rows`).
 
 On a board with ExG (`exg_modes` not empty) the ExG sensors are the **ExG card** (`bindings/CAPTURE.md`,
-"The ExG card"): Off and each of the board's modes as one choice (`set_exg_mode`), three unipolar
-inputs and custom only while the chips hold them; what the chips hold; the gain and resolution; and,
+"The ExG card"): Off and each of the board's modes as one choice (`set_exg_mode`), custom only
+while the chips hold it; what the chips hold; the gain and resolution; and,
 under **Advanced**, the rest of the library's ExG settings and the two chips' register banks
 (configuration bytes 10-19 and 20-29) as editable hex. A bank edited is taken into a new
 `Configuration` of the edit's bytes, read as the device is; anything but 10 bytes of hex is refused,

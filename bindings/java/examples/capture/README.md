@@ -47,8 +47,8 @@ port has a USB vendor. Connect, then the tabs:
   Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
   before an Audio Recording that keeps raw audio it asks ("Raw audio records speech"), and writes
   nothing if the answer is no. On an ExG board Configure shows the ExG card (`CAPTURE.md`, "The ExG
-  card") in place of the ExG sensors: Off and each of the board's modes as radio buttons (three
-  unipolar inputs and custom only while the chips hold them), what the chips hold, the gain and
+  card") in place of the ExG sensors: Off and each of the board's modes as radio buttons (custom
+  only while the chips hold it), what the chips hold, the gain and
   resolution, and under Advanced the rest of the ExG settings and the two chips' register banks
   (configuration bytes 10-19 and 20-29) as editable hex; a bank that is not 10 bytes of hex is
   refused and changes nothing. The settings list leaves the ExG settings to the card. The sensors the

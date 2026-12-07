@@ -95,8 +95,8 @@ public class ExgCardTest {
 				keys.add(m.sensor + (m.chosen ? "*" : ""));
 				labels.add(m.label);
 			}
-			assertEquals("*,ecg,emg,exg_test,exg_respiration", String.join(",", keys));
-			assertEquals("Off,ECG,EMG,Test signal,Respiration", String.join(",", labels));
+			assertEquals("*,ecg,emg,exg_test,exg_respiration,exg_three_unipolar", String.join(",", keys));
+			assertEquals("Off,ECG,EMG,Test signal,Respiration,Three unipolar inputs", String.join(",", labels));
 			assertEquals("The chips hold: Off.", ExgCard.holds(c, Text::sensorName));
 			List<String> front = new ArrayList<String>();
 			for (Configuration.Setting s : ExgCard.front(c)) {

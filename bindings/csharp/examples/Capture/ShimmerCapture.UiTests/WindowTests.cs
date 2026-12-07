@@ -307,7 +307,7 @@ namespace ShimmerCapture.UiTests
             Assert.True(view.UseExgBoardForTest());
             await Run(0.6);
             var modes = Tagged<RadioButton>("exg-mode:");
-            Assert.Equal(new[] { "", "ecg", "emg", "exg_test", "exg_respiration" }, modes.Select(r => ((string)r.Tag!).Substring(9)));
+            Assert.Equal(new[] { "", "ecg", "emg", "exg_test", "exg_respiration", "exg_three_unipolar" }, modes.Select(r => ((string)r.Tag!).Substring(9)));
             Assert.True(modes[0].IsChecked);
             Assert.DoesNotContain(Tagged<CheckBox>("held:"), b => ((string)b.Tag!).Substring(5) is "ecg" or "emg");
             var expander = view.GetVisualDescendants().OfType<Expander>().Single();

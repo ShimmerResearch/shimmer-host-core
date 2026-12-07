@@ -195,8 +195,9 @@ def read_back_verdict(written: bytes, read_back: bytes, rewritten=()) -> Verdict
 
 # --- The ExG card (bindings/CAPTURE.md, "The ExG card") ---------------------------------------------
 
-# The ExG modes a unit holds but the card does not offer to pick: they show only while held.
-EXG_HELD_ONLY = frozenset({"exg_three_unipolar", "exg_custom"})
+# The ExG modes a unit holds but the card does not offer to pick: they show only while held. Custom
+# alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+EXG_HELD_ONLY = frozenset({"exg_custom"})
 # The ExG settings the card shows up front; the rest are folded under Advanced.
 EXG_FRONT = ("exg_gain", "exg_resolution")
 # The sensors of the ExG group, which the card shows in place of their tick boxes.
@@ -210,8 +211,7 @@ def exg_card_shown(c) -> bool:
 
 def exg_choices(c) -> list[tuple[str, str, int]]:
     """The card's mode choices, as (sensor key, label, index for ``set_exg_mode``): Off (key "",
-    index -1), then each of the board's modes in their order, three unipolar inputs and custom only
-    while the chips hold them."""
+    index -1), then each of the board's modes in their order, custom only while the chips hold it."""
     current = c.exg_mode
     choices = [("", "Off", -1)] + [(m.sensor, m.label, at) for at, m in enumerate(c.exg_modes)]
     return [m for m in choices if m[0] not in EXG_HELD_ONLY or m[2] == current]

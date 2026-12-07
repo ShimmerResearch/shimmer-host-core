@@ -21,8 +21,11 @@ namespace ShimmerCapture
     /// <summary>The ExG card's logic: the modes it offers, what the chips hold, its settings and the register banks.</summary>
     public static class ExgCard
     {
-        /// <summary>The ExG modes a unit can hold but the card does not offer to pick: they show only while held.</summary>
-        public static readonly IReadOnlyCollection<string> HeldOnly = new HashSet<string> { "exg_three_unipolar", "exg_custom" };
+        /// <summary>
+        /// The ExG modes a unit can hold but the card does not offer to pick: they show only while held. Custom alone: three
+        /// unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+        /// </summary>
+        public static readonly IReadOnlyCollection<string> HeldOnly = new HashSet<string> { "exg_custom" };
 
         /// <summary>The ExG settings the card shows up front; the rest are folded under Advanced.</summary>
         public static readonly IReadOnlyList<string> Front = new[] { "exg_gain", "exg_resolution" };
@@ -39,7 +42,7 @@ namespace ShimmerCapture
         /// <summary>Whether a sensor is one of the ExG chips' modes.</summary>
         public static bool IsExgSensor(string key) => key == "ecg" || key == "emg" || key.StartsWith("exg_", StringComparison.Ordinal);
 
-        /// <summary>Off and the board's modes, in the library's order; three unipolar inputs and custom only while the chips hold them.</summary>
+        /// <summary>Off and the board's modes, in the library's order; custom only while the chips hold it.</summary>
         public static IReadOnlyList<ExgChoice> Choices(Configuration c)
         {
             var current = c.ExgMode;
