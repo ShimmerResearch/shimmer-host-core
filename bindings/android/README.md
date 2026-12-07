@@ -285,8 +285,8 @@ the app does.
   file brings the event file, WAV and fingerprint file written beside it, each verified and deleted
   with it, and with the layout on the view says how many stayed on the card.
 - **The ExG card** (`CAPTURE.md`, "The ExG card"), on an ExG board, in place of the ExG sensors: Off
-  and each of the board's modes as radio buttons (three unipolar inputs and custom only while the
-  chips hold them), what the chips hold, the gain and resolution, and under an **Advanced** header
+  and each of the board's modes as radio buttons (custom only while the chips hold it), what the
+  chips hold, the gain and resolution, and under an **Advanced** header
   that expands when tapped the rest of the ExG settings and the two chips' register banks
   (configuration bytes 10-19 and 20-29) as editable hex, each with Set; a bank that is not 10 bytes
   of hex is refused and changes nothing. The settings list leaves the ExG settings to the card. The

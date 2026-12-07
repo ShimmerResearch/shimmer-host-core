@@ -243,14 +243,15 @@ editor, so the card, the sensors and the register banks below always agree, and 
 the card shows.
 
 - **Mode:** Off and each of the board's modes (`exg_modes`, in their order, by their labels): ECG,
-  EMG, the test signal and, on an SR47, respiration. One at a time: picking one is
+  EMG, the test signal, respiration on an SR47, and three unipolar inputs, as Consensys's ECG/EMG
+  tile offers them (custom is not offered: see below). One at a time: picking one is
   `set_exg_mode(index)`, which installs that mode's registers, gain included, as the Java driver's
   preset setters do; Off is `set_exg_mode(none)`, which turns the ExG sensors off and, as the Java
   driver does (`clearExgConfig`), clears the registers. A mode the board lacks is not offered; a mode the
   library holds (`sensor_unavailable` of its sensor) is shown, not picked, with the reason.
-- **What the sensor holds:** the mode that is on (`exg_mode`). A device holding three unipolar
-  inputs or a custom configuration shows it as a row of its own, which picking another mode
-  replaces.
+- **What the sensor holds:** the mode that is on (`exg_mode`). A device holding a custom
+  configuration shows it as a row of its own, which picking another mode replaces; custom is
+  offered only then.
 - **Gain** for all four channels (`exg_gain`: 1, 2, 3, 4, 6, 8, 12), and **resolution**,
   16- or 24-bit (`exg_resolution`).
 - **Advanced,** folded by default: the rest of the library's ExG settings for the mode, as it lists

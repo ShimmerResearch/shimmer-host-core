@@ -12,8 +12,11 @@ import { GATED_SETTINGS, heldSensors } from '@shimmerresearch/host-core/capture'
 
 import { sensorName } from './configure';
 
-/** The ExG modes a unit holds but the card does not offer to pick: they show only while held. */
-export const EXG_HELD_ONLY: ReadonlySet<string> = new Set(['exg_three_unipolar', 'exg_custom']);
+/**
+ * The ExG modes a unit holds but the card does not offer to pick: they show only while held.
+ * Custom alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+ */
+export const EXG_HELD_ONLY: ReadonlySet<string> = new Set(['exg_custom']);
 /** The ExG settings the card shows up front; the rest are under Advanced. */
 export const EXG_FRONT: readonly string[] = ['exg_gain', 'exg_resolution'];
 
@@ -29,7 +32,7 @@ export interface ExgChoice {
   readonly chosen: boolean;
 }
 
-/** Off and the board's modes, in their order; three unipolar inputs and custom only while held. */
+/** Off and the board's modes, in their order; custom only while held. */
 export function exgChoices(c: Configuration): ExgChoice[] {
   const current = c.exgMode;
   const all = [{ key: '', label: 'Off', at: -1 }, ...c.exgModes.map((m, at) => ({ key: m.sensor, label: m.label, at }))];

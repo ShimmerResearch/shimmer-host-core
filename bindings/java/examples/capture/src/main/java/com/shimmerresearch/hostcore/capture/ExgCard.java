@@ -18,8 +18,11 @@ import com.shimmerresearch.hostcore.DeviceIdentity;
  */
 final class ExgCard {
 
-	/** The ExG modes a unit holds but the card does not offer to pick: they show only while held. */
-	static final List<String> HELD_ONLY = Collections.unmodifiableList(Arrays.asList("exg_three_unipolar", "exg_custom"));
+	/**
+	 * The ExG modes a unit holds but the card does not offer to pick: they show only while held. Custom alone: three
+	 * unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+	 */
+	static final List<String> HELD_ONLY = Collections.unmodifiableList(Arrays.asList("exg_custom"));
 
 	/** The ExG settings the card shows up front; the rest are under Advanced. */
 	static final List<String> FRONT = Collections.unmodifiableList(Arrays.asList("exg_gain", "exg_resolution"));
@@ -68,7 +71,7 @@ final class ExgCard {
 		return shown && settingKey.startsWith("exg_");
 	}
 
-	/** Off, then the board's modes in the library's order; three unipolar inputs and custom only while held. */
+	/** Off, then the board's modes in the library's order; custom only while held. */
 	static List<Choice> choices(Configuration c) {
 		List<Configuration.ExgMode> modes = c.getExgModes();
 		int current = c.getExgMode();
