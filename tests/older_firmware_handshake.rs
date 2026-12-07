@@ -336,8 +336,8 @@ fn a_release_before_v0_5_16_is_read_and_written_at_0x1800() {
 
 /// What LogAndStream v0.5.3 does not have is refused at once, each with its result saying why,
 /// and nothing is sent: a calibration write (no calibration dump; the dump's own write is below),
-/// logging and the SD configuration file, the Bluetooth module's version, the data-rate test and
-/// the battery. The clock, which every LogAndStream release takes, is set. A configuration write,
+/// logging and the SD configuration file, the Bluetooth module's version, the data-rate test,
+/// the battery and the clock read. The clock, which every LogAndStream release takes, is set. A configuration write,
 /// which it has no configuration memory for, goes out by the settings' own commands, as
 /// `configure` sends them (`tests/older_firmware_configuration.rs`): the sampling rate and the ExG
 /// registers are written so, and whole configuration bytes that change what no command carries are
@@ -445,11 +445,37 @@ fn what_a_release_does_not_have_is_refused_unsent() {
     assert!(matches!(&out.events[..], [Event::Discarded(m)]
         if m == "read_battery() not sent; LogAndStream v0.05.003 has no battery read; it came \
                  with v0.05.009"));
+    let out = p.read_real_time_clock(now + 15);
+    assert!(out.writes.is_empty());
+    assert!(matches!(&out.events[..], [Event::Discarded(m)]
+        if m == "read_real_time_clock() not sent; LogAndStream v0.05.003 has no clock read \
+                 (GET_RWC); it came with v0.05.004"));
     let out = p.set_real_time_clock(now + 20);
     assert_eq!(out.writes.len(), 1);
     assert_eq!(out.writes[0][0], 0x8F);
     settle(&mut p, &mut dev, out, now + 20);
     assert_eq!(dev.requests.len(), sent + 1, "only the clock was sent");
+}
+
+/// The clock is read (GET_RWC) from v0.5.4, version code 6, the first release the Java driver
+/// reads it on (ShimmerBluetooth.initialiseStreaming); before it the read is refused unsent. The
+/// clock is set on every release (above). (Not traced past v0.5.3's refusal, above: the simulated
+/// device does not answer GET_RWC.)
+#[test]
+fn the_clock_is_read_only_from_v0_5_4() {
+    for (release, refused) in [((0, 5, 3), true), ((0, 5, 4), false)] {
+        let mut dev = OlderShimmer3::new(release);
+        let mut p = Traced::untraced();
+        let now = handshake_older(&mut p, &mut dev, START_MS);
+        let out = p.read_real_time_clock(now + 10);
+        let discarded = out.events.iter().any(|e| matches!(e, Event::Discarded(_)));
+        assert_eq!(discarded, refused, "{:?}: {:?}", release, out.events);
+        if refused {
+            assert!(out.writes.is_empty());
+        } else {
+            assert_eq!(out.writes, [vec![0x91]], "{:?}", release);
+        }
+    }
 }
 
 /// A calibration dump is written from v0.6.7, the first release with one; before it the write is

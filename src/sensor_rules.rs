@@ -499,8 +499,10 @@ impl Rules {
 
     /// sensorMapCheckandCorrectHwDependencies: each sensor the board does not have turned off,
     /// with its defaults. On a Shimmer3 that includes the MPU9x50's accel and motion-processing
-    /// channels, which LogAndStream does not have, so each change re-derives the gyro's rate
-    /// (SensorMPU9X50.setDefaultMpu9150AccelSensorConfig and setDefaultMpu9150MplSensorConfig).
+    /// channels, which the Java driver offers on a Shimmer4 only (SensorMPU9150, SensorMPU9250:
+    /// listOfCompatibleVersionInfoShimmer4) and turns off on every Shimmer3, so each change
+    /// re-derives the gyro's rate (SensorMPU9X50.setDefaultMpu9150AccelSensorConfig and
+    /// setDefaultMpu9150MplSensorConfig).
     fn correct_hardware(&mut self, config: &mut Configuration) {
         for (i, s) in SENSORS.iter().enumerate() {
             if s.boards != Boards::Any && present(config, s) && !fitted(config, s) {
