@@ -2129,6 +2129,10 @@ impl LogAndStreamProtocol {
             return self.failed(out, why);
         }
         let mut out = out;
+        // Before LogAndStream v0.5.4 the Java driver never reads the clock: refused unsent.
+        if self.read_refused("read_real_time_clock", Feature::RealTimeClockRead, &mut out) {
+            return out;
+        }
         self.real_time_clock = None;
         self.queue.push_back(Command::reply(
             "GET_RWC",
