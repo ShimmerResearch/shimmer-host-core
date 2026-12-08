@@ -38,7 +38,11 @@ own.
   does.
 - **Bluetooth Classic,** where the platform has it: the serial port the operating system makes for
   a paired device (a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>` on Linux; a
-  Web Serial port in Chrome). iOS has none.
+  Web Serial port in Chrome). iOS has none. **On Android, every Classic link turns on the streaming
+  keep-alive** (`HOST.md`, the streaming keep-alive on an Android Classic link; C ABI 39), or a
+  Shimmer3 with an RN4678 loses about 5 % of its samples while it streams. None of the Android
+  apps (Android, React Native, Flutter) has a Classic link yet; the first one to add one turns it on,
+  and is checked on a Shimmer3 RN4678 at 256 Hz with nothing lost.
 - **USB,** where the platform has it: a Shimmer3R's USB-C port or a Shimmer3's dock, a serial port
   that speaks the dock protocol (`HOST.md`, the USB link; a docked device, below): in Chrome a Web
   Serial port, in the Python and Java apps the operating system's USB serial ports. The Swift app's
