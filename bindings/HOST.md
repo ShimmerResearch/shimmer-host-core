@@ -44,10 +44,27 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 | Link | What it opens |
 |---|---|
 | BLE | A device found by its name (below), or the platform's id for it, and its serial service, found among those the device offers rather than from its name (below) |
-| Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial) |
+| Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial). **On Android it turns on the streaming keep-alive** (below) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
 | Base | Two USB serial ports of a multi-slot base (Base6, Base15): its command port, and the Shimmer's UART, a USB link to the slot it selects (below). Where the platform has USB serial ports |
 | Recorded | The recorded sensor, the core's (C ABI 25, `recorded_*`; below): answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces (`library-traces/` among them), it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks, and the state it keeps, are below |
+
+**The streaming keep-alive on an Android Classic link.** Android puts a Bluetooth Classic link into
+sniff mode once the phone has written nothing to it for 5 s, and data arriving from the device does
+not count. A radio that accepts sniff (a Shimmer3's RN4678) then drops samples while it streams: 4-6 %
+at 256 Hz, in gaps about 5.9 s apart. So every Classic link on Android, in every binding and app,
+turns on the protocol's streaming keep-alive (`set_stream_keep_alive`, C ABI 39) before the
+handshake, and the session does it for the link that asks:
+
+- **Java and Android:** `LogAndStreamSession.Transport.streamKeepAlive()` returns true.
+- **Every other binding:** the link or the app sets the protocol's `streamKeepAlive` (C#
+  `StreamKeepAlive`, Python `set_stream_keep_alive`) to true on the session's protocol when it opens
+  a Classic link on Android.
+
+Nothing else turns it on: BLE has no sniff mode, a PC's Bluetooth stack does not sniff a streaming
+link, and USB and the recorded sensor are not radios. The library then writes to the device every
+2 s while it streams (README, **Keeping a stream awake on Android**). A new Classic link on Android
+is not done until a Shimmer3 RN4678 streams through it at 256 Hz for 30 s with nothing lost.
 
 **The recorded sensor.** It is the core's: a `ShimmerRecordedSensor` (C ABI 25) answers each write,
 and a binding's recorded sensor only keeps time and moves bytes. After each call the binding carries
