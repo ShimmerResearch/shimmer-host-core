@@ -148,7 +148,9 @@ added (`handshake_crc_two_bytes` and `handshake_crc_off`) are replayed by every 
 ABI 28. The traces C ABI 34 added (`config_host_views_exg`, `config_host_views_gsr`,
 `config_rewritten_by_the_firmware` and `configuration_read_again`) are replayed by every binding above
 at C ABI 34. The traces C ABI 36 added (`dock_calibrations_shimmer3r` and
-`dock_calibration_warning_stale_ln_accel_default`) are replayed by every binding above at C ABI 36. The Swift and Dart
+`dock_calibration_warning_stale_ln_accel_default`) are replayed by every binding above at C ABI 36. C ABI 37 added a sixth value to the `timeline`
+lines of three traces (`timeline_shimmer3r_exact`, `timeline_shimmer3_estimated` and
+`timeline_host_with_a_missed_wrap`), replayed by every binding above at C ABI 37. The Swift and Dart
 replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
@@ -228,7 +230,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `rebootondisconnect` | `shimmer_host_core_set_reboot_on_disconnect` | 1 to arm, 0 to disarm |
 | `macaddress` | `shimmer_host_core_mac_address`, a query: what it produced is its answer, then the deadline | |
 | `calibrations` | `shimmer_host_core_calibration_count`, then for each calibration its sensor ID, range, sensor key, range label and values: a query, like `macaddress` | |
-| `timeline` | `shimmer_host_core_timeline_values`, a query: `timeline  <values>`, its five values as a sample's are written (ABI 32) | |
+| `timeline` | `shimmer_host_core_timeline_values`, a query: `timeline  <values>`, its six values as a sample's are written (ABI 32; five before ABI 37, which added the skew) | |
 | `calibrationwarnings` | `shimmer_host_core_calibration_warning_count`, then for each warning `calibrationwarning  <key>  <message>` (`_calibration_warning_key`, `_calibration_warning`): a query (ABI 30) | |
 | `sdbackuppath` | `shimmer_host_core_sd_backup_path`: a query, like `macaddress` | two fields: the import stamp, then the card's path, text |
 | `names` | `shimmer_host_core_names_valid`, then each of the four `shimmer_host_core_names`: a query | |

@@ -404,19 +404,21 @@ def test_the_sensor_clock_time_is_off_by_default_and_sends_nothing() -> None:
         p.timeline
 
 
-def test_a_timeline_is_read_from_the_abi_s_five_values() -> None:
+def test_a_timeline_is_read_from_the_abi_s_six_values() -> None:
     """C ABI 32: source 0 is no timeline; otherwise the source, the first sample's time, its
-    uncertainty, the wraps added back (a count) and the wrap margin, in that order."""
-    assert Timeline.from_values([0.0, math.nan, math.nan, 0.0, math.nan]) is None
-    exact = Timeline.from_values([3.0, 1790960000123.5, 0.0, 2.0, 212778.5])
-    assert exact == Timeline(TimelineSource.EXACT, 1790960000123.5, 0.0, 2, 212778.5)
+    uncertainty, the wraps added back (a count), the wrap margin and (C ABI 37) the skew, in that
+    order."""
+    assert Timeline.from_values([0.0, math.nan, math.nan, 0.0, math.nan, math.nan]) is None
+    exact = Timeline.from_values([3.0, 1790960000123.5, 0.0, 2.0, 212778.5, -66214.5])
+    assert exact == Timeline(TimelineSource.EXACT, 1790960000123.5, 0.0, 2, 212778.5, -66214.5)
     assert exact.source is TimelineSource.EXACT and type(exact.recovered_wraps) is int
-    estimated = Timeline.from_values([2.0, 1790960000000.0, 10.0, 0.0, math.nan])
+    assert exact.skew_ms == -66214.5
+    estimated = Timeline.from_values([2.0, 1790960000000.0, 10.0, 0.0, math.nan, 421805.0])
     assert estimated.source is TimelineSource.ESTIMATED and estimated.uncertainty_ms == 10.0
-    assert math.isnan(estimated.wrap_margin_ms)
-    host = Timeline.from_values([1.0, 1790960000000.0, math.nan, 1.0, math.nan])
+    assert math.isnan(estimated.wrap_margin_ms) and estimated.skew_ms == 421805.0
+    host = Timeline.from_values([1.0, 1790960000000.0, math.nan, 1.0, math.nan, math.nan])
     assert host.source is TimelineSource.HOST and math.isnan(host.uncertainty_ms)
-    assert host.recovered_wraps == 1
+    assert host.recovered_wraps == 1 and math.isnan(host.skew_ms)
     assert [(s.name, s.value) for s in TimelineSource] == [("HOST", 1), ("ESTIMATED", 2), ("EXACT", 3)]
 
 

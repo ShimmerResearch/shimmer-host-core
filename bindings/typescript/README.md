@@ -403,8 +403,10 @@ counter in every case, and a gap longer than half the counter's period has its h
 back from the host's clock (Timestamp is left as the Java driver computes it). `protocol.timeline`
 (and the session's) says how the stream was placed, null until its first sample: a `Timeline`, its
 `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`, `uncertaintyMs` (0 exact,
-half the read's round trip estimated, NaN the host's), `recoveredWraps` and `wrapMarginMs` (exact
-only, NaN otherwise).
+half the read's round trip estimated, NaN the host's), `recoveredWraps`, `wrapMarginMs` (exact
+only, NaN otherwise) and, from C ABI 37, `skewMs`: the device's clock minus the host's at the clock
+read (the value read against the host's clock at the read's midpoint, above 0 when the device is
+ahead), NaN the host's.
 
 ```ts
 const session = new ShimmerSession(lib, link, { sensorClockTime: true });
@@ -633,6 +635,8 @@ C ABI 34: on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / 
 C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the copy the handshake took (`configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). On `ShimmerSession` it is `readConfiguration()`, resolving with that result. It writes nothing. The calibration dump is read again by `readCalibrationDump()` (C ABI 27).
 
 C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`, the docked device's as `LogAndStreamProtocol` gives a connection's (the same `Calibration`, `CalibrationWarning` and `RewrittenRange`), and on `DockSession` too. The dock reads no calibration dump, so the calibrations are the configuration's blocks for the ranges in use over each sensor's defaults; all three are empty before the configuration is read.
+
+C ABI 37: `Timeline.skewMs`, the device's clock minus the host's at the clock read that anchored the stream (the value read against the host's clock at the read's midpoint; NaN on the host's clock). `timeline_values` gives six values.
 
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 

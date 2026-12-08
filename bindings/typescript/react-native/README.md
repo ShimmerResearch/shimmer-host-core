@@ -145,7 +145,8 @@ the files): 500 functions; C ABI 34 the Capture app's calls (`config_rewritten_r
 Kind): 514 functions; C ABI 35 the settings of a running device by their own commands
 (`write_running_settings`, no new Kind): 515 functions; C ABI 36 the docked device's
 calibrations, their warnings and the bytes its firmware rewrites (`dock_calibration_*`,
-`dock_config_rewritten_range_*`, no new Kind): 528 functions, regenerated with `node scripts/generate-core.mjs`
+`dock_config_rewritten_range_*`, no new Kind): 528 functions; C ABI 37 the device's clock against
+the host's, a 6th value of `timeline_values` (no new function or Kind): 528 functions, regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

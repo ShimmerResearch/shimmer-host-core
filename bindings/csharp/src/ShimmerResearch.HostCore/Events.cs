@@ -469,10 +469,14 @@ namespace ShimmerResearch.HostCore
     /// <param name="RecoveredWraps">The counter's wraps that a gap in the stream hid and the host's clock showed, added back.</param>
     /// <param name="WrapMarginMs">Exact only: how far, in ms, the host's estimate was from where another wrap's value would have
     /// been nearer (the anchor holds while it is above 0); NaN otherwise.</param>
-    public sealed record Timeline(TimelineSource Source, double FirstSampleMs, double UncertaintyMs, int RecoveredWraps, double WrapMarginMs)
+    /// <param name="SkewMs">The device's clock minus the host's, in ms, from the clock read that anchored the stream: the value
+    /// read against the host's clock at the read's midpoint, give or take half its round trip. Above 0 when the device is
+    /// ahead; NaN the host's (C ABI 37).</param>
+    public sealed record Timeline(TimelineSource Source, double FirstSampleMs, double UncertaintyMs, int RecoveredWraps, double WrapMarginMs,
+        double SkewMs)
     {
-        /// <summary>Its 5 values, as the C ABI gives them.</summary>
-        public double[] Values => new[] { (double)(int)Source, FirstSampleMs, UncertaintyMs, RecoveredWraps, WrapMarginMs };
+        /// <summary>Its 6 values, as the C ABI gives them.</summary>
+        public double[] Values => new[] { (double)(int)Source, FirstSampleMs, UncertaintyMs, RecoveredWraps, WrapMarginMs, SkewMs };
     }
 
     /// <summary>

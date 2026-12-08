@@ -774,7 +774,9 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.True(t.WrapMarginMs > 0, $"a wrap margin of {t.WrapMarginMs} ms");
             var first = events.First(e => e.Type == EventType.Sample);
             Assert.Equal(t.FirstSampleMs, first.Values![realTime]);
-            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs }, t.Values);
+            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs, t.SkewMs }, t.Values);
+            // C ABI 37: the device's clock against the host's at the read, a finite figure from a read.
+            Assert.False(double.IsNaN(t.SkewMs));
         }
 
         [Fact]
@@ -786,10 +788,12 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal(TimelineSource.Host, t!.Source);
             Assert.True(double.IsNaN(t.UncertaintyMs));
             Assert.True(double.IsNaN(t.WrapMarginMs));
+            Assert.True(double.IsNaN(t.SkewMs), "no clock read, no skew");
             Assert.Equal(1, t.RecoveredWraps);
             using var shimmer3 = AfterTrace("timeline_shimmer3_estimated");
             Assert.Equal(TimelineSource.Estimated, shimmer3.Timeline!.Source);
             Assert.Equal(10.0, shimmer3.Timeline.UncertaintyMs);
+            Assert.True(shimmer3.Timeline.SkewMs > 0, $"a skew of {shimmer3.Timeline.SkewMs} ms");
         }
 
         // --- ABI 33 ------------------------------------------------------------------------------

@@ -28,32 +28,40 @@ public final class Timeline {
 	 * 0); NaN otherwise.
 	 */
 	public final double wrapMarginMs;
+	/**
+	 * The device's clock minus the host's, in ms, from the clock read that anchored the stream: the
+	 * value read against the host's clock at the read's midpoint, give or take half its round trip.
+	 * Above 0 when the device is ahead; NaN for {@link TimelineSource#HOST} (C ABI 37).
+	 */
+	public final double skewMs;
 
 	Timeline(TimelineSource source, double firstSampleMs, double uncertaintyMs, long recoveredWraps,
-			double wrapMarginMs) {
+			double wrapMarginMs, double skewMs) {
 		this.source = source;
 		this.firstSampleMs = firstSampleMs;
 		this.uncertaintyMs = uncertaintyMs;
 		this.recoveredWraps = recoveredWraps;
 		this.wrapMarginMs = wrapMarginMs;
+		this.skewMs = skewMs;
 	}
 
 	/**
-	 * From timeline_values's five values: the source (0 not placed yet, then 1 to 3 in
-	 * {@link TimelineSource}'s order), the first sample's time, the uncertainty, the wraps added back
-	 * and the wrap margin. Null for source 0.
+	 * From timeline_values's six values: the source (0 not placed yet, then 1 to 3 in
+	 * {@link TimelineSource}'s order), the first sample's time, the uncertainty, the wraps added back,
+	 * the wrap margin and the skew. Null for source 0.
 	 */
 	static Timeline of(double[] values) {
 		int code = (int) values[0];
 		return code == 0 ? null
-				: new Timeline(TimelineSource.values()[code - 1], values[1], values[2], (long) values[3], values[4]);
+				: new Timeline(TimelineSource.values()[code - 1], values[1], values[2], (long) values[3], values[4],
+						values[5]);
 	}
 
-	/** The five values as the C ABI gives them; for none, those of a stream not placed yet. */
+	/** The six values as the C ABI gives them; for none, those of a stream not placed yet. */
 	static double[] values(Timeline timeline) {
-		return timeline == null ? new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }
+		return timeline == null ? new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }
 				: new double[] { timeline.source.ordinal() + 1, timeline.firstSampleMs, timeline.uncertaintyMs,
-						timeline.recoveredWraps, timeline.wrapMarginMs };
+						timeline.recoveredWraps, timeline.wrapMarginMs, timeline.skewMs };
 	}
 
 	/** Equal when every field is, a NaN equal to a NaN. */
@@ -80,6 +88,9 @@ public final class Timeline {
 		}
 		if (!Double.isNaN(wrapMarginMs)) {
 			sb.append(", wrap margin ").append(wrapMarginMs).append(" ms");
+		}
+		if (!Double.isNaN(skewMs)) {
+			sb.append(", device clock ").append(skewMs).append(" ms from the host's");
 		}
 		return sb.toString();
 	}

@@ -549,7 +549,7 @@ function replay(name, trace) {
       if (op === "timeline") {
         // How the stream's RealTime values were placed (ABI 32): its 5 values, as their IEEE bits.
         const values = valueBits(p, x.shimmer_host_core_timeline_values);
-        if (lengthOut() !== 5) throw new Error(`${name} line ${i + 1}: timeline_values gave ${lengthOut()} values`);
+        if (lengthOut() !== 6) throw new Error(`${name} line ${i + 1}: timeline_values gave ${lengthOut()} values`);
         got.push(`timeline\t${values}`);
       }
       if (op === "calibrationwarnings") {

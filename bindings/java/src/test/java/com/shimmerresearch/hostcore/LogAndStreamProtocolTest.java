@@ -370,29 +370,34 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
-	 * A Timeline from the C ABI's five values: each source by its code (0 none), the fields in order,
-	 * and back; equal field by field, a NaN equal to a NaN.
+	 * A Timeline from the C ABI's six values (C ABI 37): each source by its code (0 none), the fields
+	 * in order, and back; equal field by field, a NaN equal to a NaN.
 	 */
 	@Test
-	public void aTimelineIsTheCAbisFiveValues() {
-		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }));
+	public void aTimelineIsTheCAbisSixValues() {
+		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }));
 		TimelineSource[] sources = { TimelineSource.HOST, TimelineSource.ESTIMATED, TimelineSource.EXACT };
 		for (int code = 1; code <= 3; code++) {
-			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0 }).source);
+			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0, 0 }).source);
 		}
-		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5 };
+		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5, -66214.5 };
 		Timeline t = Timeline.of(exact);
 		assertEquals(TimelineSource.EXACT, t.source);
 		assertEquals(1790960002500.25, t.firstSampleMs, 0);
 		assertEquals(0, t.uncertaintyMs, 0);
 		assertEquals(2, t.recoveredWraps);
 		assertEquals(255000.5, t.wrapMarginMs, 0);
+		assertEquals(-66214.5, t.skewMs, 0);
 		assertArrayEquals(exact, Timeline.values(t), 0);
-		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }, Timeline.values(null), 0);
-		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN });
-		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }));
-		assertEquals(host.hashCode(), Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }).hashCode());
-		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN })));
+		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }, Timeline.values(null),
+				0);
+		assertEquals("exact, first sample at 1.79096000250025E12 ms +/- 0.0 ms, 2 wraps added back, wrap margin "
+				+ "255000.5 ms, device clock -66214.5 ms from the host's", t.toString());
+		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN });
+		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN }));
+		assertEquals(host.hashCode(),
+				Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN }).hashCode());
+		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN, Double.NaN })));
 		assertEquals("host, first sample at 1.7909600035E12 ms, 1 wrap added back", host.toString());
 	}
 
@@ -433,7 +438,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(36, NativeLibrary.ABI_VERSION);
+		assertEquals(37, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

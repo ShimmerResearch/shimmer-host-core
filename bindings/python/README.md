@@ -265,8 +265,9 @@ as System_Timestamp_Plot. Samples are spaced by the device's counter in every ca
 than half the counter's period has its hidden wraps added back from the host's clock (`Timestamp` is
 left as the Java driver computes it). `timeline` says how the stream was placed: a `Timeline` of its
 `source` (a `TimelineSource`: `HOST`, `ESTIMATED` or `EXACT`), `first_sample_ms`, `uncertainty_ms`
-(0 exact, NaN on the host's clock), `recovered_wraps` and `wrap_margin_ms` (exact only, else NaN), or
-None before the stream's first sample and when the channel is off. `Session(link,
+(0 exact, NaN on the host's clock), `recovered_wraps`, `wrap_margin_ms` (exact only, else NaN) and,
+from C ABI 37, `skew_ms` (the device's clock minus the host's at the clock read, NaN on the host's
+clock), or None before the stream's first sample and when the channel is off. `Session(link,
 sensor_clock_time=True)` sets it, and `Session.sensor_clock_time` and `Session.timeline` give the same.
 
 **Reconnecting after a lost link** (C ABI 33). A device out of range or switched off ends the link;
@@ -432,6 +433,8 @@ it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`)
 Capture has no base view yet: it is to come.
 
 **The docked device's calibrations** (C ABI 36): `DockProtocol.calibrations`, `calibration_warnings` and `config_rewritten_ranges`, as `LogAndStreamProtocol` gives a connection's: the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since the dock reads no calibration dump; what to tell a person about them; and the bytes the firmware rewrites. Empty before the configuration is read.
+
+**The device's clock against the host's** (C ABI 37): `Timeline.skew_ms`, the device's clock minus the host's at the clock read that anchored the stream (the value read against the host's clock at the read's midpoint; NaN on the host's clock).
 
 **Running settings** (C ABI 35): `write_running_settings(rate_hz=None, sensors=None, gsr_range=None, internal_exp_power=None)` (also on `Session`, until its `ConfigurationResult`) sets what the unit runs by setting commands, not a configuration write: the sampling rate, the enabled sensors (the three bytes of the configuration's enabled-sensors bitmap), the GSR range (0 to 7) and the internal expansion power (0 or 1); `None` leaves one as it is. READY only; one `CONFIGURATION_RESULT`. The firmware copies each value into its configuration image, as a configuration write does; the held configuration is not changed (read it afresh). A unit that logs to its SD card refuses them.
 
