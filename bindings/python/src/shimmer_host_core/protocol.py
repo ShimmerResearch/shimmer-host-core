@@ -672,13 +672,17 @@ class Timeline(NamedTuple):
     wrap_margin_ms: float
     """Exact only: how much further the host's estimate of the first sample could have been off
     before another wrap's value would have been nearer, in milliseconds; NaN otherwise."""
+    skew_ms: float
+    """The device's clock minus the host's, in milliseconds, from the clock read that anchored the
+    stream: the value read against the host's clock at the read's midpoint, give or take half its
+    round trip. Above 0 when the device is ahead; NaN on the host's clock (C ABI 37)."""
 
     @classmethod
     def from_values(cls, v: Sequence[float]) -> "Optional[Timeline]":
-        """From the C ABI's five values, in its order; None when the source is 0 (not placed)."""
+        """From the C ABI's six values, in its order; None when the source is 0 (not placed)."""
         if int(v[0]) == 0:
             return None
-        return cls(TimelineSource(int(v[0])), v[1], v[2], int(v[3]), v[4])
+        return cls(TimelineSource(int(v[0])), v[1], v[2], int(v[3]), v[4], v[5])
 
 
 @dataclass(frozen=True)

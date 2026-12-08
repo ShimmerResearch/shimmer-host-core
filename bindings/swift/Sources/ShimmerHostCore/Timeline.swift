@@ -30,10 +30,14 @@ public struct Timeline: Equatable, Sendable {
     /// Exact only: how much further the host's estimate of the first sample could have been off
     /// before another wrap's value would have been nearer, in milliseconds; NaN otherwise.
     public var wrapMarginMs: Double
+    /// The device's clock minus the host's, in milliseconds, from the clock read that anchored the
+    /// stream: the value read against the host's clock at the read's midpoint, give or take half
+    /// its round trip. Above 0 when the device is ahead; NaN on the host's clock (C ABI 37).
+    public var skewMs: Double
 
-    /// From the C ABI's 5 values, in its order; nil when the source is 0 (not placed yet).
+    /// From the C ABI's 6 values, in its order; nil when the source is 0 (not placed yet).
     init?(values v: [Double]) {
-        guard v.count >= 5, v[0].isFinite, v[3].isFinite, let source = TimelineSource(rawValue: Int(v[0])) else {
+        guard v.count >= 6, v[0].isFinite, v[3].isFinite, let source = TimelineSource(rawValue: Int(v[0])) else {
             return nil
         }
         self.source = source
@@ -41,5 +45,6 @@ public struct Timeline: Equatable, Sendable {
         uncertaintyMs = v[2]
         recoveredWraps = Int(v[3])
         wrapMarginMs = v[4]
+        skewMs = v[5]
     }
 }

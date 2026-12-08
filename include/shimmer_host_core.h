@@ -180,7 +180,8 @@
  *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
  * Samples are spaced by the device's counter in every case, and a gap longer than half the
  * counter's period has its hidden wraps added back from the host's clock (Timestamp is left as
- * the Java driver computes it). timeline_values says how the stream was placed.
+ * the Java driver computes it). timeline_values says how the stream was placed and, from ABI 37,
+ * how far the device's clock was from the host's at the read.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -1347,7 +1348,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 36
+#define SHIMMER_HOST_CORE_ABI_VERSION 37
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1562,10 +1563,12 @@ int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol);
 int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
 int32_t shimmer_host_core_sensor_clock_time(ShimmerHostCore *protocol);
-/* ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+/* ABI 32: how the stream's RealTime values were placed, 6 values: the source (0 not placed yet,
    1 the host's clock, 2 estimated, 3 exact), the first sample's time (ms since 1970), its
-   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, and the exact anchor's wrap
-   margin (ms; NaN otherwise). count gets 5. Valid until the next call; NULL for a null handle. */
+   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, the exact anchor's wrap
+   margin (ms; NaN otherwise), and (ABI 37) the device's clock minus the host's from the clock
+   read (ms; above 0 when the device is ahead; NaN the host's). count gets 6 (5 before ABI 37).
+   Valid until the next call; NULL for a null handle. */
 const double *shimmer_host_core_timeline_values(ShimmerHostCore *protocol, uint32_t *count);
 /* ABI 8 */
 int32_t shimmer_host_core_start_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms,

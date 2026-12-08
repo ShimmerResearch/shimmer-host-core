@@ -240,8 +240,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/**
 	 * How the stream's RealTime values were placed (C ABI 32; see {@link #setSensorClockTime}), afresh
-	 * each call: its source, its first sample's time, the uncertainty, the wraps added back and, exact
-	 * only, the wrap margin. Null before a stream, for a stream without the RealTime channel, and from
+	 * each call: its source, its first sample's time, the uncertainty, the wraps added back, exact
+	 * only the wrap margin, and (C ABI 37) the device's clock against the host's. Null before a stream, for a stream without the RealTime channel, and from
 	 * each stream's start until its first sample is placed; a stream's is kept after it stops, until
 	 * the next starts.
 	 */

@@ -89,16 +89,18 @@ fn format_name(format: Format) -> &'static str {
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
 /// A stream's timeline as the C ABI gives it (`shimmer_host_core_timeline_values`, ABI 32): the
 /// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
-/// since 1970, its uncertainty in ms, the wraps added back, and the wrap margin in ms.
-pub fn timeline_values(state: Option<shimmer_host_core::model::TimelineState>) -> [f64; 5] {
+/// since 1970, its uncertainty in ms, the wraps added back, the wrap margin in ms, and (ABI 37)
+/// the device's clock minus the host's in ms.
+pub fn timeline_values(state: Option<shimmer_host_core::model::TimelineState>) -> [f64; 6] {
     match state {
-        None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+        None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN, f64::NAN],
         Some(s) => [
             f64::from(s.source as u8),
             s.first_sample_ms,
             s.uncertainty_ms,
             f64::from(s.recovered_wraps),
             s.wrap_margin_ms,
+            s.skew_ms,
         ],
     }
 }
@@ -713,7 +715,7 @@ impl Traced {
     }
 
     /// How the stream's `RealTime` values were placed (C ABI 32), asked as a host asks it: a query
-    /// whose answer is `timeline  <values>`, the five values of `timeline_values`.
+    /// whose answer is `timeline  <values>`, the six values of `timeline_values`.
     pub fn timeline(&mut self, t: u64) -> Option<shimmer_host_core::model::TimelineState> {
         let state = self.p.model().timeline_state();
         self.lines.push(Self::call_line("timeline", time(t)));

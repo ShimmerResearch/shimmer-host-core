@@ -130,13 +130,20 @@ void replay(List<String> lines) {
         // C ABI 30: a line per warning, none when there are none.
         got = [for (final c in p.calibrationWarnings) 'calibrationwarning\t${c.key}\t${c.message}', deadline()];
       case 'timeline':
-        // C ABI 32: its five values as their IEEE bits. Null is the core's source 0, whose other
-        // values are NaN, NaN, 0 and NaN.
+        // C ABI 32: its six values (ABI 37) as their IEEE bits. Null is the core's source 0, whose
+        // other values are NaN, NaN, 0, NaN and NaN.
         final t = p.timeline;
         final nan = double_('7ff8000000000000');
         final values = t == null
-            ? [0.0, nan, nan, 0.0, nan]
-            : [t.source.code.toDouble(), t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps.toDouble(), t.wrapMarginMs];
+            ? [0.0, nan, nan, 0.0, nan, nan]
+            : [
+                t.source.code.toDouble(),
+                t.firstSampleMs,
+                t.uncertaintyMs,
+                t.recoveredWraps.toDouble(),
+                t.wrapMarginMs,
+                t.skewMs,
+              ];
         got = ['timeline\t${values.map(bits).join(' ')}', deadline()];
       case 'crc':
         got = ['crc\t${p.crcMode}\t${p.crcFailures}', deadline()];

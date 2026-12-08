@@ -730,7 +730,7 @@ fn replay(name: &str, trace: &str) {
         if call[1] == "timeline" {
             let mut count = 0;
             let values = unsafe { shimmer_host_core_timeline_values(p, &mut count) };
-            assert_eq!(count, 5);
+            assert_eq!(count, 6);
             let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
             got.push(format!("timeline\t{}", bits(values)));
         }
@@ -1249,7 +1249,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 36);
+    assert_eq!(shimmer_host_core_abi_version(), 37);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -1426,8 +1426,10 @@ fn null_pointers_are_refused_not_dereferenced() {
         assert!(none.is_null());
         assert_eq!(count, 0);
         let values = shimmer_host_core_timeline_values(p, &mut count);
-        assert_eq!(count, 5);
+        assert_eq!(count, 6);
         assert_eq!(*values, 0.0);
+        // ABI 37: no skew before a stream is placed.
+        assert!((*values.add(5)).is_nan());
         // ABI 30: no calibration warnings before the handshake, and none for a null handle.
         assert_eq!(shimmer_host_core_calibration_warning_count(p), 0);
         assert!(shimmer_host_core_calibration_warning_key(p, 0).is_null());

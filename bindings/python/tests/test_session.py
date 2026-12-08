@@ -5,6 +5,7 @@ device answers ten times as fast as recorded."""
 
 from __future__ import annotations
 
+import math
 import time
 
 import pytest
@@ -379,6 +380,7 @@ def test_with_the_sensor_clock_time_on_a_stream_is_placed_on_the_devices_clock()
         t = s.timeline
         assert t is not None and t.source is TimelineSource.EXACT
         assert t.uncertainty_ms == 0.0 and t.recovered_wraps == 0 and t.wrap_margin_ms > 0
+        assert not math.isnan(t.skew_ms)
         assert samples[0][-1] == t.first_sample_ms
         assert samples[1][-1] - samples[0][-1] == pytest.approx(1000 / 51.2)
     with Session(TraceLink("shimmer3r_session", pace=FAST)) as s:

@@ -515,7 +515,7 @@ namespace ShimmerResearch.HostCore.Tests
         private static readonly double[] NotPlaced =
         {
             0, BitConverter.Int64BitsToDouble(0x7ff8000000000000), BitConverter.Int64BitsToDouble(0x7ff8000000000000), 0,
-            BitConverter.Int64BitsToDouble(0x7ff8000000000000),
+            BitConverter.Int64BitsToDouble(0x7ff8000000000000), BitConverter.Int64BitsToDouble(0x7ff8000000000000),
         };
 
         /// <summary>A calibrationwarnings call's answer: a line per warning, nothing when there are none.</summary>

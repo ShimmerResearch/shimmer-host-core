@@ -147,8 +147,9 @@ clock was last set or a clock never set, on the first packet's arrival on the ho
 longer than half the counter's period has its hidden wraps added back from the host's clock, and
 `Timestamp` is left as the Java driver computes it. `getTimeline()` says how the stream was placed:
 a `Timeline` with its `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`,
-`uncertaintyMs` (NaN for the host's clock), `recoveredWraps` and `wrapMarginMs` (exact only, NaN
-otherwise), or null before a stream's first sample is placed. `LogAndStreamSession` has
+`uncertaintyMs` (NaN for the host's clock), `recoveredWraps`, `wrapMarginMs` (exact only, NaN
+otherwise) and, from C ABI 37, `skewMs` (the device's clock minus the host's at the clock read, NaN
+for the host's clock), or null before a stream's first sample is placed. `LogAndStreamSession` has
 `setSensorClockTime` and `getTimeline()`. The instrumented tests replay its traces with the rest.
 
 And C ABI 33's, shared with the Java binding: reconnecting after a lost link. A `Reconnector`, made
@@ -470,3 +471,5 @@ And C ABI 34's, shared with the Java binding: `readConfiguration` on `LogAndStre
 And C ABI 35's, shared with the Java binding: `writeRunningSettings` on `LogAndStreamProtocol` (sampling rate, sensors, GSR range and internal expansion power set on the running device by their own commands, not a configuration write; READY only, one `CONFIGURATION_RESULT`). The AAR was not built here.
 
 And C ABI 36's, shared with the Java binding: `getCalibrations`, `getCalibrationWarnings` and `getConfigRewrittenRanges` on `DockProtocol`, the docked device's calibrations (the configuration's blocks over the defaults), their warnings and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's; empty before the configuration is read. The AAR was not built here.
+
+And C ABI 37's, shared with the Java binding: `Timeline.skewMs`, the device's clock minus the host's at the clock read that anchored the stream (NaN on the host's clock). The AAR was not built here.
