@@ -101,4 +101,4 @@ channel	CAL	ms	System_Timestamp
 channel	CAL	no_units	Event_Marker
 channel	CAL	ms	System_Timestamp_Plot
 channel	CAL	ms	System_Timestamp_Plot_Zeroed
-deadline	8398
+deadline	63398

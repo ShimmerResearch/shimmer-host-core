@@ -342,8 +342,7 @@ fn a_data_rate_test_before_the_handshake_is_refused() {
 
     let out = p.start_data_rate_test(1000, START_MS + SETTLE_MS + 10);
 
-    assert!(
-        matches!(&out.events[0], Event::Error(m) if m.contains("start_data_rate_test() called in state Connecting"))
-    );
-    assert_eq!(p.state(), State::Failed);
+    // Refused unsent, with no result of its own, and the handshake goes on (DEV-1694).
+    assert_refused_in_state(&out, "start_data_rate_test", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 }

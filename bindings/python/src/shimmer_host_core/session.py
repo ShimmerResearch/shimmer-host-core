@@ -17,8 +17,10 @@ caller needs no asyncio. Any link with ``BleLink``'s three coroutines serves: ``
 on_lost)``, ``write(data)`` and ``close()``.
 
 A step that cannot finish raises ``SessionError``: the link dropped, the protocol failed (an
-unanswered command, a call in the wrong state), or the step took too long. Once the link has dropped
-or the protocol has failed, every call raises; ``close()`` the session.
+unanswered command), or the step took too long. Once the link has dropped or the protocol has failed,
+every call raises; ``close()`` the session. A call the library refused (one the session's state cannot
+take, or one the device lacks what it needs for) raises at once, with the library's reason, and the
+session goes on.
 """
 
 from __future__ import annotations
@@ -79,6 +81,18 @@ class SessionError(Exception):
     """A step did not finish: the link, the device or the protocol did not do what it needed."""
 
 
+def _refusal(out: Output) -> Optional[str]:
+    """Why the library did not send a call, where it refused it: the call wrote nothing, and its
+    DISCARDED says why (the session's state cannot take it, or the device lacks what it needs). No
+    reply will come."""
+    if out.writes:
+        return None
+    for e in out.events:
+        if e.type is EventType.DISCARDED:
+            return e.message or "the call was not sent"
+    return None
+
+
 @dataclass(frozen=True)
 class ConfigurationResult:
     """What a configuration write did."""
@@ -130,6 +144,7 @@ class Session:
         auto_clock: bool = True,
         handshake_crc_mode: int = 1,
         sensor_clock_time: bool = False,
+        keep_alive: Optional[bool] = None,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
@@ -143,7 +158,11 @@ class Session:
         ``sensor_clock_time`` True gives a stream the RealTime channel, each sample's time on the
         device's clock (``LogAndStreamProtocol.set_sensor_clock_time``, C ABI 32), set here before
         the handshake lists the channels; ``read_real_time_clock()`` before ``start_streaming``
-        anchors it on the device's clock, and ``timeline`` says how it was placed."""
+        anchors it on the device's clock, and ``timeline`` says how it was placed. ``keep_alive``
+        is whether the library keeps a quiet READY link awake with a status read
+        (``LogAndStreamProtocol.set_keep_alive``, C ABI 38): if not given, the link's own
+        ``keep_alive`` attribute, False on ``BleLink``, and True for a link without one, as a byte
+        stream (Bluetooth Classic, USB) needs."""
         self.link = link
         self.identity: Optional[str] = None
         """The handshake's summary: the device, its firmware, sampling rate and packet size."""
@@ -157,6 +176,7 @@ class Session:
         self._p.set_auto_clock(auto_clock)
         self._p.set_handshake_crc_mode(handshake_crc_mode)
         self._p.set_sensor_clock_time(sensor_clock_time)
+        self._p.set_keep_alive(keep_alive if keep_alive is not None else getattr(link, "keep_alive", True))
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False
@@ -475,11 +495,10 @@ class Session:
         """The event channel's status (``LogAndStreamProtocol.read_event_channel_status``). Raises
         SessionError with the protocol's reason where it is not sent: the device has not said it
         has the event channel (``probe_event_channel`` first)."""
-        return self._status_read(
+        return self._do(
             self._p.read_event_channel_status,
-            EventType.EVENT_CHANNEL_STATUS,
-            lambda e: e.event_channel_status,
-            "read_event_channel_status",
+            self._when_event(EventType.EVENT_CHANNEL_STATUS, lambda e: e.event_channel_status),
+            STEP_S,
             "the event channel's status",
         )
 
@@ -498,11 +517,10 @@ class Session:
         """The audio recorder's status (``LogAndStreamProtocol.read_audio_status``). Raises
         SessionError with the protocol's reason where it is not sent: the device has not said it
         records audio (``probe_audio`` first)."""
-        return self._status_read(
+        return self._do(
             self._p.read_audio_status,
-            EventType.AUDIO_STATUS,
-            lambda e: e.audio_status,
-            "read_audio_status",
+            self._when_event(EventType.AUDIO_STATUS, lambda e: e.audio_status),
+            STEP_S,
             "the audio recorder's status",
         )
 
@@ -719,26 +737,6 @@ class Session:
             raise result
         return result
 
-    def _status_read(self, call: Callable[[], Output], kind: EventType, take: Callable, name: str, what: str) -> Any:
-        """A read the protocol sends only to a device that has said it has what is read: its
-        event, or SessionError with the DISCARDED that says why it was not sent."""
-
-        def settle(event: Optional[Event]) -> tuple:
-            if event is not None and event.type is kind:
-                return True, take(event)
-            if (
-                event is not None
-                and event.type is EventType.DISCARDED
-                and (event.message or "").startswith(f"{name}() not sent")
-            ):
-                return True, SessionError(event.message)
-            return False, None
-
-        result = self._do(call, settle, STEP_S, what)
-        if isinstance(result, SessionError):
-            raise result
-        return result
-
     def _sd_call(self, call: Callable[[], Output], seconds: float, what: str) -> SdResult:
         return self._do(call, self._when_event(EventType.SD_RESULT, lambda e: e.sd), seconds, what)
 
@@ -879,16 +877,23 @@ class Session:
     async def _step(
         self, call: Callable[[], Output], settle: Callable, seconds: Optional[float], what: str
     ) -> Any:
-        """Makes one call and waits for what settles it, armed before the call so that no reply
-        can be missed."""
+        """Makes one call and waits for what settles it, armed before the call's output is
+        handled so that no reply can be missed. A call the library refused (it wrote nothing, and
+        its DISCARDED says why: the session's state cannot take it, or the device lacks what it
+        needs) raises at once with that reason, and the session goes on."""
         if self._ended is not None:
             raise SessionError(self._ended)
         if self._updating is not None:
             raise SessionError("the Bluetooth module's update is running")
+        out = call()
+        refused = _refusal(out)
+        if refused is not None:
+            self._apply(out)
+            raise SessionError(refused)
         waiter = (settle, asyncio.get_running_loop().create_future())
         self._waiters.append(waiter)
         try:
-            self._apply(call())
+            self._apply(out)
             return await asyncio.wait_for(waiter[1], seconds)
         except asyncio.TimeoutError:
             raise SessionError(

@@ -109,7 +109,7 @@ write	92
 deadline	5408
 call	receive	3428	1790960002428	fff4
 event	loggingresult	3ff0000000000000 3ff0000000000000	SD logging start: acknowledged; the device logs if it can (an SD card in and usable, not docked or on USB), as its status shows
-deadline	8428
+deadline	63398
 call	setclock	3438	1790960002438
 write	8f1038c1f05f350000
 deadline	5438

@@ -161,6 +161,20 @@ jsi::Value autoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n
   return number(shimmer_host_core_auto_clock(protocol_));
 }
 
+// int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on)
+jsi::Value setKeepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setKeepAlive", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_set_keep_alive(protocol_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol)
+jsi::Value keepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "keepAlive", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_keep_alive(protocol_));
+}
+
 // int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on)
 jsi::Value setSensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setSensorClockTime", a, n, 2);
@@ -3958,6 +3972,8 @@ const CoreFunction kCoreFunctions[] = {
     {"setRealTimeClockAt", 4, setRealTimeClockAt},
     {"setAutoClock", 2, setAutoClock},
     {"autoClock", 1, autoClock},
+    {"setKeepAlive", 2, setKeepAlive},
+    {"keepAlive", 1, keepAlive},
     {"setSensorClockTime", 2, setSensorClockTime},
     {"sensorClockTime", 1, sensorClockTime},
     {"timelineValues", 1, timelineValues},
@@ -4467,7 +4483,7 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionStatus", 1, recordedActionStatus},
 };
 
-const size_t kCoreFunctionCount = 528;
+const size_t kCoreFunctionCount = 530;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

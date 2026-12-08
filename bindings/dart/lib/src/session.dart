@@ -89,10 +89,20 @@ final class ShimmerSession {
   /// handshake and before a logging start ([LogAndStreamProtocol.autoClock], C ABI 27): it is then
   /// set only by [setRealTimeClock]. [handshakeCrcMode] is the checksum mode the handshake turns
   /// on, 0 none, 1 (the default) or 2 bytes ([LogAndStreamProtocol.handshakeCrcMode], C ABI 28).
+  /// [keepAlive] is whether the library keeps a quiet READY link awake with a status read
+  /// ([LogAndStreamProtocol.keepAlive], C ABI 38): if not given, the link's own
+  /// ([KeepAliveLink.keepAlive], false for a BLE link), and true for a link that does not say.
   ShimmerSession(this.link,
-      {this.onEvent, this.onSample, this.onEnded, bool autoClock = true, int handshakeCrcMode = 1}) {
+      {this.onEvent,
+      this.onSample,
+      this.onEnded,
+      bool autoClock = true,
+      int handshakeCrcMode = 1,
+      bool? keepAlive}) {
     if (!autoClock) protocol.autoClock = false;
     if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
+    final l = link;
+    protocol.keepAlive = keepAlive ?? (l is KeepAliveLink ? l.keepAlive : true);
   }
 
   final Link link;
@@ -439,10 +449,8 @@ final class ShimmerSession {
 
   /// Reads the event channel's status; completes with it. Fails, with the library's reason, where
   /// the device has not said it has the event channel ([probeEventChannel]): nothing is sent.
-  Future<EventChannelStatus> readEventChannelStatus() => _readIfOffered(
-    EventType.eventChannelStatus,
-    "the event channel's status",
-    (e) => e.eventChannelStatus!,
+  Future<EventChannelStatus> readEventChannelStatus() => _stepOf(
+    () => _waitForEvent(EventType.eventChannelStatus, _step, "the event channel's status", (e) => e.eventChannelStatus!),
     protocol.readEventChannelStatus,
   );
 
@@ -456,10 +464,8 @@ final class ShimmerSession {
 
   /// Reads the audio recorder's status; completes with it. Fails, with the library's reason, where
   /// the device has not said it records audio ([probeAudio]): nothing is sent.
-  Future<AudioStatus> readAudioStatus() => _readIfOffered(
-    EventType.audioStatus,
-    "the audio recorder's status",
-    (e) => e.audioStatus!,
+  Future<AudioStatus> readAudioStatus() => _stepOf(
+    () => _waitForEvent(EventType.audioStatus, _step, "the audio recorder's status", (e) => e.audioStatus!),
     protocol.readAudioStatus,
   );
 
@@ -601,29 +607,21 @@ final class ShimmerSession {
   Future<NamesResult> _namesCall(Output Function() call, String what) =>
       _stepOf(() => _waitForEvent(EventType.namesResult, _step, what, (e) => e.names!), call);
 
-  /// A read the library sends only where the device has said it has what is read. Where it has
-  /// not, the call writes nothing and its DISCARDED says why: the read fails with that, at once.
-  Future<T> _readIfOffered<T>(EventType type, String what, T Function(Event e) take, Output Function() call) {
+  /// Waits for a step's result, armed before the call's events are handled, so no reply can be
+  /// missed. The call is made first, so one that throws (a value it does not take) leaves nothing
+  /// waiting. A call the library refused (it wrote nothing, and its DISCARDED says why: the
+  /// session's state cannot take it, or the device lacks what it needs) fails at once with that
+  /// reason, and the session goes on.
+  Future<T> _stepOf<T>(Future<T> Function() waitFor, Output Function() call) {
     if (_ended != null) return Future.error(SessionException(_ended!));
     if (_closed) return Future.error(const SessionException('the session is closed'));
     if (_updating != null) return Future.error(const SessionException("the Bluetooth module's update is running"));
     final out = call();
     final notSent = out.writes.isEmpty ? out.events.where((e) => e.type == EventType.discarded).firstOrNull : null;
-    // Armed before the call's events are handled, as [_stepOf] arms it before the call.
     final result = notSent == null
-        ? _waitForEvent(type, _step, what, take)
-        : Future<T>.error(SessionException(notSent.message ?? '$what was not sent'));
+        ? waitFor()
+        : Future<T>.error(SessionException(notSent.message ?? 'the call was not sent'));
     _apply(out);
-    return result;
-  }
-
-  /// Waits for a step's result, armed before the call that starts it, so no reply can be missed.
-  Future<T> _stepOf<T>(Future<T> Function() waitFor, Output Function() call) {
-    if (_ended != null) return Future.error(SessionException(_ended!));
-    if (_closed) return Future.error(const SessionException('the session is closed'));
-    if (_updating != null) return Future.error(const SessionException("the Bluetooth module's update is running"));
-    final result = waitFor();
-    _apply(call());
     return result;
   }
 

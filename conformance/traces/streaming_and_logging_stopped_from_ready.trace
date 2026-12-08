@@ -113,7 +113,7 @@ write	92
 deadline	5517
 call	receive	3547	1790960002547	fff4
 event	loggingresult	3ff0000000000000 3ff0000000000000	SD logging start: acknowledged; the device logs if it can (an SD card in and usable, not docked or on USB), as its status shows
-deadline	8547
+deadline	63487
 call	stopstreamingandlogging	3587	1790960002587
 write	97
 deadline	5587

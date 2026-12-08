@@ -197,7 +197,11 @@ pub use recorded::*;
 /// dock_config_rewritten_range_*).
 /// 37: the device's clock against the host's, from the clock read that anchored the stream, as a
 /// 6th timeline value (timeline_values).
-pub const ABI_VERSION: u32 = 37;
+/// 38: a call made in a state that does not take it is refused unsent, a DISCARDED saying why, and
+/// the protocol goes on (it failed the protocol before; an argument a call does not take still
+/// does); and the keep-alive status read turned on or off (set_keep_alive, keep_alive), and paused
+/// while the device logs to its SD card.
+pub const ABI_VERSION: u32 = 38;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1130,6 +1134,25 @@ pub extern "C" fn shimmer_host_core_auto_clock(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.auto_clock()))
 }
 
+/// ABI 38: whether the core keeps a quiet READY link awake with a status read, as the Java
+/// driver's status timer does: `on` 0 never, any other value once the link has carried nothing
+/// for 5 s (the default). Never while the device logs to its SD card. A host turns it off for a
+/// BLE link, which does not slow when quiet. Sends nothing (`LogAndStreamProtocol::set_keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_set_keep_alive(p: *mut ShimmerHostCore, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_keep_alive(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 38: 1 if the core keeps a quiet READY link awake, 0 if not, -1 for a null handle
+/// (`LogAndStreamProtocol::keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_keep_alive(p: *mut ShimmerHostCore) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.keep_alive()))
+}
+
 /// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock
 /// in ms since 1970: `on` 0 no (the default), any other value yes. It takes effect when the
 /// channels are next listed (the handshake's INITIALISED, and after a configuration write or an
@@ -1418,7 +1441,7 @@ pub extern "C" fn shimmer_host_core_crc_failures(p: *mut ShimmerHostCore) -> u64
 /// configuration with it (GET_INFOMEM in chunks of 128, then the inquiry): CONFIGURING,
 /// INITIALISED, one COMMAND_RESULT (0x8E, saying how many bytes differ from what was held) and
 /// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
-/// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
+/// LogAndStream v0.5.4; not READY (streaming), it is refused unsent, as a write is.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_read_configuration(
     p: *mut ShimmerHostCore,

@@ -96,6 +96,7 @@ namespace ShimmerResearch.HostCore
         public ShimmerSession(ILink link)
         {
             Link = link ?? throw new ArgumentNullException(nameof(link));
+            _protocol.KeepAlive = !(link is IKeepAliveLink k) || k.KeepAlive;
             _timer = new Timer(_ => OnTimer(), null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -277,6 +278,17 @@ namespace ShimmerResearch.HostCore
         {
             get { lock (_gate) return _protocol.AutoClock; }
             set { lock (_gate) _protocol.AutoClock = value; }
+        }
+
+        /// <summary>
+        /// Whether the library keeps a quiet READY link awake with a status read
+        /// (<see cref="LogAndStreamProtocol.KeepAlive"/>, C ABI 38): the link's own
+        /// <see cref="IKeepAliveLink.KeepAlive"/> to begin with (off for a BLE link), else on.
+        /// </summary>
+        public bool KeepAlive
+        {
+            get { lock (_gate) return _protocol.KeepAlive; }
+            set { lock (_gate) _protocol.KeepAlive = value; }
         }
 
         /// <summary>
@@ -478,7 +490,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public Task<EventChannelStatus> ReadEventChannelStatusAsync() =>
             Step(() => WaitForEvent(EventType.EventChannelStatus, StepMs, "the event channel's status", e => e.EventChannelStatus!),
-                () => SentOrRefused(_protocol.ReadEventChannelStatus()));
+                () => _protocol.ReadEventChannelStatus());
 
         /// <summary>
         /// Asks whether the firmware records audio; completes with what it found. Most firmware answers
@@ -494,7 +506,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public Task<AudioStatus> ReadAudioStatusAsync() =>
             Step(() => WaitForEvent(EventType.AudioStatus, StepMs, "the audio recorder's status", e => e.AudioStatus!),
-                () => SentOrRefused(_protocol.ReadAudioStatus()));
+                () => _protocol.ReadAudioStatus());
 
         /// <summary>
         /// Updates the Bluetooth module of a Shimmer3R on LogAndStream v1.01.022 or later with
@@ -711,15 +723,13 @@ namespace ShimmerResearch.HostCore
         }
 
         /// <summary>
-        /// A read the library sends only to a device that has said it has what is read: where it was not
-        /// sent, its Discarded says why, no reply will come, and the command fails with that reason.
+        /// The refusal of a call the library did not send: it wrote nothing, and its Discarded says why
+        /// (the session's state cannot take it, or the device lacks what it needs). No reply will come.
         /// </summary>
-        private Output SentOrRefused(Output output)
+        private static ShimmerSessionException? Refusal(Output output)
         {
             var notSent = output.Writes.Count == 0 ? output.Events.FirstOrDefault(e => e.Type == EventType.Discarded) : null;
-            if (notSent == null) return output;
-            Apply(output);
-            throw new ShimmerSessionException(notSent.Message ?? "the command was not sent");
+            return notSent == null ? null : new ShimmerSessionException(notSent.Message ?? "the call was not sent");
         }
 
         private Task<ConfigurationResult> ConfigurationWrite(Func<Output> call) =>
@@ -771,7 +781,11 @@ namespace ShimmerResearch.HostCore
         private Task<LoggingResult> LoggingCall(Func<Output> call) =>
             Step(() => WaitForEvent(EventType.LoggingResult, StepMs, "SD logging", e => new LoggingResult(e.Values![0] != 0, e.Message ?? "")), call);
 
-        /// <summary>Waits for a step's result, armed before the call that starts it, so that no reply can be missed.</summary>
+        /// <summary>
+        /// Waits for a step's result, armed before the call that starts it, so that no reply can be missed.
+        /// A call the library refused fails at once with its reason (<see cref="Refusal"/>), and the
+        /// session goes on.
+        /// </summary>
         private Task<T> Step<T>(Func<Task<T>> waitFor, Func<Output> call)
         {
             lock (_gate)
@@ -784,7 +798,11 @@ namespace ShimmerResearch.HostCore
                 var waiter = _lastWaiter;
                 try
                 {
-                    Apply(call());
+                    var output = call();
+                    var refused = Refusal(output);
+                    if (refused != null && waiter != null && _waiters.Remove(waiter)) waiter.Fail(refused);
+                    Apply(output);
+                    if (refused != null && waiter == null) return Task.FromException<T>(refused);
                 }
                 catch (Exception e)
                 {

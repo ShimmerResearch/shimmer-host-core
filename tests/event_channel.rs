@@ -1470,25 +1470,30 @@ fn a_lost_link_ends_an_opt_in_unfinished_and_never_as_a_reboot_result() {
     assert!(!out.events.iter().any(|e| matches!(e, Event::CommandResult { .. })));
 }
 
+/// Elsewhere each is refused unsent, with no result of its own, and the session goes on
+/// (DEV-1694).
 #[test]
 fn the_status_is_read_only_from_ready_and_no_call_is_taken_while_a_stream_starts_or_stops() {
     let (mut p, t, _, _) = opted_in("event_channel_call_out_of_place");
     p.start_streaming(t);
     p.receive(&ack(), t + 20);
     let out = p.read_event_channel_status(t + 30);
-    assert!(out.writes.is_empty());
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "read_event_channel_status", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 
     for stopping in [false, true] {
         let (mut p, t, _) = ready("", (1, 1, 25), true);
         p.start_streaming(t);
-        if stopping {
+        let state = if stopping {
             p.receive(&ack(), t + 20);
             p.stop_streaming(t + 30);
-        }
+            State::Stopping
+        } else {
+            State::Starting
+        };
         let out = p.set_event_stream(true, t + 40);
-        assert!(out.writes.is_empty(), "stopping {}", stopping);
-        assert_eq!(p.state(), State::Failed, "stopping {}", stopping);
+        assert_refused_in_state(&out, "set_event_stream", state);
+        assert_eq!(p.state(), state, "stopping {}", stopping);
     }
 }
 

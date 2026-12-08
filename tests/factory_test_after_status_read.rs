@@ -112,12 +112,10 @@ fn the_status_is_read_first_and_the_state_is_factory_testing_from_the_call() {
         "the read's"
     );
 
-    // Every call that needs READY fails the protocol meanwhile.
+    // Every call that needs READY is refused unsent meanwhile, and the test goes on (DEV-1694).
     let out = p.start_streaming(t + 20);
-    assert_eq!(
-        errors(&out.events),
-        ["start_streaming() called in state FactoryTesting"]
-    );
+    assert_refused_in_state(&out, "start_streaming", State::FactoryTesting);
+    assert_eq!(p.next_deadline(), Some(t + 10 + DEFAULT_TIMEOUT_MS));
 }
 
 #[test]

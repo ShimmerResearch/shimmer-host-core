@@ -117,7 +117,7 @@ export class LogAndStreamProtocol {
    * Writes configuration bytes the host built, from READY, as the Java driver's writeConfigBytes
    * does: the device's whole configuration (`configuration`) with the host's changes in it. Written,
    * read back and reported as `setSamplingRate`. Bytes of another length than the device's
-   * configuration fail the protocol, as a call in the wrong state does.
+   * configuration fail the protocol, as an argument a call does not take does.
    */
   writeConfiguration(data: Uint8Array, ...t: Times): Output {
     return this.call((p, m, w) => this.core.writeConfiguration(p, data, m, w), t);
@@ -127,8 +127,8 @@ export class LogAndStreamProtocol {
    * Writes the two ExG chips' registers, from READY, as the Java driver's writeEXGConfiguration
    * does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as a `Configuration`
    * edits them). Each chip that differs from the device's is sent, then the configuration is read
-   * back and reported as `setSamplingRate`. Another length fails the protocol, as a call in the
-   * wrong state does.
+   * back and reported as `setSamplingRate`. Another length fails the protocol, as an argument a
+   * call does not take does.
    */
   writeExgRegisters(registers: Uint8Array, ...t: Times): Output {
     return this.call((p, m, w) => this.core.writeExgRegisters(p, registers, m, w), t);
@@ -199,6 +199,21 @@ export class LogAndStreamProtocol {
     check(this.core.setAutoClock(this.handle(), on), "protocol");
   }
 
+  /** Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+   * timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs to
+   * its SD card. True unless turned off. */
+  get keepAlive(): boolean {
+    return this.core.keepAlive(this.handle()) === 1;
+  }
+
+  /** Turns the keep-alive off (false) or back on (C ABI 38). A byte stream (Bluetooth Classic, USB)
+   * slows when it is left quiet, and its next command could miss its time; BLE does not, so a BLE
+   * link turns it off. A status asked for (`readStatus`) is read either way. It sends nothing, and
+   * can change at any time. */
+  setKeepAlive(on: boolean): void {
+    check(this.core.setKeepAlive(this.handle(), on), "protocol");
+  }
+
   /** Whether a stream gets the RealTime channel (C ABI 32), each sample's time on the device's clock
    * in milliseconds since the Unix epoch, last of the channels. False unless turned on. */
   get sensorClockTime(): boolean {
@@ -260,7 +275,7 @@ export class LogAndStreamProtocol {
    * everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The everything
    * and chips suites test the SD card by creating, writing, reading and deleting a file on it. The
    * device prints its report on the link as plain text, which the protocol collects; the state is
-   * FACTORY_TESTING meanwhile, and a call that needs READY fails the protocol. It ends with one
+   * FACTORY_TESTING meanwhile, and a call that needs READY is refused unsent. It ends with one
    * FACTORY_TEST_RESULT, then READY. A suite the firmware does not run (above 3, or the LED states
    * on a Shimmer3R before LogAndStream v1.00.031) fails the protocol. The device's status is read
    * first: a device that is sensing (streaming, or logging to its SD card), which would refuse the
@@ -294,8 +309,8 @@ export class LogAndStreamProtocol {
     return this.call((p, m, w) => this.core.updateSdLogConfig(p, m, w), t);
   }
 
-  // The last small commands (C ABI 21), each from READY; a call in another state fails the
-  // protocol.
+  // The last small commands (C ABI 21), each from READY; a call in another state is refused
+  // unsent, a DISCARDED saying why, and the session goes on.
 
   /** Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or 1
    * or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends with
@@ -477,7 +492,7 @@ export class LogAndStreamProtocol {
   }
 
   // The event channel and audio recording (C ABI 22), each from READY; a call in another state
-  // fails the protocol. No version says whether a firmware has either, so a host asks: both probes
+  // is refused unsent, a DISCARDED saying why, and the session goes on. No version says whether a firmware has either, so a host asks: both probes
   // once READY, then the configuration taken afresh (`editConfiguration`), since what they find
   // decides which of its settings the device has.
 

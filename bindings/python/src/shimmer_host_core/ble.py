@@ -136,6 +136,9 @@ class BleLink:
     """A Shimmer over BLE: its serial service, subscribed to notifications. Its methods run on the
     asyncio loop that opened it, and so do the callbacks ``open`` takes."""
 
+    keep_alive = False
+    """BLE does not slow when it is left quiet: a ``Session`` runs it without the keep-alive."""
+
     def __init__(
         self,
         device: Any,

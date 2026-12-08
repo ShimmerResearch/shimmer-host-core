@@ -40,7 +40,7 @@ void main() {
     test('the library is the version this binding was built for', () {
       expect(libraryVersion(), '0.1.0');
       // The ABI this binding covers: a new one needs the binding brought up to it.
-      expect(libraryAbiVersion(), 37);
+      expect(libraryAbiVersion(), 38);
     });
 
     test('the sensor clock time is off until turned on, and nothing is placed before a stream', () {
@@ -98,14 +98,14 @@ void main() {
       expect(p.state, State.disconnected);
     });
 
-    test('logging asked for before the handshake fails the protocol', () {
+    test('logging asked for before the handshake is refused unsent', () {
       final p = LogAndStreamProtocol();
       p.connect(monotonicMs: mono, wallMs: wall);
       final out = p.stopLogging(monotonicMs: mono + 10, wallMs: wall + 10);
       expect(out.writes, isEmpty);
-      expect(out.events.first.type, EventType.error);
-      expect(out.events.first.message, 'stop_logging() called in state Connecting');
-      expect(p.state, State.failed);
+      expect(out.events.first.type, EventType.discarded);
+      expect(out.events.first.message, 'stop_logging() not sent; called in state Connecting');
+      expect(p.state, State.connecting);
     });
 
     test('a factory test ends with its report', () {

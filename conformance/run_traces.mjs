@@ -144,6 +144,12 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_host_core_set_real_time_clock_at(p, BigInt(arg), mono, wall);
     case "autoclock":
       return x.shimmer_host_core_set_auto_clock(p, Number(arg));
+    case "keepalive": {
+      // The keep-alive (ABI 38); it sends nothing, and the setting reads back as set.
+      const code = x.shimmer_host_core_set_keep_alive(p, Number(arg));
+      if (x.shimmer_host_core_keep_alive(p) !== Number(arg)) throw new Error(`keep_alive is not ${arg}`);
+      return code;
+    }
     case "sensorclocktime": {
       // Whether a stream gets the RealTime channel (ABI 32); it sends nothing, and the setting
       // must then read back as set.

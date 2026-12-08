@@ -648,7 +648,7 @@ final class Device implements LogAndStreamSession.Listener {
 		return e != null && e.type == Event.Type.AUDIO_STATUS;
 	}
 
-	/** These calls are from READY: in another state the library fails the protocol, so they are not made, and it is said so. */
+	/** These calls are from READY: in another state the library refuses them unsent, so they are not made, and it is said so. */
 	private boolean fromReady(String what) {
 		LogAndStreamSession s = mSession;
 		if (s != null && s.getState() == State.READY) {

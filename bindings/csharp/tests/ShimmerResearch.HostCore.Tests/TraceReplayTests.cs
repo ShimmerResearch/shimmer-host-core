@@ -279,6 +279,10 @@ namespace ShimmerResearch.HostCore.Tests
                 case "setclock": return p.SetRealTimeClock(m, w);
                 case "setclockat": return p.SetRealTimeClockAt(long.Parse(Arg(0)), m, w);
                 case "autoclock": p.AutoClock = Arg(0) == "1"; return null!;
+                case "keepalive":
+                    p.KeepAlive = Arg(0) == "1";
+                    Assert.Equal(Arg(0) == "1", p.KeepAlive);
+                    return null!;
                 case "sensorclocktime":
                 {
                     // A setting (C ABI 32): it sends nothing, so only the deadline follows; read back as set.

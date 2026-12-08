@@ -205,8 +205,8 @@ fn unanswered_it_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
-/// Only from READY: while streaming the stream's framer keeps its mode, so the call fails the
-/// protocol, as a call in the wrong state does.
+/// Only from READY: while streaming the stream's framer keeps its mode, so the call is refused
+/// unsent, as a call in the wrong state is, and the stream goes on in its mode (DEV-1694).
 #[test]
 fn not_while_streaming() {
     let (mut p, t) = ready(None);
@@ -214,8 +214,9 @@ fn not_while_streaming() {
     p.receive(&framed(&[0xFF], 1), t + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.set_crc_mode(0, t + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "set_crc_mode", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
+    assert_eq!(p.crc_mode(), 1);
 }
 
 /// A data packet of the recorded Shimmer3R's 23 bytes, with one checksum byte.

@@ -519,14 +519,11 @@ fn a_read_unanswered_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
-/// Only from READY.
+/// Only from READY: otherwise refused unsent, with no result of its own (DEV-1694).
 #[test]
-fn outside_ready_it_fails_and_sends_nothing() {
+fn outside_ready_it_is_refused_and_sends_nothing() {
     let mut p = Traced::untraced();
     let out = p.read_configuration_memory(0, 8, START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["read_configuration_memory() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "read_configuration_memory", State::Disconnected);
+    assert_eq!(p.state(), State::Disconnected);
 }

@@ -479,29 +479,22 @@ fn the_dump_applied_again_unanswered_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
-/// Only from READY, as any configuration call.
+/// Only from READY, as any configuration call: otherwise refused unsent (DEV-1694).
 #[test]
-fn the_dump_applied_again_outside_ready_fails_and_sends_nothing() {
+fn the_dump_applied_again_outside_ready_is_refused_and_sends_nothing() {
     let mut p = Traced::untraced();
     let out = p.update_calibration_dump(START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["update_calibration_dump() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "update_calibration_dump", State::Disconnected);
 }
 
 // --- Refused by the library ---------------------------------------------------------------------
 
+/// Refused unsent, with no `ConfigurationResult` of its own, and the stream goes on (DEV-1694).
 #[test]
-fn a_dump_write_before_the_handshake_or_while_streaming_fails_and_sends_nothing() {
+fn a_dump_write_before_the_handshake_or_while_streaming_is_refused_and_sends_nothing() {
     let mut p = Traced::untraced();
     let out = p.write_calibration_dump(&dump_of(2), START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["write_calibration_dump() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "write_calibration_dump", State::Disconnected);
 
     let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
     let out = p.start_streaming(t0 + 10);
@@ -509,11 +502,8 @@ fn a_dump_write_before_the_handshake_or_while_streaming_fails_and_sends_nothing(
     p.receive(&ack, t0 + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.write_calibration_dump(&dump_of(2), t0 + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["write_calibration_dump() called in state Streaming"]
-    );
+    assert_refused_in_state(&out, "write_calibration_dump", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
     assert!(device.calibration[..76] != dump_of(2)[..]);
 }
 
@@ -718,21 +708,13 @@ fn the_device_s_clock_is_set_to_the_wall_clock_when_the_command_is_sent() {
 }
 
 #[test]
-fn the_clock_calls_outside_ready_fail_and_send_nothing() {
+fn the_clock_calls_outside_ready_are_refused_and_send_nothing() {
     let mut p = Traced::untraced();
     let out = p.read_real_time_clock(START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["read_real_time_clock() called in state Disconnected"]
-    );
-    let mut p = Traced::untraced();
+    assert_refused_in_state(&out, "read_real_time_clock", State::Disconnected);
     let out = p.set_real_time_clock(START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["set_real_time_clock() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "set_real_time_clock", State::Disconnected);
+    assert_eq!(p.state(), State::Disconnected);
 }
 
 // --- The dump and the inquiry as the protocol holds them (C ABI 26) -----------------------------
@@ -1267,10 +1249,10 @@ fn a_dump_read_again_is_not_sent_to_a_release_without_one() {
     }
 }
 
-/// Each new call outside READY fails the protocol and sends nothing.
+/// Each new call outside READY is refused and sends nothing (DEV-1694).
 #[allow(clippy::type_complexity)]
 #[test]
-fn the_new_calls_outside_ready_fail_and_send_nothing() {
+fn the_new_calls_outside_ready_are_refused_and_send_nothing() {
     let calls: [(&str, fn(&mut Traced) -> Output); 3] = [
         ("set_real_time_clock_at", |p| {
             p.set_real_time_clock_at(START_MS, START_MS)
@@ -1281,11 +1263,7 @@ fn the_new_calls_outside_ready_fail_and_send_nothing() {
     for (name, call) in calls {
         let mut p = Traced::untraced();
         let out = call(&mut p);
-        assert!(out.writes.is_empty(), "{}", name);
-        assert_eq!(
-            errors(&out.events),
-            [format!("{}() called in state Disconnected", name)]
-        );
+        assert_refused_in_state(&out, name, State::Disconnected);
     }
 }
 
@@ -1338,13 +1316,12 @@ fn the_configuration_read_again_with_nothing_changed_says_so() {
     assert!(text.ends_with("as held"), "{}", text);
 }
 
-/// The read fails the protocol outside READY, sending nothing, as a write does.
+/// The read is refused outside READY, sending nothing, as a write is (DEV-1694).
 #[test]
-fn the_configuration_read_outside_ready_fails_and_sends_nothing() {
+fn the_configuration_read_outside_ready_is_refused_and_sends_nothing() {
     let mut p = Traced::untraced();
     let out = p.read_configuration(START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(errors(&out.events), ["read_configuration() called in state Disconnected"]);
+    assert_refused_in_state(&out, "read_configuration", State::Disconnected);
 
     let (mut p, t0, mut device) = ready(SHIMMER3R_SESSION);
     let out = p.start_streaming(t0 + 10);
@@ -1352,8 +1329,8 @@ fn the_configuration_read_outside_ready_fails_and_sends_nothing() {
     p.receive(&ack, t0 + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.read_configuration(t0 + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(errors(&out.events), ["read_configuration() called in state Streaming"]);
+    assert_refused_in_state(&out, "read_configuration", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 /// Unanswered, the protocol fails and the result is not complete.

@@ -21,8 +21,8 @@ void main() {
     p.connect(monotonicMs: 1000, wallMs: 2000);
     final out = p.writeCalibrationDump([0x02, 0x00, 0x01, 0x02], monotonicMs: 1010, wallMs: 2010);
     expect(out.writes, isEmpty);
-    expect(out.events.first.message, 'write_calibration_dump() called in state Connecting');
-    expect(p.state, State.failed);
+    expect(out.events.first.message, 'write_calibration_dump() not sent; called in state Connecting');
+    expect(p.state, State.connecting);
     expect(p.calibrationDump, isNull);
     p.dispose();
   });

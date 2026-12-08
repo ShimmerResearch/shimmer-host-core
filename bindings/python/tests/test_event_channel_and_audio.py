@@ -81,7 +81,7 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 37
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 38
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
         assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34
@@ -89,8 +89,8 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
 
 
 def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:
-    """Before the handshake the device has not been asked, and each call fails the protocol, as any
-    call from the wrong state does."""
+    """Before the handshake the device has not been asked, and each call is refused unsent, as any
+    call from the wrong state is."""
     for call, run in (
         ("probe_event_channel", lambda p: p.probe_event_channel(MONO + 10, WALL + 10)),
         ("set_event_stream", lambda p: p.set_event_stream(True, MONO + 10, WALL + 10)),
@@ -103,9 +103,9 @@ def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:
             p.connect(MONO, WALL)
             out = run(p)
             assert not out.writes, call
-            assert out.events[0].type is EventType.ERROR
-            assert out.events[0].message == f"{call}() called in state Connecting"
-            assert p.state is State.FAILED
+            assert out.events[0].type is EventType.DISCARDED
+            assert out.events[0].message == f"{call}() not sent; called in state Connecting"
+            assert p.state is State.CONNECTING
             assert (p.event_channel, p.audio) == (None, None)
 
 

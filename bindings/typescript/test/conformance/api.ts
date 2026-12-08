@@ -78,8 +78,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           assert.deepEqual([p.eventChannel, p.audio], [null, null]);
           p.connect(1000, 2000);
           const out = call(p);
-          assert.ok(out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`), name);
-          assert.equal(p.state, State.FAILED);
+          assert.ok(out.events.some((e) => e.type === EventType.DISCARDED && e.message === `${name}() not sent; called in state Connecting`), name);
+          assert.equal(p.state, State.CONNECTING);
           assert.deepEqual([p.eventChannel, p.audio], [null, null]);
           p.close();
           assert.throws(() => p.eventChannel, /closed/);
@@ -595,7 +595,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       },
     ],
     [
-      "streaming and logging together go from READY only: before it, either fails the protocol",
+      "streaming and logging together go from READY only: before it, either is refused unsent",
       () => {
         for (const call of ["startStreamingAndLogging", "stopStreamingAndLogging"] as const) {
           const p = lib.protocol();
@@ -603,10 +603,10 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           const out = p[call](1010, 2010);
           const name = call === "startStreamingAndLogging" ? "start_streaming_and_logging" : "stop_streaming_and_logging";
           assert.ok(
-            out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`),
+            out.events.some((e) => e.type === EventType.DISCARDED && e.message === `${name}() not sent; called in state Connecting`),
             name,
           );
-          assert.equal(p.state, State.FAILED);
+          assert.equal(p.state, State.CONNECTING);
           p.close();
         }
       },
@@ -631,8 +631,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           assert.deepEqual([p.crcMode, p.crcFailures, p.memoryRead, p.editOlderConfiguration()], [0, 0, null, null]);
           p.connect(1000, 2000);
           const out = call(p);
-          assert.ok(out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Connecting`), name);
-          assert.equal(p.state, State.FAILED);
+          assert.ok(out.events.some((e) => e.type === EventType.DISCARDED && e.message === `${name}() not sent; called in state Connecting`), name);
+          assert.equal(p.state, State.CONNECTING);
           p.close();
         }
         const d = lib.dock();
@@ -648,10 +648,10 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         const out = p.writeExpansionBoard(47, 8, 1, 1010, 2010);
         assert.ok(
           out.events.some(
-            (e) => e.type === EventType.ERROR && e.message === "write_expansion_board() called in state Connecting",
+            (e) => e.type === EventType.DISCARDED && e.message === "write_expansion_board() not sent; called in state Connecting",
           ),
         );
-        assert.equal(p.state, State.FAILED);
+        assert.equal(p.state, State.CONNECTING);
         p.close();
         const range = (e: unknown): boolean => e instanceof RangeError;
         const q = lib.protocol();
