@@ -747,6 +747,17 @@ impl Traced {
         self.record(call, Output::default())
     }
 
+    /// `set_stream_keep_alive`, a call that sends nothing: `streamkeepalive  <1 or 0>`.
+    pub fn set_stream_keep_alive(&mut self, on: bool, t: u64) -> Output {
+        self.p.set_stream_keep_alive(on);
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("streamkeepalive", time(t)),
+            u8::from(on)
+        );
+        self.record(call, Output::default())
+    }
+
     /// `set_handshake_crc_mode`, a call that sends nothing: `handshakecrc  <0, 1 or 2>`.
     pub fn set_handshake_crc_mode(&mut self, mode: u8, t: u64) -> Output {
         self.p

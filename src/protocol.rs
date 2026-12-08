@@ -107,6 +107,10 @@ pub const SET_EXG_REGS_COMMAND: u8 = 0x61;
 /// The status bytes, always in-stream: `[ACK][0x8A][0x71][1 or 2 bytes]`.
 pub const STATUS_RESPONSE: u8 = 0x71;
 pub const GET_STATUS_COMMAND: u8 = 0x72;
+/// A command the firmware takes and does nothing with. From Shimmer3 LogAndStream v1.00.013 and
+/// Shimmer3R v1.00.046 it is not answered either (log-and-stream-common d4d5428,
+/// `Comms/shimmer_bt_uart.c`); earlier firmware ACKs it (`DeviceModel::dummy_command_unanswered`).
+pub const DUMMY_COMMAND: u8 = 0xB5;
 /// Wraps a reply the firmware may send while data packets flow: `[ACK][0x8A][opcode][payload]`.
 pub const INSTREAM_CMD_RESPONSE: u8 = 0x8A;
 pub const SET_CRC_COMMAND: u8 = 0x8B;
@@ -192,6 +196,13 @@ const BATTERY_RETRY_MS: u64 = 1000;
 /// only after about 1.8 s (Windows, a Shimmer3 and a Shimmer3R alike), close to
 /// DEFAULT_TIMEOUT_MS; BLE does not slow.
 pub const STATUS_READ_PERIOD_MS: u64 = 5000;
+/// While streaming with the streaming keep-alive on (`set_stream_keep_alive`), how often the core
+/// writes to the device. Android's Bluetooth stack puts a Classic link into sniff mode once the
+/// phone has written nothing to it for 5 s, and data arriving from the device does not count. A
+/// device whose radio accepts sniff (the RN4678) then holds its data for up to about 0.9 s each
+/// time, and drops samples meanwhile; the RN42 refuses sniff. A write every 2 s keeps the link
+/// active, as the Android API's streaming keep-alive does.
+pub const STREAM_KEEP_ALIVE_PERIOD_MS: u64 = 2000;
 /// After the ACK of a configuration chunk that is not the last, how long before the next command,
 /// and after the last: the Java driver's pauses (LiteProtocol DELAY_AFTER_CONFIG_BYTE_WRITE and
 /// DELAY_BETWEEN_CONFIG_BYTE_WRITES), while the firmware rewrites its configuration, calibration
@@ -850,6 +861,12 @@ pub struct LogAndStreamProtocol {
     auto_clock: bool,
     /// Whether the core keeps a quiet READY link awake with a status read (`set_keep_alive`).
     keep_alive: bool,
+    /// Whether the core writes to a streaming link every STREAM_KEEP_ALIVE_PERIOD_MS
+    /// (`set_stream_keep_alive`).
+    stream_keep_alive: bool,
+    /// When the streaming keep-alive's next write is due: set when a stream starts, whether the
+    /// keep-alive is on or not, so that turned on mid-stream it writes once a period has passed.
+    stream_keep_alive_at: Option<u64>,
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
     handshake_crc: u8,
 }
@@ -1053,6 +1070,8 @@ impl LogAndStreamProtocol {
             host_read: None,
             auto_clock: true,
             keep_alive: true,
+            stream_keep_alive: false,
+            stream_keep_alive_at: None,
             handshake_crc: CRC_ONE_BYTE,
         }
     }
@@ -1188,6 +1207,32 @@ impl LogAndStreamProtocol {
         self.keep_alive = on;
     }
 
+    /// Whether the core writes to a streaming link to keep it active (`set_stream_keep_alive`);
+    /// false unless a host turned it on.
+    pub fn stream_keep_alive(&self) -> bool {
+        self.stream_keep_alive
+    }
+
+    /// Whether the core writes to the device every STREAM_KEEP_ALIVE_PERIOD_MS while streaming,
+    /// so that the link never goes quiet from the host's side (C ABI 39). Android puts a Bluetooth
+    /// Classic link into sniff mode once the phone has written nothing for 5 s, data from the
+    /// device not counting, and a device that accepts sniff then loses samples; a host turns this
+    /// on for an Android Classic link. Off by default: a PC's Bluetooth stack does not sniff a
+    /// streaming link, and BLE has no sniff mode.
+    ///
+    /// What it writes depends on the firmware: DUMMY_COMMAND where the firmware takes it without
+    /// an answer (`DeviceModel::dummy_command_unanswered`); otherwise GET_STATUS, whose reply comes
+    /// among the packets as an `Event::Status`, on firmware that answers it; and nothing on
+    /// earlier firmware. Earlier firmware ACKs DUMMY_COMMAND, and an ACK while streaming would be
+    /// taken for the answer to a command in flight. The status read is skipped while a command
+    /// sent while streaming awaits its answer, or another status read is awaited. Streaming and
+    /// logging together, it writes all the same. It can be changed at any time, and sends nothing:
+    /// turned on mid-stream, it writes at the next tick once a period has passed since the stream
+    /// started.
+    pub fn set_stream_keep_alive(&mut self, on: bool) {
+        self.stream_keep_alive = on;
+    }
+
     /// Whether the keep-alive's status read may go once the link is quiet: it is on, the device
     /// does not log, and its firmware answers GET_STATUS (`set_keep_alive`).
     fn keep_alive_wanted(&self) -> bool {
@@ -1303,6 +1348,10 @@ impl LogAndStreamProtocol {
             .map(|c| c.asked_at + DEFAULT_TIMEOUT_MS);
         let link_free =
             self.in_flight.is_none() && self.queue.is_empty() && self.held_until.is_none();
+        let stream_keep_alive = match self.state {
+            State::Streaming if self.stream_keep_alive => self.stream_keep_alive_at,
+            _ => None,
+        };
         let status = match self.state {
             State::Ready | State::Streaming if self.status_requested && link_free => {
                 Some(self.last_traffic_at)
@@ -1320,6 +1369,7 @@ impl LogAndStreamProtocol {
             status,
             status_reply,
             stream_command_ack,
+            stream_keep_alive,
             self.held_until,
             self.held_samples_until,
         ]
@@ -4272,6 +4322,7 @@ impl LogAndStreamProtocol {
         self.give_up_in_stream_reads(now, &mut out);
         self.read_battery_if_due(now, &mut out);
         self.read_status_if_due(now, &mut out);
+        self.stream_keep_alive_if_due(now, &mut out);
         out
     }
 
@@ -4398,6 +4449,7 @@ impl LogAndStreamProtocol {
                     .with_status_bytes(self.model.status_byte_count())
                     .with_event_frames(self.event_frames),
             );
+            self.stream_keep_alive_at = Some(now.monotonic_ms + STREAM_KEEP_ALIVE_PERIOD_MS);
             self.set_state(State::Streaming, out);
         } else if done.data[0] == SET_DATA_RATE_TEST {
             if let Some(test) = self.test.as_mut() {
@@ -5923,14 +5975,46 @@ impl LogAndStreamProtocol {
             }
             State::Streaming if self.status_requested && link_free => {
                 self.status_requested = false;
-                if let Some(framer) = self.framer.as_mut() {
-                    framer.expect_in_stream_reply(STATUS_RESPONSE);
-                }
-                self.status_asked_at = Some(now.monotonic_ms);
-                self.last_traffic_at = now.monotonic_ms;
-                out.writes.push(vec![GET_STATUS_COMMAND]);
+                self.send_in_stream_status_read(now, out);
             }
             _ => {}
+        }
+    }
+
+    /// GET_STATUS while streaming: sent at once, its reply taken from among the packets.
+    fn send_in_stream_status_read(&mut self, now: Time, out: &mut Output) {
+        if let Some(framer) = self.framer.as_mut() {
+            framer.expect_in_stream_reply(STATUS_RESPONSE);
+        }
+        self.status_asked_at = Some(now.monotonic_ms);
+        self.last_traffic_at = now.monotonic_ms;
+        out.writes.push(vec![GET_STATUS_COMMAND]);
+    }
+
+    /// The streaming keep-alive's write, when due (`set_stream_keep_alive`): DUMMY_COMMAND where
+    /// the firmware takes it unanswered, otherwise a status read where the firmware answers one
+    /// and nothing awaits an answer. Due again STREAM_KEEP_ALIVE_PERIOD_MS later either way.
+    fn stream_keep_alive_if_due(&mut self, now: Time, out: &mut Output) {
+        if self.state != State::Streaming || !self.stream_keep_alive {
+            return;
+        }
+        if self
+            .stream_keep_alive_at
+            .is_some_and(|at| now.monotonic_ms < at)
+        {
+            return;
+        }
+        self.stream_keep_alive_at = Some(now.monotonic_ms + STREAM_KEEP_ALIVE_PERIOD_MS);
+        if self.model.dummy_command_unanswered() {
+            self.last_traffic_at = now.monotonic_ms;
+            out.writes.push(vec![DUMMY_COMMAND]);
+        } else if self.model.has(Feature::StatusRead)
+            && self.in_flight.is_none()
+            && self.stream_commands.is_empty()
+            && self.status_asked_at.is_none()
+            && !self.command_awaits(Reply::Status)
+        {
+            self.send_in_stream_status_read(now, out);
         }
     }
 

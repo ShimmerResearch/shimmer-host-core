@@ -798,3 +798,5 @@ A wheel is one platform's: copy that platform's library into `src/shimmer_host_c
 `python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
 loads each from a clean environment (`python -m shimmer_host_core` prints which library it
 loaded).
+
+**The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
