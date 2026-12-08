@@ -499,8 +499,10 @@ impl Rules {
 
     /// sensorMapCheckandCorrectHwDependencies: each sensor the board does not have turned off,
     /// with its defaults. On a Shimmer3 that includes the MPU9x50's accel and motion-processing
-    /// channels, which LogAndStream does not have, so each change re-derives the gyro's rate
-    /// (SensorMPU9X50.setDefaultMpu9150AccelSensorConfig and setDefaultMpu9150MplSensorConfig).
+    /// channels, which the Java driver offers on a Shimmer4 only (SensorMPU9150, SensorMPU9250:
+    /// listOfCompatibleVersionInfoShimmer4) and turns off on every Shimmer3, so each change
+    /// re-derives the gyro's rate (SensorMPU9X50.setDefaultMpu9150AccelSensorConfig and
+    /// setDefaultMpu9150MplSensorConfig).
     fn correct_hardware(&mut self, config: &mut Configuration) {
         for (i, s) in SENSORS.iter().enumerate() {
             if s.boards != Boards::Any && present(config, s) && !fitted(config, s) {
@@ -1058,32 +1060,6 @@ pub struct RateRow {
     pub covers: bool,
 }
 
-/// The hertz in a setting option's label ("102.4 Hz", or the same in markup), if it has one.
-fn hz_of_label(label: &str) -> Option<f64> {
-    let mut plain = String::new();
-    let mut in_tag = false;
-    for c in label.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => plain.push(c),
-            _ => {}
-        }
-    }
-    let lower = plain.to_ascii_lowercase();
-    let end = lower.find("hz")?;
-    let before = plain[..end].trim_end();
-    let start = before
-        .char_indices()
-        .rfind(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    let number = &before[start..];
-    let digits = number.trim_start_matches('.');
-    (!digits.is_empty() && digits.chars().next().is_some_and(|c| c.is_ascii_digit()))
-        .then(|| digits.parse().ok())
-        .flatten()
-}
-
 impl Configuration {
     /// Why the sensor cannot be turned on, or None when it can. A sensor that conflicts with one
     /// that is on can be: turning it on turns the other off (`set_sensor_enabled`), so that is no
@@ -1198,10 +1174,10 @@ impl Configuration {
                 continue;
             };
             let hz = setting
-                .options
+                .rates_hz
                 .iter()
                 .find(|(v, _)| *v == value)
-                .and_then(|(_, label)| hz_of_label(label));
+                .map(|(_, hz)| *hz);
             if let Some(hz) = hz {
                 rows.push(RateRow { sensor, hz, covers: hz >= sampling });
             }

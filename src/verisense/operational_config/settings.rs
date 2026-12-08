@@ -57,6 +57,7 @@ const fn bits(
             options,
             text: false,
             read_only: None,
+            rates_hz: &[],
         },
         at,
         shift,

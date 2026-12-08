@@ -437,3 +437,30 @@ fn battery_and_status_replies_may_come_in_either_order_while_streaming() {
     p.receive(&ACK, asked + 120);
     assert_eq!(p.state(), State::Ready);
 }
+
+/// C ABI 38: with the keep-alive off, as a host has it for a BLE link (which does not slow when
+/// left quiet), a quiet READY link is left alone, and a status the host asks for is still read.
+/// Turned back on, the next read is due STATUS_READ_PERIOD_MS after the last traffic.
+#[test]
+fn with_the_keep_alive_off_a_quiet_ready_link_is_left_alone() {
+    let mut p = Traced::new("keep_alive_off");
+    assert!(p.keep_alive(), "on by default");
+    assert!(p.set_keep_alive(false, START_MS - 100).is_empty());
+    assert!(!p.keep_alive());
+    let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
+    assert_ne!(p.next_deadline(), Some(t0 + STATUS_READ_PERIOD_MS));
+    assert!(p.tick(t0 + STATUS_READ_PERIOD_MS).is_empty());
+    assert!(p.tick(t0 + 3 * STATUS_READ_PERIOD_MS).is_empty());
+
+    let asked = t0 + 3 * STATUS_READ_PERIOD_MS + 10;
+    let out = p.read_status(asked);
+    assert_eq!(out.writes, vec![vec![GET_STATUS_COMMAND]], "asked for, it goes");
+    let out = p.receive(&status(IDLE), asked + 40);
+    assert_eq!(statuses(&out).len(), 1, "{:?}", out.events);
+
+    assert!(p.set_keep_alive(true, asked + 50).is_empty());
+    assert!(p.keep_alive());
+    let due = asked + 40 + STATUS_READ_PERIOD_MS;
+    assert_eq!(p.next_deadline(), Some(due));
+    assert_eq!(p.tick(due).writes, vec![vec![GET_STATUS_COMMAND]]);
+}

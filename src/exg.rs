@@ -62,9 +62,40 @@ const RLD_REFERENCE_HALF_SUPPLY: Field = (9, 1, 0x01);
 
 /// The bits of each register that some setting covers and generateExgByteArray keeps, and the
 /// must-be bits setExgByteArrayConstants forces on (CONFIG2 bit 7, LOFF bit 4, RESP1 bit 1, RESP2
-/// bit 0); every other bit is cleared.
-const KEPT: [u8; 10] = [0x87, 0x7B, 0xED, 0xFF, 0xFF, 0xFF, 0x3F, 0x40, 0xFD, 0x86];
+/// bit 0); every other bit is cleared, CONFIG2's VREF_4V among them (`CONFIG2_VREF_4V`), as
+/// setExgByteArrayConstants clears it.
+const KEPT: [u8; 10] = [0x87, 0x6B, 0xED, 0xFF, 0xFF, 0xFF, 0x3F, 0x40, 0xFD, 0x86];
 const MUST_BE_ON: [u8; 10] = [0x00, 0x80, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01];
+
+/// CONFIG2's VREF_4V bit (TI's ADS1292R datasheet, SBAS502C, 8.6.1.3 Table 19): set, the 4.033 V
+/// internal reference; clear, 2.42 V, the chip's default. 8.3.6 "Reference" allows 4.033 V only
+/// with a 5 V analog supply ("When using a 3-V analog supply, the internal reference must be set
+/// to 2.42 V"), and no Shimmer ExG board has one. So every register image the library writes has
+/// it clear (`reference_at_2v42`), as the Java driver writes them (setExgByteArrayConstants) and as
+/// the firmware keeps them from its next releases (log-and-stream-common's
+/// ShimExgRegs_correctConfig2). The data is converted at 2.42 V whatever the bit says
+/// (`sensors::exg_millivolts_per_count`).
+pub(crate) const CONFIG2_VREF_4V: u8 = 0x10;
+
+/// Clears VREF_4V in both chips' CONFIG2: `registers` holds the chips' twenty registers from chip
+/// 1's CONFIG1, as SET_EXG_REGS and `write_exg_registers` take them. A shorter slice is cleared as
+/// far as it goes.
+pub(crate) fn reference_at_2v42(registers: &mut [u8]) {
+    for chip in 0..2 {
+        if let Some(config2) = registers.get_mut(chip * 10 + 1) {
+            *config2 &= !CONFIG2_VREF_4V;
+        }
+    }
+}
+
+/// `reference_at_2v42` in configuration bytes, where chip 1's registers start at byte 10, so its
+/// CONFIG2 is byte 11 and chip 2's byte 21; the older settings (`Configuration::of_older`) hold them
+/// at the same bytes.
+pub(crate) fn config_reference_at_2v42(bytes: &mut [u8]) {
+    if let Some(registers) = bytes.get_mut(CHIP_START[0]..) {
+        reference_at_2v42(registers);
+    }
+}
 
 /// Input selections (CH1SET / CH2SET bits 0-3).
 const INPUT_NORMAL: u8 = 0;
@@ -249,6 +280,7 @@ const fn setting(
         options,
         text: false,
         read_only: None,
+        rates_hz: &[],
     }
 }
 

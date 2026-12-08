@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_host_core.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 36 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 38 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -25,7 +25,8 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 (`calibrationWarnings`), and C ABI 31's (`DockProtocol.clockWithConfiguration`), and C ABI 32's
 (`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`), and C ABI 34's (the
 configuration views, `readConfiguration`), and C ABI 36's (`DockProtocol.calibrations`,
-`calibrationWarnings` and `configRewrittenRanges`). It also
+`calibrationWarnings` and `configRewrittenRanges`), C ABI 37's (`Timeline.skewMs`) and C ABI 38's
+(`keepAlive`). It also
 has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
 sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -183,7 +184,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 36 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 38 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -291,8 +292,9 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   estimated on a Shimmer3, and on the first packet's arrival without one; samples are spaced by the
   device's counter, and wraps a gap hid are added back from the host's clock. `timeline` on both,
   null until a stream's first sample is placed, says how: a `Timeline` with its `TimelineSource`
-  (`host`, `estimated`, `exact`), `firstSampleMs`, `uncertaintyMs`, `recoveredWraps` and
-  `wrapMarginMs`. Written by hand on Windows without a Dart toolchain, `native.dart` as
+  (`host`, `estimated`, `exact`), `firstSampleMs`, `uncertaintyMs`, `recoveredWraps`,
+  `wrapMarginMs` and, from C ABI 37, `skewMs` (the device's clock minus the host's at the clock
+  read, NaN on the host's clock). Written by hand on Windows without a Dart toolchain, `native.dart` as
   `tool/ffigen.dart` would write it; not compiled, analyzed or run;
 - reconnecting after a lost link (C ABI 33): a `Reconnector`, made when the link is lost
   (`Reconnector(monotonicMs)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every
@@ -340,3 +342,14 @@ C ABI 35 (`writeRunningSettings` on `LogAndStreamProtocol`) is in the same state
 
 C ABI 36 (`calibrations`, `calibrationWarnings` and `configRewrittenRanges` on `DockProtocol`, the docked device's as a
 connection gives them; `test/abi_36_test.dart`) is in the same state: written by hand, not compiled.
+
+C ABI 37 (`Timeline.skewMs`, the device's clock minus the host's at the clock read; the trace replay's
+six timeline values) is in the same state: written by hand, not compiled.
+
+C ABI 38 is too: a call made in a state that does not take it is refused unsent, a DISCARDED event
+saying why, and the session goes on (it failed the protocol before; an argument a call does not take
+still does), the session's future failing at once with a `SessionException` carrying that reason;
+and `keepAlive` on `LogAndStreamProtocol`, false to turn off the status read that keeps a quiet READY
+link awake, which `ShimmerSession(link, keepAlive: ...)` takes from the link if not given
+(`KeepAliveLink`, true for a link that is not one; `BleLink` turns it off, since BLE does not slow
+when left quiet). None is read while the device logs to its SD card.

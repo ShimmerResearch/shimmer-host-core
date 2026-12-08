@@ -136,6 +136,9 @@ class BleLink:
     """A Shimmer over BLE: its serial service, subscribed to notifications. Its methods run on the
     asyncio loop that opened it, and so do the callbacks ``open`` takes."""
 
+    keep_alive = False
+    """BLE does not slow when it is left quiet: a ``Session`` runs it without the keep-alive."""
+
     def __init__(
         self,
         device: Any,
@@ -208,6 +211,14 @@ class BleLink:
                         await self._watch_windows_link()
                     return
                 why = "neither serial service is offered (Windows withholds it while it holds an earlier link)"
+            except asyncio.CancelledError:
+                # Given up on from outside: disconnecting ends a connect that has not settled, and
+                # closes a link it made.
+                try:
+                    await asyncio.wait_for(client.disconnect(), 5)
+                except Exception:
+                    pass
+                raise
             except Exception as e:
                 why = f"{type(e).__name__}: {e}"
             try:

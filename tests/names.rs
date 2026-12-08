@@ -580,16 +580,16 @@ fn only_firmware_with_the_record_is_asked() {
     assert_eq!(record.platform, PLATFORM_SHIMMER3);
 }
 
-/// From READY only.
+/// From READY only: otherwise refused unsent, with no `NamesResult` of its own, and the stream goes
+/// on (DEV-1694).
 #[test]
 fn the_names_are_reached_only_from_ready() {
     let (mut p, t, _) = shimmer3r("");
     p.start_streaming(t + 10);
     p.receive(&ack(), t + 30);
     let out = p.read_names(t + 40);
-    assert!(out.writes.is_empty());
-    assert!(out.events.contains(&Event::Error("read_names() called in state Streaming".into())));
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "read_names", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 // --- The reboot on disconnect ----------------------------------------------------------------------
@@ -793,6 +793,7 @@ fn a_platform_the_record_cannot_hold_is_refused() {
 /// What the Capture apps do in their names view (bindings/CAPTURE.md), which their recorded sensor
 /// answers: the names read; the Acme names written and read back; the reboot on disconnect armed;
 /// the stock names restored and read back. The record is read three times, each answer in turn.
+#[allow(clippy::type_complexity)]
 #[test]
 fn the_capture_apps_read_write_and_restore_the_names() {
     let (mut p, mut t, mut device) = shimmer3r("names_view");

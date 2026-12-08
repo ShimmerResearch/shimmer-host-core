@@ -120,7 +120,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * writeConfigBytes does: the device's whole configuration ({@link #getConfiguration()}) with the
 	 * host's changes in it, such as a ShimmerObject's configBytesGenerate after configBytesParse of
 	 * those bytes. Written, read back and reported as {@link #setSamplingRate}. Bytes of another length
-	 * than the device's configuration fail the protocol, as a call in the wrong state does.
+	 * than the device's configuration fail the protocol, as an argument a call does not take does.
 	 */
 	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_host_core_write_configuration(protocol(), bytes, bytes.length, monotonicMs, wallMs));
@@ -132,7 +132,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * writeEXGConfiguration does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29, as
 	 * a {@link Configuration} edits them). Each chip that differs from the device's is sent, then the
 	 * configuration is read back and reported as {@link #setSamplingRate}. Another length fails the
-	 * protocol, as a call in the wrong state does.
+	 * protocol, as an argument a call does not take does.
 	 */
 	public Output writeExgRegisters(byte[] registers, long monotonicMs, long wallMs) {
 		check(mLib.shimmer_host_core_write_exg_registers(protocol(), registers, registers.length, monotonicMs, wallMs));
@@ -211,6 +211,25 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+	 * timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs to
+	 * its SD card. True unless turned off.
+	 */
+	public boolean isKeepAlive() {
+		return mLib.shimmer_host_core_keep_alive(protocol()) == 1;
+	}
+
+	/**
+	 * Turns the keep-alive off (false) or back on (C ABI 38). A byte stream (Bluetooth Classic, USB)
+	 * slows when it is left quiet, and its next command could miss its time; BLE does not, so a BLE
+	 * link turns it off. A status asked for ({@link #readStatus}) is read either way. It sends
+	 * nothing, and can change at any time.
+	 */
+	public void setKeepAlive(boolean on) {
+		check(mLib.shimmer_host_core_set_keep_alive(protocol(), on ? 1 : 0));
+	}
+
+	/**
 	 * Whether a Bluetooth stream gets the RealTime channel (C ABI 32), as {@link #setSensorClockTime}
 	 * left it. False unless turned on.
 	 */
@@ -240,8 +259,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/**
 	 * How the stream's RealTime values were placed (C ABI 32; see {@link #setSensorClockTime}), afresh
-	 * each call: its source, its first sample's time, the uncertainty, the wraps added back and, exact
-	 * only, the wrap margin. Null before a stream, for a stream without the RealTime channel, and from
+	 * each call: its source, its first sample's time, the uncertainty, the wraps added back, exact
+	 * only the wrap margin, and (C ABI 37) the device's clock against the host's. Null before a stream, for a stream without the RealTime channel, and from
 	 * each stream's start until its first sample is placed; a stream's is kept after it stops, until
 	 * the next starts.
 	 */
@@ -303,7 +322,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * 0 everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The everything
 	 * and chips suites test the SD card by creating, writing, reading and deleting a file on it. The
 	 * device prints its report on the link as plain text, which the protocol collects; the state is
-	 * {@link State#FACTORY_TESTING} meanwhile, and a call that needs READY fails the protocol. It ends
+	 * {@link State#FACTORY_TESTING} meanwhile, and a call that needs READY is refused unsent. It ends
 	 * with one {@link Event.Type#FACTORY_TEST_RESULT}, then READY. A suite the firmware does not run
 	 * (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
 	 * <p>
@@ -353,7 +372,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	// --- The last small commands --------------------------------------------------------------------
 	//
-	// Each from READY; a call in another state fails the protocol.
+	// Each from READY; a call in another state is refused unsent, a DISCARDED saying why, and the
+	// session goes on.
 
 	/**
 	 * Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or 1
@@ -676,7 +696,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	// --- The event channel and audio recording (C ABI 22) -------------------------------------------
 	//
-	// Each from READY; a call in another state fails the protocol. No version says whether a firmware
+	// Each from READY; a call in another state is refused unsent, a DISCARDED saying why, and the
+	// session goes on. No version says whether a firmware
 	// has the event channel, and one release cannot say whether it records audio, so a host asks.
 
 	/**

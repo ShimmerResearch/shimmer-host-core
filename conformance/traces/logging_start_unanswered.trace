@@ -113,4 +113,4 @@ write	92
 deadline	5517
 call	tick	5517	1790960004517
 event	loggingresult	0000000000000000 3ff0000000000000	SD logging start: no ACK to START_LOGGING_ONLY within 2000 ms; carrying on, as the Java driver does
-deadline	8517
+deadline	63487

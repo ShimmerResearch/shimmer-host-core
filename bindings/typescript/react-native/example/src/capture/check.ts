@@ -407,6 +407,20 @@ export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
     const d3 = model.connect(model.recorded);
     await connect(d3);
     ok('connect again', d3.ready, d3.f.state);
+
+    // Reconnecting automatically: the link dropped while it streams, as a sensor going out of range;
+    // the same row comes back by itself, and the stream is started again as the library plans.
+    await d3.startStreaming();
+    const dropped = d3.streaming && model.dropRecorded();
+    const banner = d3.f.reconnect;
+    const back = await eventually(30000, () => !d3.reconnecting && d3.streaming);
+    ok(
+      `reconnect automatically: ${lastSaid('reconnected after') ?? banner ?? 'no reconnect'}; streaming again`,
+      dropped && banner !== null && back && d3.f.reconnect === null && model.devices.length === 1 && count('restarting the stream') === 1,
+      `${d3.f.state}, ${d3.f.lastError}`,
+    );
+    await eventually(5000, () => d3.f.busy === null);
+    await d3.stopStreaming();
     await d3.disconnect();
 
     // --- Over USB, the recorded sensor on USB -----------------------------------------------------

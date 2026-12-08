@@ -40,6 +40,7 @@ import {
   TraceSensor,
   monotonicMs,
   nameOf,
+  startAutoReconnect,
   tapLink,
 } from "./vendor/host-core/index.js";
 import { loadWasm } from "./vendor/host-core/wasm.js";
@@ -109,6 +110,12 @@ import {
   readBackVerdict,
   sdParent,
   GATED_SETTINGS,
+  editExgBank,
+  exgBankHex,
+  exgChoices,
+  exgHeldModes,
+  exgHolds,
+  exgSettings,
   heldSensors,
   sensorGroups,
   sdTransferRefusal,
@@ -260,7 +267,7 @@ let busy = false;
 let stream = null;
 /** The recording under way: its file, its columns, the rows counted, and the lines not yet written. */
 let recorder = null;
-/** Automatic reconnect (DEV-1542): the reconnect under way, if one (the library's `Reconnector`, driven by `driveReconnect`);
+/** Automatic reconnect (DEV-1542): the reconnect under way, if one (the library's `startAutoReconnect`);
  * how the Bluetooth link last connected opens again ({ reopen, release, label, mock }), null over
  * USB, where a cable does not go out of range; the link now in use; Cancel pressed, which stops a
  * drop from starting another; whether the sensor last said it logs to its SD card; and, for the
@@ -1286,7 +1293,7 @@ async function disconnect() {
 // Automatic reconnect (DEV-1542)
 // ---------------------------------------------------------------------------
 //
-// The library plans it (`lib.reconnector()`, driven by `driveReconnect` below): when to try, when a try has
+// The library plans it (`startAutoReconnect`, over its `Reconnector`): when to try, when a try has
 // run too long, when to give up. The page supplies a try, which is the connect the buttons run, on
 // the device or port it kept, and puts back what was running from the library's plan: on a lost
 // link the firmware stops the stream and leaves an SD log running, and the CSV recording was closed
@@ -1313,80 +1320,11 @@ function reconnectPolicy() {
   return { initialDelayMs: ms, retryDelayMs: ms, backoffFactor: 1, maxDelayMs: ms };
 }
 
-/**
- * Runs the library's `Reconnector` over timers: it waits, calls `options.attempt` for each try the
- * library starts, and reports how it ended, until a try connects, `cancel()` is called, or the policy
- * gives up. `done` resolves with { outcome, attempts, elapsedMs, lastError }; it never rejects.
- */
-function driveReconnect(options) {
-  const startedMs = monotonicMs();
-  const reconnector = lib.reconnector(startedMs, options.policy ?? {});
-  const errors = new Map();
-  let attempts = 0;
-  let lastError;
-  let timer = null;
-  let ended = false;
-  let finish;
-  const done = new Promise((resolve) => (finish = resolve));
-  const act = (actions) => {
-    for (const a of actions) {
-      if (a.kind === "start") {
-        const attempt = a.attempt;
-        attempts = Math.max(attempts, attempt);
-        options.attempt({ attempt }).then(
-          () => {
-            if (!ended) act(reconnector.attemptSucceeded(attempt, monotonicMs()));
-            else options.abandon?.({ attempt, reason: "cancelled", late: true });
-          },
-          (error) => {
-            errors.set(attempt, error);
-            if (!ended) act(reconnector.attemptFailed(attempt, monotonicMs()));
-          },
-        );
-      } else if (a.kind === "abandon") {
-        options.abandon?.({ attempt: a.attempt, reason: a.reason, late: false });
-      } else if (a.kind === "failed") {
-        const error = a.timedOut ? null : (errors.get(a.attempt) ?? null);
-        if (!a.timedOut) lastError = error;
-        options.onAttemptFailed?.({ attempt: a.attempt, error, timedOut: a.timedOut, nextDelayMs: a.nextDelayMs });
-      } else if (a.kind === "closeLate") {
-        options.abandon?.({ attempt: a.attempt, reason: "timeout", late: true });
-      } else if (a.kind === "finished") {
-        ended = true;
-        if (timer !== null) clearTimeout(timer);
-        const result = { outcome: a.outcome, attempts, elapsedMs: monotonicMs() - startedMs, lastError };
-        reconnector.close();
-        finish(result);
-        return;
-      }
-    }
-    schedule();
-  };
-  const schedule = () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    if (ended) return;
-    const deadline = reconnector.nextDeadline;
-    if (deadline === null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (!ended) act(reconnector.tick(monotonicMs()));
-    }, Math.max(0, deadline - monotonicMs()));
-  };
-  schedule();
-  return {
-    cancel: () => {
-      if (!ended) act(reconnector.cancel());
-    },
-    done,
-  };
-}
-
 function startReconnect(link, before, reason) {
   log.warn(`the link dropped (${reason}); reconnecting over ${link.label} automatically, Cancel stops it`);
   showReconnect(`The link dropped. Reconnecting over ${link.label}…`);
   const attemptsByNo = new Map();
-  reconnect = driveReconnect({
+  reconnect = startAutoReconnect(lib, {
     policy: reconnectPolicy(),
     attempt: async ({ attempt }) => {
       const state = { abandoned: false, session: null };
@@ -3069,33 +3007,19 @@ function settingRow(c, st) {
   return [name, control];
 }
 
-/** The ExG modes a unit holds but the card does not offer to pick: they show only while held. */
-const EXG_HELD_ONLY = new Set(["exg_three_unipolar", "exg_custom"]);
-/** The ExG settings the card shows up front; the rest are folded under Advanced. */
-const EXG_FRONT = ["exg_gain", "exg_resolution"];
-
-/** Chip `chip`'s 10 register bytes in the configuration (bytes 10-19, then 20-29), as hex. */
-function exgBankHex(bytes, chip) {
-  return [...bytes.subarray(10 + chip * 10, 20 + chip * 10)].map((b) => b.toString(16).padStart(2, "0")).join(" ");
-}
-
 /** The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
  * hold, the gain and resolution, the rest of the library's ExG settings folded, and the two chips'
  * register banks. Every value is the edit's, so the card, the sensors and the banks agree. */
 function exgCard(c) {
   const card = el("div", { class: "exg-card", dataset: { exgCard: "" } });
-  const modes = c.exgModes;
-  const current = c.exgMode;
   const rows = el("div", { class: "exg-modes" });
-  const choices = [{ key: "", label: "Off", at: -1 }, ...modes.map((m, at) => ({ key: m.sensor, label: m.label, at }))];
-  for (const m of choices) {
-    if (EXG_HELD_ONLY.has(m.key) && m.at !== current) continue;
+  for (const m of exgChoices(c)) {
     const label = document.createElement("label");
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "exgMode";
     radio.value = m.key;
-    radio.checked = m.at === current;
+    radio.checked = m.chosen;
     radio.dataset.exgMode = m.key;
     radio.addEventListener("change", () => change(`ExG ${m.label}`, () => c.setExgMode(m.at)));
     label.append(radio, m.label);
@@ -3103,25 +3027,21 @@ function exgCard(c) {
   }
   card.append(rows);
   // A mode the library holds (respiration on a board without its circuit) is shown, not offered.
-  const held = c.sensors.filter((k) => (k === "ecg" || k === "emg" || k.startsWith("exg_")) && !modes.some((m) => m.sensor === k) && c.sensorUnavailable(k));
-  const holds = current >= 0 ? modes[current].label : "Off";
+  const holds = exgHolds(c);
   card.append(
     el(
       "div",
-      { class: "muted exg-held", dataset: { exgHolds: current >= 0 ? modes[current].sensor : "" } },
-      `The chips hold: ${holds}.` + held.map((k) => ` ${SENSOR_NAMES[k] ?? k}: ${c.sensorUnavailable(k)}`).join(""),
+      { class: "muted exg-held", dataset: { exgHolds: holds.sensor } },
+      `The chips hold: ${holds.label}.` + exgHeldModes(c).map((h) => ` ${SENSOR_NAMES[h.sensor] ?? h.sensor}: ${h.why}`).join(""),
     ),
   );
-  const exgSettings = c.settings.filter((st) => st.key.startsWith("exg_"));
+  const { front: frontSettings, advanced: advancedSettings } = exgSettings(c);
   const front = el("div", { class: "kv cfg-settings" });
-  for (const key of EXG_FRONT) {
-    const st = exgSettings.find((s) => s.key === key);
-    if (st) front.append(...settingRow(c, st));
-  }
+  for (const st of frontSettings) front.append(...settingRow(c, st));
   card.append(front);
   const advanced = el("details", { dataset: { exgAdvanced: "" } }, el("summary", {}, "Advanced"));
   const rest = el("div", { class: "kv cfg-settings" });
-  for (const st of exgSettings) if (!EXG_FRONT.includes(st.key)) rest.append(...settingRow(c, st));
+  for (const st of advancedSettings) rest.append(...settingRow(c, st));
   advanced.append(rest);
   const banks = el("div", { class: "exg-banks" });
   for (const chip of [0, 1]) {
@@ -3130,7 +3050,7 @@ function exgCard(c) {
     input.spellcheck = false;
     input.value = exgBankHex(c.bytes, chip);
     input.dataset.exgBank = String(chip + 1);
-    input.addEventListener("change", () => change(`ExG chip ${chip + 1}'s registers`, () => editExgBank(chip, input.value)));
+    input.addEventListener("change", () => change(`ExG chip ${chip + 1}'s registers`, () => editExgBankHere(chip, input.value)));
     banks.append(el("div", { class: "muted" }, `Chip ${chip + 1} registers`), input);
   }
   advanced.append(banks);
@@ -3138,18 +3058,13 @@ function exgCard(c) {
   return card;
 }
 
-/** Chip `chip`'s 10 register bytes set from hex, into the edit: the edit is taken again from its own
- * bytes with those replaced, so the card and the sensors show what the banks now hold. */
-function editExgBank(chip, text) {
-  const hex = text.replace(/0x/gi, "").replace(/[^0-9a-f]/gi, " ").trim().split(/\s+/).filter(Boolean);
-  if (hex.length !== 10 || hex.some((h) => h.length > 2)) throw new Error("10 bytes of hex, such as 02 a0 10 40 40 2d 00 00 02 03");
+/** Chip `chip`'s 10 register bytes set from hex, into the edit (`editExgBank`): the edit is taken
+ * again from its own bytes with those replaced, so the card and the sensors show what the banks now
+ * hold. */
+function editExgBankHere(chip, text) {
   const id = editIdentity ?? identityOf(session);
   if (!edit || !id) throw new Error("no configuration to edit");
-  const bytes = Uint8Array.from(edit.bytes);
-  hex.forEach((h, i) => (bytes[10 + chip * 10 + i] = parseInt(h, 16)));
-  const next = lib.configuration(bytes, id);
-  if (session?.eventChannel === true) next.setEventChannel(true);
-  if (session?.audio === true) next.setAudio(true);
+  const next = editExgBank(lib, edit, id, chip, text, { eventChannel: session?.eventChannel, audio: session?.audio });
   edit.close();
   edit = next;
   return [];

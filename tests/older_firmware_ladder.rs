@@ -7,7 +7,8 @@
 //! isSupportedBtBatteryRequest, isSupportedCalibDump, isSupportedExpansionBrdIdInSdHeader,
 //! isSupportedEightByteDerivedSensors, isSupportedBtFwVerRequest), ShimmerObject
 //! (updateTimestampByteLength), ShimmerBluetooth (readExpansionBoardID, readConfigBytes,
-//! startSDLogging, isBtCrcModeSupported, readPressureCalibrationCoefficients) and
+//! startSDLogging, initialiseStreaming's clock read, isBtCrcModeSupported,
+//! readPressureCalibrationCoefficients) and
 //! ConfigByteLayoutShimmer3 (the configuration's addresses, the error LEDs' masks), with
 //! Configuration.Shimmer3.configOptionLowPowerAutoStop; and the firmware's release tags for the
 //! data-rate test and the factory test, which the driver does not gate.
@@ -68,13 +69,14 @@ fn every_release_from_v0_1_0_is_taken_and_one_before_it_refused() {
 }
 
 /// Each feature, with the first Shimmer3 release that has it.
-const FEATURES: [(Feature, (u16, u8, u8)); 19] = [
+const FEATURES: [(Feature, (u16, u8, u8)); 20] = [
     (Feature::StreamingAndLoggingCommands, (0, 1, 0)),
     (Feature::ExpansionBoardRead, (0, 3, 0)),
     (Feature::StatusRead, (0, 5, 2)),
     (Feature::ConfigurationMemory, (0, 5, 4)),
     (Feature::ThreeByteTimestamp, (0, 5, 4)),
     (Feature::SdLoggingCommands, (0, 5, 4)),
+    (Feature::RealTimeClockRead, (0, 5, 4)),
     (Feature::BatteryRead, (0, 5, 9)),
     (Feature::RtcErrorLeds, (0, 5, 12)),
     (Feature::FlatConfigurationAddresses, (0, 5, 16)),

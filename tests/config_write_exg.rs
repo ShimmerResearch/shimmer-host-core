@@ -404,8 +404,8 @@ fn a_value_an_exg_setting_does_not_offer_is_refused() {
 /// Read every setting, then set each, in order, to what it read: on registers as the driver makes
 /// them nothing changes (the respiration clock resets the phase, which is set after it), and on
 /// any others the chip comes out as the driver regenerates it, its read-only lead-off status
-/// cleared and its must-be bits forced (ExGConfigBytesDetails setExgByteArrayConstants), whatever
-/// it held.
+/// cleared, its must-be bits forced and its 4.033 V reference cleared (ExGConfigBytesDetails
+/// setExgByteArrayConstants), whatever it held.
 #[test]
 fn setting_each_exg_setting_to_what_it_reads_changes_only_what_the_java_driver_regenerates() {
     let devices = devices();
@@ -434,7 +434,8 @@ fn setting_each_exg_setting_to_what_it_reads_changes_only_what_the_java_driver_r
     config.set("exg_rate", 2).unwrap();
     assert_eq!(
         config.bytes()[10..30],
-        unhex("82d3fd1515c03f40028702801005050000003f03")[..]
+        // CONFIG2 0xD3 held: 0xC3, the 4.033 V reference (bit 4) cleared, as the driver clears it.
+        unhex("82c3fd1515c03f40028702801005050000003f03")[..]
     );
     assert_eq!(config.bytes()[10..30], unhex(&java[4])[10..30]);
 }
@@ -1025,15 +1026,14 @@ fn exg_registers_of_another_length_fail_the_protocol() {
 }
 
 /// Not before the handshake, and not while streaming: the firmware refuses it while it senses.
+/// Refused unsent, and the session goes on (DEV-1694).
 #[test]
 fn writing_the_exg_registers_outside_ready_is_refused() {
     let mut p = Traced::new("");
     p.connect(START_MS);
     let out = p.write_exg_registers(&[0; 20], START_MS + 10);
-    assert!(out.writes.is_empty());
-    assert!(out.events.iter().any(|e| matches!(e,
-        Event::Error(m) if m.contains("write_exg_registers() called in state Connecting"))));
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "write_exg_registers", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 
     let mut p = Traced::new("");
     let t0 = handshake(&mut p, SHIMMER3R_SESSION, START_MS);
@@ -1042,9 +1042,8 @@ fn writing_the_exg_registers_outside_ready_is_refused() {
     p.receive(&ack, t0 + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.write_exg_registers(&shimmer3r_ecg_registers(), t0 + 40);
-    assert!(out.writes.is_empty());
-    assert!(out.events.iter().any(|e| matches!(e,
-        Event::Error(m) if m.contains("write_exg_registers() called in state Streaming"))));
+    assert_refused_in_state(&out, "write_exg_registers", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 /// A link lost part-way ends the write with a result that is not complete; nothing is sent on

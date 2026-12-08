@@ -411,7 +411,7 @@ test("a calibration file: written, read back whole, and each way a file is not o
 });
 
 test("the stream clock line says what the library places the axis on", () => {
-  const timeline = (source: Timeline["source"], uncertaintyMs = NaN): Timeline => ({ source, firstSampleMs: 0, uncertaintyMs, recoveredWraps: 0, wrapMarginMs: NaN });
+  const timeline = (source: Timeline["source"], uncertaintyMs = NaN): Timeline => ({ source, firstSampleMs: 0, uncertaintyMs, recoveredWraps: 0, wrapMarginMs: NaN, skewMs: NaN });
   const host = streamClockText(timeline(TimelineSource.HOST), true);
   assert.match(host, /^stream clock: this host's clock, set from the first packet received/);
   assert.match(host, /real-world clock has not been read/);

@@ -672,13 +672,17 @@ class Timeline(NamedTuple):
     wrap_margin_ms: float
     """Exact only: how much further the host's estimate of the first sample could have been off
     before another wrap's value would have been nearer, in milliseconds; NaN otherwise."""
+    skew_ms: float
+    """The device's clock minus the host's, in milliseconds, from the clock read that anchored the
+    stream: the value read against the host's clock at the read's midpoint, give or take half its
+    round trip. Above 0 when the device is ahead; NaN on the host's clock (C ABI 37)."""
 
     @classmethod
     def from_values(cls, v: Sequence[float]) -> "Optional[Timeline]":
-        """From the C ABI's five values, in its order; None when the source is 0 (not placed)."""
+        """From the C ABI's six values, in its order; None when the source is 0 (not placed)."""
         if int(v[0]) == 0:
             return None
-        return cls(TimelineSource(int(v[0])), v[1], v[2], int(v[3]), v[4])
+        return cls(TimelineSource(int(v[0])), v[1], v[2], int(v[3]), v[4], v[5])
 
 
 @dataclass(frozen=True)
@@ -1105,8 +1109,8 @@ class LogAndStreamProtocol:
         """Writes configuration bytes the host built, from READY, as the Java driver's
         writeConfigBytes does: the device's whole configuration (``configuration``) with the host's
         changes in it. Written, read back and reported as ``set_sampling_rate``. Bytes of another
-        length than the device's configuration fail the protocol, as a call in the wrong state
-        does."""
+        length than the device's configuration fail the protocol, as an argument a call does not
+        take does."""
         data = bytes(data)
         return self._call(
             lambda p, m, w: self._lib.shimmer_host_core_write_configuration(p, data, len(data), m, w),
@@ -1121,7 +1125,7 @@ class LogAndStreamProtocol:
         writeEXGConfiguration does: 20 bytes, chip 1's ten then chip 2's (configuration bytes 10-29,
         as a ``Configuration`` edits them). Each chip that differs from the device's is sent, then
         the configuration is read back and reported as ``set_sampling_rate``. Another length fails
-        the protocol, as a call in the wrong state does."""
+        the protocol, as an argument a call does not take does."""
         registers = bytes(registers)
         return self._call(
             lambda p, m, w: self._lib.shimmer_host_core_write_exg_registers(p, registers, len(registers), m, w),
@@ -1201,6 +1205,20 @@ class LogAndStreamProtocol:
         self._check(self._lib.shimmer_host_core_set_auto_clock(self._protocol(), 1 if on else 0))
 
     @property
+    def keep_alive(self) -> bool:
+        """Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's
+        status timer does: GET_STATUS once the link has carried nothing for 5 s, never while the
+        device logs to its SD card. True unless turned off."""
+        return self._lib.shimmer_host_core_keep_alive(self._protocol()) == 1
+
+    def set_keep_alive(self, on: bool) -> None:
+        """Turns the keep-alive off (False) or back on (C ABI 38). A byte stream (Bluetooth
+        Classic, USB) slows when it is left quiet, and its next command could miss its time; BLE
+        does not, so a BLE link turns it off. A status asked for (``read_status``) is read either
+        way. It sends nothing, and can change at any time."""
+        self._check(self._lib.shimmer_host_core_set_keep_alive(self._protocol(), 1 if on else 0))
+
+    @property
     def sensor_clock_time(self) -> bool:
         """Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels.
@@ -1278,8 +1296,8 @@ class LogAndStreamProtocol:
         everything, 1 the LEDs, 2 the chips, 3 the LEDs in the device's operating states. The
         everything and chips suites test the SD card by creating, writing, reading and deleting a
         file on it. The device prints its report on the link as plain text, which the protocol
-        collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY fails the
-        protocol. It ends with one FACTORY_TEST_RESULT, then READY. The device's status is read
+        collects; the state is FACTORY_TESTING meanwhile, and a call that needs READY is refused
+        unsent. It ends with one FACTORY_TEST_RESULT, then READY. The device's status is read
         first (GET_STATUS): a device that is sensing (streaming, or logging to its SD card), which
         would refuse the test, is not sent it, a DISCARDED event says why, and the test ends refused;
         a status read that goes unanswered does not stop the test. A suite the firmware does not run
@@ -1322,7 +1340,8 @@ class LogAndStreamProtocol:
 
     # --- The last small commands ----------------------------------------------------------
     #
-    # Each from READY; a call in another state fails the protocol.
+    # Each from READY; a call in another state is refused unsent, a DISCARDED saying why, and the
+    # session goes on.
 
     def set_crc_mode(
         self, mode: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1639,8 +1658,8 @@ class LogAndStreamProtocol:
     # Firmware with the event channel records the user button's and the TTL input's edges, each
     # with its own time, in an event file beside every SD data file, and sends them to a host that
     # opts in. A Shimmer3R whose firmware records audio captures its microphone while it logs, into
-    # files beside each data file. Each call is from READY; a call in another state fails the
-    # protocol.
+    # files beside each data file. Each call is from READY; a call in another state is refused
+    # unsent, a DISCARDED saying why, and the session goes on.
 
     def probe_event_channel(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None

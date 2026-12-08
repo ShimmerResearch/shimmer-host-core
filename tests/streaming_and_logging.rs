@@ -412,36 +412,29 @@ fn a_status_pushed_before_the_combined_start_s_ack_is_reported_and_the_ack_still
 // --- Where each may be called, and the release gate ----------------------------------------------
 
 #[test]
-fn each_is_called_only_where_it_can_go_and_fails_the_protocol_elsewhere() {
+fn each_is_called_only_where_it_can_go_and_is_refused_elsewhere() {
+    // Elsewhere it is refused unsent, and the session goes on (DEV-1694).
     let (mut p, t) = ready("");
     p.start_streaming_and_logging(t + 10);
     let out = p.start_streaming_and_logging(t + 20);
-    assert_eq!(
-        errors(&out.events),
-        ["start_streaming_and_logging() called in state Starting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_streaming_and_logging", State::Starting);
+    assert_eq!(p.state(), State::Starting);
+    let out = p.receive(&ACK, t + 30);
+    assert_eq!(out.events.last(), Some(&Event::StateChanged(State::Streaming)));
 
     let (mut p, t) = ready("");
     p.start_streaming(t + 10);
     let out = p.stop_streaming_and_logging(t + 20);
-    assert_eq!(
-        errors(&out.events),
-        ["stop_streaming_and_logging() called in state Starting"]
-    );
+    assert_refused_in_state(&out, "stop_streaming_and_logging", State::Starting);
+    assert_eq!(p.state(), State::Starting);
 
     let mut p = Traced::untraced();
     let out = p.start_streaming_and_logging(START_MS);
-    assert_eq!(
-        errors(&out.events),
-        ["start_streaming_and_logging() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "start_streaming_and_logging", State::Disconnected);
+    assert_eq!(p.state(), State::Disconnected);
     let mut p = Traced::untraced();
     let out = p.stop_streaming_and_logging(START_MS);
-    assert_eq!(
-        errors(&out.events),
-        ["stop_streaming_and_logging() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "stop_streaming_and_logging", State::Disconnected);
 
     // After a lost link, nothing.
     let (mut p, t) = ready("");

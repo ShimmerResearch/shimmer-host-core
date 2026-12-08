@@ -243,3 +243,27 @@ test("the app's check on the recorded sensor, both SD passes among it: every ste
     assert.ok(names.some((n) => step.test(n)), `${step} among the steps`);
   }
 });
+
+test("the device's identity, its calibration warnings, and an ExG bank edited through it (the recorded sensor taken as an SR47 board's)", async () => {
+  const { d } = await connected();
+  try {
+    const id = d.deviceIdentity;
+    assert.ok(id && id.hardwareVersion === 10, `a Shimmer3R: ${JSON.stringify(id)}`);
+    assert.deepEqual(d.calibrationWarnings, [], "a Shimmer3R has no pre-2025 accelerometer default");
+    const own = d.editConfiguration()!;
+    const sr47 = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
+    const edit = lib.configuration(own.bytes, sr47);
+    own.close();
+    const bank = [...edit.bytes.subarray(10, 20)];
+    bank[3] = 0x05;
+    const next = d.editExgBank(edit, 0, bank.map((b) => b.toString(16)).join(" "), sr47);
+    assert.equal(next.bytes[13], 0x05);
+    assert.ok(next.exgModes.length > 0, "taken again as the SR47 board's");
+    assert.throws(() => d.editExgBank(edit, 1, "zz", sr47), /10 bytes of hex/);
+    next.close();
+    edit.close();
+  } finally {
+    await d.disconnect();
+  }
+  assert.equal(d.deviceIdentity, null, "none once it has ended");
+});

@@ -859,6 +859,9 @@ external ffi.Pointer<ffi.Uint8> shimmer_host_core_inquiry_response(
 @ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Int32)>()
 external int shimmer_host_core_join_button_mode(int records_presses, int logging);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
+external int shimmer_host_core_keep_alive(ffi.Pointer<ShimmerHostCore> protocol);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_host_core_link_lost(
   ffi.Pointer<ShimmerHostCore> protocol,
@@ -1516,6 +1519,9 @@ external int shimmer_host_core_set_event_stream(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
 external int shimmer_host_core_set_handshake_crc_mode(ffi.Pointer<ShimmerHostCore> protocol, int mode);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
+external int shimmer_host_core_set_keep_alive(ffi.Pointer<ShimmerHostCore> protocol, int on);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_host_core_set_real_time_clock(
@@ -2939,7 +2945,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 36;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 38;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

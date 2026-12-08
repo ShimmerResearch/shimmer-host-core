@@ -113,6 +113,5 @@ call	receive	3507	1790960002507	fff4
 event	state	STREAMING
 deadline	63487
 call	readaudiostatus	3517	1790960002517
-event	error	read_audio_status() called in state Streaming
-event	state	FAILED
-deadline	none
+event	discarded	read_audio_status() not sent; called in state Streaming
+deadline	63487

@@ -21,8 +21,8 @@ void main() {
     p.connect(monotonicMs: 1000, wallMs: 2000);
     final out = p.writeExpansionBoard(47, 8, 1, monotonicMs: 1010, wallMs: 2010);
     expect(out.writes, isEmpty);
-    expect(out.events.first.message, 'write_expansion_board() called in state Connecting');
-    expect(p.state, State.failed);
+    expect(out.events.first.message, 'write_expansion_board() not sent; called in state Connecting');
+    expect(p.state, State.connecting);
     p.dispose();
   });
 

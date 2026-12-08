@@ -143,6 +143,20 @@ namespace ShimmerResearch.HostCore
         }
 
         /// <summary>
+        /// Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+        /// timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs
+        /// to its SD card. True unless turned off. A byte stream (Bluetooth Classic, USB) slows when it is
+        /// left quiet, and its next command could miss its time; BLE does not, so a BLE link turns it off.
+        /// A status asked for (<see cref="ReadStatus"/>) is read either way. Setting it sends nothing, and
+        /// it can change at any time.
+        /// </summary>
+        public bool KeepAlive
+        {
+            get => Native.shimmer_host_core_keep_alive(Handle) == 1;
+            set => Library.Check(Native.shimmer_host_core_set_keep_alive(Handle, value ? 1 : 0), "protocol");
+        }
+
+        /// <summary>
         /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         /// device's clock, calibrated, in ms since the Unix epoch, last of the channels. False unless
         /// turned on. Setting it sends nothing; it takes effect when the channels are next listed (the
@@ -215,7 +229,8 @@ namespace ShimmerResearch.HostCore
             Call(Native.shimmer_host_core_update_sd_log_config, monotonicMs, wallMs);
 
         // --- The last small commands ------------------------------------------------------------
-        // Each from READY; a call in another state fails the protocol.
+        // Each from READY; a call in another state is refused unsent, a Discarded saying why, and the
+        // session goes on.
 
         /// <summary>
         /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
@@ -508,7 +523,8 @@ namespace ShimmerResearch.HostCore
         }
 
         // --- The event channel and audio recording ----------------------------------------------
-        // C ABI 22. Each from READY; a call in another state fails the protocol.
+        // C ABI 22. Each from READY; a call in another state is refused unsent, a Discarded saying why,
+        // and the session goes on.
 
         /// <summary>
         /// Asks whether the firmware has the event channel, without changing anything (SET_FEATURE
@@ -848,8 +864,8 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var v = Utf8.Doubles(Native.shimmer_host_core_timeline_values(Handle, out var n), n);
-                if (v.Length < 5 || v[0] == 0) return null;
-                return new Timeline((TimelineSource)(int)v[0], v[1], v[2], (int)v[3], v[4]);
+                if (v.Length < 6 || v[0] == 0) return null;
+                return new Timeline((TimelineSource)(int)v[0], v[1], v[2], (int)v[3], v[4], v[5]);
             }
         }
 

@@ -40,6 +40,12 @@ import android.os.Build;
 @SuppressLint("MissingPermission") // CaptureActivity has the Bluetooth permissions before it scans
 final class GattLink extends BluetoothGattCallback implements CaptureLink {
 
+	/** BLE does not slow when it is left quiet: the session runs it without the keep-alive. */
+	@Override
+	public boolean keepAlive() {
+		return false;
+	}
+
 	/** Hears that the MTU, the connection interval or the PHY changed; on a Binder thread. */
 	interface Listener {
 		void onLinkChanged(GattLink link);

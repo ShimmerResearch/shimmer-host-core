@@ -2,12 +2,14 @@
 Bluetooth Classic or the recorded sensor, with the figures that matter when testing a link, the
 chosen device's commands, a plot in panels by channel name, the firmware's data-rate test and
 factory self-test, the device's clock and its drift, SD logging, the configuration editor, the
-calibration view, the event markers and audio view and the SD card view."""
+calibration view, the event markers and audio view and the SD card view; and a Bluetooth link that
+drops is reconnected by itself (autoreconnect.py), under a banner with Cancel."""
 
 from __future__ import annotations
 
 import asyncio
 import collections
+import dataclasses
 import html
 import itertools
 import math
@@ -21,10 +23,11 @@ from pathlib import Path
 from typing import Optional
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -41,6 +44,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSpinBox,
     QSplitter,
@@ -48,13 +52,19 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
 
-from configure import CALIBRATION_SOURCES, changed_bytes, plain_label, sensor_name, write_edit
+import autoreconnect
+from autoreconnect import Reconnection
+from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_image_problem,
+                       configuration_of, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
+                       held_settings, loaded_question, loaded_text, plain_label, rate_lines, read_question,
+                       sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -88,6 +98,7 @@ REPORT_WORDS = {"PASS": "#2e9d4f", "FAIL": "#d63a3a", "WARNING": "#d08a00"}
 MARKER_COLOURS = {BUTTON: "#2b7bd6", TTL: "#c2410c"}
 MARKER_NO_INPUT = "#808080"
 LOG_LEVELS = ("All", "Warnings+", "Errors")
+RECONNECT_KEY = "reconnectAutomatically"  # the setting, where the window remembers it
 RECEPTION_POINTS = 600  # ten minutes at a point a second
 STALL_MS = 1000  # no sample for this long while streaming marks the row as stalled
 AMBER = QColor(255, 190, 60, 110)
@@ -152,9 +163,15 @@ class CaptureWindow(QMainWindow):
     # Runs a function on the window's thread: emitted from the I/O thread, delivered queued.
     _on_ui = Signal(object)
 
-    def __init__(self) -> None:
+    def __init__(self, settings: Optional[QSettings] = None) -> None:
+        """``settings``: where the window remembers its settings; this user's own if None."""
         super().__init__()
         self._on_ui.connect(self._run)
+        self._settings = settings if settings is not None else QSettings("ShimmerResearch", "Shimmer Capture")
+        # The reconnects under way or just ended, by their device's target (autoreconnect.py); and,
+        # for a test, the tries' policy in place of the library's default.
+        self._reconnections: dict[str, Reconnection] = {}
+        self.reconnect_policy = None
         self.setWindowTitle("Shimmer Capture")
         self.resize(1440, 900)
         self.io = IoLoop()
@@ -178,6 +195,10 @@ class CaptureWindow(QMainWindow):
         self._edit_key: Optional[tuple] = None
         self._edit_changed = 0
         self._edit_said = ""  # what the last change also changed, or why it was refused
+        self._edit_identity = None  # the device the edit is read as, where not the session's own (a test's)
+        self._edit_read = None  # the device's last Read from device the editor has shown
+        self._edit_loaded: Optional[str] = None  # the file the edit was loaded from (Load .bin), by name
+        self._exg_advanced = False  # the ExG card's Advanced unfolded
         self._report_key: Optional[tuple] = None  # the factory test report shown
         # The calibration view's: the chosen device's calibrations as last read, the range each sensor
         # has in use, the device and its configuration writes they were read at, and a write under way.
@@ -221,6 +242,21 @@ class CaptureWindow(QMainWindow):
             "Without it, the interval Windows chooses can hold samples back by hundreds of milliseconds")
         self.lbl_found = QLabel("Scan for BLE, or list the serial ports of paired devices.")
         self.lbl_found.setWordWrap(True)
+        # Reconnecting automatically (bindings/CAPTURE.md): the setting, on by default and remembered;
+        # and the banner that says what a reconnect is doing, with Cancel.
+        self.chk_reconnect = QCheckBox(autoreconnect.SETTING)
+        self.chk_reconnect.setChecked(self._settings.value(RECONNECT_KEY, True, type=bool))
+        self.chk_reconnect.setToolTip(autoreconnect.SETTING_TIP)
+        self.lbl_reconnect = QLabel("")
+        self.lbl_reconnect.setWordWrap(True)
+        self.btn_reconnect_cancel = QPushButton("Cancel")
+        self.btn_reconnect_cancel.setToolTip("Ends every reconnect under way, for good")
+        self.reconnect_banner = QWidget()
+        banner = QHBoxLayout(self.reconnect_banner)
+        banner.setContentsMargins(0, 0, 0, 0)
+        banner.addWidget(self.lbl_reconnect, 1)
+        banner.addWidget(self.btn_reconnect_cancel)
+        self.reconnect_banner.setVisible(False)
 
         self.btn_start = QPushButton("Start")
         self.btn_stop = QPushButton("Stop")
@@ -257,7 +293,7 @@ class CaptureWindow(QMainWindow):
         left.addWidget(self.found, 1)
         left.addWidget(_group("Connect (select one or more above)",
                               [[self.btn_scan, self.btn_ports], [self.btn_connect, self.chk_short_interval],
-                               [self.lbl_found]]))
+                               [self.chk_reconnect], [self.lbl_found]]))
         left.addWidget(_group("Selected devices (select rows in the table)",
                               [[self.btn_start, self.btn_stop], [self.btn_battery, self.btn_status],
                                [self.btn_record, self.btn_record_stop], [self.combo_rate, self.btn_write_rate],
@@ -328,7 +364,12 @@ class CaptureWindow(QMainWindow):
         central = QWidget()
         layout = QHBoxLayout(central)
         layout.addWidget(left_panel)
-        layout.addWidget(right, 1)
+        right_panel = QWidget()
+        rows = QVBoxLayout(right_panel)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.addWidget(self.reconnect_banner)
+        rows.addWidget(right, 1)
+        layout.addWidget(right_panel, 1)
         self.setCentralWidget(central)
         self.totals = QLabel(" ")
         self.statusBar().addWidget(self.totals)
@@ -414,18 +455,45 @@ class CaptureWindow(QMainWindow):
                                       "configuration, read back as the handshake reads it. Asks first where Audio "
                                       "Recording would keep raw audio, which records speech. The device refuses "
                                       "it while it is logging")
-        self.btn_cfg_revert.setToolTip("Takes the configuration afresh from the device")
+        self.btn_cfg_revert.setToolTip("Takes the edit afresh from the configuration the app holds, as the handshake "
+                                       "or the last write read it")
+        self.btn_cfg_read = QPushButton("Read from device")
+        self.btn_cfg_read.setToolTip("Reads the configuration again from the device, in place of the copy the app "
+                                     "holds and of the edit, and says which bytes differ from that copy. Asks first "
+                                     "where the edit has changes not yet written. Nothing is written")
         self.lbl_cfg_said = QLabel("")
         self.lbl_cfg_said.setWordWrap(True)
+        # The configuration image (bindings/CAPTURE.md's parity table): the edit's bytes saved to a
+        # file, and a file loaded in place of the edit.
+        self.btn_cfg_save = QPushButton("Save .bin")
+        self.btn_cfg_save.setToolTip(f"Saves the configuration as the editor has it, edits included, to a file in "
+                                     f"{Path.cwd()} (<platform>_<MAC>_config_<time>.bin)")
+        self.btn_cfg_load = QPushButton("Load .bin")
+        self.btn_cfg_load.setToolTip("Loads a configuration image from a file in place of the edit. A file of "
+                                     "another length than the device's configuration is refused. Nothing reaches "
+                                     "the device until Write, which asks first")
         self.cfg_scroll = QScrollArea()
         self.cfg_scroll.setWidgetResizable(True)
         self.cfg_sensor_boxes: dict[str, QCheckBox] = {}
         self.cfg_controls: dict[str, QWidget] = {}
+        # What the editor shows beside them: the sensors held, with the library's reason; the settings
+        # held, with why; each sensor's rate; and the ExG card's modes, what the chips hold and the banks.
+        self.cfg_held_sensors: dict[str, QCheckBox] = {}
+        self.cfg_held_settings: dict[str, QLabel] = {}
+        self.lbl_cfg_rates = QLabel("")
+        self.cfg_exg_card: Optional[QGroupBox] = None
+        self.btn_cfg_exg_advanced: Optional[QToolButton] = None
+        self.cfg_exg_modes: dict[str, QRadioButton] = {}
+        self.lbl_cfg_exg_holds = QLabel("")
+        self.cfg_exg_banks: list[QLineEdit] = []
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
         top = QHBoxLayout()
         top.addWidget(self.lbl_cfg, 1)
+        top.addWidget(self.btn_cfg_save)
+        top.addWidget(self.btn_cfg_load)
+        top.addWidget(self.btn_cfg_read)
         top.addWidget(self.btn_cfg_revert)
         top.addWidget(self.btn_cfg_write)
         layout.addLayout(top)
@@ -440,6 +508,9 @@ class CaptureWindow(QMainWindow):
         self.combo_cal_range = QComboBox()
         self.lbl_cal_state = QLabel("Choose a connected device in the table to see its calibrations.")
         self.lbl_cal_state.setWordWrap(True)
+        self.lbl_cal_stale = QLabel("")
+        self.lbl_cal_stale.setWordWrap(True)
+        self.lbl_cal_stale.setVisible(False)
         # Offset and sensitivity per axis, then the alignment row by row: write_calibration's order.
         self.cal_inputs = {part: [QLineEdit() for _ in range(n)]
                            for part, n in (("offset", 3), ("sensitivity", 3), ("alignment", 9))}
@@ -465,6 +536,7 @@ class CaptureWindow(QMainWindow):
         top.addStretch(1)
         layout.addLayout(top)
         layout.addWidget(self.lbl_cal_state)
+        layout.addWidget(self.lbl_cal_stale)
         grid = QGridLayout()
         rows = (("Offset", "offset", 0), ("Sensitivity", "sensitivity", 0), ("Alignment", "alignment", 0),
                 ("", "alignment", 3), ("", "alignment", 6))
@@ -639,6 +711,9 @@ class CaptureWindow(QMainWindow):
         self.btn_ports.clicked.connect(self._list_classic)
         self.btn_connect.clicked.connect(self._connect_selected)
         self.chk_short_interval.toggled.connect(lambda on: setattr(links, "short_ble_interval", on))
+        # Remembered when a person changes it, not when a test sets it.
+        self.chk_reconnect.clicked.connect(lambda on: self._settings.setValue(RECONNECT_KEY, bool(on)))
+        self.btn_reconnect_cancel.clicked.connect(lambda: self._cancel_reconnects(self.sessions))
         self.btn_start.clicked.connect(lambda: self._start(self._selected()))
         self.btn_stop.clicked.connect(lambda: self._stop(self._selected()))
         self.btn_battery.clicked.connect(lambda: self._each(self._selected(), "read_battery"))
@@ -676,6 +751,9 @@ class CaptureWindow(QMainWindow):
         self.btn_report_save.clicked.connect(lambda: self._save("save_factory_report"))
         self.btn_cfg_write.clicked.connect(self._write_configuration)
         self.btn_cfg_revert.clicked.connect(self._revert_configuration)
+        self.btn_cfg_read.clicked.connect(self._read_configuration)
+        self.btn_cfg_save.clicked.connect(self._save_configuration_image)
+        self.btn_cfg_load.clicked.connect(self._load_configuration_image)
         self.combo_cal_sensor.currentIndexChanged.connect(lambda _: self._fill_ranges(keep=False))
         self.combo_cal_range.currentIndexChanged.connect(lambda _: self._render_calibration())
         self.btn_cal_write.clicked.connect(self._write_calibration)
@@ -760,17 +838,81 @@ class CaptureWindow(QMainWindow):
             if existing is not None and existing.active:
                 self.log(existing, "already connected")
                 continue
+            if existing is not None and self._reconnecting(existing):
+                self.log(existing, "being reconnected already; Cancel stops that")
+                continue
             if existing is not None:
                 self._remove(existing)
-            session = make_session(target, self.log)
+            session = self._new_session(target)
             self.sessions.append(session)
             self.io.submit(self._connect_in_turn(session))
         self._refresh_table()
 
-    async def _connect_in_turn(self, session: DeviceSession) -> None:
+    def _new_session(self, target: Target, after: Optional[DeviceSession] = None) -> DeviceSession:
+        """A session for a target, which tells the window if its link drops. Any thread."""
+        session = make_session(target, self.log, after)
+        session.on_dropped = lambda s, _why: self._run_on_ui(lambda: self._dropped(s))
+        return session
+
+    async def _connect_in_turn(self, session: DeviceSession) -> bool:
         """One connection at a time: several at once is slow or fails on some adapters."""
         async with self.io.connect_turn:
-            await session.connect()
+            return await session.connect()
+
+    # --- Reconnecting automatically (bindings/CAPTURE.md) ------------------------------------------
+
+    def _dropped(self, s: DeviceSession) -> None:
+        """A device's link dropped, unasked, and its session has ended: where the setting is on and
+        the link is Bluetooth's (or the recorded sensor's), it is reconnected, each try the connect
+        the Connect button runs, on the device or port the session had."""
+        key = s.target.key
+        current = self._reconnections.get(key)
+        if s not in self.sessions or (current is not None and current.outcome is None):
+            return
+        if not autoreconnect.applies(self.chk_reconnect.isChecked(), s.target.transport, s.dropped):
+            return
+        reconnection = Reconnection(s, lambda: self._new_session(s.target, s), self._connect_in_turn,
+                                    lambda new: self._run_on_ui(lambda: self._came_back(s, new)),
+                                    self.reconnect_policy)
+        self._reconnections[key] = reconnection
+        ended = self.io.submit(reconnection.run())
+        ended.add_done_callback(lambda _: self._run_on_ui(lambda: self._reconnect_ended(reconnection)))
+        self._refresh_table()
+
+    def _came_back(self, old: DeviceSession, new: DeviceSession) -> None:
+        """The session that came back takes the lost one's row, its plot and its reception charts."""
+        if old not in self.sessions:  # removed meanwhile: nobody is left to show it
+            self.io.submit(new.disconnect())
+            return
+        self.sessions[self.sessions.index(old)] = new
+        for kept in (self._buffers, self._reception):
+            if id(old) in kept:
+                kept[id(new)] = kept.pop(id(old))
+        self._refresh_table()
+
+    def _reconnect_ended(self, reconnection: Reconnection) -> None:
+        key = reconnection.lost.target.key
+        if self._reconnections.get(key) is reconnection:
+            del self._reconnections[key]
+        self._refresh_table()
+
+    def _reconnecting(self, s: DeviceSession) -> bool:
+        """Whether this session's link dropped and its reconnect is still trying."""
+        reconnection = self._reconnections.get(s.target.key)
+        return reconnection is not None and reconnection.lost is s and reconnection.outcome is None
+
+    def _cancel_reconnects(self, sessions: list[DeviceSession]) -> None:
+        """Cancel: ends these devices' reconnects for good."""
+        for s in sessions:
+            if self._reconnecting(s):
+                self.io.call(self._reconnections[s.target.key].cancel)
+
+    def _show_reconnects(self) -> None:
+        """The banner: a line for each reconnect under way, saying what it is doing."""
+        lines = [f"{r.lost.name}: {r.banner}" for r in self._reconnections.values() if not r.done]
+        self.lbl_reconnect.setText("\n".join(lines))
+        self.btn_reconnect_cancel.setEnabled(any(r.outcome is None for r in self._reconnections.values()))
+        self.reconnect_banner.setVisible(bool(lines))
 
     # --- Device actions ----------------------------------------------------------------------------
 
@@ -791,6 +933,8 @@ class CaptureWindow(QMainWindow):
                 self.io.call(s.stop_streaming)
 
     def _disconnect(self, sessions: list[DeviceSession]) -> None:
+        """Disconnect; for a device being reconnected it is Cancel, for the whole reconnect."""
+        self._cancel_reconnects(sessions)
         for s in sessions:
             if s.factory_testing:
                 self.log(s, "WARN the factory test holds the device until its report ends: disconnect then")
@@ -832,7 +976,7 @@ class CaptureWindow(QMainWindow):
             self.log(s, "the factory test's report copied to the clipboard")
 
     def _remove_ended(self) -> None:
-        for s in [s for s in self.sessions if not s.active]:
+        for s in [s for s in self.sessions if not s.active and not self._reconnecting(s)]:
             self._remove(s)
         self._refresh_table()
 
@@ -962,7 +1106,17 @@ class CaptureWindow(QMainWindow):
         s = self._chosen()
         s = s if s is not None and s.active and s.ready and s.probed else None
         if (id(s), s.configuration_writes if s else 0) != self._edit_key:
+            written = s is not None and s is self._edit_session  # the same device: a write of its ended
             self._take_edit(s)
+            if written and s.read_back is not None:
+                # What the write's read-back said against what was written, where it was a configuration's.
+                self._edit_said = s.read_back.text
+                self._render_config()
+        elif s is not None and s.configuration_read is not self._edit_read:
+            # A Read from device ended: the edit is taken from what it read, and what it found shown.
+            self._take_edit(s)
+            self._edit_said = s.configuration_read.text
+            self._render_config()
 
     def _take_edit(self, s: Optional[DeviceSession]) -> None:
         if self._edit is not None:
@@ -971,7 +1125,37 @@ class CaptureWindow(QMainWindow):
         self._edit_session = s if self._edit is not None else None
         self._edit_key = (id(s), s.configuration_writes if s else 0)
         self._edit_said = ""
+        self._edit_identity = None
+        self._edit_read = s.configuration_read if s is not None else None
+        self._edit_loaded = None
         self._render_config()
+
+    def use_exg_board_for_test(self) -> bool:
+        """For a test with the recorded sensor: the edit taken as a Shimmer3R with an ECG/EMG/Resp board
+        (SR47-8-1), which the recording lacks, so that the ExG card has something to show. Nothing is
+        written."""
+        s = self._edit_session
+        if s is None or self._edit is None or s.identity is None:
+            return False
+        identity = dataclasses.replace(s.identity, expansion_board_id=47, expansion_board_revision=8,
+                                       expansion_board_special=1)
+        nxt = configuration_of(self._edit_device, identity, s.event_channel, s.audio)
+        self._edit.close()
+        self._edit, self._edit_identity, self._edit_said = nxt, identity, ""
+        self._render_config()
+        return True
+
+    def _edit_exg_bank(self, chip: int, text: str) -> list:
+        """Chip ``chip``'s 10 register bytes set from hex, into the edit: the edit is taken again from
+        its own bytes with those replaced, so the card and the sensors show what the banks now hold.
+        ValueError, changing nothing, for anything but 10 bytes of hex."""
+        s = self._edit_session
+        if s is None or self._edit is None:
+            raise ValueError("no configuration to edit")
+        nxt = with_exg_bank(self._edit, chip, text, self._edit_identity or s.identity, s.event_channel, s.audio)
+        self._edit.close()
+        self._edit = nxt
+        return []
 
     def _render_config(self) -> None:
         """The editor as the configuration now stands: its sensors, its settings (listed afresh, as
@@ -996,45 +1180,162 @@ class CaptureWindow(QMainWindow):
             ([self._edit_said] if self._edit_said else [])
             + ([f"As it stands: {'; '.join(problems)}"] if problems else [])))
 
+        card = exg_card_shown(c)
         layout = QHBoxLayout(body)
+        left = QVBoxLayout()
         sensors = QGroupBox("Sensors")
         grid = QGridLayout(sensors)
-        for i, key in enumerate(c.sensors):
+        # On an ExG board the ExG card shows the ExG sensors as its modes, so the tick boxes leave them out.
+        shown = [key for key in c.sensors if not (card and key in EXG_SENSORS)]
+        for i, key in enumerate(shown):
             box = QCheckBox(sensor_name(key))
             box.setChecked(c.sensor_enabled(key))
             box.toggled.connect(lambda on, k=key: self._change(sensor_name(k), lambda: c.set_sensor_enabled(k, on)))
             grid.addWidget(box, i // 2, i % 2)
             self.cfg_sensor_boxes[key] = box
+        # What the board does not carry, held, greyed, with the library's reason.
+        self.cfg_held_sensors = {}
+        for i, (key, why) in enumerate(held_sensors(c), start=len(shown) + len(shown) % 2):
+            box = QCheckBox(f"{sensor_name(key)} (held)")
+            box.setEnabled(False)
+            box.setToolTip(why)
+            grid.addWidget(box, i // 2, i % 2)
+            self.cfg_held_sensors[key] = box
         grid.setRowStretch(grid.rowCount(), 1)
+        left.addWidget(sensors)
+        self.cfg_exg_card = self._exg_card(c) if card else None
+        if self.cfg_exg_card is not None:
+            left.addWidget(self.cfg_exg_card)
+        left.addStretch(1)
+
+        right = QVBoxLayout()
         settings = QGroupBox("Settings")
         form = QFormLayout(settings)
         for st in c.settings:
-            label = plain_label(st.label)
-            if st.options:
-                control = QComboBox()
-                value = c.get(st.key)
-                for o in st.options:
-                    control.addItem(o.label, o.value)
-                if control.findData(value) < 0:
-                    control.addItem(f"{value} (not an option)", value)
-                control.setCurrentIndex(control.findData(value))
-                control.currentIndexChanged.connect(
-                    lambda _, k=st.key, w=control, l=label: self._change(l, lambda: c.set(k, w.currentData())))
-            else:
-                control = QLineEdit(c.get_text(st.key) if st.is_text else str(c.get(st.key)))
-                control.editingFinished.connect(
-                    lambda k=st.key, w=control, l=label, text=st.is_text: self._edit_value(c, k, w.text(), l, text))
-            if st.read_only is not None:
-                control.setEnabled(False)
-                control.setToolTip(f"Read-only: {st.read_only}")
-                label += " (read-only)"
-            form.addRow(label, control)
-            self.cfg_controls[st.key] = control
-        layout.addWidget(sensors, 1)
-        layout.addWidget(settings, 2)
+            if card and st.key.startswith("exg_"):
+                continue  # the ExG card shows the ExG settings
+            form.addRow(*self._setting_row(c, st))
+        right.addWidget(settings)
+        # The settings the library holds back, and why: the event channel's, audio's and the TCXO.
+        self.cfg_held_settings = {}
+        held = held_settings(c)
+        if held:
+            box = QGroupBox("Held")
+            rows = QVBoxLayout(box)
+            for key, name, why in held:
+                label = QLabel(f"{name}: {why}")
+                label.setWordWrap(True)
+                label.setEnabled(False)
+                rows.addWidget(label)
+                self.cfg_held_settings[key] = label
+            right.addWidget(box)
+        # Each enabled sensor's own rate against the sampling rate, as the library gives them.
+        lines = rate_lines(c)
+        self.lbl_cfg_rates = QLabel("\n".join(lines))
+        self.lbl_cfg_rates.setWordWrap(True)
+        if lines:
+            right.addWidget(self.lbl_cfg_rates)
+        right.addStretch(1)
+        layout.addLayout(left, 1)
+        layout.addLayout(right, 2)
         self.cfg_scroll.setWidget(body)
         self.cfg_scroll.verticalScrollBar().setValue(scrolled)
         self._update_buttons()
+
+    def _setting_row(self, c: Configuration, st) -> tuple[str, QWidget]:
+        """A setting as a label and its control: a choice of its options, a number, or text; a
+        read-only one shown, not changed, with why."""
+        label = plain_label(st.label)
+        if st.options:
+            control = QComboBox()
+            value = c.get(st.key)
+            for o in st.options:
+                control.addItem(o.label, o.value)
+            if control.findData(value) < 0:
+                control.addItem(f"{value} (not an option)", value)
+            control.setCurrentIndex(control.findData(value))
+            control.currentIndexChanged.connect(
+                lambda _, k=st.key, w=control, l=label: self._change(l, lambda: c.set(k, w.currentData())))
+        else:
+            control = QLineEdit(c.get_text(st.key) if st.is_text else str(c.get(st.key)))
+            control.editingFinished.connect(
+                lambda k=st.key, w=control, l=label, text=st.is_text: self._edit_value(c, k, w.text(), l, text))
+        if st.read_only is not None:
+            control.setEnabled(False)
+            control.setToolTip(f"Read-only: {st.read_only}")
+            label += " (read-only)"
+        self.cfg_controls[st.key] = control
+        return label, control
+
+    def _exg_card(self, c: Configuration) -> QGroupBox:
+        """The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the
+        chips hold, the gain and resolution, the rest of the library's ExG settings folded under
+        Advanced with the two chips' register banks. Every value is the edit's, so the card, the
+        sensors and the banks agree."""
+        card = QGroupBox("ECG/EMG (ExG)")
+        layout = QVBoxLayout(card)
+        modes = QHBoxLayout()
+        group = QButtonGroup(card)
+        self.cfg_exg_modes = {}
+        current = c.exg_mode
+        for key, label, at in exg_choices(c):
+            radio = QRadioButton(label)
+            radio.setChecked(at == current)
+            radio.toggled.connect(
+                lambda on, a=at, l=label: on and self._change(f"ExG {l}", lambda: c.set_exg_mode(a)))
+            group.addButton(radio)
+            modes.addWidget(radio)
+            self.cfg_exg_modes[key] = radio
+        modes.addStretch(1)
+        layout.addLayout(modes)
+        self.lbl_cfg_exg_holds = QLabel(exg_holds(c))
+        self.lbl_cfg_exg_holds.setWordWrap(True)
+        layout.addWidget(self.lbl_cfg_exg_holds)
+        exg = [st for st in c.settings if st.key.startswith("exg_")]
+        front = QFormLayout()
+        for key in EXG_FRONT:
+            st = next((st for st in exg if st.key == key), None)
+            if st is not None:
+                front.addRow(*self._setting_row(c, st))
+        layout.addLayout(front)
+        fold = QToolButton()
+        fold.setText("Advanced")
+        fold.setCheckable(True)
+        fold.setChecked(self._exg_advanced)
+        fold.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        fold.setArrowType(Qt.ArrowType.DownArrow if self._exg_advanced else Qt.ArrowType.RightArrow)
+        advanced = QWidget()
+        rest = QFormLayout(advanced)
+        rest.setContentsMargins(0, 0, 0, 0)
+        for st in exg:
+            if st.key not in EXG_FRONT:
+                rest.addRow(*self._setting_row(c, st))
+        self.cfg_exg_banks = []
+        for chip in (0, 1):
+            bank = QLineEdit(exg_bank_hex(c.bytes, chip))
+            bank.setToolTip(f"ExG chip {chip + 1}'s 10 register bytes: configuration bytes "
+                            f"{10 + chip * 10}-{19 + chip * 10}, as hex")
+            bank.editingFinished.connect(lambda n=chip, w=bank: self._bank_edited(n, w.text()))
+            rest.addRow(f"Chip {chip + 1} registers", bank)
+            self.cfg_exg_banks.append(bank)
+        advanced.setVisible(self._exg_advanced)
+
+        def unfold(on: bool) -> None:
+            self._exg_advanced = on
+            advanced.setVisible(on)
+            fold.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+
+        fold.toggled.connect(unfold)
+        self.btn_cfg_exg_advanced = fold
+        layout.addWidget(fold)
+        layout.addWidget(advanced)
+        return card
+
+    def _bank_edited(self, chip: int, text: str) -> None:
+        """A register bank typed in, once it differs from what the edit holds."""
+        if self._edit is None or text.strip() == exg_bank_hex(self._edit.bytes, chip):
+            return
+        self._change(f"ExG chip {chip + 1}'s registers", lambda: self._edit_exg_bank(chip, text))
 
     def _edit_value(self, c: Configuration, key: str, text: str, label: str, is_text: bool) -> None:
         """A number or text typed into a setting, once it differs from the setting's value."""
@@ -1059,12 +1360,75 @@ class CaptureWindow(QMainWindow):
         nothing written on a no; then the write."""
         s, c = self._edit_session, self._edit
         if s is not None and c is not None and s.idle:
+            if self._edit_loaded is not None and not self._confirm(loaded_question(self._edit_loaded, self._edit_changed)):
+                self.log(s, f"WARN configuration: the image loaded from {self._edit_loaded} was not written: the "
+                            "answer was no")
+                return
             checked, written = write_edit(s, c, self._confirm, self.io.run)
             self._edit_said = (f"The firmware's own checks changed {checked} byte(s) of the edit"
                                + ("" if written else "; not written: raw audio records speech, and the answer was no"))
             if written:
                 self.log(s, f"configuration: writing {changed_bytes(c.bytes, self._edit_device)} changed byte(s)")
             self._render_config()
+
+    def _read_configuration(self) -> None:
+        """Read from device (bindings/CAPTURE.md's parity table; configure.py): the configuration
+        read again from the device, in place of the app's copy and of the edit; a question first
+        where the edit has changes not yet written, and nothing read on a no."""
+        s = self._edit_session
+        if s is None or not s.idle:
+            return
+        if self._edit_changed and not self._confirm(read_question(self._edit_changed)):
+            self.log(s, "reading the configuration from the device was cancelled; the edit is kept")
+            return
+        self.io.call(s.read_configuration)
+
+    def _save_configuration_image(self) -> None:
+        """Save .bin: the configuration as the editor has it, edits included, to the working folder,
+        as the recordings are."""
+        s, c = self._edit_session, self._edit
+        if s is None or c is None:
+            return
+        try:
+            path = s.save_configuration_image(Path.cwd(), c.bytes)
+        except OSError as e:
+            self.log(s, f"ERROR not saved: {e}")
+            return
+        self._edit_said = f"Saved to {path.name}"
+        self._render_config()
+
+    def _ask_image_file(self) -> str:
+        """The configuration image to load, chosen from this computer; empty if none."""
+        return QFileDialog.getOpenFileName(self, "Load a configuration image", str(Path.cwd()),
+                                           "Configuration images (*.bin);;All files (*)")[0]
+
+    def _load_configuration_image(self) -> None:
+        """Load .bin: a file's bytes in place of the edit, read as this device's configuration. A
+        file of another length is refused, saying so, and one the library does not take; the edit
+        is then left as it was. Nothing reaches the device until Write, which asks."""
+        s = self._edit_session
+        if s is None or self._edit is None:
+            return
+        name = self._ask_image_file()
+        if not name:
+            return
+        file = Path(name).name
+        try:
+            data = Path(name).read_bytes()
+            problem = configuration_image_problem(len(data), len(self._edit_device))
+            if problem is not None:
+                raise ValueError(problem)
+            loaded = configuration_of(data, self._edit_identity or s.identity, s.event_channel, s.audio)
+        except (OSError, ValueError) as e:
+            self._edit_said = f"{file}: not loaded: {e}"
+            self.log(s, f"WARN configuration: {file}: not loaded: {e}")
+            self._render_config()
+            return
+        self._edit.close()
+        self._edit, self._edit_loaded = loaded, file
+        self._edit_said = loaded_text(file, changed_bytes(loaded.bytes, self._edit_device))
+        self.log(s, f"configuration: {self._edit_said}")
+        self._render_config()
 
     def _revert_configuration(self) -> None:
         if self._edit_session is not None:
@@ -1130,6 +1494,7 @@ class CaptureWindow(QMainWindow):
         c = self._chosen_calibration()
         if c is None:
             self.lbl_cal_state.setText("Choose a connected device in the table to see its calibrations.")
+            self.lbl_cal_stale.setVisible(False)
             for inputs in self.cal_inputs.values():
                 for box in inputs:
                     box.clear()
@@ -1143,6 +1508,14 @@ class CaptureWindow(QMainWindow):
             self.lbl_cal_state.setText(f"{name}: the device's own, read from {where}{when}")
         else:
             self.lbl_cal_state.setText(f"{name}: the defaults: not calibrated at this range")
+        # A Shimmer3's low-noise accelerometer still on the pre-2025 default: shown and used as stored,
+        # and said once a connection in the log.
+        stale = (stale_ln_accel_warning(self._cal_session.calibration_warnings)
+                 if c.sensor == "accel_ln" and c.own else None)
+        if stale is not None:
+            self.lbl_cal_state.setText(f"{name}: pre-2025 default")
+        self.lbl_cal_stale.setText(stale.message if stale is not None else "")
+        self.lbl_cal_stale.setVisible(stale is not None)
         self._fill_calibration("in_force")
 
     def _fill_calibration(self, which: str) -> None:
@@ -1434,6 +1807,8 @@ class CaptureWindow(QMainWindow):
             lines.append(f"Written: {s.configuration_result}")
         if s.firmware_checks is not None:
             lines.append(f"The firmware's own checks changed {s.firmware_checks} byte(s) of the last edit")
+        if s.read_back is not None:
+            lines.append(s.read_back.text)
         if s.data_rate_text:
             steady = f" (steady {s.data_rate_steady:.2f} KiB/s from 1 s)" if s.data_rate_steady else ""
             lines.append(f"Data-rate test: {s.data_rate_text}{steady}")
@@ -1520,7 +1895,10 @@ class CaptureWindow(QMainWindow):
         if self.table.rowCount() != len(self.sessions):
             self.table.setRowCount(len(self.sessions))
         for row, s in enumerate(self.sessions):
-            for column, (text, colour, tip) in enumerate(_row(s)):
+            cells = _row(s)
+            if self._reconnecting(s):
+                cells[2] = ("RECONNECTING", AMBER, self._reconnections[s.target.key].banner)
+            for column, (text, colour, tip) in enumerate(cells):
                 item = self.table.item(row, column)
                 if item is None:
                     item = QTableWidgetItem()
@@ -1542,7 +1920,9 @@ class CaptureWindow(QMainWindow):
         self.btn_record.setEnabled(any(s.streaming and not s.is_recording for s in sel))
         self.btn_record_stop.setEnabled(any(s.is_recording for s in sel))
         self.btn_write_rate.setEnabled(any(s.idle for s in sel))
-        self.btn_disconnect.setEnabled(any(s.active and not s.factory_testing for s in sel))
+        self.btn_disconnect.setEnabled(any(s.active and not s.factory_testing or self._reconnecting(s) for s in sel))
+        self.btn_disconnect.setText("Cancel" if any(self._reconnecting(s) for s in sel) else "Disconnect")
+        self._show_reconnects()
         self.btn_rate.setEnabled(any(s.idle for s in sel))
         # The Device and Configure tabs act on the chosen device.
         c = self._chosen()
@@ -1559,6 +1939,9 @@ class CaptureWindow(QMainWindow):
         editing = self._edit is not None and self._edit_session is c
         self.btn_cfg_write.setEnabled(editing and ready and self._edit_changed > 0)
         self.btn_cfg_revert.setEnabled(editing)
+        self.btn_cfg_read.setEnabled(editing and ready)
+        self.btn_cfg_save.setEnabled(editing)
+        self.btn_cfg_load.setEnabled(editing)
         shown = self._cal_session is c and self._chosen_calibration() is not None
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)
@@ -1614,8 +1997,8 @@ class CaptureWindow(QMainWindow):
             button.setToolTip(NOT_OVER_USB[command] if only_usb else tip)
         self.btn_start_all.setEnabled(any(s.idle and not s.over_usb for s in everyone))
         self.btn_stop_all.setEnabled(any(s.streaming for s in everyone))
-        self.btn_disconnect_all.setEnabled(any(s.active for s in everyone))
-        self.btn_remove.setEnabled(any(not s.active for s in everyone))
+        self.btn_disconnect_all.setEnabled(any(s.active or self._reconnecting(s) for s in everyone))
+        self.btn_remove.setEnabled(any(not s.active and not self._reconnecting(s) for s in everyone))
 
     # --- The log and the summary -------------------------------------------------------------------
 
@@ -1683,6 +2066,7 @@ class CaptureWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Stops and disconnects every device first, so none is left streaming."""
+        self._cancel_reconnects(self.sessions)
         active = [s for s in self.sessions if s.active]
         if active:
             async def disconnect_all() -> None:

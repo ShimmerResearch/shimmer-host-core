@@ -71,8 +71,8 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Empty(p.ConfigRewrittenRanges);
             var output = p.WriteCalibrationDump(new byte[] { 2, 0, 1, 2 }, 1000, 2000);
             Assert.Empty(output.Writes);
-            Assert.Equal(State.Failed, p.State);
-            Assert.Contains(output.Events, e => e.Message == "write_calibration_dump() called in state Disconnected");
+            Assert.Equal(State.Disconnected, p.State);
+            Assert.Contains(output.Events, e => e.Message == "write_calibration_dump() not sent; called in state Disconnected");
         }
 
         [Fact]
@@ -611,23 +611,23 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void StreamingAndLoggingTogetherFailTheProtocolOutOfPlace()
+        public void StreamingAndLoggingTogetherAreRefusedOutOfPlace()
         {
             using var p = new LogAndStreamProtocol();
             p.Connect(1000, 2000);
             var output = p.StartStreamingAndLogging(1010, 2010);
-            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "start_streaming_and_logging() called in state Connecting");
+            Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == "start_streaming_and_logging() not sent; called in state Connecting");
             using var q = new LogAndStreamProtocol();
             q.Connect(1000, 2000);
             output = q.StopStreamingAndLogging(1010, 2010);
-            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "stop_streaming_and_logging() called in state Connecting");
+            Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == "stop_streaming_and_logging() not sent; called in state Connecting");
         }
     
 
         // --- ABI 21 ------------------------------------------------------------------------------
 
         [Fact]
-        public void TheLastSmallCommandsFailTheProtocolBeforeTheHandshake()
+        public void TheLastSmallCommandsAreRefusedBeforeTheHandshake()
         {
             var calls = new (string Name, Func<LogAndStreamProtocol, Output> Run)[]
             {
@@ -652,8 +652,8 @@ namespace ShimmerResearch.HostCore.Tests
                 p.Connect(1000, 2000);
                 var output = run(p);
                 Assert.Empty(output.Writes);
-                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == $"{name}() called in state Connecting");
-                Assert.Equal(State.Failed, p.State);
+                Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == $"{name}() not sent; called in state Connecting");
+                Assert.Equal(State.Connecting, p.State);
             }
             using var q = new LogAndStreamProtocol();
             Assert.Throws<ShimmerLibraryException>(() => q.SetCrcMode(256, 1000, 0));
@@ -676,15 +676,15 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void TheSrNumberWriteFailsTheProtocolBeforeTheHandshakeAndRefusesWhatIsNotAByte()
+        public void TheSrNumberWriteIsRefusedBeforeTheHandshakeAndRefusesWhatIsNotAByte()
         {
             using (var p = new LogAndStreamProtocol())
             {
                 p.Connect(1000, 2000);
                 var output = p.WriteExpansionBoard(47, 8, 1, 1010, 2010);
                 Assert.Empty(output.Writes);
-                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "write_expansion_board() called in state Connecting");
-                Assert.Equal(State.Failed, p.State);
+                Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == "write_expansion_board() not sent; called in state Connecting");
+                Assert.Equal(State.Connecting, p.State);
             }
             using var q = new LogAndStreamProtocol();
             Assert.Throws<ShimmerLibraryException>(() => q.WriteExpansionBoard(256, 8, 1, 1000, 0));
@@ -693,7 +693,7 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void TheBytesReadAreNoneAndTheDumpWriteFailsTheProtocolBeforeTheHandshake()
+        public void TheBytesReadAreNoneAndTheDumpWriteIsRefusedBeforeTheHandshake()
         {
             // C ABI 26: no calibration dump, inquiry or status is held before the handshake.
             using var p = new LogAndStreamProtocol();
@@ -705,8 +705,8 @@ namespace ShimmerResearch.HostCore.Tests
             p.Connect(1000, 2000);
             var output = p.WriteCalibrationDump(new byte[] { 0x02, 0x00, 0x01, 0x02 }, 1010, 2010);
             Assert.Empty(output.Writes);
-            Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == "write_calibration_dump() called in state Connecting");
-            Assert.Equal(State.Failed, p.State);
+            Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == "write_calibration_dump() not sent; called in state Connecting");
+            Assert.Equal(State.Connecting, p.State);
             Assert.Null(p.CalibrationDump);
         }
 
@@ -774,7 +774,9 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.True(t.WrapMarginMs > 0, $"a wrap margin of {t.WrapMarginMs} ms");
             var first = events.First(e => e.Type == EventType.Sample);
             Assert.Equal(t.FirstSampleMs, first.Values![realTime]);
-            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs }, t.Values);
+            Assert.Equal(new[] { 3.0, t.FirstSampleMs, 0.0, 0.0, t.WrapMarginMs, t.SkewMs }, t.Values);
+            // C ABI 37: the device's clock against the host's at the read, a finite figure from a read.
+            Assert.False(double.IsNaN(t.SkewMs));
         }
 
         [Fact]
@@ -786,10 +788,12 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal(TimelineSource.Host, t!.Source);
             Assert.True(double.IsNaN(t.UncertaintyMs));
             Assert.True(double.IsNaN(t.WrapMarginMs));
+            Assert.True(double.IsNaN(t.SkewMs), "no clock read, no skew");
             Assert.Equal(1, t.RecoveredWraps);
             using var shimmer3 = AfterTrace("timeline_shimmer3_estimated");
             Assert.Equal(TimelineSource.Estimated, shimmer3.Timeline!.Source);
             Assert.Equal(10.0, shimmer3.Timeline.UncertaintyMs);
+            Assert.True(shimmer3.Timeline.SkewMs > 0, $"a skew of {shimmer3.Timeline.SkewMs} ms");
         }
 
         // --- ABI 33 ------------------------------------------------------------------------------
@@ -996,7 +1000,7 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void TheEventChannelAndAudioCallsFailTheProtocolBeforeTheHandshake()
+        public void TheEventChannelAndAudioCallsAreRefusedBeforeTheHandshake()
         {
             var calls = new (string Name, Func<LogAndStreamProtocol, Output> Run)[]
             {
@@ -1013,8 +1017,8 @@ namespace ShimmerResearch.HostCore.Tests
                 p.Connect(1000, 2000);
                 var output = run(p);
                 Assert.Empty(output.Writes);
-                Assert.Contains(output.Events, e => e.Type == EventType.Error && e.Message == $"{name}() called in state Connecting");
-                Assert.Equal(State.Failed, p.State);
+                Assert.Contains(output.Events, e => e.Type == EventType.Discarded && e.Message == $"{name}() not sent; called in state Connecting");
+                Assert.Equal(State.Connecting, p.State);
             }
         }
 

@@ -120,8 +120,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     }
 
     /// A probe made and awaited to the event `until` takes, as `await(_:until:)` awaits a call; not
-    /// made on a session that has ended or is no longer READY, since the library fails the protocol
-    /// on a call out of place.
+    /// made on a session that has ended or is no longer READY, since the library refuses a call out
+    /// of place unsent.
     private func ask(
         _ body: @escaping (LogAndStreamProtocol) throws -> Output, until: @escaping (Event) -> Bool
     ) async {

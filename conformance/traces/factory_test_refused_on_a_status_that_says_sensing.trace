@@ -114,4 +114,4 @@ event	status	0000000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000
 event	discarded	SET_FACTORY_TEST not sent: the device's status says it is sensing (streaming or logging to its SD card), and the firmware refuses the test then
 event	factorytest	0000000000000000 3ff0000000000000 4000000000000000 0000000000000000 0000000000000000	
 event	state	READY
-deadline	8517
+deadline	63487

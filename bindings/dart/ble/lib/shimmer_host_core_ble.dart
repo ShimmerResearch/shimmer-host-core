@@ -73,8 +73,12 @@ String _uuid(String uuid) => ble.BleUuidParser.string(uuid);
 /// A link to one Shimmer over BLE (bindings/HOST.md): bytes in from the serial service's
 /// notifications, in order; each write cut to the ATT payload of the MTU and written without
 /// response, one after another; `onLost` once, when the device disconnects without [close].
-final class BleLink implements Link {
+final class BleLink implements Link, KeepAliveLink {
   BleLink(this.id, {String? name, this.attempts = 3, this.retry = const Duration(seconds: 2)}) : name = name ?? id;
+
+  /// BLE does not slow when it is left quiet: a session runs it without the keep-alive.
+  @override
+  bool get keepAlive => false;
 
   final String id;
   @override

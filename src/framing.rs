@@ -79,6 +79,11 @@ pub struct DataPacketFramer {
     event_frames: bool,
     /// Frames whose checksum failed where a frame was due, since `take_crc_failures`.
     crc_failures: u64,
+    /// Where each read's bytes start in `rx`, and when that read arrived (`push_at`): a packet's
+    /// arrival is its last byte's.
+    arrivals: Vec<(usize, u64)>,
+    /// The arrival of each packet framed by the current `push`, in order.
+    packet_arrivals: Vec<u64>,
 }
 
 impl DataPacketFramer {
@@ -95,6 +100,8 @@ impl DataPacketFramer {
             status_bytes: None,
             event_frames: false,
             crc_failures: 0,
+            arrivals: Vec::new(),
+            packet_arrivals: Vec::new(),
         }
     }
 
@@ -235,6 +242,38 @@ impl DataPacketFramer {
         }
     }
 
+    /// Bytes received from the device at `arrival_ms`, in the order they arrived: each frame,
+    /// with its arrival. A packet arrived with the read that carried its last byte (its checksum's,
+    /// with checksums on), as in the Java driver's replay of the recorded sessions
+    /// (`tests/data/java_*_session.csv`, System_Timestamp). Without checksums the read that frames
+    /// it is a later one, the one that starts the next frame, so the packet keeps its own.
+    pub fn push_at(&mut self, bytes: &[u8], arrival_ms: u64) -> Vec<(Frame, u64)> {
+        if !bytes.is_empty() {
+            self.arrivals.push((self.rx.len(), arrival_ms));
+        }
+        let frames = self.push(bytes);
+        let mut packets = std::mem::take(&mut self.packet_arrivals).into_iter();
+        frames
+            .into_iter()
+            .map(|frame| {
+                let at = match frame {
+                    Frame::Packet(_) => packets.next().unwrap_or(arrival_ms),
+                    _ => arrival_ms,
+                };
+                (frame, at)
+            })
+            .collect()
+    }
+
+    /// When the byte at `offset` in `rx` arrived, if `push_at` said.
+    fn arrival_of(&self, offset: usize) -> Option<u64> {
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= offset)
+            .map(|(_, ms)| *ms)
+    }
+
     /// Bytes received from the device, in the order they arrived.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Frame> {
         self.rx.extend_from_slice(bytes);
@@ -326,6 +365,9 @@ impl DataPacketFramer {
                 }
                 let payload = rest[1..1 + size].to_vec();
                 self.report_dropped(&mut out);
+                if let Some(ms) = self.arrival_of(at + size + self.crc_bytes) {
+                    self.packet_arrivals.push(ms);
+                }
                 out.push(Frame::Packet(payload));
                 at += 1 + size + self.crc_bytes;
             } else if rest[0] == ACK && rest.len() >= 2 && rest[1] == INSTREAM_CMD_RESPONSE {
@@ -431,6 +473,17 @@ impl DataPacketFramer {
             }
         }
         self.rx.drain(..at);
+        // The read that carried the first byte still held is kept, its start moved to 0.
+        let kept = self.arrivals.iter().rposition(|(start, _)| *start <= at);
+        if let Some(k) = kept {
+            self.arrivals.drain(..k);
+        }
+        for (start, _) in self.arrivals.iter_mut() {
+            *start = start.saturating_sub(at);
+        }
+        if self.rx.is_empty() {
+            self.arrivals.clear();
+        }
         out
     }
 
@@ -462,6 +515,7 @@ impl DataPacketFramer {
 
     /// The bytes received but not yet framed, which the framer gives up.
     pub fn take_buffered(&mut self) -> Vec<u8> {
+        self.arrivals.clear();
         std::mem::take(&mut self.rx)
     }
 

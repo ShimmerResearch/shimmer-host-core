@@ -939,55 +939,46 @@ fn a_link_lost_while_a_report_is_swallowed_gives_no_second_result() {
 
 // --- While it runs --------------------------------------------------------------------------
 
-/// The state says a factory test runs. A call that needs READY fails the protocol meanwhile, as in
-/// any other state; the test ends incomplete first, with what came.
+/// The state says a factory test runs. A call that needs READY is refused unsent meanwhile, as in
+/// any other state, and the test goes on to its end (DEV-1694).
 #[test]
-fn a_call_while_it_runs_fails_the_protocol_and_ends_the_test_first() {
+fn a_call_while_it_runs_is_refused_and_the_test_goes_on() {
     let (mut p, t) = ready("");
     start(&mut p, FACTORY_TEST_ICS, t + 10);
     p.receive(&[ack(), test_start().into_bytes()].concat(), t + 40);
     assert_eq!(p.state(), State::FactoryTesting);
 
     let out = p.start_streaming(t + 50);
-    assert!(out.writes.is_empty());
-    match &out.events[..] {
-        [Event::FactoryTestResult(r), Event::Error(e), Event::StateChanged(State::Failed)] => {
-            assert_eq!(r.outcome, FactoryTestOutcome::Incomplete);
-            assert_eq!(r.text, test_start());
-            assert_eq!(e, "start_streaming() called in state FactoryTesting");
-        }
-        other => panic!("{:?}", other),
-    }
+    assert_refused_in_state(&out, "start_streaming", State::FactoryTesting);
+    assert_eq!(p.state(), State::FactoryTesting);
+
+    let out = p.receive(test_end().as_bytes(), t + 60);
+    assert_eq!(result(&out.events).outcome, FactoryTestOutcome::Complete);
+    assert_eq!(p.state(), State::Ready);
 }
 
-/// A second factory test while one runs fails the protocol too.
+/// A second factory test while one runs is refused too, with no `FactoryTestResult` of its own:
+/// the first test's result is still to come, and the refusal must not be taken for it.
 #[test]
-fn a_second_factory_test_while_one_runs_fails_the_protocol() {
+fn a_second_factory_test_while_one_runs_is_refused() {
     let (mut p, t) = ready("");
     start(&mut p, FACTORY_TEST_LEDS, t + 10);
     let out = p.start_factory_test(FACTORY_TEST_MAIN, t + 20);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_factory_test() called in state FactoryTesting"]
-    );
+    assert_refused_in_state(&out, "start_factory_test", State::FactoryTesting);
+    assert_eq!(p.state(), State::FactoryTesting);
 }
 
 /// While streaming the firmware refuses the test (ShimBt_isCmdBlockedWhileSensing), and the core
-/// does not send it: from READY only, as every call that needs READY.
+/// does not send it: from READY only, as every call that needs READY. The stream goes on.
 #[test]
-fn a_factory_test_while_streaming_fails_the_protocol_and_sends_nothing() {
+fn a_factory_test_while_streaming_is_refused_and_sends_nothing() {
     let (mut p, t) = ready("");
     p.start_streaming(t + 10);
     p.receive(&ack(), t + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.start_factory_test(FACTORY_TEST_ICS, t + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_factory_test() called in state Streaming"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_factory_test", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
 }
 
 /// Bytes before the ACK are not a reply: they are dropped, as before any command's ACK, and the
@@ -1132,18 +1123,15 @@ fn the_other_suites_run_on_every_supported_release() {
     assert_eq!(out.writes, [vec![SET_FACTORY_TEST, 3]]);
 }
 
-/// From READY only: before the handshake it fails the protocol and sends nothing.
+/// From READY only: before the handshake it is refused and sends nothing, and the handshake goes
+/// on.
 #[test]
-fn a_factory_test_before_the_handshake_fails_the_protocol() {
+fn a_factory_test_before_the_handshake_is_refused() {
     let mut p = Traced::untraced();
     p.connect(START_MS);
     let out = p.start_factory_test(FACTORY_TEST_MAIN, START_MS + 10);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_factory_test() called in state Connecting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_factory_test", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 }
 
 // --- The envelope ---------------------------------------------------------------------------
@@ -1226,7 +1214,7 @@ fn the_report_comes_as_it_is_collected_and_its_parts_are_the_result_s_text() {
     events.extend(p.receive(&preamble.concat(), t + 40).events);
     assert!(parts(&events).is_empty(), "nothing until TEST START's line ends");
     events.extend(p.receive(&banner.as_bytes()[30..], t + 50).events);
-    assert_eq!(parts(&events), [banner.clone()], "the TEST START line whole");
+    assert_eq!(parts(&events), std::slice::from_ref(&banner), "the TEST START line whole");
 
     let leds = shimmer3r_leds_report();
     let (more, _) = deliver(&mut p, &[], &leds[1..], t + 60, 10);

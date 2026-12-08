@@ -21,8 +21,11 @@ namespace ShimmerResearch.HostCore.Ble
     /// await session.OpenAsync();
     /// </code>
     /// </remarks>
-    public sealed class BleLink : ILink
+    public sealed class BleLink : ILink, IKeepAliveLink
     {
+        /// <summary>BLE does not slow when it is left quiet: a session runs it without the keep-alive.</summary>
+        public bool KeepAlive => false;
+
         /// <summary>The opcode and handle in each ATT packet, out of the MTU.</summary>
         public const int AttHeader = 3;
         /// <summary>What one write without response carries on the smallest MTU (23).</summary>

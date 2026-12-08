@@ -1,6 +1,7 @@
 """Shimmer Capture (examples/capture) as bindings/CAPTURE.md defines every binding's Capture app:
-its check against the recorded sensor, and the files and panels the spec fixes. No window: the
-window's own controls are driven by `python examples/capture --self-test`, which CI runs off-screen."""
+its check against the recorded sensor, and the files and panels the spec fixes. The window's own
+controls are driven by `python examples/capture --self-test`, which CI runs off-screen; the
+configuration's ExG card is driven here too, off-screen, where PySide6 is installed."""
 
 from __future__ import annotations
 
@@ -750,3 +751,208 @@ def test_usb_link_sets_dtr_as_consensys_does() -> None:
     assert dock_data_terminal_ready(0x0403) is False
     assert dock_data_terminal_ready(0x0483) is True
     assert dock_data_terminal_ready(None) is True
+
+
+# --- The configuration's ExG card, what the library holds back, the rates (bindings/CAPTURE.md) --------
+
+def recorded_edit_as(board):
+    """The recorded sensor's configuration and identity, read as a Shimmer3R with expansion board
+    ``board`` (id, revision, special), or as its own (SR48-8-1) for None, as the window's test hook
+    reads it; with the event channel and audio the session's probes found."""
+    import dataclasses
+
+    from configure import configuration_of
+
+    async def run(s):
+        identity = s.identity if board is None else dataclasses.replace(
+            s.identity, expansion_board_id=board[0], expansion_board_revision=board[1],
+            expansion_board_special=board[2])
+        return configuration_of(s._protocol.configuration, identity, s.event_channel, s.audio), identity
+
+    (c, identity), s = recorded_view(run)
+    return c, identity, s
+
+
+SR47 = (47, 8, 1)  # a Shimmer3R's ECG/EMG/Resp board, SR47-8-1
+
+
+def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_signal_in_the_banks() -> None:
+    from configure import (EXG_FRONT, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
+                           parse_exg_bank, with_exg_bank)
+
+    c, identity, s = recorded_edit_as(SR47)
+    with c:
+        assert exg_card_shown(c)
+        # Off and the modes the board has, three unipolar inputs included; custom only while held.
+        assert [label for _, label, _ in exg_choices(c)] == [
+            "Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs"]
+        assert exg_holds(c) == "The chips hold: Off."
+        assert all(key in {st.key for st in c.settings} for key in EXG_FRONT)
+        # The ExG sensors are the card's, not held elsewhere; what the board lacks is held with the reason.
+        held = dict(held_sensors(c))
+        assert not any(k in held for k in ("ecg", "emg", "exg_test", "exg_respiration"))
+        assert held["gsr"].startswith("gsr needs one of these boards") and "(SR47)" in held["gsr"]
+        # The test signal: picked, it installs its registers, gain 1, which both banks show.
+        test = next(at for key, _, at in exg_choices(c) if key == "exg_test")
+        notes = c.set_exg_mode(test)
+        assert "exg_gain set to 1" in notes and c.exg_mode == test and c.sensor_enabled("exg_test")
+        assert exg_holds(c) == "The chips hold: Test signal."
+        gain = next(st for st in c.settings if st.key == "exg_gain")
+
+        def gain_label(config) -> str:
+            return next(o.label for o in gain.options if o.value == config.get("exg_gain"))
+
+        assert gain_label(c) == "1"
+        for chip in (0, 1):
+            bank = parse_exg_bank(exg_bank_hex(c.bytes, chip))
+            assert bank[3] == bank[4] == 0x15
+        # Chip 1's channels edited to 0x05: gain 6, the rest of the bytes as they were.
+        bank = bytearray(parse_exg_bank(exg_bank_hex(c.bytes, 0)))
+        bank[3] = bank[4] = 0x05
+        with with_exg_bank(c, 0, " ".join(f"0x{b:02X}" for b in bank), identity, s.event_channel, s.audio) as edited:
+            assert edited.bytes[13:15] == b"\x05\x05"
+            assert edited.bytes[:13] == c.bytes[:13] and edited.bytes[15:] == c.bytes[15:]
+            assert gain_label(edited) == "6"
+            # The event channel's and audio's settings kept, as the device said it has them.
+            assert {"button_mode", "audio_mode"} <= {st.key for st in edited.settings}
+        # Hex that is not 10 bytes is refused, saying what it takes, and changes nothing.
+        before = c.bytes
+        for bad in ("00 11 22", "zz " * 10, "000 11 22 33 44 55 66 77 88 99", ""):
+            with pytest.raises(ValueError, match="10 bytes of hex"):
+                with_exg_bank(c, 1, bad, identity)
+        assert c.bytes == before
+        # Off turns the ExG sensors off.
+        c.set_exg_mode(-1)
+        assert c.exg_mode == -1 and not any(c.sensor_enabled(k) for k in ("ecg", "emg", "exg_test", "exg_respiration"))
+
+
+def test_a_board_without_exg_has_no_card_and_shows_what_is_held_and_each_rate() -> None:
+    from configure import exg_card_shown, held_sensors, held_settings, rate_lines, stale_ln_accel_warning
+    from shimmer_host_core.protocol import CalibrationWarning
+
+    c, _, s = recorded_edit_as(None)
+    with c:
+        assert not exg_card_shown(c)
+        held = dict(held_sensors(c))
+        # Its ExG sensors held, with the library's reason, the board that carries them named.
+        assert held["ecg"] == ("ecg needs one of these boards: ECG/EMG/Resp (SR47) from revision 3; "
+                               "this one is GSR+ (SR48)")
+        assert "exg_test" in held and "gsr" not in held
+        # The event channel and audio are the device's: only the TCXO is held, with why.
+        assert [(key, name) for key, name, _ in held_settings(c)] == [("tcxo", "TCXO")]
+        assert rate_lines(c) == ["Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream",
+                                 "Magnetometer: 100 Hz, keeps up with the 51.2 Hz stream"]
+    # The recorded Shimmer3R's calibrations call for no warning; a stale one is picked out by its key.
+    assert s.calibration_warnings == [] and stale_ln_accel_warning(s.calibration_warnings) is None
+    stale = CalibrationWarning("stale_ln_accel_default", "pre-2025 default")
+    assert stale_ln_accel_warning([CalibrationWarning("other", "x"), stale]) is stale
+
+
+def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypatch, tmp_path: Path) -> None:
+    """The window's own card, off-screen: the edit taken as an SR47; the modes offered; the gain and
+    resolution up front, no ExG setting in the general list; the test signal picked; a bank edited
+    to gain 6; bad hex refused, changing nothing; then Off."""
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyqtgraph")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.chdir(tmp_path)
+    from PySide6.QtCore import QItemSelectionModel, Qt
+    from PySide6.QtWidgets import QApplication, QGroupBox
+
+    from window import CaptureWindow
+
+    app = QApplication.instance() or QApplication([])
+
+    def until(condition, seconds: float = 15) -> bool:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            if condition():
+                return True
+            time.sleep(0.02)
+        return False
+
+    window = CaptureWindow()
+    try:
+        recorded = next(window.found.item(i) for i in range(window.found.count())
+                        if window.found.item(i).data(Qt.ItemDataRole.UserRole).transport == RECORDED)
+        window.found.clearSelection()
+        recorded.setSelected(True)
+        window.btn_connect.click()
+        assert until(lambda: window.sessions and window.sessions[-1].idle and window.sessions[-1].probed)
+        s = window.sessions[-1]
+        window.table.selectionModel().select(
+            window.table.model().index(window.sessions.index(s), 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        assert until(lambda: window._edit is not None and window._edit_session is s)
+        # Its own board (SR48): no card, its ExG sensors held with the library's reason; the TCXO held; the rates.
+        assert window.cfg_exg_card is None
+        assert not window.cfg_held_sensors["ecg"].isEnabled()
+        assert "ECG/EMG/Resp (SR47)" in window.cfg_held_sensors["ecg"].toolTip()
+        assert list(window.cfg_held_settings) == ["tcxo"]
+        assert "Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream" in window.lbl_cfg_rates.text()
+
+        assert window.use_exg_board_for_test()
+        assert window.cfg_exg_card is not None
+        assert [b.text() for b in window.cfg_exg_modes.values()] == [
+            "Off", "ECG", "EMG", "Test signal", "Respiration", "Three unipolar inputs"]
+        assert window.cfg_exg_modes[""].isChecked()
+        assert window.lbl_cfg_exg_holds.text() == "The chips hold: Off."
+        assert not any(k in window.cfg_sensor_boxes for k in ("ecg", "emg", "exg_test", "exg_respiration"))
+        assert "gsr" in window.cfg_held_sensors
+        # The gain and resolution up front, the rest under Advanced, folded; none in the general list.
+        assert {"exg_gain", "exg_resolution", "exg_lead_off_detection"} <= set(window.cfg_controls)
+        listed = next(g for g in window.cfg_scroll.widget().findChildren(QGroupBox) if g.title() == "Settings")
+        assert not any(listed.isAncestorOf(w) for k, w in window.cfg_controls.items() if k.startswith("exg_"))
+        assert listed.isAncestorOf(window.cfg_controls["gyro_range"])
+        assert all(window.cfg_exg_card.isAncestorOf(window.cfg_controls[k]) for k in ("exg_gain", "exg_resolution"))
+        assert window.btn_cfg_exg_advanced is not None and not window.btn_cfg_exg_advanced.isChecked()
+        assert not window.cfg_controls["exg_lead_off_detection"].isVisibleTo(window.cfg_exg_card)
+        window.btn_cfg_exg_advanced.click()
+        assert window.cfg_controls["exg_lead_off_detection"].isVisibleTo(window.cfg_exg_card)
+
+        # One mode at a time: ECG, then EMG, which turns ECG off by the library's rules.
+        exg_on = lambda: [k for k in ("ecg", "emg", "exg_test", "exg_respiration") if window._edit.sensor_enabled(k)]
+        window.cfg_exg_modes["ecg"].click()
+        assert until(lambda: window.lbl_cfg_exg_holds.text() == "The chips hold: ECG.", 5) and exg_on() == ["ecg"]
+        window.cfg_exg_modes["emg"].click()
+        assert until(lambda: window.lbl_cfg_exg_holds.text() == "The chips hold: EMG.", 5) and exg_on() == ["emg"]
+        assert window.cfg_exg_modes["emg"].isChecked()
+        # The test signal picked: its registers, gain 1, in both banks.
+        window.cfg_exg_modes["exg_test"].click()
+        assert until(lambda: window.lbl_cfg_exg_holds.text() == "The chips hold: Test signal.", 5)
+        assert window.cfg_exg_modes["exg_test"].isChecked() and window._edit.sensor_enabled("exg_test")
+        assert window.cfg_controls["exg_gain"].currentText() == "1"
+        for bank in window.cfg_exg_banks:
+            values = bank.text().split()
+            assert len(values) == 10 and values[3] == values[4] == "15"
+        assert window._edit_changed > 0 and "also changed" in window._edit_said
+        assert window.btn_cfg_exg_advanced.isChecked()  # Advanced stays unfolded across the change
+
+        # Chip 1's channels edited to 0x05: the gain reads 6.
+        values = window.cfg_exg_banks[0].text().split()
+        values[3] = values[4] = "05"
+        window.cfg_exg_banks[0].setText(" ".join(values))
+        window.cfg_exg_banks[0].editingFinished.emit()
+        assert until(lambda: window.cfg_controls["exg_gain"].currentText() == "6", 5)
+        assert window._edit.bytes[13:15] == b"\x05\x05"
+
+        # Bad hex refused, saying why, and nothing changed.
+        before = window._edit.bytes
+        window.cfg_exg_banks[1].setText("01 02 zz")
+        window.cfg_exg_banks[1].editingFinished.emit()
+        assert until(lambda: "refused: 10 bytes of hex" in window.lbl_cfg_said.text(), 5)
+        assert window._edit.bytes == before
+        assert window.cfg_exg_banks[1].text() == " ".join(f"{b:02x}" for b in before[20:30])
+
+        # Off: the ExG sensors off.
+        window.cfg_exg_modes[""].click()
+        assert until(lambda: window.lbl_cfg_exg_holds.text() == "The chips hold: Off.", 5) and exg_on() == []
+        # Revert takes the recording's own board again: no card.
+        window.btn_cfg_revert.click()
+        assert until(lambda: window.cfg_exg_card is None and window._edit_changed == 0, 5)
+        assert not any(w[0] == 0x8C for w in s.link.writes)  # nothing was written
+        assert s.errors == 0
+    finally:
+        window.close()
+        app.processEvents()

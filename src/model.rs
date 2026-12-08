@@ -78,6 +78,11 @@ pub enum Feature {
     StreamingAndLoggingCommands,
     /// GET_VBATT (ShimmerVerObject.isSupportedBtBatteryRequest).
     BatteryRead,
+    /// GET_RWC, the device's clock read: version code 6, from which the Java driver reads it
+    /// before streaming (ShimmerBluetooth.initialiseStreaming, `getFirmwareVersionCode() >= 6`).
+    /// SET_RWC is not gated: the driver writes the clock on any LogAndStream release that answers
+    /// the status (ShimmerBluetooth, STATUS_RESPONSE, writeRealTimeClock).
+    RealTimeClockRead,
     /// The configuration memory at flat addresses 0-383; before, at the MSP430's information
     /// memory pages from 0x1800 (ConfigByteLayoutShimmer3, MSP430_5XX_INFOMEM_D_ADDRESS).
     FlatConfigurationAddresses,
@@ -124,7 +129,8 @@ impl Feature {
             Feature::StatusRead => (0, 5, 2),
             Feature::ConfigurationMemory
             | Feature::ThreeByteTimestamp
-            | Feature::SdLoggingCommands => (0, 5, 4),
+            | Feature::SdLoggingCommands
+            | Feature::RealTimeClockRead => (0, 5, 4),
             Feature::BatteryRead => (0, 5, 9),
             Feature::RtcErrorLeds => (0, 5, 12),
             Feature::FlatConfigurationAddresses => (0, 5, 16),
@@ -151,6 +157,7 @@ impl Feature {
             Feature::SdLoggingCommands => "SD logging commands",
             Feature::StreamingAndLoggingCommands => "streaming and logging together commands",
             Feature::BatteryRead => "battery read",
+            Feature::RealTimeClockRead => "clock read (GET_RWC)",
             Feature::FlatConfigurationAddresses => "flat configuration addresses",
             Feature::RtcErrorLeds => "RTC error LEDs setting",
             Feature::CalibrationDump => "calibration dump",
@@ -238,8 +245,10 @@ pub struct Channel {
     pub units: &'static str,
 }
 
-/// One decoded data packet: its device timestamp, the PC time it arrived, its raw bytes (without
-/// header and checksum), and one value per channel, in the order of `DeviceModel::channels`.
+/// One decoded data packet: its device timestamp, the PC time it arrived (the read that carried
+/// its last byte, with checksums off too, where it is framed only once the next frame starts), its
+/// raw bytes (without header and checksum), and one value per channel, in the order of
+/// `DeviceModel::channels`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub timestamp_ticks: u32,
@@ -676,6 +685,10 @@ pub struct TimelineState {
     /// Exact only: how far the estimate was from the nearest value another wrap would have given,
     /// in ms (the anchor holds while it is above 0); NaN otherwise.
     pub wrap_margin_ms: f64,
+    /// The device's clock minus the host's, in ms, from the clock read that anchored the stream:
+    /// the value read against the host's clock at the read's midpoint, give or take half the
+    /// read's round trip. Above 0 when the device is ahead. NaN for the host's (C ABI 37).
+    pub skew_ms: f64,
 }
 
 #[derive(Debug, Default)]
@@ -699,13 +712,14 @@ struct Timeline {
 }
 
 /// An estimated stream's first arrivals: until when they are watched, the earliest offset their
-/// packets give so far, and the first sample's ticks and the read's half round trip.
+/// packets give so far, the first sample's ticks, and the read's half round trip and skew.
 #[derive(Debug, Clone, Copy)]
 struct Settling {
     until_ms: f64,
     earliest_offset: f64,
     first_ticks: f64,
     half_round_trip_ms: f64,
+    skew_ms: f64,
 }
 
 impl Timeline {
@@ -742,6 +756,7 @@ impl Timeline {
             uncertainty_ms: s.half_round_trip_ms,
             recovered_wraps: self.extra_wraps as u32,
             wrap_margin_ms: f64::NAN,
+            skew_ms: s.skew_ms,
         });
     }
 
@@ -777,13 +792,14 @@ impl Timeline {
         }
         if self.state.is_none() {
             let anchor = self.anchor.filter(|_| self.rtc_set != Some(false));
-            let (source, offset, uncertainty, margin) = match anchor {
+            let (source, offset, uncertainty, margin, skew) = match anchor {
                 Some(a) if exact => {
                     let estimate = a.rwc_ticks as f64 + (pc_ms - a.host_mid_ms) * per_ms;
                     let base = (a.rwc_ticks as f64 / modulo).floor() * modulo + raw;
                     let candidate = base + ((estimate - base) / modulo).round() * modulo;
                     let margin = (modulo / 2.0 - (candidate - estimate).abs()) / per_ms;
-                    (TimelineSource::Exact, candidate - ticks, 0.0, margin)
+                    let skew = a.rwc_ticks as f64 / per_ms - a.host_mid_ms;
+                    (TimelineSource::Exact, candidate - ticks, 0.0, margin, skew)
                 }
                 Some(a) => {
                     // The first packet's offset, until the window's earliest replaces it.
@@ -795,10 +811,14 @@ impl Timeline {
                         earliest_offset: offset,
                         first_ticks: ticks,
                         half_round_trip_ms: a.half_round_trip_ms,
+                        skew_ms: a.rwc_ticks as f64 / per_ms - a.host_mid_ms,
                     });
                     return (ticks + offset) / per_ms;
                 }
-                None => (TimelineSource::Host, pc_ms * per_ms - ticks, f64::NAN, f64::NAN),
+                None => {
+                    let offset = pc_ms * per_ms - ticks;
+                    (TimelineSource::Host, offset, f64::NAN, f64::NAN, f64::NAN)
+                }
             };
             self.offset_ticks = offset;
             self.state = Some(TimelineState {
@@ -807,6 +827,7 @@ impl Timeline {
                 uncertainty_ms: uncertainty,
                 recovered_wraps: 0,
                 wrap_margin_ms: margin,
+                skew_ms: skew,
             });
         }
         if let Some(state) = self.state.as_mut() {
@@ -1560,9 +1581,11 @@ impl DeviceModel {
     /// configuration is read, and for one the driver does not parse (its first six bytes all 0xFF).
     /// None too for a unit not provisioned, all six 0xFF, which the firmware takes for no
     /// configuration at all (ShimConfig_areConfigBytesValid); the driver gives "FFFFFFFFFFFF".
+    /// And None for all six zero, which no Bluetooth module reports: the driver takes it, as it
+    /// takes all 0xFF, for no address (UtilShimmer.isValidMac, MAC_ADDRESS_ZEROS).
     pub fn mac_address(&self) -> Option<String> {
         let mac = self.config.get(224..230).filter(|_| self.config_valid())?;
-        if mac == [0xFF; 6] {
+        if mac == [0xFF; 6] || mac == [0x00; 6] {
             return None;
         }
         Some(mac.iter().map(|b| format!("{:02X}", b)).collect())
@@ -3056,13 +3079,14 @@ mod timeline_tests {
     const PER_MS: f64 = RTC_HZ / 1000.0;
 
     fn anchored(rwc_ticks: u64, sent_ms: f64, reply_ms: f64) -> Timeline {
-        let mut t = Timeline::default();
-        t.anchor = Some(TimelineAnchor {
-            rwc_ticks,
-            host_mid_ms: (sent_ms + reply_ms) / 2.0,
-            half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
-        });
-        t
+        Timeline {
+            anchor: Some(TimelineAnchor {
+                rwc_ticks,
+                host_mid_ms: (sent_ms + reply_ms) / 2.0,
+                half_round_trip_ms: (reply_ms - sent_ms) / 2.0,
+            }),
+            ..Timeline::default()
+        }
     }
 
     #[test]

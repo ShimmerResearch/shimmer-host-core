@@ -189,6 +189,7 @@ CALLS = {
     "setclock": lambda p, m, w, arg: p.set_real_time_clock(m, w),
     "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
+    "keepalive": lambda p, m, w, on: keep_alive(p, on),
     "sensorclocktime": lambda p, m, w, on: sensor_clock_time(p, on),
     "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
@@ -282,13 +283,28 @@ def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
     return Output([], [])
 
 
+def keep_alive(p: LogAndStreamProtocol, on: str) -> Output:
+    """C ABI 38: the keep-alive turned on or off, and read back as it was set. It sends
+    nothing."""
+    p.set_keep_alive(on == "1")
+    assert p.keep_alive is (on == "1")
+    return Output([], [])
+
+
 def timeline_line(t: Optional[Timeline]) -> str:
-    """A timeline call's answer: the C ABI's five values written back from the typed result, so
+    """A timeline call's answer: the C ABI's six values written back from the typed result, so
     that its reading of them is checked too; None as the values of a stream not placed yet."""
     if t is None:
-        values = (0.0, math.nan, math.nan, 0.0, math.nan)
+        values = (0.0, math.nan, math.nan, 0.0, math.nan, math.nan)
     else:
-        values = (float(t.source), t.first_sample_ms, t.uncertainty_ms, float(t.recovered_wraps), t.wrap_margin_ms)
+        values = (
+            float(t.source),
+            t.first_sample_ms,
+            t.uncertainty_ms,
+            float(t.recovered_wraps),
+            t.wrap_margin_ms,
+            t.skew_ms,
+        )
     return f"timeline\t{' '.join(bits(v) for v in values)}"
 
 

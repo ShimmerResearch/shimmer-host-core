@@ -101,71 +101,71 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
-	/** Logging is started and stopped from READY only; asked for before, it fails the protocol. */
+	/** Logging is started and stopped from READY only; asked for before, it is refused unsent. */
 	@Test
-	public void loggingAskedForBeforeTheHandshakeFailsTheProtocol() {
+	public void loggingAskedForBeforeTheHandshakeIsRefused() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			Output out = p.startLogging(MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals(Event.Type.ERROR, out.getEvents().get(0).type);
-			assertEquals("start_logging() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals(Event.Type.DISCARDED, out.getEvents().get(0).type);
+			assertEquals("start_logging() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 	}
 
 	/**
 	 * Streaming and logging are started together from READY only, and stopped from READY or while
-	 * streaming; asked for before, either fails the protocol.
+	 * streaming; asked for before, either is refused unsent.
 	 */
 	@Test
-	public void streamingAndLoggingTogetherAskedForBeforeTheHandshakeFailTheProtocol() {
+	public void streamingAndLoggingTogetherAskedForBeforeTheHandshakeAreRefused() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			Output out = p.startStreamingAndLogging(MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals("start_streaming_and_logging() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals("start_streaming_and_logging() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			Output out = p.stopStreamingAndLogging(MONO + 10, WALL + 10);
-			assertEquals("stop_streaming_and_logging() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals("stop_streaming_and_logging() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 	}
 
-	/** The factory test is run from READY only; asked for before, it fails the protocol. */
+	/** The factory test is run from READY only; asked for before, it is refused unsent. */
 	@Test
-	public void aFactoryTestAskedForBeforeTheHandshakeFailsTheProtocol() {
+	public void aFactoryTestAskedForBeforeTheHandshakeIsRefused() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			Output out = p.startFactoryTest(2, MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals(Event.Type.ERROR, out.getEvents().get(0).type);
-			assertEquals("start_factory_test() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals(Event.Type.DISCARDED, out.getEvents().get(0).type);
+			assertEquals("start_factory_test() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 	}
 
 	/**
 	 * Before the handshake there is no MAC address, and the Bluetooth module's version is read from
-	 * READY only: asked for before, it fails the protocol, and the red LED toggle likewise.
+	 * READY only: asked for before, it is refused unsent, and the red LED toggle likewise.
 	 */
 	@Test
-	public void theMacAddressIsNullAndTheCommandsFailBeforeTheHandshake() {
+	public void theMacAddressIsNullAndTheCommandsAreRefusedBeforeTheHandshake() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			assertNull(p.getMacAddress());
 			p.connect(MONO, WALL);
 			Output out = p.readBluetoothModuleVersion(MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals("read_bluetooth_module_version() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals("read_bluetooth_module_version() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.connect(MONO, WALL);
 			Output out = p.toggleLed(MONO + 10, WALL + 10);
-			assertEquals("toggle_led() called in state Connecting", out.getEvents().get(0).message);
+			assertEquals("toggle_led() not sent; called in state Connecting", out.getEvents().get(0).message);
 		}
 	}
 
@@ -182,7 +182,7 @@ public class LogAndStreamProtocolTest {
 		}
 	}
 
-	/** C ABI 35's running settings: refused as an argument when out of range, a call before READY fails the protocol. */
+	/** C ABI 35's running settings: refused as an argument when out of range, a call before READY is refused unsent. */
 	@Test
 	public void runningSettingsRefuseBadArgumentsAndTheWrongState() {
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
@@ -201,14 +201,14 @@ public class LogAndStreamProtocolTest {
 			p.connect(MONO, WALL);
 			Output out = p.writeRunningSettings(51.2, new byte[] { (byte) 0xa0, 0x20, 0 }, 5, true, MONO, WALL);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 	}
 
 	/**
 	 * Before the handshake: checksums off, none failed, nothing read by address and no older
-	 * settings; each of C ABI 21's commands fails the protocol, as any call from the wrong state
-	 * does, and a mode that is not a byte is refused as an argument.
+	 * settings; each of C ABI 21's commands is refused unsent, as any call from the wrong state
+	 * is, and a mode that is not a byte is refused as an argument.
 	 */
 	@Test
 	public void theLastSmallCommandsBeforeTheHandshake() {
@@ -236,8 +236,8 @@ public class LogAndStreamProtocolTest {
 				default: out = p.readCalibrationDump(m, w); break;
 				}
 				assertTrue(out.getWrites().isEmpty());
-				assertEquals(calls[i] + "() called in state Connecting", out.getEvents().get(0).message);
-				assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+				assertEquals(calls[i] + "() not sent; called in state Connecting", out.getEvents().get(0).message);
+				assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 			}
 		}
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
@@ -250,8 +250,8 @@ public class LogAndStreamProtocolTest {
 
 	/**
 	 * Before the handshake (C ABI 26): no calibration dump, inquiry or status is held, nor whether a
-	 * status was pushed; and the calibration dump's write fails the protocol, as any call from the
-	 * wrong state does.
+	 * status was pushed; and the calibration dump's write is refused unsent, as any call from the
+	 * wrong state is.
 	 */
 	@Test
 	public void theBytesReadAndTheDumpWriteBeforeTheHandshake() {
@@ -264,8 +264,8 @@ public class LogAndStreamProtocolTest {
 			p.connect(MONO, WALL);
 			Output out = p.writeCalibrationDump(new byte[] { 0x02, 0x00, 0x01, 0x02 }, MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals("write_calibration_dump() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals("write_calibration_dump() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 			assertNull(p.getCalibrationDump());
 		}
 	}
@@ -293,8 +293,8 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
-	 * Before the handshake the SR number's write fails the protocol, as any call from the wrong state
-	 * does, and a value that is not a byte is refused as an argument, on the dock too (C ABI 24).
+	 * Before the handshake the SR number's write is refused unsent, as any call from the wrong state
+	 * is, and a value that is not a byte is refused as an argument, on the dock too (C ABI 24).
 	 */
 	@Test
 	public void theSrNumberWriteBeforeTheHandshake() {
@@ -302,8 +302,8 @@ public class LogAndStreamProtocolTest {
 			p.connect(MONO, WALL);
 			Output out = p.writeExpansionBoard(47, 8, 1, MONO + 10, WALL + 10);
 			assertTrue(out.getWrites().isEmpty());
-			assertEquals("write_expansion_board() called in state Connecting", out.getEvents().get(0).message);
-			assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+			assertEquals("write_expansion_board() not sent; called in state Connecting", out.getEvents().get(0).message);
+			assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 		}
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			p.writeExpansionBoard(256, 8, 1, MONO, WALL);
@@ -370,35 +370,40 @@ public class LogAndStreamProtocolTest {
 	}
 
 	/**
-	 * A Timeline from the C ABI's five values: each source by its code (0 none), the fields in order,
-	 * and back; equal field by field, a NaN equal to a NaN.
+	 * A Timeline from the C ABI's six values (C ABI 37): each source by its code (0 none), the fields
+	 * in order, and back; equal field by field, a NaN equal to a NaN.
 	 */
 	@Test
-	public void aTimelineIsTheCAbisFiveValues() {
-		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }));
+	public void aTimelineIsTheCAbisSixValues() {
+		assertNull(Timeline.of(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }));
 		TimelineSource[] sources = { TimelineSource.HOST, TimelineSource.ESTIMATED, TimelineSource.EXACT };
 		for (int code = 1; code <= 3; code++) {
-			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0 }).source);
+			assertEquals(sources[code - 1], Timeline.of(new double[] { code, 0, 0, 0, 0, 0 }).source);
 		}
-		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5 };
+		double[] exact = { 3, 1790960002500.25, 0, 2, 255000.5, -66214.5 };
 		Timeline t = Timeline.of(exact);
 		assertEquals(TimelineSource.EXACT, t.source);
 		assertEquals(1790960002500.25, t.firstSampleMs, 0);
 		assertEquals(0, t.uncertaintyMs, 0);
 		assertEquals(2, t.recoveredWraps);
 		assertEquals(255000.5, t.wrapMarginMs, 0);
+		assertEquals(-66214.5, t.skewMs, 0);
 		assertArrayEquals(exact, Timeline.values(t), 0);
-		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }, Timeline.values(null), 0);
-		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN });
-		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }));
-		assertEquals(host.hashCode(), Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN }).hashCode());
-		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN })));
+		assertArrayEquals(new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }, Timeline.values(null),
+				0);
+		assertEquals("exact, first sample at 1.79096000250025E12 ms +/- 0.0 ms, 2 wraps added back, wrap margin "
+				+ "255000.5 ms, device clock -66214.5 ms from the host's", t.toString());
+		Timeline host = Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN });
+		assertEquals(host, Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN }));
+		assertEquals(host.hashCode(),
+				Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 1, Double.NaN, Double.NaN }).hashCode());
+		assertFalse(host.equals(Timeline.of(new double[] { 1, 1790960003500.0, Double.NaN, 0, Double.NaN, Double.NaN })));
 		assertEquals("host, first sample at 1.7909600035E12 ms, 1 wrap added back", host.toString());
 	}
 
 	/**
 	 * Before the handshake nothing is known of the event channel or of audio recording, and each of C
-	 * ABI 22's calls fails the protocol, as any call from the wrong state does.
+	 * ABI 22's calls is refused unsent, as any call from the wrong state is.
 	 */
 	@Test
 	public void theEventChannelAndAudioCallsBeforeTheHandshake() {
@@ -419,8 +424,8 @@ public class LogAndStreamProtocolTest {
 				default: out = p.readAudioStatus(m, w); break;
 				}
 				assertTrue(out.getWrites().isEmpty());
-				assertEquals(calls[i] + "() called in state Connecting", out.getEvents().get(0).message);
-				assertEquals(LogAndStreamProtocol.State.FAILED, p.getState());
+				assertEquals(calls[i] + "() not sent; called in state Connecting", out.getEvents().get(0).message);
+				assertEquals(LogAndStreamProtocol.State.CONNECTING, p.getState());
 				assertNull(p.getEventChannel());
 				assertNull(p.getAudio());
 			}
@@ -433,7 +438,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(36, NativeLibrary.ABI_VERSION);
+		assertEquals(38, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };

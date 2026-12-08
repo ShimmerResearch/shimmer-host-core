@@ -205,8 +205,8 @@ fn unanswered_it_fails_the_protocol() {
     assert_eq!(p.state(), State::Failed);
 }
 
-/// Only from READY: while streaming the stream's framer keeps its mode, so the call fails the
-/// protocol, as a call in the wrong state does.
+/// Only from READY: while streaming the stream's framer keeps its mode, so the call is refused
+/// unsent, as a call in the wrong state is, and the stream goes on in its mode (DEV-1694).
 #[test]
 fn not_while_streaming() {
     let (mut p, t) = ready(None);
@@ -214,8 +214,9 @@ fn not_while_streaming() {
     p.receive(&framed(&[0xFF], 1), t + 30);
     assert_eq!(p.state(), State::Streaming);
     let out = p.set_crc_mode(0, t + 40);
-    assert!(out.writes.is_empty());
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "set_crc_mode", State::Streaming);
+    assert_eq!(p.state(), State::Streaming);
+    assert_eq!(p.crc_mode(), 1);
 }
 
 /// A data packet of the recorded Shimmer3R's 23 bytes, with one checksum byte.
@@ -445,4 +446,71 @@ fn each_frame_that_fails_its_checksum_counts_once() {
     let bare = |fill: u8| [vec![0x00], vec![fill; 23]].concat();
     p.receive(&[bare(1), bare(2), bare(3), vec![0x00]].concat(), t + 330);
     assert_eq!(p.crc(t + 340), (0, 3));
+}
+
+/// Ready in `mode`, streaming from `t + 100`; returns the time streaming started.
+fn streaming_in_mode(mode: u8, sensor_clock_time: bool) -> (Traced, u64) {
+    let mut p = Traced::untraced();
+    p.set_handshake_crc_mode(mode, START_MS - 100);
+    p.set_sensor_clock_time(sensor_clock_time, START_MS - 100);
+    let entries = handshake_in_mode(load_session(SHIMMER3R_SESSION), Some(mode));
+    let t = handshake_with(&mut p, entries, START_MS);
+    p.start_streaming(t + 100);
+    p.receive(&framed(&[0xFF], mode as usize), t + 120);
+    assert_eq!(p.state(), State::Streaming);
+    (p, t + 120)
+}
+
+fn sample_times(events: &[Event]) -> Vec<u64> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Sample(s) => Some(s.pc_time_ms),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Without checksums a packet is framed only once the next one starts, but it is stamped with its
+/// own arrival, the read that carried its last byte, as with checksums on: not the next packet's.
+/// So a stream placed on the host's clock starts at its first packet's arrival.
+#[test]
+fn without_checksums_each_packet_is_stamped_with_its_own_arrival() {
+    let (mut p, t) = streaming_in_mode(0, true);
+    let mut times = Vec::new();
+    for (i, at) in [t + 20, t + 40, t + 60].into_iter().enumerate() {
+        times.extend(sample_times(
+            &p.receive(&packet_with(i as u8 + 1, 0), at).events,
+        ));
+    }
+    times.extend(sample_times(&p.receive(&[0x00], t + 80).events));
+    assert_eq!(times, vec![t + 20, t + 40, t + 60]);
+    let state = p.timeline(t + 100).expect("placed");
+    assert_eq!(state.first_sample_ms, (t + 20) as f64, "{:?}", state);
+}
+
+/// A packet split across reads arrived with the read that carried its last byte, as in the Java
+/// driver's replay of the recorded sessions, with checksums on and off alike.
+#[test]
+fn a_packet_split_across_reads_is_stamped_with_its_last_byte_s() {
+    for crc_bytes in [1usize, 0] {
+        let (mut p, t) = streaming_in_mode(crc_bytes as u8, false);
+        let one = packet_with(1, crc_bytes);
+        let two = packet_with(2, crc_bytes);
+        let three = packet_with(3, crc_bytes);
+        let mut times = sample_times(&p.receive(&one[..10], t + 20).events);
+        times.extend(sample_times(
+            &p.receive(&[&one[10..], &two[..]].concat(), t + 40).events,
+        ));
+        times.extend(sample_times(&p.receive(&three[..1], t + 60).events));
+        times.extend(sample_times(&p.receive(&three[1..], t + 80).events));
+        // Without checksums the third is confirmed by the next packet's header.
+        times.extend(sample_times(&p.receive(&[0x00], t + 100).events));
+        assert_eq!(
+            times,
+            vec![t + 40, t + 40, t + 80],
+            "{} checksum byte(s)",
+            crc_bytes
+        );
+    }
 }

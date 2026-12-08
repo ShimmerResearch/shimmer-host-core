@@ -363,8 +363,8 @@ public final class EventsCard: ObservableObject {
         return nil
     }
 
-    /// Why a command cannot be made now; nil if it can. The library fails the protocol on one made
-    /// in another state than READY, so it is not made.
+    /// Why a command cannot be made now; nil if it can. The library refuses one made in another
+    /// state than READY unsent, so it is not made.
     private func notReady() -> String? {
         session.figures().ready ? nil : "the device is not READY"
     }

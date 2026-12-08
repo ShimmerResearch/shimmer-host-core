@@ -9,6 +9,5 @@ call	receive	1310	1790960000310	ff250a
 write	2e
 deadline	3310
 call	start	1320	1790960000320
-event	error	start_streaming() called in state Connecting
-event	state	FAILED
-deadline	none
+event	discarded	start_streaming() not sent; called in state Connecting
+deadline	3310

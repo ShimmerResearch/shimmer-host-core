@@ -140,6 +140,12 @@ interface NativeLibrary extends Library {
 
 	int shimmer_host_core_auto_clock(Pointer protocol);
 
+	/** ABI 38. */
+	int shimmer_host_core_set_keep_alive(Pointer protocol, int on);
+
+	/** ABI 38. */
+	int shimmer_host_core_keep_alive(Pointer protocol);
+
 	// Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
 
 	int shimmer_host_core_set_sensor_clock_time(Pointer protocol, int on);
@@ -1224,7 +1230,9 @@ interface NativeLibrary extends Library {
 	// Each streamed sample's time on the device's clock, the RealTime channel, and how the stream was placed (ABI 32).
 	// Reconnecting after a lost link, and what to send once back (ABI 33).
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
-	int ABI_VERSION = 36;
+	// The device's clock against the host's, a 6th timeline value (ABI 37).
+	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
+	int ABI_VERSION = 38;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

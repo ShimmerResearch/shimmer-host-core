@@ -113,10 +113,10 @@ write	92
 deadline	5517
 call	receive	3537	1790960002537	fff4
 event	loggingresult	3ff0000000000000 3ff0000000000000	SD logging start: acknowledged; the device logs if it can (an SD card in and usable, not docked or on USB), as its status shows
-deadline	8537
+deadline	63487
 call	writenames	3547	1790960002547	Acme	AcmeBLE	Acme	Acme Health Ltd.
 write	67509007425302040407041041636d6500000000000000000000000041636d65424c4500000041636d6500000000000000000000000041636d65204865616c7468204c74642e000000000000000000000000208b
 deadline	5547
 call	receive	3567	1790960002567	fec5
 event	namesresult	0000000000000000 4059c00000000000 bff0000000000000	names write: refused (NACK); the device does not write its EEPROM while it is sensing (logging to its SD card), or the write failed
-deadline	8567
+deadline	63487

@@ -66,6 +66,11 @@ final class Figures implements Cloneable {
 	Boolean configurationComplete;
 	/** Configuration writes ended, for a view to take the configuration afresh after each. */
 	int configurationWrites;
+	/**
+	 * What the last comparison of the configuration found: a read from the device against the copy the
+	 * app held, or a write's read-back against what was written; null before one.
+	 */
+	String configurationImage;
 	/** How many bytes the firmware's checks changed of the last edit checked for a write; null before one. */
 	Integer firmwareChecks;
 	/** Whether the firmware has the event markers, and whether it records audio, as the probes found; null until asked. */
@@ -87,6 +92,11 @@ final class Figures implements Cloneable {
 	long recordedRows;
 	/** A command under way. */
 	boolean busy;
+	/**
+	 * The library's warnings about the calibrations the device holds (calibrationWarnings: a
+	 * Shimmer3's low-noise accelerometer still on the pre-2025 default), each its message; empty for none.
+	 */
+	List<String> calibrationWarnings = new ArrayList<String>();
 
 	boolean connected() {
 		return state != null && state != State.DISCONNECTED && state != State.FAILED && !ended;
@@ -190,6 +200,9 @@ final class Figures implements Cloneable {
 		}
 		if (configurationResult != null) {
 			lines.add("Configuration: " + configurationResult);
+		}
+		if (configurationImage != null) {
+			lines.add("Configuration image: " + configurationImage);
 		}
 		if (firmwareChecks != null) {
 			lines.add("The firmware's checks: " + firmwareChecks + " byte(s) changed of the last edit checked");

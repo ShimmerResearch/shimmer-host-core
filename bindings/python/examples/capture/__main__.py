@@ -11,14 +11,19 @@ paired device (on Windows a COM port, on macOS /dev/cu.<name>, on Linux /dev/rfc
 The recorded sensor answers from the conformance traces, for trying the app with no hardware. Each
 device's row shows how its samples are arriving; the Reception tab charts it each second. The
 Device tab has the chosen device's clock and its drift, the red LED, the Bluetooth module, SD
-logging and the factory self-test; the Configure tab edits its configuration, and the Calibration
-tab its calibrations. The Events and audio tab says whether the firmware has the event markers and
+logging and the factory self-test; the Configure tab edits its configuration, reads it again from
+the device and saves and loads it as a .bin image, and the Calibration tab has its calibrations. The Events and audio tab says whether the firmware has the event markers and
 records audio (asked once, as the device connects), turns the event markers on and off, lists each
 record as it arrives and draws it on the plot while the device streams, reads the event channel's
 and the audio recorder's status, saves the list as CSV, and opens an event file, a WAV or a
 fingerprint file from disk (events.py). The SD card tab reads a Shimmer3R's card over Bluetooth,
 downloads the files ticked into the SD card folder in the working folder, with the files written
 beside each data file where Consensys' backup layout is off (sdcard.py), and deletes the verified.
+
+A Bluetooth link that drops without Disconnect is reconnected by itself, where "Reconnect
+automatically if the link drops" is ticked (it is, until unticked; the app remembers it): a banner
+says what is happening, with Cancel, and a stream that was running is started again, its recording
+going on in a new file (autoreconnect.py). A USB link is not reconnected.
 
 A USB serial port (a Shimmer3R's USB-C port, or a Shimmer3's dock) speaks the dock protocol, which
 has no streaming: the app reads its battery, clock, configuration, factory test and Bluetooth
@@ -107,6 +112,7 @@ def drive_window(window, folder: Path) -> list:
     from PySide6.QtWidgets import QApplication
 
     import check
+    import links
     from device import csv_number
     from links import RECORDED
     from sdcard import SD_FOLDER, child
@@ -425,12 +431,62 @@ def drive_window(window, folder: Path) -> list:
         press(window.btn_drift_save)
         wait("Save drift CSV", lambda: any(folder.glob("shimmer-clock-drift-*.csv")))
 
+        # Reconnecting automatically (bindings/CAPTURE.md): the link dropped while it streams, and the
+        # next try refused, as a device out of range refuses it. The banner says so, Disconnect reads
+        # Cancel, and the second try's session takes the row with the stream started again. The tries
+        # come as the library's default policy has them: 1 s after the drop, then 2 s on.
+        press(window.btn_start)
+        wait("Start, before the link drops", lambda: s.streaming)
+        window.chk_reconnect.setChecked(True)  # for this run: only a person's click is remembered
+        links.recorded_refusals = 1
+        s.link.drop("the link was dropped by the self-test")
+        wait("the reconnect's banner, and Disconnect reading Cancel", lambda: "The link dropped." in
+             window.lbl_reconnect.text() and window.btn_disconnect.text() == "Cancel", 5)
+        wait("reconnected on the second try, and streaming again", lambda: window.sessions[row] is not s
+             and window.sessions[row].streaming, 30)
+        lost, s = s, window.sessions[row]
+        wait("the banner gone, and Disconnect reading Disconnect", lambda: window.lbl_reconnect.text() == ""
+             and window.btn_disconnect.text() == "Disconnect", 10)
+        press(window.btn_stop)
+        wait("Stop, after the reconnect", lambda: s.idle)
+
+        # Read from device, on the session that came back: the configuration read again, the editor
+        # taking it, and what the read found shown.
+        window._tick()
+        wait("the editor on the session that came back", lambda: window._edit_session is s, 5)
+        press(window.btn_cfg_read)
+        wait("Read from device", lambda: s.configuration_read is not None and s.idle, 15)
+        window._tick()
+        wait("what the read found", lambda: "Read from the device:" in window.lbl_cfg_said.text()
+             and window._edit_changed == 0, 5)
+
+        # The configuration image: Save .bin writes the editor's bytes; Load .bin puts a file's in
+        # place of the edit, a file of another length refused; nothing is written by either.
+        writes = s.configuration_writes
+        press(window.btn_cfg_save)
+        images = list(folder.glob("Shimmer3R_2F31_config_*.bin"))
+        wait("Save .bin", lambda: len(images) == 1 and images[0].read_bytes() == window._edit.bytes, 1)
+        if images:
+            (folder / "short.bin").write_bytes(images[0].read_bytes()[:128])
+            window._ask_image_file = lambda: str(folder / "short.bin")
+            press(window.btn_cfg_load)
+            wait("Load .bin: a file of another length refused", lambda: "not loaded: this file holds 128 byte(s)"
+                 in window.lbl_cfg_said.text() and window._edit_loaded is None, 1)
+            window._ask_image_file = lambda: str(images[0])
+            press(window.btn_cfg_load)
+            wait("Load .bin", lambda: window._edit_loaded == images[0].name
+                 and window._edit.bytes == images[0].read_bytes(), 1)
+            press(window.btn_cfg_revert)
+            wait("Revert, and nothing written", lambda: window._edit_loaded is None
+                 and s.configuration_writes == writes, 1)
+
         press(window.btn_disconnect)
         wait("Disconnect", lambda: not s.active)
         press(window.btn_remove)
         wait("Remove ended", lambda: s not in window.sessions)
-        if s.errors:
-            problems.append(f"{s.errors} error(s), the last: {s.last_error}")
+        for session in (lost, s):
+            if session.errors:
+                problems.append(f"{session.errors} error(s), the last: {session.last_error}")
     finally:
         os.chdir(cwd)
     return problems

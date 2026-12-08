@@ -159,7 +159,8 @@ arrival on the host's clock, as System_Timestamp_Plot. Samples are spaced by the
 in every case, and wraps a gap in the stream hid are added back from the host's clock. `Timeline`,
 on both, says how the stream was placed: a `Timeline` record (`Source`, a `TimelineSource` of
 `Host`, `Estimated` or `Exact`; `FirstSampleMs`; `UncertaintyMs`, NaN for the host's; `RecoveredWraps`;
-`WrapMarginMs`, NaN unless exact), or null before a stream's first sample and for a stream without
+`WrapMarginMs`, NaN unless exact; and, from C ABI 37, `SkewMs`, the device's clock minus the host's at
+the clock read, NaN for the host's), or null before a stream's first sample and for a stream without
 the channel.
 
 C ABI 33 adds reconnecting after a lost link, as the core decides it (`bindings/HOST.md`). A
@@ -364,3 +365,7 @@ C ABI 34: `LogAndStreamProtocol.ReadConfiguration`: a real re-read from the unit
 C ABI 35: `LogAndStreamProtocol.WriteRunningSettings(rateHz, sensors, gsrRange, internalExpPower)`: the sampling rate, the three enabled-sensors bytes, the GSR range and internal expansion power set on the running device by their own commands, not a configuration write (READY only; one `ConfigurationResult`).
 
 C ABI 36: `DockProtocol.Calibrations`, `CalibrationWarnings` and `ConfigRewrittenRanges`: the docked device's calibrations (the configuration's blocks for the ranges in use over each sensor's defaults, since the dock reads no calibration dump), what to tell a person about them and the bytes its firmware rewrites, as `LogAndStreamProtocol` gives a connection's. Empty before the configuration is read.
+
+C ABI 37: `Timeline.SkewMs`, the device's clock minus the host's at the clock read that anchored the stream (the value read against the host's clock at the read's midpoint; NaN on the host's clock), and `Timeline.Values` six long.
+
+C ABI 38: a call made in a state that does not take it is refused unsent, `EventType.Discarded` saying why, and the session goes on (it failed the protocol before; an argument a call does not take still does), and the session's task fails at once with a `ShimmerSessionException` carrying that reason. `LogAndStreamProtocol.KeepAlive`, false to turn off the status read that keeps a quiet READY link awake; the session takes it from its link (`IKeepAliveLink`, true for a link that is not one), and `BleLink` turns it off, since BLE does not slow when left quiet. None is read while the device logs to its SD card.

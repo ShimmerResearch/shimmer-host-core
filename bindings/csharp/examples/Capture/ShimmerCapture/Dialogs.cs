@@ -67,9 +67,16 @@ namespace ShimmerCapture
         private readonly TextBlock _notes = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
         private readonly TextBlock _result = Ui.Label("", 12, wrap: true);
         private readonly Button _write;
+        private readonly Button _read;
+        private readonly Button _save;
+        private readonly Button _load;
         private Configuration? _config;
         private (int Writes, int Probes) _taken = (-1, -1);
         private bool _writing;
+        private int _generation;
+        private bool _advancedOpen;
+        // The identity a bank edit takes the edit again with: the device's, or the board a test took it as.
+        private DeviceIdentity? _identity;
 
         public ConfigureWindow(Device device) : base(device, "Configure", 720, 820)
         {
@@ -93,9 +100,66 @@ namespace ShimmerCapture
                     ShowResult();
                 }
             });
-            Frame(_body, Ui.Button("Revert", Take), Ui.Button("Close", Close), _write);
+            _read = Ui.Button("Read from device", () => _ = ReadFromDevice());
+            _save = Ui.Button("Save .bin...", async () =>
+            {
+                if (_config == null) return;
+                var path = await Ui.SavePath(this, Device.ConfigurationImageName());
+                if (path != null) await Act(() => Task.FromResult(SaveImage(path)));
+            });
+            _load = Ui.Button("Load .bin...", async () =>
+            {
+                var path = await Ui.PickFile(this, "A configuration image");
+                if (path != null) await Act(() => Task.FromResult(LoadImage(path)));
+            });
+            Frame(_body, _read, _save, _load, Ui.Button("Revert", Take), Ui.Button("Close", Close), _write);
             Closed += (_, _) => _config?.Dispose();
             Take();
+        }
+
+        /// <summary>
+        /// Read from device: the configuration read again from the sensor, in place of the app's copy,
+        /// saying which bytes differ. With an edit not written, it asks first, and reads nothing on a no.
+        /// </summary>
+        internal async Task ReadFromDevice()
+        {
+            if (_config == null || _writing) return;
+            var question = Configure.UnsavedQuestion(Configure.ChangedBytes(_config.Bytes, Device.DeviceConfiguration()));
+            if (question != null && !await Ui.Ask(this, "Read from device", question, "Read", "Cancel")) return;
+            _writing = true;
+            _result.Text = "Reading...";
+            var verdict = await Device.ReadConfigurationAsync();
+            _writing = false;
+            // The edit is taken from what was read; one that could not be read leaves the edit as it was.
+            if (verdict != null) Take();
+            else _result.Text = "The configuration was not read: " + (Device.Figures().LastError ?? "see the log");
+        }
+
+        /// <summary>Save .bin: the edit's bytes as they stand. Its problem, or null.</summary>
+        internal string? SaveImage(string path)
+        {
+            if (_config == null) return "The device's configuration is not read yet.";
+            try { Device.SaveConfigurationImage(path, _config.Bytes); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return e.Message; }
+            _notes.Text = $"Saved the edit as {Path.GetFileName(path)}.";
+            return null;
+        }
+
+        /// <summary>Load .bin: the file in place of the edit, written only by Write; one of another length refused. Its problem, or null.</summary>
+        internal string? LoadImage(string path)
+        {
+            Configuration loaded;
+            try { loaded = Device.LoadConfigurationImage(path); }
+            catch (Exception e) when (e is InvalidOperationException || e is IOException || e is UnauthorizedAccessException)
+            {
+                return $"{Path.GetFileName(path)} was not loaded: {e.Message}";
+            }
+            _config?.Dispose();
+            _config = loaded;
+            _identity = null;
+            _notes.Text = $"Loaded {Path.GetFileName(path)} in place of the edit. Nothing reaches the device until Write.";
+            Rebuild();
+            return null;
         }
 
         /// <summary>The device's configuration afresh: on opening, on Revert, after every write.</summary>
@@ -103,6 +167,7 @@ namespace ShimmerCapture
         {
             _config?.Dispose();
             _config = Device.EditConfiguration();
+            _identity = null;
             var f = Device.Figures();
             _taken = (f.ConfigurationWrites, f.Probes);
             _notes.Text = "";
@@ -118,13 +183,20 @@ namespace ShimmerCapture
             {
                 f.FirmwareChecksChanged == null ? "" : $"The firmware's checks changed {f.FirmwareChecksChanged} byte(s) of the edit.",
                 f.ConfigurationResult == null ? "" : $"Last write: {f.ConfigurationResult}",
+                // The write's read-back against what was written, and the last Read from device.
+                f.ReadBack?.Text ?? "",
+                f.ConfigurationRead?.Text ?? "",
             }.Where(t => t.Length > 0));
+            Ui.Tint(_result, f.ReadBack?.Tone == Tone.Error || f.ConfigurationRead?.Tone == Tone.Error ? Ui.Bad : null);
         }
 
         protected override void Tick()
         {
             var f = Device.Figures();
             _write.IsEnabled = _config != null && f.Ready && !_writing;
+            _read.IsEnabled = _config != null && f.Ready && !_writing;
+            _save.IsEnabled = _config != null;
+            _load.IsEnabled = _config != null && !_writing;
             // A write from elsewhere (the sampling rate) changes the device's configuration, and what the
             // probes find decides which settings it has: take it again.
             if (!_writing && (f.ConfigurationWrites, f.Probes) != _taken) Take();
@@ -132,6 +204,7 @@ namespace ShimmerCapture
 
         private void Rebuild()
         {
+            _generation++;
             _body.Children.Clear();
             // The notes line is kept between rebuilds: out of the section it was in, to go in the new one.
             (_notes.Parent as Panel)?.Children.Remove(_notes);
@@ -141,9 +214,12 @@ namespace ShimmerCapture
                 _body.Children.Add(Ui.Label("The device's configuration is not read yet.", brush: Ui.Muted));
                 return;
             }
+            // On an ExG board the ExG card shows the ExG modes and settings in place of their checkboxes.
+            var card = ExgCard.Shown(c);
             var sensors = new WrapPanel();
             foreach (var key in c.Sensors)
             {
+                if (card && ExgCard.IsExgSensor(key)) continue;
                 var box = new CheckBox { Content = Configure.SensorName(key), IsChecked = c.SensorEnabled(key), Margin = new Thickness(0, 0, 14, 0), MinWidth = 210 };
                 box.IsCheckedChanged += (_, _) => Change(() =>
                 {
@@ -152,14 +228,45 @@ namespace ShimmerCapture
                 });
                 sensors.Children.Add(box);
             }
+            // What the board does not carry, held with the library's reason.
+            foreach (var held in Configure.HeldSensors(c))
+            {
+                var box = new CheckBox { Content = held.Name, IsChecked = false, IsEnabled = false, Foreground = Ui.Muted, Margin = new Thickness(0, 0, 14, 0), MinWidth = 210, Tag = "held:" + held.Key };
+                ToolTip.SetTip(box, held.Why);
+                sensors.Children.Add(box);
+            }
             _body.Children.Add(Ui.Section("Sensors", sensors, _notes));
+            if (card) _body.Children.Add(ExgSection(c));
 
             var problems = c.Problems;
             if (problems.Count > 0) _body.Children.Add(Ui.Label("As it stands: " + string.Join("; ", problems), 12, brush: Ui.Warn, wrap: true));
+            // Each enabled sensor's own rate against the sampling rate; whether a slower one is a fault is in the problems.
+            var rates = c.RateRows;
+            if (rates.Count > 0)
+            {
+                var hz = c.SamplingRate;
+                _body.Children.Add(Ui.Column(2, rates.Select(r => (Control)Ui.Label(Configure.RateText(r, hz), 12, brush: r.Covers ? Ui.Muted : Ui.Warn, wrap: true)).ToArray()));
+            }
 
+            // The settings: on an ExG board the card has the ExG ones. Then those the library holds back, and why.
+            var section = Ui.Section("Settings", SettingsGrid(c, c.Settings.Where(s => !ExgCard.OnCard(c, s.Key))));
+            var heldSettings = Configure.HeldSettings(c);
+            if (heldSettings.Count > 0)
+                ((Panel)section.Child!).Children.Add(Ui.Column(2, heldSettings.Select(h => (Control)Ui.Label($"{h.Name}: {h.Why}", 12, brush: Ui.Muted, wrap: true)).ToArray()));
+            _body.Children.Add(section);
+            _body.Children.Add(Ui.Label($"This edit changes {Configure.ChangedBytes(c.Bytes, Device.DeviceConfiguration())} byte(s) of the device's configuration. " +
+                "Nothing reaches the device until Write, which first makes the firmware's own checks on the edit (what the device would correct), " +
+                "then writes the ExG registers if they changed, then the configuration, read back and compared with what was written. It asks before writing an Audio Recording that keeps raw audio, " +
+                "which records speech. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true));
+            _body.Children.Add(_result);
+        }
+
+        /// <summary>Settings as a grid of labels and their editors.</summary>
+        private Grid SettingsGrid(Configuration c, IEnumerable<Setting> settings)
+        {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*"), Margin = new Thickness(0, 4) };
             var row = 0;
-            foreach (var s in c.Settings)
+            foreach (var s in settings)
             {
                 grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
                 var label = Ui.Label(Configure.PlainLabel(s.Label), 12, wrap: true);
@@ -167,17 +274,114 @@ namespace ShimmerCapture
                 grid.Children.Add(label);
                 var editor = Editor(c, s);
                 editor.Margin = new Thickness(0, 3);
+                // Its name, for the UI tests: a choice keeps its options in its Tag.
+                editor.Name = "setting:" + s.Key;
                 Grid.SetRow(editor, row);
                 Grid.SetColumn(editor, 1);
                 grid.Children.Add(editor);
                 row++;
             }
-            _body.Children.Add(Ui.Section("Settings", grid));
-            _body.Children.Add(Ui.Label($"This edit changes {Configure.ChangedBytes(c.Bytes, Device.DeviceConfiguration())} byte(s) of the device's configuration. " +
-                "Nothing reaches the device until Write, which first makes the firmware's own checks on the edit (what the device would correct), " +
-                "then writes the ExG registers if they changed, then the configuration, read back. It asks before writing an Audio Recording that keeps raw audio, " +
-                "which records speech. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true));
-            _body.Children.Add(_result);
+            return grid;
+        }
+
+        /// <summary>
+        /// The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+        /// hold, the gain and resolution, the rest of the library's ExG settings folded, and the two
+        /// chips' register banks. Every value is the edit's, so the card, the sensors and the banks agree.
+        /// </summary>
+        private Border ExgSection(Configuration c)
+        {
+            var current = c.ExgMode;
+            var modes = new WrapPanel();
+            foreach (var m in ExgCard.Choices(c))
+            {
+                var radio = new RadioButton { Content = m.Label, GroupName = "exgMode", IsChecked = m.At == current, Margin = new Thickness(0, 0, 14, 0), Tag = "exg-mode:" + m.Sensor };
+                radio.IsCheckedChanged += (_, _) =>
+                {
+                    if (radio.IsChecked != true || c.ExgMode == m.At) return;
+                    Change(() =>
+                    {
+                        var notes = c.SetExgMode(m.At);
+                        return notes.Count == 0 ? "" : "Also changed: " + string.Join("; ", notes);
+                    });
+                };
+                modes.Children.Add(radio);
+            }
+            var holds = Ui.Label(ExgCard.Holds(c), 12, brush: Ui.Muted, wrap: true);
+            holds.Tag = "exg-holds:" + ExgCard.HoldsSensor(c);
+
+            var banks = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(0, 4) };
+            for (var chip = 0; chip < 2; chip++)
+            {
+                var label = Ui.Label($"Chip {chip + 1} registers (bytes {10 + chip * 10}-{19 + chip * 10})", 12);
+                Grid.SetRow(label, chip);
+                banks.Children.Add(label);
+                var box = BankEditor(c, chip);
+                Grid.SetRow(box, chip);
+                Grid.SetColumn(box, 1);
+                banks.Children.Add(box);
+            }
+            var advanced = new Expander
+            {
+                Header = "Advanced",
+                IsExpanded = _advancedOpen,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = Ui.Column(6, SettingsGrid(c, ExgCard.AdvancedSettings(c)), banks),
+            };
+            advanced.Expanded += (_, _) => _advancedOpen = true;
+            advanced.Collapsed += (_, _) => _advancedOpen = false;
+            return Ui.Section("ECG/EMG (ExG)", modes, holds, SettingsGrid(c, ExgCard.FrontSettings(c)), advanced);
+        }
+
+        /// <summary>One chip's 10 register bytes as hex, editable: an edit takes the edit again from its own bytes with them replaced.</summary>
+        private TextBox BankEditor(Configuration c, int chip)
+        {
+            var shown = ExgCard.BankHex(c.Bytes, chip);
+            var box = new TextBox { Text = shown, FontFamily = Ui.Mono, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left, Tag = $"exg-bank:{chip + 1}" };
+            var generation = _generation;
+            void Apply()
+            {
+                // A box the last rebuild took away (it loses its focus on the way out) changes nothing.
+                if (generation != _generation || (box.Text ?? "") == shown) return;
+                var text = box.Text ?? "";
+                Change(() =>
+                {
+                    var id = _identity ?? Device.Identity();
+                    if (_config == null || id == null) return "Refused: no configuration to edit";
+                    Configuration next;
+                    try
+                    {
+                        var f = Device.Figures();
+                        next = ExgCard.EditBank(_config, id, chip, text, f.EventChannel == true, f.Audio == true);
+                    }
+                    catch (ArgumentException) { return $"Refused: chip {chip + 1}'s registers take {ExgCard.BankFormat}"; }
+                    _config.Dispose();
+                    _config = next;
+                    return "";
+                });
+            }
+            box.LostFocus += (_, _) => Apply();
+            box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Apply(); };
+            return box;
+        }
+
+        /// <summary>
+        /// For the UI tests: the edit taken as an SR47 (ECG/EMG/Resp) board's, which the recorded sensor
+        /// is not, so the ExG card shows. Nothing is written.
+        /// </summary>
+        internal bool UseExgBoardForTest()
+        {
+            var id = Device.Identity();
+            if (_config == null || id == null) return false;
+            _identity = id with { ExpansionBoardId = 47, ExpansionBoardRevision = 8, ExpansionBoardSpecial = 1 };
+            var f = Device.Figures();
+            var next = new Configuration(_config.Bytes, _identity);
+            if (f.EventChannel == true) next.SetEventChannel(true);
+            if (f.Audio == true) next.SetAudio(true);
+            _config.Dispose();
+            _config = next;
+            Rebuild();
+            return true;
         }
 
         private Control Editor(Configuration c, Setting s)
@@ -245,6 +449,7 @@ namespace ShimmerCapture
         private readonly ComboBox _range = new ComboBox { MinWidth = 220 };
         private readonly TextBox[] _fields = Enumerable.Range(0, 15).Select(_ => new TextBox { Width = 110, FontFamily = Ui.Mono }).ToArray();
         private readonly TextBlock _about = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
+        private readonly TextBlock _warning = Ui.Label("", 12, brush: Ui.Warn, wrap: true);
         private readonly TextBlock _result = Ui.Label("", 12, wrap: true);
         private readonly Button _write;
         private IReadOnlyList<Calibration> _calibrations = Array.Empty<Calibration>();
@@ -287,7 +492,7 @@ namespace ShimmerCapture
                 }
             }
             var body = Ui.Column(10,
-                Ui.Row(Ui.Label("Sensor"), _sensor), Ui.Row(Ui.Label("Range"), _range), fields, _about,
+                _warning, Ui.Row(Ui.Label("Sensor"), _sensor), Ui.Row(Ui.Label("Range"), _range), fields, _about,
                 Ui.Label("An offset per axis (raw counts), a sensitivity per axis (counts per unit) and the alignment, row by row. Write rounds them to " +
                     "what the device stores, as the Java driver does. The device rebuilds its calibrations from its configuration when one is written, " +
                     "so write a calibration after a configuration, not before. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true),
@@ -306,6 +511,10 @@ namespace ShimmerCapture
             var sensor = _sensor.SelectedIndex >= 0 && _sensor.SelectedIndex < _sensors.Count ? _sensors[_sensor.SelectedIndex] : null;
             var range = Chosen?.Range;
             _calibrations = Device.Calibrations();
+            // The library's warning of a pre-2025 default calibration: the values are shown and used as stored.
+            var stale = Configure.StaleWarning(Device.CalibrationWarnings());
+            _warning.Text = stale?.Message ?? "";
+            _warning.IsVisible = stale != null;
             _writes = Device.Figures().ConfigurationWrites;
             _sensors = _calibrations.Select(c => c.Sensor).Distinct().ToList();
             _sensor.ItemsSource = _sensors.Select(Configure.SensorName).ToList();

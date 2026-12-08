@@ -212,6 +212,16 @@ final class LogAndStreamProtocol implements Finalizable {
 
   set autoClock(bool on) => check(shimmer_host_core_set_auto_clock(_handle, on ? 1 : 0));
 
+  /// Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
+  /// timer does: GET_STATUS once the link has carried nothing for 5 s, never while the device logs
+  /// to its SD card. True unless turned off. A byte stream (Bluetooth Classic, USB) slows when it is
+  /// left quiet, and its next command could miss its time; BLE does not, so a BLE link turns it off.
+  /// A status asked for ([readStatus]) is read either way. Setting it sends nothing, and it can
+  /// change at any time.
+  bool get keepAlive => shimmer_host_core_keep_alive(_handle) == 1;
+
+  set keepAlive(bool on) => check(shimmer_host_core_set_keep_alive(_handle, on ? 1 : 0));
+
   /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
   /// device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels, as
   /// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute
@@ -253,8 +263,8 @@ final class LogAndStreamProtocol implements Finalizable {
   Output updateSdLogConfig({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_host_core_update_sd_log_config(p, m, w));
 
-  // The last small commands (C ABI 21). Each from READY; a call in another state fails the
-  // protocol.
+  // The last small commands (C ABI 21). Each from READY; a call in another state is refused
+  // unsent, a DISCARDED saying why, and the session goes on.
 
   /// Sets the link's checksum mode, as the Java driver's writeBtCommsCrcMode (SET_CRC): 0 off, or
   /// 1 or 2 bytes of CRC on every frame from the device, framed for from the command on. It ends
@@ -448,7 +458,7 @@ final class LogAndStreamProtocol implements Finalizable {
   );
 
   // The event channel and audio recording (C ABI 22). Each from READY; a call in another state
-  // fails the protocol. No version says whether a firmware has the event channel, and one release
+  // is refused unsent, a DISCARDED saying why, and the session goes on. No version says whether a firmware has the event channel, and one release
   // has to be asked whether it records audio, so a host asks: the two probes. [editConfiguration]
   // offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only once the
   // device has said it has the event channel, and byte 233's (audio_mode, sound_level) only once

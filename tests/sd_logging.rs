@@ -27,7 +27,7 @@ use shimmer_host_core::protocol::{
     rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND,
     GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_CALIB_DUMP_COMMAND,
     SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND, SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND,
-    START_SDBT_COMMAND, START_STREAMING_COMMAND, STOP_LOGGING_ONLY_COMMAND,
+    START_SDBT_COMMAND, START_STREAMING_COMMAND, STATUS_READ_PERIOD_MS, STOP_LOGGING_ONLY_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -796,16 +796,13 @@ fn a_status_pushed_while_a_start_awaits_its_ack_answers_nothing() {
 }
 
 #[test]
-fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
+fn logging_calls_outside_ready_are_refused_and_send_nothing() {
+    // Refused unsent, with no result of their own, and the session goes on (DEV-1694).
     let mut p = Traced::untraced();
     p.connect(START_MS);
     let out = p.start_logging(START_MS + 10);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_logging() called in state Connecting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_logging", State::Connecting);
+    assert_eq!(p.state(), State::Connecting);
 
     // While streaming they are taken (tests/framing.rs), but not while a stream starts or stops:
     // its own command is in flight.
@@ -813,12 +810,10 @@ fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
     p.start_streaming(t + 10);
     assert_eq!(p.state(), State::Starting);
     let out = p.start_logging(t + 20);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["start_logging() called in state Starting"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "start_logging", State::Starting);
+    assert_eq!(p.state(), State::Starting);
+    p.receive(&framed(vec![0xFF]), t + 30);
+    assert_eq!(p.state(), State::Streaming, "the stream's start goes on");
 
     let (mut p, t, _) = ready("", SHIMMER3R_SESSION);
     p.start_streaming(t + 10);
@@ -827,12 +822,8 @@ fn logging_calls_outside_ready_fail_the_protocol_and_send_nothing() {
     p.stop_streaming(t + 40);
     assert_eq!(p.state(), State::Stopping);
     let out = p.stop_logging(t + 50);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["stop_logging() called in state Stopping"]
-    );
-    assert_eq!(p.state(), State::Failed);
+    assert_refused_in_state(&out, "stop_logging", State::Stopping);
+    assert_eq!(p.state(), State::Stopping);
 }
 
 /// The link lost before the ACK: the result says the start did not finish, before LINK_LOST.
@@ -936,4 +927,27 @@ fn the_auto_clock_can_change_at_any_time_and_sends_nothing() {
     let out = p.start_logging(r.end + 20);
     assert_eq!(out.writes.len(), 1);
     assert_eq!(out.writes[0][0], SET_RWC_COMMAND, "set first again");
+}
+
+/// C ABI 38: no keep-alive status read while the device logs to its SD card, whose own work the
+/// read would only interrupt, though the keep-alive is on; once logging stops, the read is due
+/// STATUS_READ_PERIOD_MS after the last traffic again.
+#[test]
+fn the_keep_alive_pauses_while_the_device_logs() {
+    let (mut p, t, mut device) = ready("keep_alive_paused_while_logging", SHIMMER3R_SESSION);
+    assert!(p.keep_alive());
+    let out = p.start_logging(t + 10);
+    let r = run(&mut p, &mut device, out, t + 10, is_logging_result);
+    assert!(p.sd_logging());
+    assert_ne!(p.next_deadline(), Some(r.end + STATUS_READ_PERIOD_MS));
+    assert!(p.tick(r.end + STATUS_READ_PERIOD_MS).is_empty());
+    assert!(p.tick(r.end + 3 * STATUS_READ_PERIOD_MS).is_empty());
+
+    let stop = r.end + 3 * STATUS_READ_PERIOD_MS + 10;
+    let out = p.stop_logging(stop);
+    let r = run(&mut p, &mut device, out, stop, is_logging_result);
+    assert!(!p.sd_logging());
+    let due = r.end + STATUS_READ_PERIOD_MS;
+    assert_eq!(p.next_deadline(), Some(due));
+    assert_eq!(p.tick(due).writes, vec![vec![GET_STATUS_COMMAND]]);
 }

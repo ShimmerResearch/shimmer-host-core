@@ -11,31 +11,56 @@ import {
   ShimmerSession,
   State,
   nameOf,
+  startAutoReconnect,
+  type AutoReconnect,
+  type AutoReconnectResult,
   type Calibration,
   type CalibrationValues,
   type Channel,
   type Configuration,
+  type CalibrationWarning,
   type DataRate,
+  type DeviceIdentity,
   type Event,
   type LogAndStream,
   type Link,
   type ModuleUpdateResult,
+  type ReconnectPolicy,
 } from '@shimmerresearch/host-core';
 import {
+  configurationImageName,
+  configurationReadVerdict,
   factoryVerdict,
   FACTORY_SUITES,
   MarkersView,
+  hexRows,
   probeMarkersAndAudio,
   rawTimestampAt,
+  readBackVerdict,
   writeChecked,
+  type ConfigurationReadVerdict,
+  type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
-import { deviceFileName, join, writeText } from './files';
+import { imageSavedLine, loadImage, READ_CANCELLED, readQuestion } from './configImage';
+import { editExgBank } from './exgCard';
+import { deviceFileName, join, writeBytes, writeText } from './files';
 import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
 import { LogLevel, type LogEntry } from './log';
 import { SampleRing } from './plot';
+import {
+  reconnectBanner,
+  reconnectedLine,
+  reconnectFailedLine,
+  reconnectLabel,
+  reconnectRefusal,
+  reconnectWaitBanner,
+  recordingResumeLine,
+  resumeLine,
+  type RunningAtDrop,
+} from './reconnect';
 import { Recording } from './recording';
 
 /** How a device is reached. */
@@ -77,6 +102,17 @@ export const appSeconds = (): number => performance.now() / 1000;
 /** The plot's ring holds this many seconds at the device's rate. */
 const RING_SECONDS = 32;
 
+/** What a device is given beside its target. */
+export interface DeviceOptions {
+  readonly onChange: () => void;
+  readonly onLog: (entry: LogEntry) => void;
+  readonly folder: () => string;
+  /** The setting, Reconnect automatically if the link drops, read at each drop; on if not given. */
+  readonly autoReconnect?: () => boolean;
+  /** The reconnect's waits, for a test; the library's default if not given. */
+  readonly reconnectPolicy?: ReconnectPolicy;
+}
+
 export class Device {
   readonly target: Target;
   readonly f: DeviceFigures;
@@ -100,17 +136,32 @@ export class Device {
   private cancelUpdate: AbortController | null = null;
   /** The session ended while the module's update ran: said once it has ended. */
   private endDuringUpdate: string | null = null;
+  private readonly autoReconnect: () => boolean;
+  private readonly reconnectPolicy: ReconnectPolicy;
+  /** The automatic reconnect under way, if one. */
+  private reconnectRun: AutoReconnect | null = null;
+  /** Each of the reconnect's tries, by its number: the session it made. */
+  private readonly tries = new Map<number, Session>();
+  /** The session that connected and answered its handshake: only its drop is reconnected. */
+  private established: Session | null = null;
+  /** Streaming to this app, as the session's states last said: kept through a drop. */
+  private wasStreaming = false;
+  /** The module's update ran on this connection, so the drop that follows is its own. */
+  private moduleDropped = false;
+  /** The user cancelled a reconnect or disconnected: until the next connect they start. */
+  private reconnectCancelled = false;
+  /** The copy the app held before the last Read from device, for the image's marks; null once a
+   * write, or a new connection, has replaced what it was compared with. */
+  private heldBeforeRead: Uint8Array | null = null;
 
-  constructor(
-    lib: LogAndStream,
-    target: Target,
-    options: { onChange: () => void; onLog: (entry: LogEntry) => void; folder: () => string },
-  ) {
+  constructor(lib: LogAndStream, target: Target, options: DeviceOptions) {
     this.lib = lib;
     this.target = target;
     this.onChange = options.onChange;
     this.onLog = options.onLog;
     this.folder = options.folder;
+    this.autoReconnect = options.autoReconnect ?? (() => true);
+    this.reconnectPolicy = options.reconnectPolicy ?? {};
     this.f = newFigures(target.name, target.transport);
   }
 
@@ -134,20 +185,30 @@ export class Device {
 
   // --- Connecting ----------------------------------------------------------------------------------
 
-  /** Opens the link and runs the handshake (over USB, identifies the device); throws if either fails. */
+  /** Opens the link and runs the handshake (over USB, identifies the device); throws if either fails.
+   * A connect the user starts ends a cancelled reconnect's hold; a reconnect's try is this too. */
   async connect(): Promise<void> {
+    if (this.reconnectRun === null) this.reconnectCancelled = false;
     Object.assign(this.f, { connecting: true, ended: false, lastError: null, state: 'CONNECTING' });
     this.onChange();
     this.say(LogLevel.INFO, `connecting over ${this.target.transport}`);
     const link = this.target.makeLink();
+    // A session's reports count only while it is this device's: a reconnect's try that was given up
+    // on is closed, and what it still says must not reach the try after it.
+    const mine = (): boolean => this.session === s;
     const s: Session = this.overUsb
-      ? new DockSession(this.lib, link, { onEvent: (e) => this.onEvent(e), onEnded: (why) => this.onEnded(why) })
+      ? new DockSession(this.lib, link, { onEvent: (e) => void (mine() && this.onEvent(e)), onEnded: (why) => void (mine() && this.onEnded(why)) })
       : new ShimmerSession(this.lib, link, {
-          onEvent: (e) => this.onEvent(e),
-          onSample: (v) => this.onSample(v),
-          onEnded: (why) => this.onEnded(why),
+          onEvent: (e) => void (mine() && this.onEvent(e)),
+          onSample: (v) => void (mine() && this.onSample(v)),
+          onEnded: (why) => void (mine() && this.onEnded(why)),
         });
     this.session = s;
+    this.established = null;
+    this.f.configurationImage = null;
+    this.heldBeforeRead = null;
+    this.wasStreaming = false;
+    this.moduleDropped = false;
     try {
       await s.start();
       this.f.link = link.description;
@@ -155,6 +216,8 @@ export class Device {
       this.f.rateHz = s.samplingRate;
       this.f.hardware = s.identity;
       this.say(LogLevel.INFO, `ready: ${s.identity ?? 'identified'}`);
+      // The library's calibration warnings, once per connection.
+      for (const w of s.calibrationWarnings) this.say(LogLevel.WARNING, w.message);
       if (s instanceof ShimmerSession) {
         this.f.batteryDetail = s.battery;
         // Asked once, at READY, over Bluetooth: whether the firmware records audio and has the
@@ -167,23 +230,32 @@ export class Device {
           this.say(LogLevel.WARNING, `event markers and audio: ${errorText(e)}`);
         }
       }
+      if (!mine()) throw new Error('the try was abandoned');
+      this.established = s;
     } catch (e) {
-      this.f.ended = true;
-      this.f.lastError = errorText(e);
-      this.say(LogLevel.ERROR, `did not connect: ${this.f.lastError}`);
+      if (mine()) {
+        this.f.ended = true;
+        this.f.lastError = errorText(e);
+        this.say(LogLevel.ERROR, `did not connect: ${this.f.lastError}`);
+      }
       await s.close().catch(() => {});
       throw e;
     } finally {
-      this.f.connecting = false;
-      this.syncState();
-      this.onChange();
+      if (mine()) {
+        this.f.connecting = false;
+        this.syncState();
+        this.onChange();
+      }
     }
   }
 
-  /** Stops a stream, then closes the session and its link. A module update under way is cancelled. */
+  /** Stops a stream, then closes the session and its link. A module update under way is cancelled.
+   * While a reconnect runs, this is its Cancel. */
   async disconnect(): Promise<void> {
+    if (this.reconnectRun !== null) return this.cancelReconnect();
     const s = this.session;
     if (!s || this.f.ended) return;
+    this.reconnectCancelled = true;
     this.cancelUpdate?.abort();
     if (s instanceof ShimmerSession && s.state === State.STREAMING) await s.stopStreaming().catch(() => {});
     await this.closeRecording('disconnected');
@@ -206,13 +278,16 @@ export class Device {
     if (s instanceof ShimmerSession) this.markers.onEvent(e, s);
     switch (e.type) {
       case EventType.STATE_CHANGED:
-        this.f.state = nameOf(State, e.state) ?? String(e.state);
+        // A reconnect's banner is up from the drop: the state the lost link leaves does not replace it.
+        this.f.state = this.f.ended && this.f.reconnect !== null ? 'RECONNECTING' : (nameOf(State, e.state) ?? String(e.state));
         if (e.state === State.STREAMING) {
           this.stats = new ReceptionStats(s.samplingRate, appSeconds());
           this.lastWindow = null;
           this.ring = new SampleRing((Number.isFinite(s.samplingRate) ? s.samplingRate : 51.2) * RING_SECONDS);
           this.rawAt = s instanceof ShimmerSession ? rawTimestampAt(s.channels) : -1;
         }
+        if (e.state === State.STREAMING) this.wasStreaming = true;
+        else if (e.state === State.READY) this.wasStreaming = false;
         if (e.state === State.READY && this.recording) void this.closeRecording('the stream stopped');
         break;
       case EventType.INITIALISED:
@@ -326,7 +401,157 @@ export class Device {
       this.say(LogLevel.INFO, `the link ended (${why}); the module's update goes on`);
       return;
     }
+    if (this.reconnectRun !== null) {
+      // One of the reconnect's own tries lost the link part-way through its handshake: the try
+      // fails, and the reconnect goes on.
+      this.say(LogLevel.WARNING, `the link dropped again while reconnecting (${why})`);
+      return;
+    }
+    // What was running, for the reconnect to put back: read before the end closes the recording.
+    const before: RunningAtDrop = {
+      streaming: this.wasStreaming,
+      sdLogging: this.f.status?.sdLogging === true,
+      recording: this.recording !== null,
+    };
+    const refusal = this.reconnectRefusal;
     this.ended(why);
+    if (refusal === null) this.startReconnect(before, why);
+  }
+
+  // --- Reconnecting automatically ----------------------------------------------------------------------
+  //
+  // bindings/CAPTURE.md, "Reconnecting automatically". The library plans it (`startAutoReconnect`,
+  // over its `Reconnector`, C ABI 33): when to try, when a try has run too long, when to give up.
+  // A try is `connect()`, the connect the buttons run, on the target this device kept; what comes
+  // back is the library's plan (`planStreamResume`) from the status read once the handshake is done.
+
+  /** A reconnect is under way: Disconnect is its Cancel, and the connect buttons are held. */
+  get reconnecting(): boolean {
+    return this.reconnectRun !== null;
+  }
+
+  /** Why a drop of this device's link now would not be reconnected; null if it would be. */
+  get reconnectRefusal(): string | null {
+    return reconnectRefusal({
+      setting: this.autoReconnect(),
+      transport: this.target.transport,
+      established: this.established !== null && this.established === this.session,
+      moduleUpdate: this.moduleDropped || this.f.updatingModule,
+      cancelled: this.reconnectCancelled,
+    });
+  }
+
+  private banner(text: string | null): void {
+    this.f.reconnect = text;
+    if (text !== null && this.f.ended) this.f.state = 'RECONNECTING';
+    this.onChange();
+  }
+
+  private startReconnect(before: RunningAtDrop, why: string): void {
+    const label = reconnectLabel(this.target.transport);
+    this.say(LogLevel.WARNING, `the link dropped (${why}); reconnecting over ${label} automatically, Cancel stops it`);
+    this.tries.clear();
+    const run = startAutoReconnect(this.lib, {
+      policy: this.reconnectPolicy,
+      attempt: async ({ attempt }) => {
+        this.banner(reconnectBanner(label, attempt));
+        const connecting = this.connect();
+        // connect() has made its session by now: kept by the try's number, to release it.
+        if (this.session) this.tries.set(attempt, this.session);
+        await connecting;
+      },
+      abandon: ({ attempt, reason, late }) => this.abandonTry(attempt, reason, late),
+      onAttemptFailed: ({ attempt, error, timedOut, nextDelayMs }) => {
+        this.say(LogLevel.INFO, reconnectFailedLine(attempt, error, timedOut, nextDelayMs));
+        if (nextDelayMs !== null) this.banner(reconnectWaitBanner(attempt, timedOut, nextDelayMs));
+      },
+    });
+    this.reconnectRun = run;
+    this.banner(reconnectBanner(label));
+    void run.done.then((result) => this.reconnectDone(result, before));
+  }
+
+  /** Releases a try the reconnect gave up on (its session closed, which over BLE disconnects the
+   * device and so ends a connect that never settles), or closes the link of one that came back
+   * after it was given up on. */
+  private abandonTry(attempt: number, reason: string, late: boolean): void {
+    const s = this.tries.get(attempt) ?? null;
+    this.say(
+      LogLevel.INFO,
+      late
+        ? `reconnect try ${attempt} connected after it was given up on; closing that link`
+        : `reconnect try ${attempt} ${reason === 'timeout' ? 'took too long' : 'cancelled'}; releasing it`,
+    );
+    if (!s) return;
+    if (this.session === s) {
+      // No longer this device's: nothing it says from here on counts.
+      this.established = null;
+      Object.assign(this.f, { connecting: false, ended: true, state: this.reconnectRun ? 'RECONNECTING' : 'DISCONNECTED' });
+    }
+    void s.close().catch(() => {});
+    this.onChange();
+  }
+
+  /** Ends the reconnect for good: the try under way is released, and a link it makes after this is
+   * closed. Nothing is reconnected until the user connects again. */
+  cancelReconnect(): void {
+    this.reconnectCancelled = true;
+    this.reconnectRun?.cancel();
+  }
+
+  private async reconnectDone(result: AutoReconnectResult, before: RunningAtDrop): Promise<void> {
+    this.reconnectRun = null;
+    this.tries.clear();
+    this.banner(null);
+    if (result.outcome === 'cancelled') {
+      this.say(LogLevel.INFO, 'automatic reconnect cancelled');
+      const s = this.session;
+      if (s && !this.f.ended) await s.close().catch(() => {});
+      Object.assign(this.f, { connecting: false, ended: true, state: 'DISCONNECTED' });
+      this.onChange();
+      return;
+    }
+    if (result.outcome !== 'connected') {
+      const why = result.lastError === undefined || result.lastError === null ? '' : `: ${errorText(result.lastError)}`;
+      this.f.state = 'DISCONNECTED';
+      this.f.lastError = 'the sensor did not come back; connect again by hand';
+      this.say(LogLevel.ERROR, `automatic reconnect gave up${why}. The sensor did not come back: connect again by hand`);
+      this.onChange();
+      return;
+    }
+    this.say(LogLevel.INFO, reconnectedLine(result.attempts, result.elapsedMs));
+    await this.resumeAfterReconnect(before);
+  }
+
+  /** Puts back what was running when the link dropped, as the library plans it from what the sensor
+   * says now. */
+  private resumeAfterReconnect(before: RunningAtDrop): Promise<unknown> {
+    return this.bt('resuming after the reconnect', 'stream', async (s) => {
+      let status: Awaited<ReturnType<ShimmerSession['readStatus']>> | null = null;
+      try {
+        status = await s.readStatus();
+      } catch (e) {
+        this.say(LogLevel.WARNING, `could not read the sensor's status (${errorText(e)}), so what it still does is not known`);
+        if (before.streaming && before.sdLogging) {
+          this.say(LogLevel.WARNING, 'could not read whether the SD log is still running, so only the stream is restarted');
+        }
+      }
+      const action = this.lib.planStreamResume({ streaming: before.streaming, sdLogging: before.sdLogging }, status);
+      const said = resumeLine(action, before);
+      this.say(said.warn ? LogLevel.WARNING : LogLevel.INFO, said.text);
+      if (action !== 'none') {
+        await (action === 'startStreamingAndLogging' ? s.startStreamingAndLogging() : s.startStreaming());
+        // The status read at the reconnect said the sensor was not yet streaming: read again now.
+        await s.readStatus().catch(() => {});
+      }
+      if (before.recording) {
+        const again = recordingResumeLine(this.streaming);
+        this.say(again.warn ? LogLevel.WARNING : LogLevel.INFO, again.text);
+        // The file closed with the link, whole. The app writes its own files, so the new one is
+        // begun now.
+        if (this.streaming) this.startRecording();
+      }
+    });
   }
 
   private ended(why: string): void {
@@ -458,9 +683,115 @@ export class Device {
     return this.f.ended ? null : (this.session?.editConfiguration() ?? null);
   }
 
+  /** Read from device: reads the device's whole configuration again and replaces the copy held
+   * (the library's `readConfiguration`, C ABI 34; over USB the dock's own read), then says which
+   * bytes differ from what was held. A view takes its edit again from the new copy, so where the
+   * edit has `unsaved` bytes changed `confirm` is asked first, and nothing is read on a no. The
+   * verdict, or null if it was not read. Nothing is written. */
+  readConfiguration(unsaved = 0, confirm: (question: string) => boolean | Promise<boolean> = () => false): Promise<ConfigurationReadVerdict | null> {
+    return this.run('reading the configuration from the device', async (s) => {
+      const question = readQuestion(unsaved);
+      if (question !== null && !(await confirm(question))) {
+        this.say(LogLevel.INFO, READ_CANCELLED);
+        return null;
+      }
+      const before = Uint8Array.from(s.configuration);
+      if (s instanceof DockSession) await s.readConfiguration();
+      else {
+        const r = await s.readConfiguration();
+        if (!r.complete) throw new Error(r.message);
+      }
+      const verdict = configurationReadVerdict(before, s.configuration);
+      this.heldBeforeRead = before;
+      Object.assign(this.f, { configurationImage: verdict, configurationReads: this.f.configurationReads + 1, rateHz: s.samplingRate });
+      this.say(verdict.tone === 'ok' ? LogLevel.INFO : verdict.tone === 'err' ? LogLevel.ERROR : LogLevel.WARNING, verdict.text);
+      return verdict;
+    });
+  }
+
+  // --- The configuration image ----------------------------------------------------------------------
+
+  /** The working image, `edit`'s bytes, as rows of hex: a byte that differs from the device's own
+   * marked changed, and after a Read from device the bytes that read found different marked too. */
+  imageRows(edit: Configuration): HexRow[] {
+    return hexRows(edit.bytes, this.deviceConfiguration, this.heldBeforeRead);
+  }
+
+  /** Save .bin: the working image, `edit`'s bytes as edited (not as the sensor holds them), written
+   * to the app's folder under the name every app gives it; its path. */
+  async saveConfigurationImage(edit: Configuration): Promise<string> {
+    const s = this.session;
+    if (!s || this.f.ended) throw new Error('not connected');
+    const bytes = Uint8Array.from(edit.bytes);
+    const name = configurationImageName(s.identity, s.macAddress, Date.now());
+    const path = join(this.folder(), name);
+    try {
+      await writeBytes(path, bytes);
+    } catch (e) {
+      this.say(LogLevel.ERROR, `the configuration image was not saved: ${errorText(e)}`);
+      throw e;
+    }
+    this.say(LogLevel.INFO, imageSavedLine(name, bytes.length));
+    return path;
+  }
+
+  /** Load .bin: a file's bytes as the working image, in the edit's place, for the view to take: a
+   * new configuration of them for this device, or null, saying why, for a file of another length
+   * than this device's configuration or one the library does not take. Nothing reaches the device:
+   * the image is written only by Write. */
+  loadConfigurationImage(name: string, bytes: Uint8Array): Configuration | null {
+    const id = this.deviceIdentity;
+    const s = this.session;
+    if (!id || !s) {
+      this.say(LogLevel.WARNING, `${name}: not connected`);
+      return null;
+    }
+    const firmware = s instanceof ShimmerSession ? { eventChannel: s.eventChannel, audio: s.audio } : {};
+    const loaded = loadImage(this.lib, name, bytes, this.deviceConfiguration, id, firmware);
+    this.say(loaded.refusal === null ? LogLevel.INFO : LogLevel.ERROR, loaded.text);
+    this.f.configurationImage = loaded.refusal === null ? null : { tone: 'err', text: loaded.text };
+    this.onChange();
+    return loaded.edit;
+  }
+
+  /** After a write that completed: the configuration as the device now holds it, read back, against
+   * what was written, apart from the bytes the firmware rewrites (the library's
+   * `configRewrittenRanges`). Shown in the image's banner and logged. */
+  private readBack(s: Session, written: Uint8Array): void {
+    const verdict = readBackVerdict(written, s.configuration, s.configRewrittenRanges);
+    this.heldBeforeRead = null;
+    this.f.configurationImage = verdict;
+    this.say(verdict.tone === 'ok' ? LogLevel.INFO : LogLevel.ERROR, verdict.text);
+  }
+
   /** The configuration bytes the device holds. */
   get deviceConfiguration(): Uint8Array {
     return this.session?.configuration ?? new Uint8Array(0);
+  }
+
+  /** The device's hardware, firmware and expansion board, as the handshake read them; null before. */
+  get deviceIdentity(): DeviceIdentity | null {
+    const s = this.session;
+    if (!s || this.f.ended) return null;
+    return s instanceof ShimmerSession ? s.deviceIdentity : s.protocol.deviceIdentity;
+  }
+
+  /** What to tell a person about the device's calibrations (the library's `calibrationWarnings`: a
+   * Shimmer3 still on the pre-2025 low-noise accelerometer default); empty before the handshake. */
+  get calibrationWarnings(): CalibrationWarning[] {
+    const s = this.session;
+    return s && !this.f.ended && this.f.hardware ? s.calibrationWarnings : [];
+  }
+
+  /** Chip `chip`'s ExG register bank of `edit` set from hex (bindings/CAPTURE.md, "The ExG card"):
+   * a new configuration of the edited bytes for this device, `identity` if given, else the
+   * device's own. Throws, changing nothing, for hex that is not 10 bytes; `edit` is left open. */
+  editExgBank(edit: Configuration, chip: number, text: string, identity?: Omit<DeviceIdentity, 'firmwareIdentifier'>): Configuration {
+    const id = identity ?? this.deviceIdentity;
+    if (!id) throw new Error('the device has not been identified');
+    const s = this.session;
+    const firmware = s instanceof ShimmerSession ? { eventChannel: s.eventChannel, audio: s.audio } : {};
+    return editExgBank(this.lib, edit, id, chip, text, firmware);
   }
 
   /** The device's calibrations, each sensor and range, as the library last read them; none over USB. */
@@ -475,22 +806,29 @@ export class Device {
    * keeps raw audio and the device's own configuration does not already, `confirmSpeech` is asked,
    * and nothing is written on a no; then the ExG registers if they changed, which the chips take
    * from their own command, then the configuration, read back. Over USB there are no such checks:
-   * the registers go as configuration bytes, the changed 128-byte chunks written and read back. */
+   * the registers go as configuration bytes, the changed 128-byte chunks written and read back.
+   * Either way, what a complete write read back is compared with what was written (`readBack`). */
   writeConfiguration(edit: Configuration, confirmSpeech: (question: string) => boolean | Promise<boolean> = () => false): Promise<unknown> {
     return this.run('configuration', async (s) => {
       this.f.configurationResult = 'writing the configuration';
+      this.f.configurationImage = null;
       if (s instanceof ShimmerSession) {
+        // What goes out is the edit once the firmware's checks have corrected it: kept from then,
+        // since a view takes a new edit when the write ends.
+        let written: Uint8Array | null = null;
         const w = await writeChecked(this.lib, s, edit, confirmSpeech, (corrected) => {
+          written = Uint8Array.from(edit.bytes);
           this.f.firmwareChecks = corrected;
           this.say(LogLevel.INFO, `the firmware's checks changed ${corrected} byte(s) of the edit`);
         });
         if (w.result === null) {
           this.f.configurationResult = 'not written: its Audio Recording keeps raw audio, and the answer was no';
           this.say(LogLevel.INFO, `the configuration was ${this.f.configurationResult}`);
-        }
+        } else if (w.result.complete && written !== null) this.readBack(s, written);
         return w.result;
       }
-      const r = await s.writeConfiguration(edit.bytes);
+      const written = Uint8Array.from(edit.bytes);
+      const r = await s.writeConfiguration(written);
       if (s instanceof DockSession) {
         // Over USB the result is the call's: counted here as the event counts it over Bluetooth.
         Object.assign(this.f, {
@@ -500,6 +838,7 @@ export class Device {
           rateHz: s.samplingRate,
         });
         this.say(r.complete ? LogLevel.INFO : LogLevel.WARNING, `configuration: ${r.message}`);
+        if (r.complete) this.readBack(s, written);
       }
       return r;
     });
@@ -798,6 +1137,9 @@ export class Device {
           },
         });
         this.f.moduleResult = r;
+        // The module restarts once it has taken the image, which drops the link: the update's own
+        // drop, not one to reconnect.
+        if (r.complete) this.moduleDropped = true;
         const how = `${r.bytes} bytes, CRC-32 ${r.crc32.toString(16).padStart(8, '0')}, ${r.chunk}-byte writes, ${(r.durationMs / 1000).toFixed(1)} s`;
         this.say(r.complete ? LogLevel.INFO : LogLevel.WARNING, `the module's update: ${r.message} (${how})`);
         return r;

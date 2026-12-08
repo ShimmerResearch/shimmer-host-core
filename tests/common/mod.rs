@@ -6,7 +6,7 @@ use std::collections::BinaryHeap;
 use std::fs;
 use std::path::PathBuf;
 
-use shimmer_host_core::protocol::{Output, State, SET_RWC_COMMAND};
+use shimmer_host_core::protocol::{Event, Output, State, SET_RWC_COMMAND};
 
 pub mod companion_files;
 pub mod older_shimmer3;
@@ -18,6 +18,25 @@ pub const SHIMMER3R_SESSION: &str = "tests/data/shimmer3r_2f31_handshake_stream1
 pub const SHIMMER3_SESSION: &str = "tests/data/shimmer3_3e36_handshake_stream10s.bytes.log";
 pub const SHIMMER3R_REFERENCE: &str = "tests/data/java_shimmer3r_session.csv";
 pub const SHIMMER3_REFERENCE: &str = "tests/data/java_shimmer3_session.csv";
+
+/// The words a call made in a state that cannot take it is refused with (DEV-1694).
+pub fn refusal_in_state(call: &str, state: State) -> String {
+    format!("{}() not sent; called in state {:?}", call, state)
+}
+
+/// A call made in a state that cannot take it (DEV-1694): nothing written, and only the
+/// `Discarded` event that says why, not a result of its own and not an error. The session goes on.
+#[track_caller]
+pub fn assert_refused_in_state(out: &Output, call: &str, state: State) {
+    assert!(out.writes.is_empty(), "{}() wrote {:?}", call, out.writes);
+    assert_eq!(
+        out.events,
+        vec![Event::Discarded(refusal_in_state(call, state))],
+        "{}() in state {:?}",
+        call,
+        state
+    );
+}
 
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)

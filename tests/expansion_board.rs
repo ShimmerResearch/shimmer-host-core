@@ -245,16 +245,6 @@ fn command_results(events: &[Event]) -> Vec<(u8, bool, String)> {
         .collect()
 }
 
-fn errors(events: &[Event]) -> Vec<&str> {
-    events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Error(m) => Some(m.as_str()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The whole page at offset 0, then the read-back of the board's three bytes; the board read back
 /// taken into the model, and one result, complete. Traced.
 #[test]
@@ -450,14 +440,11 @@ fn page_of_command(board: [u8; 3]) -> Vec<u8> {
     .concat()
 }
 
-/// Only from READY.
+/// Only from READY: otherwise refused unsent, with no result of its own (DEV-1694).
 #[test]
-fn outside_ready_it_fails_and_sends_nothing() {
+fn outside_ready_it_is_refused_and_sends_nothing() {
     let mut p = Traced::untraced();
     let out = p.write_expansion_board(SR47_8_1, START_MS);
-    assert!(out.writes.is_empty());
-    assert_eq!(
-        errors(&out.events),
-        ["write_expansion_board() called in state Disconnected"]
-    );
+    assert_refused_in_state(&out, "write_expansion_board", State::Disconnected);
+    assert_eq!(p.state(), State::Disconnected);
 }

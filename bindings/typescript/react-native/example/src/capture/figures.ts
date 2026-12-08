@@ -6,6 +6,7 @@
 import type { Battery, DeviceStatus, FactoryTestResult, ModuleUpdateResult } from '@shimmerresearch/host-core';
 
 import type { ClockDrift, ClockReading } from './clock';
+import type { ImageVerdict } from './configImage';
 
 /** A device's reception over the window since the last one ended: a point of the Reception chart. */
 export interface ReceptionPoint {
@@ -134,6 +135,11 @@ export interface DeviceFigures {
   /** Configuration writes ended, for a view to take the configuration afresh after each. */
   configurationWrites: number;
   configurationComplete: boolean | null;
+  /** Reads of the configuration from the device ended, for a view to take the configuration afresh
+   * after each. */
+  configurationReads: number;
+  /** What the configuration image's banner says; null for nothing. */
+  configurationImage: ImageVerdict | null;
   /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
   firmwareChecks: number | null;
   /** The recording under way: its file's name; null for none. */
@@ -141,6 +147,9 @@ export interface DeviceFigures {
   recordedRows: number;
   connecting: boolean;
   ended: boolean;
+  /** The automatic reconnect's banner while one runs (bindings/CAPTURE.md, "Reconnecting
+   * automatically"); null when none does. */
+  reconnect: string | null;
   updatingModule: boolean;
   moduleSent: number;
   moduleTotal: number;
@@ -185,11 +194,14 @@ export function newFigures(name: string, link: string): DeviceFigures {
     configurationResult: null,
     configurationWrites: 0,
     configurationComplete: null,
+    configurationReads: 0,
+    configurationImage: null,
     firmwareChecks: null,
     recording: null,
     recordedRows: 0,
     connecting: false,
     ended: false,
+    reconnect: null,
     updatingModule: false,
     moduleSent: 0,
     moduleTotal: 0,

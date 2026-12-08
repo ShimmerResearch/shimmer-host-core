@@ -371,6 +371,12 @@ and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
 never on a guess. `ReconnectingSession` (above) runs both over a session. The reconnect traces
 (`conformance/traces/reconnect_*`) replay through `Reconnector` and `planStreamResume`.
 
+A host whose try is its own connect (an app's connect sequence, with its screens) runs the
+`Reconnector` over timers with `startAutoReconnect(lib, { attempt, abandon, onAttemptFailed })`
+(`src/autoReconnect.ts`): it calls `attempt` for each try, `abandon` for one that overran, was
+cancelled or connected too late, and its `done` resolves with the outcome. Shimmer Capture's page
+uses it; `test/autoReconnect.test.ts` runs it on a test's clock.
+
 ```ts
 const r = lib.reconnector(monotonicMs());            // the link was lost now
 r.tick(r.nextDeadline!);                             // [{ kind: "start", attempt: 1 }]
@@ -397,8 +403,10 @@ counter in every case, and a gap longer than half the counter's period has its h
 back from the host's clock (Timestamp is left as the Java driver computes it). `protocol.timeline`
 (and the session's) says how the stream was placed, null until its first sample: a `Timeline`, its
 `source` (`TimelineSource.HOST`, `ESTIMATED` or `EXACT`), `firstSampleMs`, `uncertaintyMs` (0 exact,
-half the read's round trip estimated, NaN the host's), `recoveredWraps` and `wrapMarginMs` (exact
-only, NaN otherwise).
+half the read's round trip estimated, NaN the host's), `recoveredWraps`, `wrapMarginMs` (exact
+only, NaN otherwise) and, from C ABI 37, `skewMs`: the device's clock minus the host's at the clock
+read (the value read against the host's clock at the read's midpoint, above 0 when the device is
+ahead), NaN the host's.
 
 ```ts
 const session = new ShimmerSession(lib, link, { sensorClockTime: true });
@@ -476,7 +484,7 @@ await session.whenFactoryTestIdle();                   // READY once the device 
 `inquire()` and `readCalibrationDump()` reject with the result's message when it is not complete (a
 dump erased, or a Shimmer3 without one). The device cannot be stopped mid-test, so an aborted
 `factoryTest` leaves the session FACTORY_TESTING until the report ends, goes quiet for 10 s after
-TEST START, or runs out its suite's time and the rest is swallowed, and READY then by itself; a call that needs READY made before then fails the protocol, so await
+TEST START, or runs out its suite's time and the rest is swallowed, and READY then by itself; a call that needs READY made before then is refused, so await
 `whenFactoryTestIdle()` first.
 
 **C ABI 26: the bytes the protocol last read.** For a host with its own device model:
@@ -627,6 +635,10 @@ C ABI 34: on `Configuration` `sensorUnavailable(key)`, `exgModes` / `exgMode` / 
 C ABI 34: `LogAndStreamProtocol.readConfiguration()`: a real re-read from the unit, replacing the copy the handshake took (`configuration`) and ending with one `CommandResult` (0x8E, how many bytes differ from what was held). On `ShimmerSession` it is `readConfiguration()`, resolving with that result. It writes nothing. The calibration dump is read again by `readCalibrationDump()` (C ABI 27).
 
 C ABI 36: `DockProtocol.calibrations`, `calibrationWarnings` and `configRewrittenRanges`, the docked device's as `LogAndStreamProtocol` gives a connection's (the same `Calibration`, `CalibrationWarning` and `RewrittenRange`), and on `DockSession` too. The dock reads no calibration dump, so the calibrations are the configuration's blocks for the ranges in use over each sensor's defaults; all three are empty before the configuration is read.
+
+C ABI 37: `Timeline.skewMs`, the device's clock minus the host's at the clock read that anchored the stream (the value read against the host's clock at the read's midpoint; NaN on the host's clock). `timeline_values` gives six values.
+
+C ABI 38: a call made in a state that does not take it is refused unsent, a DISCARDED event saying why, and the session goes on (it failed the protocol before; an argument a call does not take still does); on `ShimmerSession` its promise rejects at once with that reason. `protocol.setKeepAlive(false)` turns off the status read that keeps a quiet READY link awake, and `protocol.keepAlive` says which it does. `ShimmerSession` takes its `keepAlive` option, else the link's own `keepAlive`, else true: `GattLink`, and so `BleLink` and React Native's `BlePlxLink`, turn it off, since BLE does not slow when left quiet. None is read while the device logs to its SD card.
 
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 

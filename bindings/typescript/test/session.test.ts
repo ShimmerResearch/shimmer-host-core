@@ -869,6 +869,7 @@ test("sensorClockTime gives the stream a RealTime channel, last, placed exactly 
     assert.equal(t.uncertaintyMs, 0);
     assert.equal(t.recoveredWraps, 0);
     assert.ok(t.wrapMarginMs > 0, `wrap margin ${t.wrapMarginMs} ms`);
+    assert.ok(Number.isFinite(t.skewMs), `skew ${t.skewMs} ms, from the read`);
     assert.equal(firsts[0], t.firstSampleMs, "the first sample's RealTime is the timeline's");
     // The recorded packets carry the recording's counter while the sensor's clock is this host's,
     // so only the wrap's choice holds: the value nearest the read, within half the 24-bit

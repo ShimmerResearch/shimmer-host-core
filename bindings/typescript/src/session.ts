@@ -67,6 +67,10 @@ export interface SessionOptions extends SessionHandlers {
    * (`LogAndStreamProtocol.setAutoClock`). True if not given; false leaves the device's clock alone
    * unless `setRealTimeClock` is called. */
   autoClock?: boolean;
+  /** Whether the library keeps a quiet READY link awake with a status read
+   * (`LogAndStreamProtocol.setKeepAlive`, C ABI 38). The link's own `keepAlive` if not given: off
+   * for a BLE link, on for a byte stream. */
+  keepAlive?: boolean;
   /** The checksum mode the handshake turns on (`LogAndStreamProtocol.setHandshakeCrcMode`): 0 none,
    * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
    * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
@@ -88,7 +92,8 @@ export interface FactoryTestOptions {
    * cannot be stopped, so the device prints on and the session stays FACTORY_TESTING until its
    * report ends (or goes quiet for 10 s after TEST START, or its suite's time runs out and the rest
    * is swallowed), READY then by itself; `whenFactoryTestIdle` resolves
-   * then. A call that needs READY made before then fails the protocol, and ends the session. */
+   * then. A call that needs READY made before then is refused: it rejects at once, with the
+   * library's reason, and the session goes on. */
   signal?: AbortSignal;
 }
 
@@ -144,6 +149,15 @@ const STEP_MS = 10000;
 /** The free space is given 20 s by the protocol. */
 const SD_FREE_SPACE_MS = 30000;
 
+/** Why the library did not send a call, where it refused it: the call wrote nothing, and its
+ * DISCARDED says why (the session's state cannot take it, or the device lacks what it needs). No
+ * reply will come. */
+function refusal(out: Output): string | undefined {
+  if (out.writes.length > 0) return undefined;
+  for (const e of out.events) if (e.type === EventType.DISCARDED) return e.message;
+  return undefined;
+}
+
 interface Waiter {
   /** Settles it from an event, or from the state; true when it did. */
   check(event: Event | null): boolean;
@@ -187,6 +201,7 @@ export class ShimmerSession {
     this.handlers = handlers;
     this.protocol = lib.protocol();
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
+    this.protocol.setKeepAlive(handlers.keepAlive ?? link.keepAlive ?? true);
     if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
     if (handlers.sensorClockTime !== undefined) this.protocol.setSensorClockTime(handlers.sensorClockTime);
   }
@@ -255,12 +270,10 @@ export class ShimmerSession {
    * session is READY again: that rejects at once, with the LOGGING_RESULT's message. Rejects at once
    * too, with the library's words, when the firmware has no START_SDBT, and nothing is sent. */
   startStreamingAndLogging(): Promise<void> {
-    let refusal: Event | undefined;
     return this.step(
       () =>
         this.wait<void>(STEP_MS, "the stream and logging to start", (event, resolve, reject) => {
-          const refused = event?.type === EventType.DISCARDED && event === refusal;
-          if (event?.type === EventType.LOGGING_RESULT || refused) {
+          if (event?.type === EventType.LOGGING_RESULT) {
             reject(new Error(event.message));
             return true;
           }
@@ -268,11 +281,7 @@ export class ShimmerSession {
           resolve();
           return true;
         }),
-      () => {
-        const out = this.protocol.startStreamingAndLogging();
-        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
-        return out;
-      },
+      () => this.protocol.startStreamingAndLogging(),
     );
   }
 
@@ -284,14 +293,9 @@ export class ShimmerSession {
    * is sent. */
   stopStreamingAndLogging(): Promise<void> {
     const streaming = this.state === State.STREAMING;
-    let refusal: Event | undefined;
     return this.step(
       () =>
         this.wait<void>(STEP_MS, "the stream and logging to stop", (event, resolve, reject) => {
-          if (event?.type === EventType.DISCARDED && event === refusal) {
-            reject(new Error(event.message));
-            return true;
-          }
           if (!streaming) {
             if (event?.type !== EventType.LOGGING_RESULT) return false;
             if (event.values[0] !== 0) resolve();
@@ -302,11 +306,7 @@ export class ShimmerSession {
           resolve();
           return true;
         }),
-      () => {
-        const out = this.protocol.stopStreamingAndLogging();
-        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
-        return out;
-      },
+      () => this.protocol.stopStreamingAndLogging(),
     );
   }
 
@@ -1001,34 +1001,32 @@ export class ShimmerSession {
     call: () => Output,
     take: (event: Extract<Event, { type: K }>) => T,
   ): Promise<T> {
-    let refusal: Event | undefined;
     return this.step(
       () =>
-        this.wait<T>(STEP_MS, what, (event, resolve, reject) => {
-          if (event?.type === EventType.DISCARDED && event === refusal) {
-            reject(new Error(event.message));
-            return true;
-          }
+        this.wait<T>(STEP_MS, what, (event, resolve) => {
           if (event?.type !== type) return false;
           resolve(take(event as Extract<Event, { type: K }>));
           return true;
         }),
-      () => {
-        const out = call();
-        if (out.writes.length === 0) refusal = out.events.find((e) => e.type === EventType.DISCARDED);
-        return out;
-      },
+      call,
     );
   }
 
   /** Waits for a step's result, armed before the call's output is applied, so no reply can be
    * missed. The call is made first, so that one that throws (a value it does not take) leaves
-   * nothing waiting to fail later. */
+   * nothing waiting to fail later. A call the library refused (it wrote nothing, and its DISCARDED
+   * says why: the session's state cannot take it, or the device lacks what it needs) rejects at
+   * once with that reason, and the session goes on. */
   private step<T>(waitFor: () => Promise<T>, call: () => Output): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     if (this.updating) return Promise.reject(new Error("the Bluetooth module's update is running"));
     const out = call();
+    const refused = refusal(out);
+    if (refused !== undefined) {
+      this.apply(out);
+      return Promise.reject(new Error(refused));
+    }
     const result = waitFor();
     this.apply(out);
     return result;

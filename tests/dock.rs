@@ -1243,6 +1243,15 @@ fn the_configuration_is_read_in_three_chunks_of_128_from_offset_0() {
     assert_eq!(p.model().config, held);
 }
 
+/// `image` as the library writes it: each ExG chip's CONFIG2 (bytes 11 and 21) with VREF_4V, bit
+/// 4, clear, the 2.42 V reference (DEV-1692).
+fn as_written(image: &[u8]) -> Vec<u8> {
+    let mut written = image.to_vec();
+    written[11] &= !0x10;
+    written[21] &= !0x10;
+    written
+}
+
 #[test]
 fn a_configuration_write_sends_each_changed_chunk_then_reads_it_back() {
     let mut dev = Device::shimmer3r();
@@ -1252,8 +1261,11 @@ fn a_configuration_write_sends_each_changed_chunk_then_reads_it_back() {
     let held = p.model().config.clone();
 
     // Every chunk changed: three WRITEs at 0, 128 and 256, [length][offset LSB][MSB][bytes],
-    // each acknowledged before the next, then the three READs.
+    // each acknowledged before the next, then the three READs. The pattern's byte 21, chip 2's
+    // CONFIG2 (0x93), holds the 4.033 V ExG reference: it goes as 2.42 V (0x83).
     let pattern: Vec<u8> = (0..384).map(|i| ((i * 7) & 0xFF) as u8).collect();
+    let written = as_written(&pattern);
+    assert_eq!((pattern[21], written[21]), (0x93, 0x83));
     let out = p.write_configuration(&pattern, time(now));
     assert_eq!(out.writes.len(), 1);
     let events = run(&mut p, &mut dev, out, &mut now);
@@ -1262,13 +1274,13 @@ fn a_configuration_write_sends_each_changed_chunk_then_reads_it_back() {
     for (i, w) in writes.iter().enumerate() {
         let at = i * 128;
         let mut payload = vec![0x80, (at & 0xFF) as u8, (at >> 8) as u8];
-        payload.extend_from_slice(&pattern[at..at + 128]);
+        payload.extend_from_slice(&written[at..at + 128]);
         assert_eq!(**w, request_frame(WRITE, 0x01, 0x06, &payload));
         assert_eq!(w[2], 0x85);
     }
     assert_eq!(dev.requests.iter().filter(|r| r[1] == READ).count(), 3);
-    assert_eq!(dev.config, pattern);
-    assert_eq!(p.model().config, pattern);
+    assert_eq!(dev.config, written);
+    assert_eq!(p.model().config, written);
     assert_eq!(
         one_result(&events),
         (
@@ -1378,7 +1390,7 @@ fn bytes_the_firmware_owns_are_not_counted_as_stored_otherwise() {
 fn a_chunk_refused_ends_the_writes_and_the_configuration_is_read_back() {
     let mut dev = Device::shimmer3r();
     let (mut p, mut now, _) = connected(&mut dev);
-    let pattern: Vec<u8> = (0..384).map(|i| ((i * 3) & 0xFF) as u8).collect();
+    let pattern = as_written(&(0..384).map(|i| ((i * 3) & 0xFF) as u8).collect::<Vec<u8>>());
     dev.errors
         .push((unhex("24 01 85 01 06 80 80 00"), BAD_ARG_RESPONSE));
     p.set_clock_with_configuration(false);

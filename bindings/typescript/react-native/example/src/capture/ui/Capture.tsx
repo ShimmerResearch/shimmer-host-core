@@ -15,7 +15,7 @@ import conformance from '../../conformance.generated.json';
 import { CaptureModel } from '../model';
 import { CalibrationView } from './CalibrationView';
 import { ConfigureView } from './ConfigureView';
-import { Button, Buttons, Muted, Section } from './controls';
+import { Button, Buttons, Muted, Section, Toggle } from './controls';
 import { DevicePanel } from './DevicePanel';
 import { DeviceTable } from './DeviceTable';
 import { LogView } from './LogView';
@@ -62,6 +62,7 @@ export default function Capture({ lib }: { lib: LogAndStream }) {
   const [tab, setTab] = useState<Tab>('Device');
   const d = model.selected;
   const live = model.devices.filter((x) => !x.f.ended);
+  const reconnecting = model.devices.filter((x) => x.reconnecting);
   const t = theme;
 
   return (
@@ -74,26 +75,38 @@ export default function Capture({ lib }: { lib: LogAndStream }) {
             <Button title={model.scanning ? 'Stop scan' : 'Scan (BLE)'} onPress={() => void model.scan()} />
             {model.targets.map((target) => {
               const row = model.deviceFor(target.id);
-              const on = row !== null && !row.f.ended;
+              // A device reconnecting holds its connect button, as one connected does.
+              const on = row !== null && (!row.f.ended || row.reconnecting);
               return (
                 <Button
                   key={target.id}
                   kind={on ? 'plain' : 'primary'}
-                  title={on ? `${target.name} ✓` : `Connect ${target.name}`}
+                  title={on ? `${target.name} ${row.reconnecting ? '…' : '✓'}` : `Connect ${target.name}`}
                   onPress={() => (on ? model.choose(target.id) : model.connect(target))}
                 />
               );
             })}
           </Buttons>
           <Muted>{model.findStatus}</Muted>
+          <Toggle label="Reconnect automatically if the link drops" value={model.autoReconnect} onChange={(on) => void model.setAutoReconnect(on)} />
+          {reconnecting.map((x) => (
+            <View key={x.target.id} accessibilityRole="alert" style={[styles.banner, { borderColor: t.warn, backgroundColor: t.surface }]}>
+              <Text style={[styles.bannerText, { color: t.text }]}>
+                {x.target.name}: {x.f.reconnect}
+              </Text>
+              <Button title="Cancel" kind="danger" onPress={() => x.cancelReconnect()} />
+            </View>
+          ))}
           {model.devices.length ? (
             <Buttons>
               <Button title="Start all" kind="plain" onPress={() => model.startAll()} disabled={!live.some((x) => x.ready && !x.overUsb)} />
               <Button title="Stop all" kind="plain" onPress={() => model.stopAll()} disabled={!live.some((x) => x.streaming)} />
-              <Button title="Disconnect all" kind="plain" onPress={() => model.disconnectAll()} disabled={live.length === 0} />
-              <Button title="Remove ended" kind="plain" onPress={() => model.removeEnded()} disabled={!model.devices.some((x) => x.f.ended)} />
-              {d && !d.f.ended ? <Button title={`Disconnect ${d.target.name}`} kind="danger" onPress={() => void d.disconnect()} /> : null}
-              {d && d.f.ended ? <Button title={`Connect ${d.target.name} again`} onPress={() => model.connect(d.target)} /> : null}
+              <Button title="Disconnect all" kind="plain" onPress={() => model.disconnectAll()} disabled={live.length === 0 && reconnecting.length === 0} />
+              <Button title="Remove ended" kind="plain" onPress={() => model.removeEnded()} disabled={!model.devices.some((x) => x.f.ended && !x.reconnecting)} />
+              {d && (!d.f.ended || d.reconnecting) ? (
+                <Button title={d.reconnecting || d.f.connecting ? `Cancel ${d.target.name}` : `Disconnect ${d.target.name}`} kind="danger" onPress={() => void d.disconnect()} />
+              ) : null}
+              {d && d.f.ended && !d.reconnecting ? <Button title={`Connect ${d.target.name} again`} onPress={() => model.connect(d.target)} /> : null}
             </Buttons>
           ) : null}
         </Section>
@@ -138,6 +151,8 @@ export default function Capture({ lib }: { lib: LogAndStream }) {
 const styles = StyleSheet.create({
   container: { padding: 16, paddingTop: 48, paddingBottom: 48 },
   title: { fontSize: 22, fontWeight: '700', marginBottom: 12 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 8, padding: 8, marginTop: 8 },
+  bannerText: { flex: 1, fontSize: 13 },
   tabs: { flexGrow: 0, marginBottom: 12 },
   tabsInner: { gap: 6 },
   tab: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 },

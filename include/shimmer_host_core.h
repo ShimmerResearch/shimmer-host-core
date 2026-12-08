@@ -40,8 +40,10 @@
  *   link_lost       if the link goes; the protocol then stays DISCONNECTED
  *
  * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
- * (ABI 27; see "The device's clock"); and, before connect, set_handshake_crc_mode to choose the
- * checksum mode the handshake turns on (ABI 28; see set_crc_mode).
+ * (ABI 27; see "The device's clock"), and set_keep_alive to keep it from reading the status of a
+ * quiet link (ABI 38; see "The battery and the status"); and, before connect,
+ * set_handshake_crc_mode to choose the checksum mode the handshake turns on (ABI 28; see
+ * set_crc_mode).
  *
  * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
  *
@@ -84,7 +86,7 @@
  * configBytesGenerate. device gives what such a model needs to read those bytes: the hardware
  * version, the firmware and the expansion board. It is written, read back and reported as
  * set_sampling_rate is (the result's text names "configuration"). Bytes of another length than the
- * device's configuration fail the protocol, as a call in the wrong state does.
+ * device's configuration fail the protocol, as an argument a call does not take does.
  *
  * write_exg_registers (ABI 7) writes the two ExG chips' registers, 20 bytes, chip 1's ten then
  * chip 2's (configuration bytes 10-29), as the Java driver's writeEXGConfiguration: each chip that
@@ -129,8 +131,9 @@
  * The battery and the status. A BATTERY event comes with every reply to GET_VBATT: the handshake
  * reads the battery, the core reads it again every minute, and read_battery reads it now. A STATUS
  * event comes with every reply to GET_STATUS (the handshake reads the status, the core sends one
- * while READY whenever the link has been quiet for 5 s, and read_status sends one now), and
- * whenever the device pushes its status
+ * while READY whenever the link has been quiet for 5 s, unless a host turned that off with
+ * set_keep_alive or the device logs to its SD card, and read_status sends one now), and whenever
+ * the device pushes its status
  * unasked (a dock, the button). Both replies are in-stream, so while streaming they come among the
  * packets. read_battery and read_status send at once while READY with the link free or while
  * streaming; otherwise once the device is READY or streaming again; never twice for one reply
@@ -180,7 +183,8 @@
  *     the first packet's arrival on the host's clock, as System_Timestamp_Plot.
  * Samples are spaced by the device's counter in every case, and a gap longer than half the
  * counter's period has its hidden wraps added back from the host's clock (Timestamp is left as
- * the Java driver computes it). timeline_values says how the stream was placed.
+ * the Java driver computes it). timeline_values says how the stream was placed and, from ABI 37,
+ * how far the device's clock was from the host's at the read.
  *
  * SD logging (ABI 8). start_logging, from READY or while streaming, tells the device to log to its
  * SD card, as the Java driver's startSDLogging: from READY, the device's clock set to wall_ms first
@@ -192,7 +196,7 @@
  * streaming, the command is sent at once and its ACK taken from between two packets, as
  * toggle_led's is; the clock is not set first (the handshake set it, and set again it would step
  * under the running stream), and a NACK there ends the call not complete. Neither is taken while a
- * stream is starting or stopping: the protocol fails, as for any call in the wrong state. Each call ends
+ * stream is starting or stopping: the call is refused unsent, as any call in the wrong state is. Each call ends
  * with exactly one LOGGING_RESULT: its event_values are two doubles, complete (1 if the device
  * acknowledged the command, else 0) and start (1 for start_logging's, 0 for stop_logging's), and
  * its event_text says what happened. A device that cannot log (docked, on USB, no SD card or a
@@ -228,7 +232,7 @@
  * 75 s), and prints its report on the link as plain text, not as packets; the core collects it, from
  * its TEST START line to the end of its TEST END line, however the bytes arrive, and takes any
  * bytes after that line as replies. The state is FACTORY_TESTING meanwhile: a call that needs READY
- * fails the protocol, and read_battery and read_status wait for READY. It ends with exactly one
+ * is refused unsent, and read_battery and read_status wait for READY. It ends with exactly one
  * FACTORY_TEST_RESULT, then READY again (unless the link was lost or the protocol failed). Its
  * event_values are five doubles: complete (1 if the TEST END line came, else 0), the outcome
  * (SHIMMER_FACTORY_TEST_*), the suite, the verdict (SHIMMER_FACTORY_TEST_VERDICT_*: the report's
@@ -274,7 +278,7 @@
  * driver drops the connection; if the link is lost or the protocol fails first, the result comes,
  * not complete, before the LINK_LOST or ERROR.
  *
- * The last small commands (ABI 21), each from READY, a call in another state failing the protocol:
+ * The last small commands (ABI 21), each from READY, a call in another state refused unsent:
  *   set_crc_mode sets the link's checksum mode as the Java driver's writeBtCommsCrcMode: SET_CRC
  *     (0x8B) with 0 (off), 1 or 2, the bytes of CRC every frame from the device then carries. The
  *     device answers already in the new mode, so the core frames for it from the command on. It
@@ -310,7 +314,7 @@
  *     128 (the handshake's own read, GET_INFOMEM, then the inquiry for the channels), and replaces
  *     the configuration the library holds with it: CONFIGURING, INITIALISED, one COMMAND_RESULT
  *     (0x8E; its text says how many bytes differ from what was held) and READY. Nothing is written.
- *     From READY only: streaming fails the protocol, as a write does. A Shimmer3 before LogAndStream
+ *     From READY only: while streaming it is refused unsent, as a write is. A Shimmer3 before LogAndStream
  *     v0.5.4 is not sent it: a COMMAND_RESULT at once, not complete, saying why. The calibration dump is
  *     read again by read_calibration_dump (below).
  *   write_running_settings (ABI 35) sets the sampling rate, the sensors, the GSR range and the
@@ -330,7 +334,7 @@
  *     (`configuration`) is not changed: read_configuration takes it afresh, so an edit made from
  *     the held copy is made against what the device held before these calls. A device that logs to
  *     its SD card refuses them (not complete). The derived sensors (a PPG or other derived
- *     channel's bits) have no command. READY only: streaming fails the protocol, as a write does. A
+ *     channel's bits) have no command. READY only: while streaming they are refused unsent, as a write is. A
  *     value outside those above is SHIMMER_ERROR_ARGUMENT and nothing is sent. A Shimmer3 before
  *     LogAndStream v0.5.4 has no stored configuration: its settings are what these calls write.
  *   Memory by address, in chunks of 128 as the Java driver's readMem and writeMem cut them. A range
@@ -376,7 +380,7 @@
  *     SR49); for any other value, a Shimmer3 or a hardware not known, the Shimmer3's sensor boards,
  *     never a dock or the Span. They need no handle.
  *
- * Reading them again (ABI 27), each from READY, a call in another state failing the protocol:
+ * Reading them again (ABI 27), each from READY, a call in another state refused unsent:
  *   inquire asks for the channels again (INQUIRY, 0x01), as a configuration write's read-back
  *     ends and as the Java driver's inquiry asks: the reply is taken in as the handshake takes it
  *     (inquiry_response, below). CONFIGURING meanwhile, so nothing else shares the link; then
@@ -460,7 +464,7 @@
  * TTL input's edges, each with its own RTC time (32768 ticks a second), in an event file beside
  * every SD data file, and sends them to a Bluetooth host that opts in. No version says whether a
  * firmware has it (the builds that do report the release before them), so a host asks. Each call
- * is from READY, a call in another state failing the protocol:
+ * is from READY, a call in another state refused unsent:
  *   probe_event_channel asks without changing anything (SET_FEATURE, 0xB7, with the event stream
  *     off, as a link starts): an EVENT_STREAM_RESULT, its event_values complete (1 if the device
  *     acknowledged it, else 0) and enabled (0), its event_text what happened. A NACK says the
@@ -1347,7 +1351,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 36
+#define SHIMMER_HOST_CORE_ABI_VERSION 38
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1558,14 +1562,24 @@ int32_t shimmer_host_core_set_real_time_clock_at(ShimmerHostCore *protocol, uint
 int32_t shimmer_host_core_set_auto_clock(ShimmerHostCore *protocol, int32_t on);
 /* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
 int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol);
+/* ABI 38: on 0 the core never reads the status of a quiet READY link on its own, otherwise it sends
+ * GET_STATUS once the link has carried nothing for 5 s (the default), as the Java driver does. A
+ * byte stream (Bluetooth Classic, USB) left quiet answers its next command late; BLE does not, so a
+ * host turns it off for BLE. Either way nothing is sent while the device logs to its SD card, and
+ * read_status still reads. At any time, sending nothing (see "The battery and the status") */
+int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on);
+/* ABI 38: 1 or 0 as set_keep_alive left it; -1 for a null or failed handle */
+int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
 /* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
 int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
 int32_t shimmer_host_core_sensor_clock_time(ShimmerHostCore *protocol);
-/* ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
+/* ABI 32: how the stream's RealTime values were placed, 6 values: the source (0 not placed yet,
    1 the host's clock, 2 estimated, 3 exact), the first sample's time (ms since 1970), its
-   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, and the exact anchor's wrap
-   margin (ms; NaN otherwise). count gets 5. Valid until the next call; NULL for a null handle. */
+   uncertainty (ms; 0 exact, NaN the host's), the wraps added back, the exact anchor's wrap
+   margin (ms; NaN otherwise), and (ABI 37) the device's clock minus the host's from the clock
+   read (ms; above 0 when the device is ahead; NaN the host's). count gets 6 (5 before ABI 37).
+   Valid until the next call; NULL for a null handle. */
 const double *shimmer_host_core_timeline_values(ShimmerHostCore *protocol, uint32_t *count);
 /* ABI 8 */
 int32_t shimmer_host_core_start_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms,

@@ -509,18 +509,23 @@ export interface Timeline {
   /** Exact only: how far the estimate was, in ms, from the nearest value another wrap would have
    * given (the anchor holds while it is above 0); NaN otherwise. */
   readonly wrapMarginMs: number;
+  /** The device's clock minus the host's, in ms, from the clock read that anchored the stream: the
+   * value read against the host's clock at the read's midpoint, give or take half its round trip.
+   * Above 0 when the device is ahead; NaN the host's (C ABI 37). */
+  readonly skewMs: number;
 }
 
-/** `timeline_values`' 5 values as a `Timeline`; null when the stream is not placed yet (source 0)
+/** `timeline_values`' 6 values as a `Timeline`; null when the stream is not placed yet (source 0)
  * or there are no values. */
 export function timelineFrom(v: ArrayLike<number>): Timeline | null {
-  if (v.length < 5 || v[0] === 0) return null;
+  if (v.length < 6 || v[0] === 0) return null;
   return {
     source: v[0] as TimelineSource,
     firstSampleMs: v[1]!,
     uncertaintyMs: v[2]!,
     recoveredWraps: v[3]!,
     wrapMarginMs: v[4]!,
+    skewMs: v[5]!,
   };
 }
 

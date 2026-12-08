@@ -134,4 +134,4 @@ write	95
 deadline	7487
 call	receive	5517	1790960004517	ff8a94000800bc
 event	battery	4007dca09aef0f32 3fa71d132f000000 0000000000000000	2.98 V, 0.0 %, bad battery
-deadline	10517
+deadline	65487

@@ -32,6 +32,10 @@ export interface Link {
   /** The Bluetooth module's update channel on the same device (bindings/HOST.md), for a Shimmer3R
    * over BLE; a link without one returns null or does not have the method. */
   moduleUpdate?(): UpdateChannel | null;
+  /** Whether a session keeps the link awake while it is quiet (`LogAndStreamProtocol.setKeepAlive`):
+   * true, or absent, for a byte stream (Bluetooth Classic, USB), which slows when left quiet; false
+   * for a link that does not, as BLE does not (`GattLink`). */
+  readonly keepAlive?: boolean;
 }
 
 /**

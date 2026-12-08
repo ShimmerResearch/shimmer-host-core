@@ -1371,6 +1371,7 @@ fn on_shimmer3r_v1_00_024_to_v1_00_049_the_one_byte_checksum_keeps_a_status_push
     }
 }
 
+#[allow(clippy::type_complexity)]
 #[test]
 fn a_status_push_with_or_without_its_ack_prefix_is_one_status_ready_before_an_ack_or_streaming() {
     // The firmware pushes its status when docking, logging, streaming, USB or (on a Shimmer3R

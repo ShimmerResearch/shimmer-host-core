@@ -113,10 +113,10 @@ write	92
 deadline	5517
 call	receive	3537	1790960002537	fff4
 event	loggingresult	3ff0000000000000 3ff0000000000000	SD logging start: acknowledged; the device logs if it can (an SD card in and usable, not docked or on USB), as its status shows
-deadline	8537
+deadline	63487
 call	updatesdlogconfig	3547	1790960002547
 write	9c
 deadline	5547
 call	receive	3567	1790960002567	fec5
 event	commandresult	0000000000000000 4063800000000000	SD configuration file update: refused (NACK); the device does not rewrite the file while it is logging to its SD card
-deadline	8567
+deadline	63487

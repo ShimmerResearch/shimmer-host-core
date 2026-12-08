@@ -195,7 +195,13 @@ pub use recorded::*;
 /// bytes its firmware rewrites, as a connection gives them (dock_calibration_*,
 /// dock_calibration_warning_count, dock_calibration_warning_key, dock_calibration_warning,
 /// dock_config_rewritten_range_*).
-pub const ABI_VERSION: u32 = 36;
+/// 37: the device's clock against the host's, from the clock read that anchored the stream, as a
+/// 6th timeline value (timeline_values).
+/// 38: a call made in a state that does not take it is refused unsent, a DISCARDED saying why, and
+/// the protocol goes on (it failed the protocol before; an argument a call does not take still
+/// does); and the keep-alive status read turned on or off (set_keep_alive, keep_alive), and paused
+/// while the device logs to its SD card.
+pub const ABI_VERSION: u32 = 38;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -566,8 +572,8 @@ pub struct ShimmerHostCore {
     calibrations: Vec<CalibrationView>,
     /// The calibration warnings as calibration_warning_count last found them (ABI 30).
     calibration_warnings: Vec<CalibrationWarning>,
-    /// The timeline's values as timeline_values last gave them (ABI 32).
-    current_timeline_values: [f64; 5],
+    /// The timeline's values as timeline_values last gave them (ABI 32; 6 from ABI 37).
+    current_timeline_values: [f64; 6],
     current_calibration_text: CString,
     current_calibration_values: Vec<f64>,
     current_backup_path: CString,
@@ -814,7 +820,7 @@ pub extern "C" fn shimmer_host_core_new() -> *mut ShimmerHostCore {
         current_mac_address: CString::default(),
         calibrations: Vec::new(),
         calibration_warnings: Vec::new(),
-        current_timeline_values: [0.0; 5],
+        current_timeline_values: [0.0; 6],
         current_calibration_text: CString::default(),
         current_calibration_values: Vec::new(),
         current_backup_path: CString::default(),
@@ -1128,6 +1134,25 @@ pub extern "C" fn shimmer_host_core_auto_clock(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.auto_clock()))
 }
 
+/// ABI 38: whether the core keeps a quiet READY link awake with a status read, as the Java
+/// driver's status timer does: `on` 0 never, any other value once the link has carried nothing
+/// for 5 s (the default). Never while the device logs to its SD card. A host turns it off for a
+/// BLE link, which does not slow when quiet. Sends nothing (`LogAndStreamProtocol::set_keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_set_keep_alive(p: *mut ShimmerHostCore, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_keep_alive(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 38: 1 if the core keeps a quiet READY link awake, 0 if not, -1 for a null handle
+/// (`LogAndStreamProtocol::keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_keep_alive(p: *mut ShimmerHostCore) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.keep_alive()))
+}
+
 /// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock
 /// in ms since 1970: `on` 0 no (the default), any other value yes. It takes effect when the
 /// channels are next listed (the handshake's INITIALISED, and after a configuration write or an
@@ -1150,14 +1175,17 @@ pub extern "C" fn shimmer_host_core_sensor_clock_time(p: *mut ShimmerHostCore) -
     with(p, -1, |p| i32::from(p.protocol.sensor_clock_time()))
 }
 
-/// ABI 32: how the stream's RealTime values were placed, as 5 values: the source (0 not placed
+/// ABI 32: how the stream's RealTime values were placed, as 6 values: the source (0 not placed
 /// yet, 1 the first packet's arrival on the host's clock, 2 estimated from a clock read on a
 /// Shimmer3, 3 exact from a clock read on a Shimmer3R), the first sample's time in ms since 1970,
 /// how far that may be off in ms (0 exact, half the read's round trip estimated, NaN the host's;
 /// an estimated stream is placed 500 ms after its first arrival, its samples held until then),
 /// the counter's wraps the host's clock showed a gap hid, and, exact only, the margin in ms before
-/// another wrap's value would have been nearer (NaN otherwise). `count` gets 5. Valid until the
-/// next call to this function; null for a null handle.
+/// another wrap's value would have been nearer (NaN otherwise). ABI 37 adds the 6th: the device's
+/// clock minus the host's in ms, from the clock read (the value read against the host's clock at
+/// the read's midpoint, give or take half its round trip; above 0 when the device is ahead), NaN
+/// for the host's. `count` gets 6 (5 before ABI 37). Valid until the next call to this function;
+/// null for a null handle.
 ///
 /// # Safety
 /// `count` must be null or point at a writable u32.
@@ -1169,19 +1197,20 @@ pub unsafe extern "C" fn shimmer_host_core_timeline_values(
     let values = with(p, None, |p| {
         let state = p.protocol.model().timeline_state();
         p.current_timeline_values = match state {
-            None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN],
+            None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN, f64::NAN],
             Some(s) => [
                 f64::from(s.source as u8),
                 s.first_sample_ms,
                 s.uncertainty_ms,
                 f64::from(s.recovered_wraps),
                 s.wrap_margin_ms,
+                s.skew_ms,
             ],
         };
         Some(p.current_timeline_values.as_ptr())
     });
     if !count.is_null() {
-        *count = if values.is_some() { 5 } else { 0 };
+        *count = if values.is_some() { 6 } else { 0 };
     }
     values.unwrap_or(ptr::null())
 }
@@ -1412,7 +1441,7 @@ pub extern "C" fn shimmer_host_core_crc_failures(p: *mut ShimmerHostCore) -> u64
 /// configuration with it (GET_INFOMEM in chunks of 128, then the inquiry): CONFIGURING,
 /// INITIALISED, one COMMAND_RESULT (0x8E, saying how many bytes differ from what was held) and
 /// READY. Nothing is written. Refused unsent, with its COMMAND_RESULT, on a Shimmer3 before
-/// LogAndStream v0.5.4; not READY (streaming) fails the protocol, as a write does.
+/// LogAndStream v0.5.4; not READY (streaming), it is refused unsent, as a write is.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_read_configuration(
     p: *mut ShimmerHostCore,

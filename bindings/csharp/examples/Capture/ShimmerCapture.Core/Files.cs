@@ -67,6 +67,17 @@ namespace ShimmerCapture
         }
 
         /// <summary>
+        /// <c>Shimmer3R_2F31_config_20261103_142501.bin</c>: a configuration image, named as a recording
+        /// is (<see cref="RecordingFileName"/>).
+        /// </summary>
+        public static string ConfigurationImageName(string platform, string? macAddress, DateTimeOffset saved, TimeZoneInfo? timeZone = null)
+        {
+            var csv = RecordingFileName(platform, macAddress, saved, timeZone);
+            var stamp = csv.Length - "yyyyMMdd_HHmmss.csv".Length;
+            return csv.Substring(0, stamp) + "config_" + csv.Substring(stamp, "yyyyMMdd_HHmmss".Length) + ".bin";
+        }
+
+        /// <summary>
         /// <c>&lt;prefix&gt;-&lt;device&gt;-&lt;yyyy-mm-ddThh-mm-ss&gt;.&lt;extension&gt;</c>, for a factory test's report or a
         /// clock drift: anything in the name but letters, digits, <c>-</c> and <c>_</c> made <c>_</c>; in UTC.
         /// </summary>
@@ -193,6 +204,12 @@ namespace ShimmerCapture
         public void Dispose() => _writer.Dispose();
     }
 
+    /// <summary>How a verdict reads: all well, worth a look, or a failure.</summary>
+    public enum Tone { Ok, Warning, Error }
+
+    /// <summary>What a comparison of two configurations found: its tone, the offsets of the bytes that differ, and the words.</summary>
+    public sealed record Verdict(Tone Tone, IReadOnlyList<int> Differ, string Text);
+
     /// <summary>The configuration editor's words beside the library's own settings, the same in every app.</summary>
     public static class Configure
     {
@@ -248,8 +265,121 @@ namespace ShimmerCapture
         public const string SpeechQuestion =
             "This configuration's Audio Recording keeps raw audio, which records speech. Everyone near the device needs to know. Write it?";
 
+        /// <summary>The settings the editor shows held when the library says why (<see cref="Configuration.SettingGate"/>), with the names they would have.</summary>
+        public static readonly IReadOnlyList<(string Key, string Name)> GatedSettings = new[]
+        {
+            ("button_mode", "Button mode"), ("log_triggers", "What else starts logging"), ("ttl_input", "Record TTL input"),
+            ("audio_mode", "Audio recording"), ("sound_level", "Sound level"), ("tcxo", "TCXO"),
+        };
+
+        /// <summary>
+        /// The sensors with a name here that the configuration does not offer, each with the library's
+        /// reason (<see cref="Configuration.SensorUnavailable"/>): held, greyed. Where the ExG card is
+        /// shown, it names the ExG modes the library holds itself.
+        /// </summary>
+        public static IReadOnlyList<HeldItem> HeldSensors(Configuration c)
+        {
+            var have = new HashSet<string>(c.Sensors);
+            var card = ExgCard.Shown(c);
+            var held = new List<HeldItem>();
+            foreach (var key in SensorNames.Keys)
+            {
+                if (have.Contains(key) || (card && ExgCard.IsExgSensor(key))) continue;
+                var why = c.SensorUnavailable(key);
+                if (why != null) held.Add(new HeldItem(key, SensorName(key), why));
+            }
+            return held;
+        }
+
+        /// <summary>The settings the library holds back on this configuration, and why: the event channel's, audio's and the TCXO.</summary>
+        public static IReadOnlyList<HeldItem> HeldSettings(Configuration c)
+        {
+            var offered = new HashSet<string>(c.Settings.Select(s => s.Key));
+            var held = new List<HeldItem>();
+            foreach (var (key, name) in GatedSettings)
+            {
+                if (offered.Contains(key)) continue;
+                var why = c.SettingGate(key);
+                if (why != null) held.Add(new HeldItem(key, name, why));
+            }
+            return held;
+        }
+
+        /// <summary>A rate row in words: the sensor's own rate against the stream's.</summary>
+        public static string RateText(RateRow row, double samplingRateHz) =>
+            $"{SensorName(row.Sensor)}: {Hz(row.Hz)} Hz, {(row.Covers ? "keeps up with" : "slower than")} the {Hz(samplingRateHz)} Hz stream";
+
+        private static string Hz(double hz) => hz.ToString("0.##", CultureInfo.InvariantCulture);
+
+        /// <summary>The library's warning that a Shimmer3's low-noise accelerometer still has the pre-2025 default calibration; null for none.</summary>
+        public static CalibrationWarning? StaleWarning(IReadOnlyList<CalibrationWarning> warnings) =>
+            warnings.FirstOrDefault(w => w.Key == CalibrationWarning.StaleLowNoiseAccelDefault);
+
         /// <summary>How many bytes <paramref name="edited"/> changes of <paramref name="device"/>'s.</summary>
         public static int ChangedBytes(byte[] edited, byte[] device) =>
             edited.Zip(device, (a, b) => a != b).Count(d => d) + Math.Abs(edited.Length - device.Length);
+
+        // --- Read from device, and the configuration image (bindings/CAPTURE.md, the configuration) ---
+
+        /// <summary>
+        /// What Read from device asks before it reads, where the edit has changes not written; null
+        /// where it has none, and nothing is asked.
+        /// </summary>
+        public static string? UnsavedQuestion(int changedBytes) => changedBytes <= 0 ? null :
+            $"This edit changes {changedBytes} byte(s) of the device's configuration that are not written. " +
+            "Reading from the device discards them. Read?";
+
+        /// <summary>
+        /// What a read of the configuration from the device found: <paramref name="read"/>, read now,
+        /// against <paramref name="held"/>, the copy the app held before the read (the library has
+        /// replaced it, and the edit is taken from the new one), and which bytes differ.
+        /// </summary>
+        public static Verdict ReadVerdict(byte[] held, byte[] read)
+        {
+            const string head = "Read from the device:";
+            if (read.Length != held.Length)
+                return new Verdict(Tone.Error, Array.Empty<int>(), $"{head} read {read.Length} bytes, the app held {held.Length}; not compared.");
+            var differ = Enumerable.Range(0, held.Length).Where(i => held[i] != read[i]).ToList();
+            if (differ.Count == 0) return new Verdict(Tone.Ok, differ, $"{head} all {held.Length} bytes are what the app held.");
+            var shown = string.Join(", ", differ.Take(8));
+            var more = differ.Count > 8 ? $" and {differ.Count - 8} more" : "";
+            var n = differ.Count == 1 ? "1 byte differs" : $"{differ.Count} bytes differ";
+            return new Verdict(Tone.Warning, differ, $"{head} {n} from what the app held (at {shown}{more}); the app now holds the device's.");
+        }
+
+        /// <summary>
+        /// Why a file cannot be the configuration image to edit, or null if it can: a configuration is
+        /// the device's own length, and a file of another length is not one for this sensor.
+        /// </summary>
+        public static string? ImageProblem(long fileBytes, int deviceBytes) => fileBytes == deviceBytes ? null :
+            $"this file holds {fileBytes} byte(s), and this sensor's configuration is {deviceBytes}: it is not a configuration image for this sensor";
+
+        /// <summary>
+        /// What a configuration write's read-back says: the bytes read back against the bytes written,
+        /// apart from those the firmware rewrites on purpose, which the library lists
+        /// (<see cref="ShimmerSession.ConfigRewrittenRanges"/>: the Bluetooth MAC and the SD
+        /// configuration-file flag's bit, C ABI 34). A different length is a failure. Given no ranges,
+        /// every byte must match.
+        /// </summary>
+        public static Verdict ReadBackVerdict(byte[] written, byte[] readBack, IReadOnlyList<RewrittenRange> rewritten)
+        {
+            if (written.Length != readBack.Length)
+                return new Verdict(Tone.Error, Array.Empty<int>(),
+                    $"Not verified: the configuration read back is {readBack.Length} byte(s) and what was written is {written.Length}.");
+            // The bits of a byte that must match: all, but the firmware's own.
+            int Compared(int at)
+            {
+                var run = rewritten.FirstOrDefault(r => at >= r.Start && at < r.Start + r.Length);
+                return run == null ? 0xFF : ~run.Mask & 0xFF;
+            }
+            var differing = Enumerable.Range(0, written.Length).Where(i => ((written[i] ^ readBack[i]) & Compared(i)) != 0).ToList();
+            if (differing.Count == 0)
+                return new Verdict(Tone.Ok, differing,
+                    "Verified: the configuration read back matches what was written, apart from the bytes the firmware rewrites (the MAC address and the configuration-file flag).");
+            var first = differing[0];
+            return new Verdict(Tone.Error, differing,
+                $"{differing.Count} byte{(differing.Count == 1 ? "" : "s")} read back differently from what was written " +
+                $"(first at offset {first}, 0x{first:X}). The sensor may have corrected them, or the write may not have taken; read the configuration again to see its own.");
+        }
     }
 }

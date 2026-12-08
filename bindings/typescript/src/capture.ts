@@ -26,12 +26,14 @@ import {
   type CalibrationWarning,
   type Channel,
   type DataRate,
+  type DeviceIdentity,
   type DeviceStatus,
   type Event,
   type EventRecord,
   type FactoryTestResult,
   type SdEntry,
   type SdResult,
+  type Setting,
   type RewrittenRange,
   type Timeline,
 } from "./types.ts";
@@ -1700,6 +1702,110 @@ export function sensorGroups(keys: readonly string[]): SensorGroup[] {
   const rest = keys.filter((k) => !placed.has(k));
   if (rest.length) groups.push({ id: "other", title: "Other sensors", keys: rest });
   return groups;
+}
+
+// --- The ExG card (DEV-1542, bindings/CAPTURE.md "The ExG card") --------------------------------
+//
+// Every rule is the library's (`exgModes`, `exgMode`, `setExgMode`, `sensorUnavailable`); this lays
+// the card out: which modes it offers, what the chips hold, which ExG settings sit up front, and the
+// two chips' register banks as hex and an edit of them.
+
+/**
+ * The ExG modes a unit may hold but the card does not offer to pick: they show only while held.
+ * Custom alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.
+ */
+export const EXG_HELD_ONLY: ReadonlySet<string> = new Set(["exg_custom"]);
+/** The ExG settings the card shows up front; the rest are under Advanced. */
+export const EXG_FRONT: readonly string[] = ["exg_gain", "exg_resolution"];
+
+/** One choice of the card's mode: Off (`at` -1) or a mode of `exgModes` by its index. */
+export interface ExgChoice {
+  /** The mode's sensor key; "" for Off. */
+  readonly key: string;
+  readonly label: string;
+  readonly at: number;
+  readonly chosen: boolean;
+}
+
+/** Off and the board's modes, in their order; custom only while held. */
+export function exgChoices(c: Configuration): ExgChoice[] {
+  const current = c.exgMode;
+  const all = [{ key: "", label: "Off", at: -1 }, ...c.exgModes.map((m, at) => ({ key: m.sensor, label: m.label, at }))];
+  return all.filter((m) => !EXG_HELD_ONLY.has(m.key) || m.at === current).map((m) => ({ ...m, chosen: m.at === current }));
+}
+
+/** What the chips hold: the mode that is on, or Off. */
+export function exgHolds(c: Configuration): { readonly sensor: string; readonly label: string } {
+  const current = c.exgMode;
+  const mode = current >= 0 ? c.exgModes[current] : undefined;
+  return mode ? { sensor: mode.sensor, label: mode.label } : { sensor: "", label: "Off" };
+}
+
+/** The ExG modes the library holds on this board (respiration without its circuit), with why. */
+export function exgHeldModes(c: Configuration): { readonly sensor: string; readonly why: string }[] {
+  const modes = c.exgModes;
+  const out: { sensor: string; why: string }[] = [];
+  for (const k of c.sensors) {
+    if (!(k === "ecg" || k === "emg" || k.startsWith("exg_")) || modes.some((m) => m.sensor === k)) continue;
+    const why = c.sensorUnavailable(k);
+    if (why) out.push({ sensor: k, why });
+  }
+  return out;
+}
+
+/** The library's ExG settings, as it lists them: the gain and resolution up front, the rest for
+ * Advanced. */
+export function exgSettings(c: Configuration): { readonly front: Setting[]; readonly advanced: Setting[] } {
+  const all = c.settings.filter((st) => st.key.startsWith("exg_"));
+  const front = EXG_FRONT.map((key) => all.find((st) => st.key === key)).filter((st): st is Setting => st !== undefined);
+  return { front, advanced: all.filter((st) => !EXG_FRONT.includes(st.key)) };
+}
+
+/** The first configuration byte of chip `chip`'s (0 or 1) 10 register bytes: 10, then 20. */
+const exgBankStart = (chip: number): number => 10 + chip * 10;
+
+/** Chip `chip`'s 10 register bytes in the configuration (bytes 10-19, then 20-29), as hex. */
+export function exgBankHex(bytes: Uint8Array, chip: number): string {
+  return [...bytes.subarray(exgBankStart(chip), exgBankStart(chip) + 10)].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+}
+
+/** 10 bytes from hex (spaces, commas or 0x prefixes between them); throws, saying what it takes,
+ * for anything else. */
+export function parseExgBank(text: string): number[] {
+  const hex = text
+    .replace(/0x/gi, "")
+    .replace(/[\s,;:]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+  if (hex.length !== 10 || hex.some((h) => !/^[0-9a-f]{1,2}$/i.test(h))) {
+    throw new Error("10 bytes of hex, such as 02 a0 10 40 40 2d 00 00 02 03");
+  }
+  return hex.map((h) => parseInt(h, 16));
+}
+
+/**
+ * Chip `chip`'s bank set from hex: a new configuration from `edit`'s bytes with those 10 replaced,
+ * for the device `identity`, offering the event channel's and audio's settings where the firmware
+ * has them. Throws for hex that is not 10 bytes, changing nothing; `edit` is left open, for the
+ * caller to close once it takes the new one.
+ */
+export function editExgBank(
+  lib: LogAndStream,
+  edit: Configuration,
+  identity: Omit<DeviceIdentity, "firmwareIdentifier">,
+  chip: number,
+  text: string,
+  firmware: { readonly eventChannel?: boolean | null; readonly audio?: boolean | null } = {},
+): Configuration {
+  if (chip !== 0 && chip !== 1) throw new Error(`no ExG chip ${chip + 1}`);
+  const values = parseExgBank(text);
+  const bytes = Uint8Array.from(edit.bytes);
+  bytes.set(values, exgBankStart(chip));
+  const next = lib.configuration(bytes, identity);
+  if (firmware.eventChannel === true) next.setEventChannel(true);
+  if (firmware.audio === true) next.setAudio(true);
+  return next;
 }
 
 // --- The unit's identity over USB, its calibration from the configuration image, the read of it ---

@@ -106,7 +106,7 @@ core. The host starts from what the core read: `configuration`, the 384 bytes th
 needs. The bytes go through the same write as the sampling rate: the changed chunks, the read back,
 INITIALISED and one CONFIGURATION_RESULT, refused while logging. The core does not check what the
 host changed; the device corrects what it must, and the result counts the bytes it stored otherwise.
-Bytes of another length fail the protocol, as a call in the wrong state does. Checked against the
+Bytes of another length fail the protocol, as an argument a call does not take does. Checked against the
 Java driver: for each of the 36 rates, the bytes its `configBytesGenerate` writes, written as they
 are, leave the recorded Shimmer3R holding exactly those bytes, at the rate the driver's divider
 gives.
@@ -146,7 +146,7 @@ the Java driver changes them; the host then writes them with `write_configuratio
   `tests/session_calibration_writes.rs` and `tests/older_firmware_handshake.rs` hold it.
 - **The configuration read again** (C ABI 34, in every binding): `read_configuration` re-reads the
   whole configuration memory in chunks (the handshake's own read, GET_INFOMEM, then the inquiry) and
-  replaces the held configuration. From READY only, as a write is: streaming fails the protocol.
+  replaces the held configuration. From READY only, as a write is: while streaming it is refused unsent.
   Nothing is written. It ends with one COMMAND_RESULT, 0x8E saying how many bytes differ from what was
   held; refused unsent, with its COMMAND_RESULT, on a Shimmer3 before LogAndStream v0.5.4. The
   calibration dump is read again by `read_calibration_dump` (C ABI 27).
@@ -313,10 +313,13 @@ docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream. The last clock read before t
 bits of that clock; estimated on a Shimmer3, from the read's midpoint against the packet with the
 least delay in the stream's first 500 ms of arrivals (its first samples held until then), half
 the read's round trip the uncertainty; and, with no read or a clock never set, the first packet's
-arrival on the host's clock.
+arrival on the host's clock. A packet arrives with the read that carried its last byte, with the
+link's checksums off too, where the next frame's first byte is what confirms it (DEV-1646).
 A gap longer than half the counter's period has its hidden wraps added back from the host's clock,
-and `timeline_values` says how the stream was placed. `Timestamp` is unchanged, as the Java driver
-computes it. `tests/timeline.rs` and four traces hold it. The estimated placement has run on
+and `timeline_values` says how the stream was placed. From C ABI 37 (DEV-1688) it also gives the
+device's clock minus the host's, from the clock read: the value read against the host's clock at
+the read's midpoint, give or take half its round trip, NaN on the host's clock. `Timestamp` is
+unchanged, as the Java driver computes it. `tests/timeline.rs` and four traces hold it. The estimated placement has run on
 Shimmer3s over BLE on 2026-12-01, each stream within its stated uncertainty
 (`bindings/test-runs/2026-12-01-windows11-laptop-estimate-by-least-delay.md`).
 
@@ -895,7 +898,9 @@ TIMER_READ_STATUS_PERIOD). A Bluetooth Classic link left quiet for 10-20 s answe
 command only after about 1.8 s, a Shimmer3 and a Shimmer3R alike (Windows), against the 2 s every
 command waits: on a Shimmer3 the battery read after a quiet minute came at 2.0 s and was given up,
 and START_STREAMING after 40 s took 1.6-1.9 s. With the reads, it took 40-52 ms. BLE does not
-slow. The reply, `[ACK][0x8A][0x71][status]` (one status byte on a Shimmer3, two on a Shimmer3R
+slow, so a host turns the reads off for a BLE link (`set_keep_alive`, C ABI 38); each binding's
+BLE link does so for it. Whichever it is, none is sent while the device logs to its SD card, whose
+own work the read would only interrupt, and `read_status` reads whenever the host asks. The reply, `[ACK][0x8A][0x71][status]` (one status byte on a Shimmer3, two on a Shimmer3R
 from LogAndStream v1.00.024), is reported as a STATUS event (above). An in-stream frame that the
 command awaiting its reply did not ask for, such as a late reply to a status or battery read already
 given up, or a status the firmware pushed, is taken whole and reported: its 0xFF is never taken for
@@ -912,11 +917,11 @@ packet; before, such a push was dropped as noise, and with checksums off cost th
 too, or came through as part of a sample.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 36 there are 378 traces (247 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 38 there are 380 traces (249 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 36. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 38. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them.
 
@@ -1499,12 +1504,12 @@ path; TypeScript and React Native are given the WebAssembly module, or carry the
    for LogAndStream, driving `VerisenseSession` and `VerisenseDfu`; a file decoded with the blob
    its payloads' CRC names; and C#'s Verisense messages, configuration, data and files classes,
    and its replay of the vectors besides `utilities`.
-5. Swift: compiled and run on a Mac to C ABI 21 (2026-11-11, `bindings/TESTED.md`). C ABI 22 to 36
+5. Swift: compiled and run on a Mac to C ABI 21 (2026-11-11, `bindings/TESTED.md`). C ABI 22 to 38
    are written on Windows, and still to be compiled and run.
 6. Dart: done to C ABI 21 (2026-11-11), with `lib/src/native.dart` regenerated by
-   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 to 36 written
+   `tool/ffigen.dart` and every trace and Verisense vector file replayed; C ABI 22 to 38 written
    on Windows, `native.dart` by hand as `tool/ffigen.dart` would write it. At C ABI 35 its tests
-   ran on Windows (`bindings/TESTED.md`); C ABI 36's have not run, and none yet on a Mac.
+   ran on Windows (`bindings/TESTED.md`); C ABI 36's to 38's have not run, and none yet on a Mac.
    Still to come: a USB link and a dock session for Dart.
 7. The Capture apps: a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.

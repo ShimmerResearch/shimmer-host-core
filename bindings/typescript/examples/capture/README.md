@@ -92,8 +92,8 @@ the library does not hand out the dump's bytes (see `bindings/CAPTURE.md`, row 2
 the two ADC groups), each saying how many are on. What the library's rules did to the edit (a sensor
 turned off for a conflict, defaults applied) and what the bytes still break show as banners above the
 grid. On a board with ExG, the ExG group is the ExG card (`bindings/CAPTURE.md`, "The ExG card"): Off,
-or one mode, from the library's `exgModes` and `setExgMode`, which turns the others off (three unipolar
-inputs and custom only while the chips hold them); what the chips hold; the gain and the resolution;
+or one mode, from the library's `exgModes` and `setExgMode`, which turns the others off (custom only
+while the chips hold it); what the chips hold; the gain and the resolution;
 under Advanced, the rest of the library's ExG settings and the two chips' register banks as hex, which
 edit the same configuration. The grid leaves the ExG settings to the card. Under Rates, each enabled sensor's own rate
 (`rateRows`) is set beside the sampling rate, and a slower one is marked; whether that is a fault is the

@@ -189,6 +189,11 @@ public class TraceReplayTest {
 					p.setAutoClock(call[4].equals("1"));
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
+				case "keepalive":
+					p.setKeepAlive(call[4].equals("1"));
+					assertEquals(name, call[4].equals("1"), p.isKeepAlive());
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
 				case "handshakecrc":
 					p.setHandshakeCrcMode(Integer.parseInt(call[4]));
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
@@ -465,12 +470,13 @@ public class TraceReplayTest {
 					got.addAll(warningLines(p.getCalibrationWarnings()));
 				}
 				if (call[1].equals("timeline")) {
-					// How the stream was placed (C ABI 32): the five values from the Timeline's fields, those
-					// of a stream not placed yet for none.
+					// How the stream was placed (C ABI 32): the six values (ABI 37) from the Timeline's
+					// fields, those of a stream not placed yet for none.
 					Timeline t = p.getTimeline();
-					got.add("timeline\t" + bits(t == null ? new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN }
+					got.add("timeline\t" + bits(t == null
+							? new double[] { 0, Double.NaN, Double.NaN, 0, Double.NaN, Double.NaN }
 							: new double[] { t.source.ordinal() + 1, t.firstSampleMs, t.uncertaintyMs, t.recoveredWraps,
-									t.wrapMarginMs }));
+									t.wrapMarginMs, t.skewMs }));
 				}
 				got.addAll(traceLines(out, p));
 				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
