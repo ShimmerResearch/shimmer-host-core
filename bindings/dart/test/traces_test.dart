@@ -233,6 +233,12 @@ Output call(LogAndStreamProtocol p, String op, int m, int w, List<String> args) 
       p.autoClock = arg == '1';
       return Output(const [], const []);
     }(),
+    // A setting that sends nothing (C ABI 39), and the setting read back.
+    'streamkeepalive' => () {
+      p.streamKeepAlive = arg == '1';
+      expect(p.streamKeepAlive, arg == '1');
+      return Output(const [], const []);
+    }(),
     // A setting that sends nothing (C ABI 38), and the setting read back.
     'keepalive' => () {
       p.keepAlive = arg == '1';

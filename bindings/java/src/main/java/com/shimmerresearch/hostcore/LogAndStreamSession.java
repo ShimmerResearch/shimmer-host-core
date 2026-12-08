@@ -44,6 +44,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		default boolean keepAlive() {
 			return true;
 		}
+
+		/**
+		 * Whether the session writes to the device every 2 s while streaming
+		 * ({@link LogAndStreamProtocol#setStreamKeepAlive}): true for an Android Bluetooth Classic
+		 * link, which Android puts into sniff mode once the phone has written nothing for 5 s; false
+		 * for any other link.
+		 */
+		default boolean streamKeepAlive() {
+			return false;
+		}
 	}
 
 	/** Receives the protocol's events, in order, on the host's event thread. */
@@ -91,6 +101,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mMonotonicMs = monotonicMs;
 		mWallMs = wallMs;
 		mProtocol.setKeepAlive(transport.keepAlive());
+		mProtocol.setStreamKeepAlive(transport.streamKeepAlive());
 		ThreadFactory protocolThreads = daemon("LogAndStreamSession-protocol");
 		mProtocolThread = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread t = protocolThreads.newThread(r);
@@ -200,6 +211,15 @@ public final class LogAndStreamSession implements AutoCloseable {
 	 */
 	public void setKeepAlive(boolean on) {
 		post(() -> mProtocol.setKeepAlive(on));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setStreamKeepAlive} (C ABI 39): whether the library writes to
+	 * the device every 2 s while streaming. The transport's {@link Transport#streamKeepAlive} to
+	 * begin with.
+	 */
+	public void setStreamKeepAlive(boolean on) {
+		post(() -> mProtocol.setStreamKeepAlive(on));
 	}
 
 	/**

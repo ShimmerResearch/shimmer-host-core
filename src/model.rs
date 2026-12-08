@@ -1494,6 +1494,18 @@ impl DeviceModel {
         self.hardware_version == SHIMMER_3 || self.hardware_version == SHIMMER_3R
     }
 
+    /// Whether the firmware takes DUMMY_COMMAND without answering it: Shimmer3 LogAndStream
+    /// v1.00.013 and later, Shimmer3R v1.00.046 and later (log-and-stream-common d4d5428,
+    /// `Comms/shimmer_bt_uart.c`, which reached those releases). Earlier firmware ACKs it, as does
+    /// any device before its firmware is known.
+    pub fn dummy_command_unanswered(&self) -> bool {
+        match self.hardware_version {
+            SHIMMER_3 => self.firmware_at_least((1, 0, 13)),
+            SHIMMER_3R => self.firmware_at_least((1, 0, 46)),
+            _ => false,
+        }
+    }
+
     /// How many status bytes GET_STATUS answers with: two on a Shimmer3R from LogAndStream
     /// v1.00.024 (the second, USB plugged in), one on earlier ones and on a Shimmer3.
     pub fn status_byte_count(&self) -> usize {

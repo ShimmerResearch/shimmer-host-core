@@ -153,7 +153,9 @@ lines of three traces (`timeline_shimmer3r_exact`, `timeline_shimmer3_estimated`
 `timeline_host_with_a_missed_wrap`), replayed by every binding above at C ABI 37. The traces C ABI 38
 added (`keep_alive_off` and `keep_alive_paused_while_logging`), and the deadlines it moved in the
 traces of a device that logs to its SD card (no keep-alive status read while it does), are replayed
-by every binding above at C ABI 38, as are the traces of a call refused in the wrong state. The Swift and Dart
+by every binding above at C ABI 38, as are the traces of a call refused in the wrong state. The seven
+traces C ABI 39 added, of the streaming keep-alive (`stream_keep_alive_*`), are replayed by every
+binding above at C ABI 39. The Swift and Dart
 replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
@@ -192,6 +194,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `setclockat` | `shimmer_host_core_set_real_time_clock_at` (ABI 27) | the time, milliseconds since the Unix epoch, decimal |
 | `autoclock` | `shimmer_host_core_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
 | `keepalive` | `shimmer_host_core_set_keep_alive` (ABI 38); it sends nothing, so only the deadline follows | 1 or 0 |
+| `streamkeepalive` | `shimmer_host_core_set_stream_keep_alive` (ABI 39); it sends nothing, so only the deadline follows | 1 or 0 |
 | `sensorclocktime` | `shimmer_host_core_set_sensor_clock_time` (ABI 32); it sends nothing, so only the deadline follows | 1 or 0 |
 | `handshakecrc` | `shimmer_host_core_set_handshake_crc_mode` (ABI 28); it sends nothing, so only the deadline follows | 0, 1 or 2 |
 | `readbattery` | `shimmer_host_core_read_battery` | |

@@ -201,7 +201,10 @@ pub use recorded::*;
 /// the protocol goes on (it failed the protocol before; an argument a call does not take still
 /// does); and the keep-alive status read turned on or off (set_keep_alive, keep_alive), and paused
 /// while the device logs to its SD card.
-pub const ABI_VERSION: u32 = 38;
+/// 39: the streaming keep-alive, a write to the device every 2 s while streaming, off by default
+/// (set_stream_keep_alive, stream_keep_alive): DUMMY_COMMAND where the firmware takes it
+/// unanswered, otherwise GET_STATUS.
+pub const ABI_VERSION: u32 = 39;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1151,6 +1154,26 @@ pub extern "C" fn shimmer_host_core_set_keep_alive(p: *mut ShimmerHostCore, on: 
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_keep_alive(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.keep_alive()))
+}
+
+/// ABI 39: whether the core writes to the device every 2 s while streaming, so that the link
+/// never goes quiet from the host's side: `on` 0 no (the default), any other value yes. Android
+/// puts a Bluetooth Classic link into sniff mode once the phone has written nothing for 5 s, and a
+/// device that accepts sniff then loses samples; a host turns it on for an Android Classic link.
+/// Sends nothing (`LogAndStreamProtocol::set_stream_keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_set_stream_keep_alive(p: *mut ShimmerHostCore, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_stream_keep_alive(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 39: 1 if the core writes to a streaming link to keep it active, 0 if not, -1 for a null
+/// handle (`LogAndStreamProtocol::stream_keep_alive`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_stream_keep_alive(p: *mut ShimmerHostCore) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.stream_keep_alive()))
 }
 
 /// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock

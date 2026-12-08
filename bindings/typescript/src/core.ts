@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 38;
+export const ABI_VERSION = 39;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -137,6 +137,10 @@ export interface Core {
   setKeepAlive(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   keepAlive(p: Handle): number;
+  /** ABI 39: whether the core writes to the device every 2 s while streaming. */
+  setStreamKeepAlive(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  streamKeepAlive(p: Handle): number;
   /** ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock. */
   setSensorClockTime(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
