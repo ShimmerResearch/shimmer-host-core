@@ -3,6 +3,9 @@ tests/data/** text eol=lf
 # Except the SD recordings, which are binary files from a card.
 tests/data/**/*.bin binary
 conformance/** text eol=lf
+# The apps' recorded traces are copies of conformance/traces, compared byte for byte.
+bindings/dart/capture/assets/traces/** text eol=lf
+bindings/swift/examples/Capture/Sources/CaptureKit/Traces/** text eol=lf
 *.bat text eol=crlf
 # Generated, and its test compares it byte for byte with what the generator writes.
 bindings/typescript/react-native/cpp/NativeCoreFunctions.cpp text eol=lf
