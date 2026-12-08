@@ -121,6 +121,12 @@ class _CalibrationViewState extends State<CalibrationView> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // A Shimmer3's low-noise accelerometer still on the pre-2025 default, as the library warns
+          // of it (`calibrationWarnings`): the values are shown and used as stored.
+          for (final w in d.calibrationWarnings) ...[
+            Text(w.message, style: TextStyle(color: theme.colorScheme.error)),
+            const SizedBox(height: 8),
+          ],
           Wrap(
             spacing: 16,
             runSpacing: 8,

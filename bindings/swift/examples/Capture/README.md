@@ -6,9 +6,14 @@ every binding's Capture app does, in SwiftUI. It connects Shimmer3 and Shimmer3R
 paired devices, or a recorded sensor with no hardware. It shows each device's figures, streams and
 plots, records to CSV, starts and stops logging to the SD card, reads the battery and the status,
 writes the sampling rate, edits and writes the whole configuration (Configure...: every sensor and
-setting the library lists; Write makes the firmware's own checks on the edit first, and asks before
+setting the library lists; on a board with ExG the ExG card in place of the ExG sensors and settings:
+Off and the board's modes, what the chips hold, the gain and resolution, and under Advanced the rest
+of the ExG settings and the two chips' register banks as editable hex; the sensors the board lacks
+and the settings the library holds back, each with the library's reason; each enabled sensor's rate
+against the stream's; Write makes the firmware's own checks on the edit first, and asks before
 writing an Audio Recording setting that keeps raw audio, which records speech), shows and writes
-each sensor's calibration (Calibration...), asks each device at READY whether its firmware has the
+each sensor's calibration (Calibration..., with the library's calibration warning where it has
+one), asks each device at READY whether its firmware has the
 event markers and records audio, turns the event markers on and off and lists each button and TTL
 record as it arrives, draws each button and TTL edge on the plot while it streams, saves the list
 as CSV, opens an event file, a WAV or a fingerprint file from disk and shows what the library read
@@ -77,10 +82,10 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 
 | Path | What it is |
 |---|---|
-| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic), `RecordedSensor.swift` (the link over the package's recorded sensor), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `CaptureCheck.swift` |
+| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic), `RecordedSensor.swift` (the link over the package's recorded sensor), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `ExgCard.swift` (the configuration editor's ExG card, held sensors and settings, and rate rows), `CaptureCheck.swift` |
 | `Sources/CaptureUI` | The SwiftUI window: the devices, the chosen device and its commands (chosen in the list or by its row), the device table, the plot, the Reception chart and the log |
 | `App` | The app: the window, or `--check` |
-| `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view, the files it opens, the SD card's companion files with the layout on and off, and the editor's Write against it; the figures, files, panels and event markers (where each is drawn, its CSV) as the spec defines them |
+| `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view, the files it opens, the SD card's companion files with the layout on and off, the editor's Write, and the ExG card with the recorded sensor's configuration taken as an SR47 board's, against it; the figures, files, panels and event markers (where each is drawn, its CSV) as the spec defines them |
 | `ShimmerCapture.xcodeproj` | The app for iOS and macOS, from Xcode |
 
 ## Not here yet
@@ -93,5 +98,8 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 - A base: the spec's base view (a Base6's or a Base15's slots, each slot's Shimmer as a docked
   device) is in the TypeScript app, not yet here; it comes with the USB connection. The binding has
   `SmartDockProtocol`.
+- The ExG card, the held sensors and settings, the rate rows and the calibration warning were
+  written on Windows and have not yet been compiled or run; the card has never been used on a real
+  ExG board.
 - What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
   shimmer-capture-web" in the spec.

@@ -101,7 +101,7 @@ final class ShimmerSession {
       bool? keepAlive}) {
     if (!autoClock) protocol.autoClock = false;
     if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
-    final l = link;
+    final Object l = link;
     protocol.keepAlive = keepAlive ?? (l is KeepAliveLink ? l.keepAlive : true);
   }
 

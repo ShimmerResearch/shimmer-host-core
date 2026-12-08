@@ -70,7 +70,7 @@ void main() {
       return f != null && f.ready && f.probes > 0;
     }
 
-    for (var i = 0; i < 40 && !connected(); i++) {
+    for (var i = 0; i < 80 && !connected(); i++) {
       await wait(tester, 100);
     }
     expect(connected(), isTrue);

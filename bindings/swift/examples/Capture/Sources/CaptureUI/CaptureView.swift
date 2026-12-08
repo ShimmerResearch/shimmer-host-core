@@ -521,6 +521,10 @@ struct ConfigurationView: View {
     @SwiftUI.State private var corrected: Int?
     /// Raw audio records speech: Write is asking first.
     @SwiftUI.State private var confirmingSpeech = false
+    /// The two ExG register banks as typed, shown afresh after every change.
+    @SwiftUI.State private var banks = ["", ""]
+    /// The ExG card's Advanced, folded by default.
+    @SwiftUI.State private var exgAdvanced = false
 
     private var f: DeviceFigures? { model.figures[session.id] }
 
@@ -542,12 +546,16 @@ struct ConfigurationView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Sensors").font(.subheadline.bold())
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), alignment: .leading)], alignment: .leading) {
-                            ForEach(c.sensors, id: \.self) { key in
+                            // On an ExG board the ExG card below shows the ExG sensors, as its modes.
+                            ForEach(listedSensors(c), id: \.self) { key in
                                 Toggle(sensorName(key), isOn: Binding(
                                     get: { (try? c.sensorEnabled(key)) ?? false },
                                     set: { on in change(sensorName(key)) { try c.setSensorEnabled(key, on) } }))
                             }
                         }
+                        heldSensorList(c)
+                        if showsExgCard(c) { exgCard(c) }
+                        rateList(c)
                         if !notes.isEmpty { Text("Also changed: \(notes.joined(separator: "; "))").font(.caption) }
                         let problems = c.problems
                         if !problems.isEmpty {
@@ -555,13 +563,12 @@ struct ConfigurationView: View {
                         }
                         if let refused { Text(refused).font(.caption).foregroundStyle(.red) }
                         Text("Settings").font(.subheadline.bold())
-                        ForEach(c.settings, id: \.key) { setting in
-                            HStack {
-                                Text(plainLabel(setting.label)).frame(width: 260, alignment: .leading)
-                                control(c, setting)
-                                    .disabled(setting.readOnly != nil)
-                                    .help(setting.readOnly ?? "")
-                            }
+                        // On an ExG board the card shows the ExG settings, so the list leaves them out.
+                        ForEach(listedSettings(c), id: \.key) { setting in settingRow(c, setting) }
+                        // The settings the library holds back, and why: the event channel, audio and the TCXO.
+                        ForEach(heldSettings(c), id: \.key) { held in
+                            Text("\(held.name): \(held.why)").font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -621,6 +628,97 @@ struct ConfigurationView: View {
         }
     }
 
+    /// What the board does not carry, held with the library's reason (`sensorUnavailable`); the ExG
+    /// sensors left to the card where it shows.
+    private func heldSensorList(_ c: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(heldSensors(c), id: \.key) { held in
+                Toggle(isOn: .constant(false)) { Text(held.name) }
+                    .disabled(true)
+                    .help(held.why)
+                Text(held.why).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Each enabled sensor's own rate against the sampling rate, as the library gives them
+    /// (`rateRows`). Only the figures: whether a slower one is a fault shows in the problems.
+    private func rateList(_ c: Configuration) -> some View {
+        let rate = c.samplingRate
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(c.rateRows.enumerated()), id: \.offset) { item in
+                Text(rateRowText(item.element, samplingRate: rate)).font(.caption)
+                    .foregroundStyle(item.element.covers ? Color.secondary : Color.orange)
+            }
+        }
+    }
+
+    /// A setting as its label and its control; a read-only one shown, not changed, with why.
+    private func settingRow(_ c: Configuration, _ setting: Setting) -> some View {
+        HStack {
+            Text(plainLabel(setting.label)).frame(width: 260, alignment: .leading)
+            control(c, setting)
+                .disabled(setting.readOnly != nil)
+                .help(setting.readOnly ?? "")
+        }
+    }
+
+    /// The ExG card (bindings/CAPTURE.md, "The ExG card"): Off and the board's modes, what the chips
+    /// hold, the gain and resolution, the rest of the ExG settings and the two chips' register banks
+    /// under Advanced. Every value is the edit's, so the card, the sensors and the banks agree.
+    private func exgCard(_ c: Configuration) -> some View {
+        let choices = exgChoices(c)
+        let settings = exgSettings(c)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("ECG/EMG (ExG)").font(.subheadline.bold())
+            Picker("Mode", selection: Binding(
+                get: { c.exgMode },
+                set: { (i: Int) in
+                    let label = choices.first { $0.index == i }?.label ?? "\(i)"
+                    change("ExG \(label)") { try c.setExgMode(i) }
+                }
+            )) {
+                ForEach(choices, id: \.index) { choice in Text(choice.label).tag(choice.index) }
+            }
+            .fixedSize()
+            Text(exgHolds(c)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(settings.front, id: \.key) { setting in settingRow(c, setting) }
+            DisclosureGroup("Advanced", isExpanded: $exgAdvanced) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(settings.advanced, id: \.key) { setting in settingRow(c, setting) }
+                    ForEach(0..<2, id: \.self) { chip in
+                        HStack {
+                            Text("Chip \(chip + 1) registers").frame(width: 260, alignment: .leading)
+                            TextField("", text: $banks[chip])
+                                .font(.system(.body, design: .monospaced))
+                                .frame(maxWidth: 320)
+                                .onSubmit { editBank(chip) }
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(10)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.4)))
+    }
+
+    /// Chip `chip`'s bank as typed, into the edit: a new configuration from the edit's bytes with
+    /// those 10 replaced, for the edit's device. Text that is not 10 bytes of hex is refused, with
+    /// why, and changes nothing.
+    private func editBank(_ chip: Int) {
+        change("ExG chip \(chip + 1)'s registers") { () throws -> [String] in
+            guard let c = edit, let id = session.deviceIdentity() else {
+                throw ExgBankRefused(description: "no configuration to edit")
+            }
+            let figures = session.figures()
+            edit = try editExgBank(
+                c, chip: chip, hex: banks[chip], device: id, eventChannel: figures.eventChannel, audio: figures.audio)
+            return []
+        }
+    }
+
     @ViewBuilder
     private func control(_ c: Configuration, _ setting: Setting) -> some View {
         if !setting.options.isEmpty {
@@ -656,7 +754,14 @@ struct ConfigurationView: View {
             notes = []
             refused = "\(what): \(error)"
         }
+        showBanks()
         revision += 1
+    }
+
+    /// The register banks as the edit now holds them.
+    private func showBanks() {
+        let bytes = edit?.bytes ?? Data()
+        banks = [exgBankHex(bytes, chip: 0), exgBankHex(bytes, chip: 1)]
     }
 
     private func change(_ what: String, _ run: () throws -> Void) {
@@ -670,6 +775,7 @@ struct ConfigurationView: View {
         edit = session.editConfiguration()
         notes = []
         refused = nil
+        showBanks()
         revision += 1
     }
 }
@@ -686,6 +792,8 @@ struct CalibrationView: View {
     /// The fields: offset (3), sensitivity (3), alignment (9).
     @SwiftUI.State private var fields: [Double] = Array(repeating: 0, count: 15)
     @SwiftUI.State private var writing = false
+    /// The library's warnings about the calibrations the device holds (`calibrationWarnings`).
+    @SwiftUI.State private var warnings: [CalibrationWarning] = []
 
     private var f: DeviceFigures? { model.figures[session.id] }
     private var chosen: Calibration? { calibrations.first { $0.sensorId == sensorId && $0.range == range } }
@@ -700,6 +808,11 @@ struct CalibrationView: View {
                 Spacer()
                 if writing { ProgressView().controlSize(.small) }
                 Text(f?.configurationResult ?? "").font(.caption).lineLimit(1)
+            }
+            // A Shimmer3's low-noise accelerometer still on the pre-2025 default, as the library warns
+            // of it: the values are shown and used as stored.
+            ForEach(warnings, id: \.key) { warning in
+                Text(warning.message).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if calibrations.isEmpty {
                 Text("The device's calibrations are not read yet.").foregroundStyle(.secondary)
@@ -785,6 +898,7 @@ struct CalibrationView: View {
     /// The calibrations read afresh; with `choose`, the first sensor at its range in use.
     private func take(choose: Bool) {
         calibrations = session.calibrations()
+        warnings = session.calibrationWarnings()
         if choose || chosen == nil, let first = calibrations.first {
             sensorId = first.sensorId
             let inUse = rangeInUse(first.sensor)

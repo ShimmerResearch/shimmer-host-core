@@ -36,6 +36,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     private var endDuringUpdate: String?
     /// The configuration to write once the ExG registers before it are written.
     private var configurationAfterExg: Data?
+    /// The library's calibration warnings were logged on this connection.
+    private var calibrationWarned = false
     /// A clock read under way: when it was sent (this host's wall clock), and whether for the drift.
     private var clockAsked: (sentMs: Double, forDrift: Bool)?
     private var driftTimer: DispatchSourceTimer?
@@ -77,6 +79,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             f.ended = false
             f.lastError = nil
             disconnecting = false
+            calibrationWarned = false
             p = LogAndStreamProtocol()
         }
         say(.info, "connecting over \(target.transport.rawValue)")
@@ -157,6 +160,19 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// Nothing reaches the device until `writeConfiguration`.
     public func editConfiguration() -> Configuration? {
         queue.sync { f.hardware == nil ? nil : p?.editConfiguration() }
+    }
+
+    /// The device's hardware, firmware and expansion board, as the handshake read them; nil before.
+    /// A configuration made from other bytes (`Configuration(_:device:)`: an ExG register bank
+    /// edited by hand) is made for it.
+    public func deviceIdentity() -> DeviceIdentity? {
+        queue.sync { f.hardware == nil ? nil : p?.deviceIdentity }
+    }
+
+    /// The library's warnings about the calibrations the device holds (`calibrationWarnings`): today
+    /// a Shimmer3's low-noise accelerometer still on the pre-2025 default. The values stay as stored.
+    public func calibrationWarnings() -> [CalibrationWarning] {
+        queue.sync { f.hardware == nil ? [] : p?.calibrationWarnings ?? [] }
     }
 
     /// The device's calibrations, each sensor and range, as the library last read them.
@@ -774,6 +790,11 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             ring = SampleRing(capacity: min(65536, Int((p.samplingRate.isNaN ? 128 : p.samplingRate) * 31)))
             f.macAddress = p.macAddress
             say(.info, e.message ?? "")
+            // Once per connection: the library's calibration warnings (bindings/CAPTURE.md).
+            if !calibrationWarned {
+                calibrationWarned = true
+                for w in p.calibrationWarnings { say(.warning, w.message) }
+            }
         case .sample:
             let v = e.values
             let value = { (i: Int?) in i.map { v[$0] } ?? .nan }
