@@ -45,7 +45,7 @@ def test_the_reconnect_codes_and_calls_are_the_header_s() -> None:
     # Each enum member is the header's code of the same name, and the header has no other: a swapped
     # pair would replay the traces unchanged only if the trace words were mapped the same wrong way.
     defined = header_defines()
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 38
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 39
     assert defined["SHIMMER_RECONNECT_ACTION_NONE"] == _native.RECONNECT_ACTION_NONE == 0
     for enum_type, prefix in (
         (ReconnectActionKind, "SHIMMER_RECONNECT_ACTION_"),

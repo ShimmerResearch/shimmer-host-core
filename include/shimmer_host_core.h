@@ -41,7 +41,8 @@
  *
  * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
  * (ABI 27; see "The device's clock"), and set_keep_alive to keep it from reading the status of a
- * quiet link (ABI 38; see "The battery and the status"); and, before connect,
+ * quiet link (ABI 38; see "The battery and the status"), and set_stream_keep_alive to have it write
+ * to a streaming link every 2 s (ABI 39); and, before connect,
  * set_handshake_crc_mode to choose the checksum mode the handshake turns on (ABI 28; see
  * set_crc_mode).
  *
@@ -1351,7 +1352,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 38
+#define SHIMMER_HOST_CORE_ABI_VERSION 39
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1570,6 +1571,19 @@ int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol);
 int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on);
 /* ABI 38: 1 or 0 as set_keep_alive left it; -1 for a null or failed handle */
 int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
+/* ABI 39: on any value but 0 the core writes to the device every 2 s while streaming, so that the
+ * link never goes quiet from the host's side; 0 (the default) it does not. Android puts a Bluetooth
+ * Classic link into sniff mode once the phone has written nothing to it for 5 s, data from the
+ * device not counting, and a device whose radio accepts sniff (the RN4678) then holds its data and
+ * loses samples; a host turns it on for an Android Classic link. A PC does not sniff a streaming
+ * link, and BLE has no sniff mode. It writes DUMMY_COMMAND (0xB5) where the firmware takes it
+ * unanswered (Shimmer3 LogAndStream v1.00.013 and later, Shimmer3R v1.00.046 and later), otherwise
+ * GET_STATUS, whose reply is a STATUS event, on firmware that answers it and with no other reply
+ * awaited, and nothing on earlier firmware. Streaming and logging together, it writes all the same.
+ * At any time, sending nothing */
+int32_t shimmer_host_core_set_stream_keep_alive(ShimmerHostCore *protocol, int32_t on);
+/* ABI 39: 1 or 0 as set_stream_keep_alive left it; -1 for a null or failed handle */
+int32_t shimmer_host_core_stream_keep_alive(ShimmerHostCore *protocol);
 /* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
 int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */

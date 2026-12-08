@@ -230,6 +230,26 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * Whether the protocol writes to the device every 2 s while streaming (C ABI 39), so that the link
+	 * never goes quiet from the host's side. False unless turned on.
+	 */
+	public boolean isStreamKeepAlive() {
+		return mLib.shimmer_host_core_stream_keep_alive(protocol()) == 1;
+	}
+
+	/**
+	 * Turns the streaming keep-alive on (true) or off (C ABI 39). Android puts a Bluetooth Classic link
+	 * into sniff mode once the phone has written nothing to it for 5 s, data from the device not
+	 * counting, and a device whose radio accepts sniff (the RN4678) then loses samples: an Android
+	 * Classic link turns it on. A PC does not sniff a streaming link, and BLE has no sniff mode. It
+	 * writes DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read, whose
+	 * reply is a STATUS event. It sends nothing, and can change at any time.
+	 */
+	public void setStreamKeepAlive(boolean on) {
+		check(mLib.shimmer_host_core_set_stream_keep_alive(protocol(), on ? 1 : 0));
+	}
+
+	/**
 	 * Whether a Bluetooth stream gets the RealTime channel (C ABI 32), as {@link #setSensorClockTime}
 	 * left it. False unless turned on.
 	 */

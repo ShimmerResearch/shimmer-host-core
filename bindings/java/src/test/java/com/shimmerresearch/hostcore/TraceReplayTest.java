@@ -194,6 +194,11 @@ public class TraceReplayTest {
 					assertEquals(name, call[4].equals("1"), p.isKeepAlive());
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
+				case "streamkeepalive":
+					p.setStreamKeepAlive(call[4].equals("1"));
+					assertEquals(name, call[4].equals("1"), p.isStreamKeepAlive());
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
 				case "handshakecrc":
 					p.setHandshakeCrcMode(Integer.parseInt(call[4]));
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());

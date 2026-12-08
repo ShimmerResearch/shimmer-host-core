@@ -283,6 +283,10 @@ namespace ShimmerResearch.HostCore.Tests
                     p.KeepAlive = Arg(0) == "1";
                     Assert.Equal(Arg(0) == "1", p.KeepAlive);
                     return null!;
+                case "streamkeepalive":
+                    p.StreamKeepAlive = Arg(0) == "1";
+                    Assert.Equal(Arg(0) == "1", p.StreamKeepAlive);
+                    return null!;
                 case "sensorclocktime":
                 {
                     // A setting (C ABI 32): it sends nothing, so only the deadline follows; read back as set.

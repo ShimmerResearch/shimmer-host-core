@@ -157,6 +157,20 @@ namespace ShimmerResearch.HostCore
         }
 
         /// <summary>
+        /// Whether the protocol writes to the device every 2 s while streaming (C ABI 39), so that the
+        /// link never goes quiet from the host's side. False unless turned on. Android puts a Bluetooth
+        /// Classic link into sniff mode once the phone has written nothing to it for 5 s, and a device
+        /// whose radio accepts sniff (the RN4678) then loses samples; a PC does not sniff a streaming
+        /// link, and BLE has no sniff mode. It writes DUMMY_COMMAND where the firmware takes it
+        /// unanswered, otherwise a status read. Setting it sends nothing, and it can change at any time.
+        /// </summary>
+        public bool StreamKeepAlive
+        {
+            get => Native.shimmer_host_core_stream_keep_alive(Handle) == 1;
+            set => Library.Check(Native.shimmer_host_core_set_stream_keep_alive(Handle, value ? 1 : 0), "protocol");
+        }
+
+        /// <summary>
         /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         /// device's clock, calibrated, in ms since the Unix epoch, last of the channels. False unless
         /// turned on. Setting it sends nothing; it takes effect when the channels are next listed (the

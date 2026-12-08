@@ -285,6 +285,12 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  // The streaming keep-alive (C ABI 39): it sends nothing, and the setting must then read back as set.
+  streamkeepalive: (p, _m, _w, on) => {
+    p.setStreamKeepAlive(on === "1");
+    if (p.streamKeepAlive !== (on === "1")) throw new Error(`streamKeepAlive reads ${p.streamKeepAlive} after streamkeepalive ${on}`);
+    return { writes: [], events: [] };
+  },
   // The keep-alive (C ABI 38): it sends nothing, and the setting must then read back as set.
   keepalive: (p, _m, _w, on) => {
     p.setKeepAlive(on === "1");

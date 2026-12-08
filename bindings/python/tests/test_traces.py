@@ -190,6 +190,7 @@ CALLS = {
     "setclockat": lambda p, m, w, arg: p.set_real_time_clock_at(int(arg), m, w),
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
     "keepalive": lambda p, m, w, on: keep_alive(p, on),
+    "streamkeepalive": lambda p, m, w, on: stream_keep_alive(p, on),
     "sensorclocktime": lambda p, m, w, on: sensor_clock_time(p, on),
     "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
@@ -280,6 +281,14 @@ def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
     nothing."""
     p.set_sensor_clock_time(on == "1")
     assert p.sensor_clock_time is (on == "1")
+    return Output([], [])
+
+
+def stream_keep_alive(p: LogAndStreamProtocol, on: str) -> Output:
+    """C ABI 39: the streaming keep-alive turned on or off, and read back as it was set. It sends
+    nothing."""
+    p.set_stream_keep_alive(on == "1")
+    assert p.stream_keep_alive is (on == "1")
     return Output([], [])
 
 
