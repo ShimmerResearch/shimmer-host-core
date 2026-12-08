@@ -81,7 +81,11 @@ fn command_after_the_config_bytes(
     let out = p.receive(&[0xFF, 0x65, 0x03, board[0], board[1], board[2]], t);
     assert_eq!(out.writes[0], vec![0x8B, 0x01], "SET_CRC");
     t += 10;
-    let mut out = p.receive(&[0xFF, 0x00], t);
+    let out = p.receive(&[0xFF, 0x00], t);
+    // The log-start NACK opt-in, refused as by firmware without feature 4: [NACK][checksum].
+    assert_eq!(out.writes[0], vec![0xB7, 0x04, 0x01], "SET_FEATURE");
+    t += 10;
+    let mut out = p.receive(&[0xFE, 0xC5], t);
     for chunk in 0..3 {
         assert_eq!(out.writes[0][0], 0x8E, "INFOMEM read {}", chunk);
         let mut reply = vec![0xFF, 0x8D, 0x80];

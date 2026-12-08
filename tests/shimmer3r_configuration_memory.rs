@@ -124,6 +124,8 @@ impl Shimmer3R {
                 self.crc = w[1] as usize;
                 vec![ACK]
             }
+            // The handshake's log-start NACK opt-in: released firmware has SET_FEATURE but not feature 4.
+            0xB7 => vec![0xFE],
             GET_INFOMEM => [
                 &[ACK, 0x8D, length as u8][..],
                 &self.config[at..at + length],

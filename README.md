@@ -190,9 +190,15 @@ log to the running stream, or takes it away, and sends the command's ACK between
 command is sent at once (START_LOGGING_ONLY alone, the clock not set under a running stream), its
 ACK is taken from among the packets on every link and in every checksum mode, the state stays
 STREAMING and no packet is lost. A NACK there ends a start not complete, as does an ACK that has not
-come after 2 s, the stream carrying on. Not while a stream is starting or stopping. The firmware
-refuses neither command, and acknowledges a start it cannot carry out (no SD card, a bad file,
-docked or on USB) all the same, so the device's STATUS says whether it logs. A command left
+come after 2 s, the stream carrying on. Not while a stream is starting or stopping. Released
+firmware refuses neither command, and acknowledges a start it cannot carry out (no SD card, a bad
+file, docked or on USB) all the same, so the device's STATUS says whether it logs. Firmware with
+SET_FEATURE's FEATURE_LOG_START_NACK (log-and-stream-common DEV-1701) NACKs such a start instead,
+and starts nothing, for a link that asked. The handshake asks, with SET_FEATURE 4, 1 straight after
+SET_CRC, on firmware with SET_FEATURE (DEV-1701; `set_log_start_nack(false)`, Rust only, leaves it
+out). A NACK of the opt-in is firmware without the feature, and the handshake goes on either way:
+a COMMAND_RESULT says which, and `log_start_nack` whether the link is in. Opted in, a refused start
+ends not complete, and START_SDBT's STARTING goes back to READY (`tests/log_start_nack.rs`). A command left
 unanswered ends not complete and keeps the link, as the driver's ACK timer does. While the device
 logs, it refuses configuration, ExG and calibration writes, and each result says so. A device found
 logging when the host connects keeps its clock: the handshake reads the status (GET_STATUS) and sets

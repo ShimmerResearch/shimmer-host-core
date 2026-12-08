@@ -123,7 +123,14 @@ fn configuration_reads(
         "SET_CRC"
     );
     t += 10;
-    let mut out = p.receive(&framed(vec![0xFF]), t);
+    // Both releases have SET_FEATURE, and neither the log-start NACK: the opt-in is refused.
+    assert_eq!(
+        p.receive(&framed(vec![0xFF]), t).writes,
+        vec![vec![0xB7, 0x04, 0x01]],
+        "SET_FEATURE"
+    );
+    t += 10;
+    let mut out = p.receive(&framed(vec![0xFE]), t);
     let mut reads = Vec::new();
     for chunk in config.chunks(128) {
         let read = out.writes[0].clone();

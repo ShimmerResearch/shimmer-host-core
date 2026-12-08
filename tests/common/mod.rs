@@ -6,7 +6,10 @@ use std::collections::BinaryHeap;
 use std::fs;
 use std::path::PathBuf;
 
-use shimmer_host_core::protocol::{Event, Output, State, SET_RWC_COMMAND};
+use shimmer_host_core::names::{FEATURE_LOG_START_NACK, SET_FEATURE_COMMAND};
+use shimmer_host_core::protocol::{
+    Event, Output, State, NACK_COMMAND_PROCESSED, SET_CRC_COMMAND, SET_RWC_COMMAND,
+};
 
 pub mod companion_files;
 pub mod older_shimmer3;
@@ -83,10 +86,43 @@ pub fn load_session(path: &str) -> Vec<Entry> {
 }
 
 /// Answers each write with the RX entries recorded after the same command.
+///
+/// One write the recordings cannot hold is answered as their firmware answers it: the
+/// handshake's SET_FEATURE with FEATURE_LOG_START_NACK, which came after every recorded release.
+/// Firmware with SET_FEATURE but not that feature NACKs it, at once, in the checksum mode the
+/// last SET_CRC chose (log-and-stream-common docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §7.12).
 pub struct SessionResponder {
     pub entries: Vec<Entry>,
     pub cursor: usize,
     pub unanswered: Vec<Vec<u8>>,
+    /// Checksum bytes on each reply, as the last SET_CRC written set them.
+    crc_bytes: usize,
+    /// How the log-start NACK opt-in is answered: NACKed unless a test says otherwise.
+    pub opt_in: OptInReply,
+}
+
+/// How a scripted device answers the handshake's SET_FEATURE with FEATURE_LOG_START_NACK.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptInReply {
+    /// ACK: firmware with the feature (log-and-stream-common DEV-1701).
+    Ack,
+    /// NACK: firmware with SET_FEATURE but not the feature, as every recorded release.
+    Nack,
+    /// Nothing.
+    Silent,
+}
+
+/// The NACK firmware without FEATURE_LOG_START_NACK sends it, with `crc_bytes` checksum bytes.
+pub fn log_start_nack_refusal(crc_bytes: usize) -> Vec<u8> {
+    let mut nack = vec![NACK_COMMAND_PROCESSED];
+    let crc = shimmer_host_core::crc::crc(&nack);
+    nack.extend_from_slice(&crc[..crc_bytes]);
+    nack
+}
+
+/// Whether a write is the handshake's opt-in to the log-start NACK.
+pub fn is_log_start_nack_opt_in(written: &[u8]) -> bool {
+    written.len() == 3 && written[0] == SET_FEATURE_COMMAND && written[1] == FEATURE_LOG_START_NACK
 }
 
 impl SessionResponder {
@@ -95,6 +131,8 @@ impl SessionResponder {
             entries,
             cursor: 0,
             unanswered: Vec::new(),
+            crc_bytes: 0,
+            opt_in: OptInReply::Nack,
         }
     }
 
@@ -117,6 +155,27 @@ impl SessionResponder {
 
     /// When the recorded command was sent, and the notifications that followed it.
     pub fn answer(&mut self, written: &[u8]) -> Option<(u64, Vec<Entry>)> {
+        if written.len() == 2 && written[0] == SET_CRC_COMMAND {
+            self.crc_bytes = usize::from(written[1]);
+        }
+        if is_log_start_nack_opt_in(written) {
+            let data = match self.opt_in {
+                OptInReply::Nack => log_start_nack_refusal(self.crc_bytes),
+                OptInReply::Ack => {
+                    let mut ack = vec![0xFF];
+                    let crc = shimmer_host_core::crc::crc(&ack);
+                    ack.extend_from_slice(&crc[..self.crc_bytes]);
+                    ack
+                }
+                OptInReply::Silent => return Some((0, Vec::new())),
+            };
+            let reply = Entry {
+                time_ms: 0,
+                tx: false,
+                data,
+            };
+            return Some((0, vec![reply]));
+        }
         if let Some(next) = (self.cursor..self.entries.len()).find(|&i| self.entries[i].tx) {
             if Self::same_command(&self.entries[next].data, written) {
                 let answer = self.answer_at(next);
@@ -154,7 +213,18 @@ pub fn session_on(session: &str, version: (u8, u8, u8)) -> Vec<Entry> {
 
 /// `handshake`, against a recorded session's entries as a test changed them.
 pub fn handshake_with(p: &mut Traced, entries: Vec<Entry>, start_ms: u64) -> u64 {
+    handshake_answering(p, entries, start_ms, OptInReply::Nack)
+}
+
+/// `handshake_with`, its log-start NACK opt-in answered as `opt_in` says.
+pub fn handshake_answering(
+    p: &mut Traced,
+    entries: Vec<Entry>,
+    start_ms: u64,
+    opt_in: OptInReply,
+) -> u64 {
     let mut responder = SessionResponder::new(entries);
+    responder.opt_in = opt_in;
     let mut pending: BinaryHeap<Reverse<(u64, u64, Vec<u8>)>> = BinaryHeap::new();
     let mut order = 0;
     let mut now = start_ms;

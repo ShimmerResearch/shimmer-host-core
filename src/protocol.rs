@@ -731,6 +731,22 @@ fn is_event_stream(command: &Command) -> bool {
     command.data[0] == names::SET_FEATURE_COMMAND && command.data.get(1) == Some(&FEATURE_EVENT_STREAM)
 }
 
+/// Whether a command is SET_FEATURE's log-start NACK (the handshake's opt-in,
+/// `set_log_start_nack`), which ends with a `CommandResult` of its own.
+fn is_log_start_nack(command: &Command) -> bool {
+    command.data[0] == names::SET_FEATURE_COMMAND
+        && command.data.get(1) == Some(&names::FEATURE_LOG_START_NACK)
+}
+
+/// The log-start NACK's `CommandResult` when the device acknowledges the opt-in.
+const LOG_START_NACK_ON: &str =
+    "log-start NACK: on; a log start the device cannot carry out is refused (NACK), and starts \
+     nothing";
+/// The log-start NACK's `CommandResult` when the device refuses the opt-in.
+const LOG_START_NACK_REFUSED: &str =
+    "log-start NACK: refused (NACK); the firmware does not have it, so it acknowledges a log \
+     start it cannot carry out";
+
 /// For a command that ends with an `Event::CommandResult`, what its text calls it; None for another.
 fn command_result_name(opcode: u8) -> Option<&'static str> {
     match opcode {
@@ -869,6 +885,10 @@ pub struct LogAndStreamProtocol {
     stream_keep_alive_at: Option<u64>,
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
     handshake_crc: u8,
+    /// Whether the handshake opts the link in to the log-start NACK (`set_log_start_nack`).
+    log_start_nack_wanted: bool,
+    /// Whether the device acknowledged that opt-in on this link (`log_start_nack`).
+    log_start_nack: bool,
 }
 
 /// A command sent while streaming, at once, whose answer is a bare ACK between two packets (or a
@@ -1073,6 +1093,8 @@ impl LogAndStreamProtocol {
             stream_keep_alive: false,
             stream_keep_alive_at: None,
             handshake_crc: CRC_ONE_BYTE,
+            log_start_nack_wanted: true,
+            log_start_nack: false,
         }
     }
 
@@ -1264,6 +1286,31 @@ impl LogAndStreamProtocol {
     /// handshake to leave the clock alone. It can be changed at any time, and sends nothing.
     pub fn set_auto_clock(&mut self, on: bool) {
         self.auto_clock = on;
+    }
+
+    /// Whether the handshake opts the link in to the NACK for a log start the device cannot carry
+    /// out: SET_FEATURE with FEATURE_LOG_START_NACK and 1, after SET_CRC. On by default. Opted in,
+    /// a START_LOGGING_ONLY or START_SDBT sent while the device is docked, on USB, without a usable
+    /// SD card or with logging off in its configuration is NACKed and starts nothing, not even
+    /// START_SDBT's stream, and ends with a `LoggingResult` that is not complete. Without it the
+    /// firmware acknowledges such a start and does nothing, and only the device's status says so
+    /// (log-and-stream-common docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §6.1, §7.12).
+    ///
+    /// The opt-in goes only to firmware with SET_FEATURE (`event_channel::set_feature_unsupported`):
+    /// older firmware would run its bytes as commands. Firmware with SET_FEATURE but not this
+    /// feature NACKs it, and one that does not answer is not waited for: either way the handshake
+    /// goes on, the link not opted in, and a `CommandResult` (or a `Discarded`) says so. The
+    /// firmware clears it on connect and disconnect, and a protocol serves one link, so set this
+    /// before `connect`. It sends nothing.
+    pub fn set_log_start_nack(&mut self, on: bool) {
+        self.log_start_nack_wanted = on;
+    }
+
+    /// Whether the device acknowledged the handshake's log-start NACK opt-in on this link
+    /// (`set_log_start_nack`), so that a log start it cannot carry out is refused rather than
+    /// acknowledged.
+    pub fn log_start_nack(&self) -> bool {
+        self.log_start_nack
     }
 
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 1 unless a host chose
@@ -3316,8 +3363,9 @@ impl LogAndStreamProtocol {
 
     /// START_LOGGING_ONLY or START_SDBT refused (NACK): the device cannot log now (docked, on USB,
     /// no SD card or a bad one, or logging turned off in its configuration), and starts nothing,
-    /// not even START_SDBT's stream. Firmware released so far acknowledges such a start instead;
-    /// firmware that refuses it ends it here, with a `LoggingResult` that is not complete, and
+    /// not even START_SDBT's stream. Only on a link opted in (`set_log_start_nack`, by the
+    /// handshake) to firmware that has FEATURE_LOG_START_NACK: other firmware, and a link not opted
+    /// in, acknowledges such a start instead. A refusal ends it here, with a `LoggingResult` that is not complete, and
     /// START_SDBT's STARTING goes back to READY.
     fn log_start_refused(&mut self, now: Time, out: &mut Output) -> bool {
         if self.rx.len() < 1 + self.crc_bytes {
@@ -3346,7 +3394,15 @@ impl LogAndStreamProtocol {
         self.report_dropped(out);
         let refused = self.in_flight.take();
         self.deadline = None;
-        match refused.filter(is_event_stream) {
+        match refused.filter(|c| is_event_stream(c) || is_log_start_nack(c)) {
+            Some(cmd) if is_log_start_nack(&cmd) => {
+                self.log_start_nack = false;
+                out.events.push(Event::CommandResult {
+                    command: names::SET_FEATURE_COMMAND,
+                    complete: false,
+                    text: LOG_START_NACK_REFUSED.into(),
+                });
+            }
             Some(cmd) => {
                 self.model.event_channel = Some(false);
                 Self::event_stream_result(cmd.data[2] != 0, false, EVENT_STREAM_REFUSED, out);
@@ -4311,6 +4367,17 @@ impl LogAndStreamProtocol {
                 let how = format!("{}; the firmware does not record audio", why);
                 Self::audio_support_result(Some(false), &how, &mut out);
                 self.send_next(now, &mut out);
+            } else if self.in_flight.as_ref().is_some_and(is_log_start_nack) {
+                // Unanswered: the link is not opted in, and the handshake goes on
+                // (`set_log_start_nack`). Not `complete`, which would take it as acknowledged.
+                self.in_flight = None;
+                self.deadline = None;
+                self.log_start_nack = false;
+                out.events.push(Event::Discarded(format!(
+                    "{}; carrying on, a log start the device cannot carry out acknowledged",
+                    why
+                )));
+                self.send_next(now, &mut out);
             } else if optional {
                 out.events
                     .push(Event::Discarded(format!("{}; carrying on", why)));
@@ -4500,6 +4567,13 @@ impl LogAndStreamProtocol {
             let how = "acknowledged; the device rewrites the file if its configuration has \
                        changed since it was written, it has an SD card in and it is not docked";
             Self::command_result(done.data[0], true, how, out);
+        } else if is_log_start_nack(&done) {
+            self.log_start_nack = done.data[2] != 0;
+            out.events.push(Event::CommandResult {
+                command: done.data[0],
+                complete: true,
+                text: LOG_START_NACK_ON.into(),
+            });
         } else if is_event_stream(&done) {
             self.model.event_channel = Some(true);
             let enabled = done.data[2] != 0;
@@ -5761,6 +5835,23 @@ impl LogAndStreamProtocol {
         if let Some(mode) = crc_mode {
             self.queue
                 .push_back(Command::ack("SET_CRC", vec![SET_CRC_COMMAND, mode]));
+        }
+        // The log-start NACK, on firmware with SET_FEATURE (`set_log_start_nack`). Optional: one
+        // that does not answer leaves the link not opted in, and the handshake goes on.
+        let m = &self.model;
+        let has_set_feature = event_channel::set_feature_unsupported(
+            m.hardware_version,
+            m.firmware_version,
+            &m.firmware_version_text(),
+        )
+        .is_none();
+        if self.log_start_nack_wanted && has_set_feature {
+            let mut opt_in = Command::ack(
+                "SET_FEATURE",
+                vec![names::SET_FEATURE_COMMAND, names::FEATURE_LOG_START_NACK, 1],
+            );
+            opt_in.optional = true;
+            self.queue.push_back(opt_in);
         }
         self.config_length = self.model.config_byte_length();
         self.config.clear();
