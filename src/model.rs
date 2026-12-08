@@ -78,6 +78,11 @@ pub enum Feature {
     StreamingAndLoggingCommands,
     /// GET_VBATT (ShimmerVerObject.isSupportedBtBatteryRequest).
     BatteryRead,
+    /// GET_RWC, the device's clock read: version code 6, from which the Java driver reads it
+    /// before streaming (ShimmerBluetooth.initialiseStreaming, `getFirmwareVersionCode() >= 6`).
+    /// SET_RWC is not gated: the driver writes the clock on any LogAndStream release that answers
+    /// the status (ShimmerBluetooth, STATUS_RESPONSE, writeRealTimeClock).
+    RealTimeClockRead,
     /// The configuration memory at flat addresses 0-383; before, at the MSP430's information
     /// memory pages from 0x1800 (ConfigByteLayoutShimmer3, MSP430_5XX_INFOMEM_D_ADDRESS).
     FlatConfigurationAddresses,
@@ -124,7 +129,8 @@ impl Feature {
             Feature::StatusRead => (0, 5, 2),
             Feature::ConfigurationMemory
             | Feature::ThreeByteTimestamp
-            | Feature::SdLoggingCommands => (0, 5, 4),
+            | Feature::SdLoggingCommands
+            | Feature::RealTimeClockRead => (0, 5, 4),
             Feature::BatteryRead => (0, 5, 9),
             Feature::RtcErrorLeds => (0, 5, 12),
             Feature::FlatConfigurationAddresses => (0, 5, 16),
@@ -151,6 +157,7 @@ impl Feature {
             Feature::SdLoggingCommands => "SD logging commands",
             Feature::StreamingAndLoggingCommands => "streaming and logging together commands",
             Feature::BatteryRead => "battery read",
+            Feature::RealTimeClockRead => "clock read (GET_RWC)",
             Feature::FlatConfigurationAddresses => "flat configuration addresses",
             Feature::RtcErrorLeds => "RTC error LEDs setting",
             Feature::CalibrationDump => "calibration dump",
@@ -1574,9 +1581,11 @@ impl DeviceModel {
     /// configuration is read, and for one the driver does not parse (its first six bytes all 0xFF).
     /// None too for a unit not provisioned, all six 0xFF, which the firmware takes for no
     /// configuration at all (ShimConfig_areConfigBytesValid); the driver gives "FFFFFFFFFFFF".
+    /// And None for all six zero, which no Bluetooth module reports: the driver takes it, as it
+    /// takes all 0xFF, for no address (UtilShimmer.isValidMac, MAC_ADDRESS_ZEROS).
     pub fn mac_address(&self) -> Option<String> {
         let mac = self.config.get(224..230).filter(|_| self.config_valid())?;
-        if mac == [0xFF; 6] {
+        if mac == [0xFF; 6] || mac == [0x00; 6] {
             return None;
         }
         Some(mac.iter().map(|b| format!("{:02X}", b)).collect())

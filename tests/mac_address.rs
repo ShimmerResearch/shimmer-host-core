@@ -5,9 +5,11 @@
 //! (getMacIdFromInfoMem), on both platforms, for each configuration of
 //! tests/data/config_write_devices.txt with other MACs in it.
 //! tests/data/java_bt_version_mac_led.txt holds its output
-//! (tools/java-reference/BtVersionMacLedReference.java). It departs from the driver for a unit not
+//! (tools/java-reference/BtVersionMacLedReference.java). It departs from that parse for a unit not
 //! provisioned (all 0xFF), which the firmware takes for no configuration at all
-//! (ShimConfig_areConfigBytesValid): none, where the driver gives "FFFFFFFFFFFF".
+//! (ShimConfig_areConfigBytesValid): none, where the parse gives "FFFFFFFFFFFF". And for all six
+//! zero, which no Bluetooth module reports: none, where the parse gives "000000000000", as the
+//! driver's own UtilShimmer.isValidMac takes it, like all 0xFF, for no address.
 
 mod common;
 
@@ -40,7 +42,8 @@ fn model(f: &[&str], config: &[u8]) -> DeviceModel {
 
 /// Every configuration the driver parsed, with bytes 0-5 and 224-229 as it had them: its MAC,
 /// upper-case and in byte order, on a Shimmer3 and a Shimmer3R alike; none for one it does not
-/// parse; and none, not "FFFFFFFFFFFF", for a unit not provisioned.
+/// parse; and none, not "FFFFFFFFFFFF" or "000000000000", for a unit not provisioned or an
+/// address of all zeros.
 #[test]
 fn the_mac_address_is_the_one_the_java_driver_takes_from_the_configuration() {
     let devices = repo_text("tests/data/config_write_devices.txt");
@@ -67,6 +70,8 @@ fn the_mac_address_is_the_one_the_java_driver_takes_from_the_configuration() {
             "-" => None,
             // A unit not provisioned: the firmware's, where the driver gives all 0xFF as hex.
             "FFFFFFFFFFFF" => None,
+            // No address (UtilShimmer.isValidMac), where the parse gives all zeros as hex.
+            "000000000000" => None,
             mac => Some(mac.to_string()),
         };
         assert_eq!(m.mac_address(), expected, "{}", line);
@@ -115,4 +120,21 @@ fn a_unit_not_provisioned_has_no_mac_address() {
     let t = handshake_with(&mut p, entries, START_MS);
     assert_eq!(&p.model().config[224..230], &[0xFF; 6]);
     assert_eq!(p.mac_address(t + 10), None);
+}
+
+/// Configuration bytes 224-229 all zero, which no Bluetooth module reports: none, as the Java
+/// driver's UtilShimmer.isValidMac takes it. One byte not zero is an address.
+#[test]
+fn an_all_zero_mac_address_is_none() {
+    let mut m = DeviceModel::new();
+    m.apply_hardware_version(shimmer_host_core::model::SHIMMER_3R);
+    m.apply_firmware_version(&[3, 0, 1, 0, 1, 16]);
+    let mut config = vec![0u8; 384];
+    config[..6].copy_from_slice(&[0x80, 0x02, 0x01, 0x00, 0x00, 0x00]);
+    m.apply_config_bytes(&config);
+    assert_eq!(&m.config[224..230], &[0; 6]);
+    assert_eq!(m.mac_address(), None);
+    config[229] = 0x01;
+    m.apply_config_bytes(&config);
+    assert_eq!(m.mac_address().as_deref(), Some("000000000001"));
 }

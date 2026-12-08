@@ -163,6 +163,9 @@ deadline	6415
 call	readbattery	1485	1790960000485
 event	discarded	read_battery() not sent; LogAndStream v0.05.003 has no battery read; it came with v0.05.009
 deadline	6415
+call	readclock	1490	1790960000490
+event	discarded	read_real_time_clock() not sent; LogAndStream v0.05.003 has no clock read (GET_RWC); it came with v0.05.004
+deadline	6415
 call	setclock	1495	1790960000495
 write	8f5c3fc0f05f350000
 deadline	3495
