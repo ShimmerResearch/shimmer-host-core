@@ -1,5 +1,11 @@
 # shimmer-host-core
 
+Currently shimmer-host-core, its bindings and its example apps (Shimmer Capture in each binding) are
+released as a **Pre-Alpha release**: support for them is at Shimmer's discretion, under section 4,
+*API Support Policy*, of Shimmer's
+[Support Policy](https://www.shimmersensing.com/wp-content/uploads/2026/09/Shimmer-Support-Policy-0926.pdf)
+(September 2026). The C ABI still gains calls with each release, so expect changes.
+
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers every LogAndStream release on
 Shimmer3 (from v0.1.0) and Shimmer3R, and Verisense, whose BLE protocol is its own (`src/verisense/`,
