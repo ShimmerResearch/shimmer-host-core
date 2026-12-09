@@ -736,6 +736,13 @@ impl Traced {
         self.record(call, Output::default())
     }
 
+    /// `set_log_start_nack`, which sends nothing. It has no C ABI call, so no trace line: only for
+    /// a run that keeps no trace.
+    pub fn set_log_start_nack(&mut self, on: bool) {
+        assert!(self.name.is_empty(), "set_log_start_nack has no trace op: use Traced::untraced");
+        self.p.set_log_start_nack(on);
+    }
+
     /// `set_keep_alive`, a call that sends nothing: `keepalive  <1 or 0>`.
     pub fn set_keep_alive(&mut self, on: bool, t: u64) -> Output {
         self.p.set_keep_alive(on);

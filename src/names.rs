@@ -23,6 +23,13 @@ pub const SET_DAUGHTER_CARD_MEM_COMMAND: u8 = 0x67;
 pub const SET_FEATURE_COMMAND: u8 = 0xB7;
 /// `SET_FEATURE`'s one-shot soft reboot when the host disconnects (skipped while sensing).
 pub const FEATURE_REBOOT_ON_DISCONNECT: u8 = 2;
+/// `SET_FEATURE`'s NACK for a log start the device cannot carry out (START_LOGGING_ONLY or
+/// START_SDBT while docked, on USB, with no usable SD card, or with logging off in configuration
+/// byte 232): with a non-zero value the firmware NACKs such a start and starts nothing; with zero,
+/// or never set, it acknowledges it and does nothing. For this connection only: cleared on connect
+/// and disconnect. Firmware without it NACKs it (log-and-stream-common
+/// docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §6.1, §7.12).
+pub const FEATURE_LOG_START_NACK: u8 = 4;
 
 /// Where the record is, in the daughter-card memory commands' host offsets.
 pub const RECORD_HOST_OFFSET: u16 = 1936;

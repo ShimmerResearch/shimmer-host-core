@@ -198,7 +198,8 @@ namespace ShimmerCapture.Tests
             Assert.Equal("Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.026, 51.2 Hz, packet size 23", f.Hardware);
             Assert.Equal(((bool?)true, (bool?)true), (f.EventChannel, f.Audio));
             Assert.Equal("b70300", Hex(sensor.Writes.Last()));
-            Assert.Single(sensor.Writes, w => w[0] == 0xB7);
+            // One of the app's own, beside the handshake's log-start NACK opt-in (b70401).
+            Assert.Single(sensor.Writes, w => w[0] == 0xB7 && w[1] != 0x04);
             Assert.DoesNotContain(sensor.Writes, w => w[0] == 0xBC);
             // The probe is the event stream turned off, which a link starts as: the markers are off.
             Assert.Equal((bool?)false, f.EventStream);

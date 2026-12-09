@@ -199,6 +199,8 @@ impl Firmware {
             }
             GET_VBATT_COMMAND => self.compose(&BATTERY),
             SET_RWC_COMMAND => self.compose(&[ACK]),
+            // The handshake's log-start NACK opt-in: released firmware has SET_FEATURE but not feature 4.
+            0xB7 => self.compose(&[NACK]),
             op => {
                 let (_, rx) = self
                     .recorded

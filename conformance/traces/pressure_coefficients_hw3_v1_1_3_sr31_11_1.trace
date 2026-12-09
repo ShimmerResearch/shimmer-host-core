@@ -15,18 +15,22 @@ call	receive	1330	1790960000330	ff65031f0b01
 write	8b01
 deadline	3330
 call	receive	1340	1790960000340	ff00
-write	8e800000
+write	b70401
 event	discarded	CRC mismatch on the reply to SET_CRC (not enforced)
-deadline	6340
-call	receive	1350	1790960000350	ff8d80ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00
-write	8e808000
-event	discarded	CRC mismatch on the reply to GET_INFOMEM@0 (not enforced)
+deadline	3340
+call	receive	1350	1790960000350	fec5
+write	8e800000
+event	commandresult	3ff0000000000000 4066e00000000000	log-start NACK: not supported by this firmware (feature 4 NACKed); it acknowledges a log start it cannot carry out
 deadline	6350
 call	receive	1360	1790960000360	ff8d80ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00
-write	8e800001
-event	discarded	CRC mismatch on the reply to GET_INFOMEM@128 (not enforced)
+write	8e808000
+event	discarded	CRC mismatch on the reply to GET_INFOMEM@0 (not enforced)
 deadline	6360
 call	receive	1370	1790960000370	ff8d80ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+write	8e800001
+event	discarded	CRC mismatch on the reply to GET_INFOMEM@128 (not enforced)
+deadline	6370
+call	receive	1380	1790960000380	ff8d80ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00
 write	a7
 event	discarded	CRC mismatch on the reply to GET_INFOMEM@256 (not enforced)
-deadline	3370
+deadline	3380

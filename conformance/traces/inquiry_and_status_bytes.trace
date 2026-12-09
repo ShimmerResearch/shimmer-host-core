@@ -21,7 +21,11 @@ call	receive	1375	1790960000375	ff6503300801
 write	8b01
 deadline	3375
 call	receive	1408	1790960000408	fff4
+write	b70401
+deadline	3408
+call	receive	1408	1790960000408	fec5
 write	8e800000
+event	commandresult	3ff0000000000000 4066e00000000000	log-start NACK: not supported by this firmware (feature 4 NACKed); it acknowledges a log start it cannot carry out
 deadline	6408
 call	receive	1428	1790960000428	ff8d80800201e0200002050d08
 deadline	6408

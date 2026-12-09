@@ -325,10 +325,12 @@ public class LogAndStreamSessionTest {
 		waitUntil(() -> !recorder.ofType(Event.Type.INITIALISED).isEmpty());
 		assertEquals("E747AA7D2F31", mHost.getMacAddress());
 
+		// The handshake has a COMMAND_RESULT of its own (the log-start NACK opt-in): count from it.
+		final int before = recorder.ofType(Event.Type.COMMAND_RESULT).size();
 		mHost.readBluetoothModuleVersion();
-		waitUntil(() -> recorder.ofType(Event.Type.COMMAND_RESULT).size() == 1);
+		waitUntil(() -> recorder.ofType(Event.Type.COMMAND_RESULT).size() == before + 1);
 
-		Event result = recorder.ofType(Event.Type.COMMAND_RESULT).get(0);
+		Event result = recorder.ofType(Event.Type.COMMAND_RESULT).get(before);
 		assertArrayEquals(new double[] { 1, 0xA1 }, result.values, 0);
 		assertEquals("CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1", result.message);
 		assertEquals(LogAndStreamProtocol.State.READY, mHost.getState());
