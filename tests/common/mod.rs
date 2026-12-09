@@ -223,13 +223,37 @@ pub fn handshake_answering(
     start_ms: u64,
     opt_in: OptInReply,
 ) -> u64 {
+    run_handshake(p, entries, start_ms, opt_in, |_| false)
+}
+
+/// `handshake_with`, stopped as soon as the protocol writes what `stop_at` picks out, before that
+/// write is answered. Returns the time it was written.
+pub fn handshake_until_written(
+    p: &mut Traced,
+    entries: Vec<Entry>,
+    start_ms: u64,
+    stop_at: impl Fn(&[u8]) -> bool,
+) -> u64 {
+    run_handshake(p, entries, start_ms, OptInReply::Nack, stop_at)
+}
+
+fn run_handshake(
+    p: &mut Traced,
+    entries: Vec<Entry>,
+    start_ms: u64,
+    opt_in: OptInReply,
+    stop_at: impl Fn(&[u8]) -> bool,
+) -> u64 {
     let mut responder = SessionResponder::new(entries);
     responder.opt_in = opt_in;
     let mut pending: BinaryHeap<Reverse<(u64, u64, Vec<u8>)>> = BinaryHeap::new();
     let mut order = 0;
     let mut now = start_ms;
-    let mut answer = |out: Output, now: u64, pending: &mut BinaryHeap<_>| {
+    let mut answer = |out: Output, now: u64, pending: &mut BinaryHeap<_>| -> bool {
         for w in out.writes {
+            if stop_at(&w) {
+                return true;
+            }
             if let Some((tx_time, rx)) = responder.answer(&w) {
                 for e in rx {
                     order += 1;
@@ -241,9 +265,12 @@ pub fn handshake_answering(
                 }
             }
         }
+        false
     };
     let out = p.connect(now);
-    answer(out, now, &mut pending);
+    if answer(out, now, &mut pending) {
+        return now;
+    }
     while p.state() != State::Ready {
         assert_ne!(p.state(), State::Failed, "the recorded handshake failed");
         let next_delivery = pending.peek().map(|Reverse((t, _, _))| *t);
@@ -259,7 +286,9 @@ pub fn handshake_answering(
             }
             _ => panic!("the handshake stalled"),
         };
-        answer(out, now, &mut pending);
+        if answer(out, now, &mut pending) {
+            return now;
+        }
     }
     now
 }

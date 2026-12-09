@@ -5,8 +5,8 @@
 //! §6.1 and §7.12). Opted in, a START_LOGGING_ONLY or START_SDBT that cannot start a log is NACKed
 //! and starts nothing; without it, it is acknowledged and does nothing. The opt-in lasts for the
 //! connection. Firmware with SET_FEATURE but not the feature NACKs it; firmware older than
-//! SET_FEATURE (LogAndStream_Shimmer3R v1.00.052; every Shimmer3 release the library takes has it)
-//! would run its bytes as commands, so it is never sent.
+//! SET_FEATURE (a Shimmer3 before LogAndStream v1.00.017, a Shimmer3R before v1.00.052) would run
+//! its bytes as commands, so it is never sent.
 //!
 //! The device is the recorded unit, with the opt-in answered as each case says.
 
@@ -181,5 +181,35 @@ fn a_shimmer3r_older_than_set_feature_is_never_sent_it() {
         );
         assert_eq!(opt_ins(&p), sent, "v{:?}", version);
         assert_eq!(p.log_start_nack(), sent == 1, "v{:?}", version);
+    }
+}
+
+#[test]
+fn a_link_lost_during_the_opt_in_reports_no_reboot_on_disconnect() {
+    // Lost with the opt-in on its way, and with it still queued behind SET_CRC: the host never
+    // asked for the reboot on disconnect, so nothing may say it did not finish.
+    for (stop_at, what) in [
+        (&(|w: &[u8]| w == OPT_IN) as &dyn Fn(&[u8]) -> bool, "in flight"),
+        (&(|w: &[u8]| w[0] == 0x8B) as &dyn Fn(&[u8]) -> bool, "queued"),
+    ] {
+        let mut p = Traced::untraced();
+        p.set_auto_clock(false, START_MS);
+        let t = handshake_until_written(&mut p, load_session(SHIMMER3R_SESSION), START_MS, stop_at);
+        let out = p.link_lost("gone", t + 5);
+        let results: Vec<String> = out
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::CommandResult { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !results.iter().any(|r| r.contains("reboot on disconnect")),
+            "{}: {:?}",
+            what,
+            results
+        );
+        assert!(!p.log_start_nack(), "{}", what);
     }
 }

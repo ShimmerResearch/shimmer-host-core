@@ -8,8 +8,8 @@
 What changed:
 
 - **The handshake asks for the log-start NACK.** Straight after SET_CRC it sends SET_FEATURE with
-  FEATURE_LOG_START_NACK and 1 (`b70401`), to firmware with SET_FEATURE (a Shimmer3R from v1.00.052, every Shimmer3
-  release the library takes). Firmware with the feature then NACKs a START_LOGGING_ONLY or START_SDBT it cannot carry
+  FEATURE_LOG_START_NACK and 1 (`b70401`), to firmware with SET_FEATURE (a Shimmer3 from LogAndStream v1.00.017, a
+  Shimmer3R from v1.00.052). Firmware with the feature then NACKs a START_LOGGING_ONLY or START_SDBT it cannot carry
   out, and starts nothing.
 - **What the device answers:**
   - an ACK: the link is opted in, and a COMMAND_RESULT says so;
@@ -44,6 +44,18 @@ What changed:
 
 Before the four binding tests were brought up to the new handshake, each failed on the extra write or result and on
 nothing else: two in Python, one in Java, one in C# Capture.
+
+## After review
+
+A link lost while the opt-in was queued or on its way reported "reboot on disconnect: not finished", for a
+reboot the host never asked for. `tests/log_start_nack.rs` gained a test of both cases, which failed on that result
+before the fix and passes after it; the opt-in now ends with nothing to report. Then, on the same laptop:
+
+| Run | Result |
+| --- | --- |
+| `cargo test --release` | 1,987 passed in 118 test binaries; no trace changed |
+
+The bindings were not run again: no trace or binding changed.
 
 ## Not run
 

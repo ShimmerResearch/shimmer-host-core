@@ -4100,7 +4100,9 @@ impl LogAndStreamProtocol {
                 self.in_flight
                     .iter()
                     .chain(&self.queue)
-                    .filter(|c| !is_event_stream(c))
+                    // The handshake's log-start NACK opt-in is not the host's call, and is
+                    // not the reboot on disconnect its opcode names: nothing to report.
+                    .filter(|c| !is_event_stream(c) && !is_log_start_nack(c))
                     .map(|c| c.data[0])
                     .filter(|&c| c != SET_DAUGHTER_CARD_ID_COMMAND)
                     .filter(|&c| command_result_name(c).is_some()),
