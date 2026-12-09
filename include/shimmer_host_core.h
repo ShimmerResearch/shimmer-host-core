@@ -649,8 +649,10 @@
  *     ends unfinished, READY. A path that would leave a host's folder (see sd_backup_path) is not
  *     sent.
  *   sd_abort: SD_TRANSFER_ABORT (0xC7) for a download under way; the window's status frame and
- *     the abort's ACK, in either order, end it, or 2 s from the abort. A frame that fails its
- *     check meanwhile is not asked for again. Before its first window is sent, it ends at once.
+ *     the abort's ACK, in either order, end it, or 2 s with no data frame of the window, counted
+ *     from the abort or the window's last data frame after it, at most 20 s from the abort (the
+ *     device sends what it had queued first, which over a slow link can take seconds). A frame
+ *     that fails its check meanwhile is not asked for again. Before its first window is sent, it ends at once.
  *     Nothing if none, or once one has been asked for.
  * Unanswered, a one-shot fails the protocol, as any command from READY does; if the link is lost
  * or the protocol fails first, the result comes, not complete, before the LINK_LOST or ERROR.

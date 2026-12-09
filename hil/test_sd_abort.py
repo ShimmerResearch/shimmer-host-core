@@ -25,8 +25,10 @@ AIMS = (("mid-window", lambda size: 40 * 1024),
         ("short of a window's end", lambda size: min(WINDOW, size) - 2 * 1024),
         ("short of the file's end", lambda size: size - 8 * 1024))
 ROUNDS = 2
-# The library ends an abort once it has the ACK and the closing frame, or 2 s after the abort.
-RESULT_WITHIN_S = 3.0
+# The library ends an abort once it has the ACK and the closing frame, or 2 s with no data frame of
+# the window, at most 20 s after the abort: a Shimmer3R sends what its 32 KB TX ring holds first,
+# about 2 s over a slow BLE link.
+RESULT_WITHIN_S = 21.0
 STATUS_UNAVAILABLE, STATUS_BUSY, XFER_HOST_ABORT = 0xF0, 0xF1, 2
 ORDER = {"ack": "an ACK first", "status": "the closing frame first", "": "neither seen"}
 

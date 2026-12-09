@@ -945,7 +945,7 @@ Android Classic link (the Java binding's `Transport.streamKeepAlive()`); a PC's 
 does not sniff a streaming link (Windows, by its HCI log), and BLE has no sniff mode.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 39 there are 392 traces (261 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 39 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
