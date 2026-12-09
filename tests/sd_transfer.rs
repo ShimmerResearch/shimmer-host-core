@@ -25,7 +25,7 @@ use shimmer_host_core::protocol::{
     Event, Output, State, GET_STATUS_COMMAND,
 };
 use shimmer_host_core::sd_transfer::{
-    SdResult, ABORT_WAIT_MS, BLOCK_BYTES, COMMAND_TIMEOUT_MS, FREE_SPACE_TIMEOUT_MS,
+    SdResult, ABORT_MAX_MS, ABORT_WAIT_MS, BLOCK_BYTES, COMMAND_TIMEOUT_MS, FREE_SPACE_TIMEOUT_MS,
     SD_DELETE_COMMAND, SD_FILE_READ_COMMAND, SD_FILE_STAT_COMMAND, SD_FREE_SPACE_COMMAND,
     SD_LIST_DIR_COMMAND, SD_TRANSFER_ABORT_COMMAND, STALL_MS, STATUS_BAD_ARGS, STATUS_BUSY,
     WINDOW_BYTES, XFER_DENIED, XFER_EOF, XFER_HOST_ABORT, XFER_NOT_FOUND, XFER_SD_LOST,
@@ -1214,6 +1214,93 @@ fn an_abort_that_crosses_the_end_of_the_file_still_takes_its_ack() {
     assert_eq!(downloaded(&events, 1536), bytes[1536..]);
     assert_eq!(p.state(), State::Ready);
     status_read_is_answered(&mut p, &mut card, at + 40);
+}
+
+/// Each read at its time, the protocol's deadlines ticked in between as time passes: what each
+/// read and each tick gave, in order.
+fn feed_at(p: &mut Traced, reads: Vec<(u64, Vec<u8>)>) -> Vec<Output> {
+    let mut outs = Vec::new();
+    for (when, read) in reads {
+        while let Some(d) = p.next_deadline() {
+            if d > when {
+                break;
+            }
+            outs.push(p.tick(d));
+        }
+        outs.push(p.receive(&read, when));
+    }
+    outs
+}
+
+/// The device has the rest of the window queued when the abort comes: a Shimmer3R keeps its
+/// Bluetooth TX ring (32 KB) full during a window, and queues the window's HOST_ABORT frame and
+/// the abort's ACK behind what is in it. Over a slow link the ring takes longer than the abort's
+/// wait to drain. While the window's frames keep coming, the download waits for them, and ends
+/// on the frame and the ACK; the next command's reply is its own.
+#[test]
+fn an_abort_waits_while_the_window_drains() {
+    let (mut p, mut card, _abort, at) = aborted_at_byte_1536("sd_download_abort_drains_slowly");
+    let s = card.session;
+    let bytes = content(4096);
+    let block = |seq: u16| {
+        let from = usize::from(seq) * 512;
+        data_frame(s, seq, &bytes[from..from + 512])
+    };
+    // A block every 700 ms: the last of them 2.1 s after the abort, past its wait from the abort.
+    let reads = vec![
+        (at + 700, block(3)),
+        (at + 1400, block(4)),
+        (at + 2100, block(5)),
+        (at + 2150, status_frame(s, XFER_HOST_ABORT, 3072)),
+        (at + 2160, ack()),
+    ];
+    let outs = feed_at(&mut p, reads);
+    let (last, before) = outs.split_last().unwrap();
+    assert!(!before.iter().any(has_result), "not over while the window drains");
+    let res = result(&last.events);
+    assert!(!res.complete);
+    assert_eq!(res.status, Some(XFER_HOST_ABORT));
+    assert_eq!(res.numbers, [3072.0, 1.0, 0.0, 0.0]);
+    let events: Vec<Event> = outs.into_iter().flat_map(|o| o.events).collect();
+    assert_eq!(downloaded(&events, 1536), bytes[1536..3072]);
+    assert!(discarded(&events).is_empty(), "{:?}", discarded(&events));
+    assert_eq!(p.state(), State::Ready);
+    status_read_is_answered(&mut p, &mut card, at + 2200);
+}
+
+/// A window whose frames never stop coming after the abort: the download ends `ABORT_MAX_MS`
+/// after the abort, with the bytes delivered by then.
+#[test]
+fn an_abort_waits_at_most_its_longest_wait() {
+    let (mut p, t, mut card) = ready("sd_download_abort_wait_capped");
+    let path = format!("{}/002", SESSION_DIR);
+    card.file(&path, 64 * 512);
+    card.stop_after.insert(1, 3);
+    let out = p.sd_download(&path, 0, t + 10);
+    let r = run(&mut p, &mut card, out, t + 10, |e| matches!(e, Event::SdData { .. }));
+    let at = r.end + 100;
+    assert_eq!(p.sd_abort(at).writes, [vec![SD_TRANSFER_ABORT_COMMAND]]);
+    let s = card.session;
+    let bytes = content(64 * 512);
+    // A block every 900 ms, on past the longest wait.
+    let reads: Vec<(u64, Vec<u8>)> = (3u16..25)
+        .map(|seq| {
+            let from = usize::from(seq) * 512;
+            (at + 900 * u64::from(seq - 2), data_frame(s, seq, &bytes[from..from + 512]))
+        })
+        .collect();
+    let outs = feed_at(&mut p, reads);
+    assert!(!outs.iter().any(has_result), "not over while the window's frames come");
+    assert_eq!(p.next_deadline(), Some(at + ABORT_MAX_MS));
+    let o = p.tick(at + ABORT_MAX_MS);
+    let res = result(&o.events);
+    assert_eq!(res.status, None);
+    assert_eq!(res.numbers, [12800.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        res.message,
+        format!("SD download of {}: aborted by the host at byte 12800", path)
+    );
+    assert_eq!(p.state(), State::Ready);
 }
 
 /// A frame that fails its CRC once the abort is sent is not asked for again: a read then would

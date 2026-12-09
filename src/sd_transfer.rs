@@ -79,9 +79,15 @@ pub const STALL_MS: u64 = 6000;
 /// Re-reads in a row, with no window completed between them, before a download gives up.
 pub const MAX_REREADS: u32 = 3;
 /// How long an abort waits for the window's status frame and its own ACK before the download ends
-/// anyway; and how long a download whose end has come waits, from the last command it sent, for an
-/// ACK still owed to it.
+/// anyway, counted from the abort or from the window's last data frame after it, whichever is
+/// later; and how long a download whose end has come waits, from the last command it sent (or,
+/// aborted, that frame), for an ACK still owed to it. A Shimmer3R queues the closing frame and
+/// the ACK behind what its Bluetooth TX ring (32 KB) already holds, so over a slow link they can
+/// come seconds after the abort, the window's frames arriving until then.
 pub const ABORT_WAIT_MS: u64 = 2000;
+/// The longest an abort waits from being sent, however long the window's frames keep coming: a
+/// 32 KB ring drains in that time at 1.6 KiB/s.
+pub const ABORT_MAX_MS: u64 = 20_000;
 /// The free space mounts and interrogates the filesystem, which can take seconds on a large card.
 pub const FREE_SPACE_TIMEOUT_MS: u64 = 20_000;
 /// The first command of a session powers the card up, a few hundred milliseconds.
@@ -682,6 +688,8 @@ pub struct SdDownload {
     acks_owed: u32,
     /// When the download last sent a command.
     sent_at: u64,
+    /// When the window's last data frame came.
+    last_data: u64,
     /// The result, once known, while the download waits for the ACKs it is owed.
     ended: Option<SdResult>,
 }
@@ -715,6 +723,7 @@ impl SdDownload {
             event_frames: false,
             acks_owed: 0,
             sent_at: 0,
+            last_data: 0,
             ended: None,
         }
     }
@@ -769,9 +778,16 @@ impl SdDownload {
     pub fn deadline(&self) -> u64 {
         match self.phase {
             Phase::Asking { .. } | Phase::Reading => self.last_activity + STALL_MS,
-            Phase::Aborting { since } => since + ABORT_WAIT_MS,
+            Phase::Aborting { since } => self.abort_wait_ends(since),
             Phase::Closing { until } => until,
         }
+    }
+
+    /// When an abort sent at `since` stops waiting: `ABORT_WAIT_MS` after the abort, or after the
+    /// window's last data frame if one came since, while the device drains what it had queued; at
+    /// most `ABORT_MAX_MS` after the abort.
+    fn abort_wait_ends(&self, since: u64) -> u64 {
+        (since.max(self.last_data) + ABORT_WAIT_MS).min(since + ABORT_MAX_MS)
     }
 
     /// A command the download sends itself, to be ACKed.
@@ -800,7 +816,10 @@ impl SdDownload {
     /// The download's result has come: it ends now if no ACK is owed to it (or the wait for one
     /// is over), else once they have come. Whether it ended.
     fn finish(&mut self, result: SdResult, now: u64, steps: &mut Vec<Step>) -> bool {
-        let until = self.sent_at + ABORT_WAIT_MS;
+        let until = match self.phase {
+            Phase::Aborting { since } => self.abort_wait_ends(since),
+            _ => self.sent_at + ABORT_WAIT_MS,
+        };
         if self.acks_owed == 0 || now >= until {
             steps.push(Step::Finished(result));
             return true;
@@ -991,6 +1010,7 @@ impl SdDownload {
                                 continue;
                             }
                             self.last_activity = now;
+                            self.last_data = now;
                             if seq != self.seq {
                                 let why =
                                     format!("block {} came where {} was due", seq, self.seq);

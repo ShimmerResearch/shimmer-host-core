@@ -3951,7 +3951,8 @@ impl LogAndStreamProtocol {
 
     /// Stops a download under way: SD_TRANSFER_ABORT. The window's status frame and the abort's
     /// own ACK, which the device may send in either order, or a wait of
-    /// `sd_transfer::ABORT_WAIT_MS`, end it with its `SdResult` (not complete), then READY: the
+    /// `sd_transfer::ABORT_WAIT_MS` from the abort or the window's last data frame after it (at
+    /// most `sd_transfer::ABORT_MAX_MS` from the abort), end it with its `SdResult` (not complete), then READY: the
     /// link is the download's until then, so that the ACK is never taken for the next command's.
     /// Nothing happens if no download is under way, or once one has been asked to stop.
     pub fn sd_abort(&mut self, now: Time) -> Output {
