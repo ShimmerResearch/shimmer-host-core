@@ -4,7 +4,8 @@ Currently shimmer-host-core, its bindings and its example apps (Shimmer Capture 
 released as a **Pre-Alpha release**: support for them is at Shimmer's discretion, under section 4,
 *API Support Policy*, of Shimmer's
 [Support Policy](https://www.shimmersensing.com/wp-content/uploads/2026/09/Shimmer-Support-Policy-0926.pdf)
-(September 2026). The C ABI still gains calls with each release, so expect changes.
+(September 2026). The C ABI still gains calls with each release, so expect changes. Each binding is
+released on its own, once its hardware test has passed at the release commit: `docs/RELEASING.md`.
 
 One implementation of the Shimmer LogAndStream protocol and the device model behind it, for every
 platform and language, instead of a hand port per API. It covers every LogAndStream release on

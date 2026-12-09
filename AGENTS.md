@@ -11,7 +11,7 @@ and the build commands for each. These files go deeper, and this one does not re
 - `conformance/README.md`: the trace format, and which test replays the traces in each binding.
 - `tests/data/README.md`: where every reference file came from, and the driver commit behind it.
 - `bindings/HOST.md` and `bindings/CAPTURE.md`, and each binding's own README.
-- `hil/README.md` and `docs/`.
+- `hil/README.md` and `docs/`, and `docs/RELEASING.md` for how a binding is tested and released.
 
 ## The Java driver is the reference, to the last bit
 
