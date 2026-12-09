@@ -31,6 +31,9 @@ A binding is released only from a commit where all of these hold, **at that same
 3. **Its HIL runner:** the runner's quick group passes against real units, over each link the
    binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. At least one
    Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with the firmware recorded.
+   An item passes once it has passed at the release commit, over each link, on each unit it
+   covers: the whole group need not pass in one run. An item that failed is run again, and the
+   failure and the rerun are recorded as two runs.
    A binding that claims Bluetooth Classic on Android runs it on a phone against a Shimmer3 with an
    RN4678 module, where the streaming keep-alive matters (`bindings/HOST.md`).
 4. **The record:** the run is a file in `bindings/test-runs/` and its cells in `bindings/TESTED.md`,

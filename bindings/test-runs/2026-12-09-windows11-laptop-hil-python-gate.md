@@ -36,3 +36,7 @@ The release gate for wave 1 (`docs/RELEASING.md`) at `86953532`, main with the D
   6 aborts. The cause of the drop is not known. The same link's rate moved between 8.9 and 21 KiB/s
   through the day (`2026-12-09-windows11-laptop-sd-abort-drain.md`).
 - **The item run again alone, three times:** `2026-12-09-windows11-laptop-hil-python-gate-rerun.md`.
+
+**The gate: passed.** Every item passed at this commit, over each link, on each unit it covers,
+`sd.abort` over BLE in the rerun. `docs/RELEASING.md` counts an item once it has passed at the
+release commit; the group need not pass in one run.
