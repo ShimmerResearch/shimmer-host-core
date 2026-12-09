@@ -210,7 +210,9 @@ def test_the_event_markers_and_audio_view_as_the_recorded_sensor_holds_it() -> N
     recording"): both probes yes, the three settings written as events_and_audio_view has them, the
     markers on, three records listed with none lost, both statuses, the markers off."""
     async def run(s):
-        probed = (s.probed, s.event_channel, s.audio, [w.hex() for w in s.link.writes if w[0] in (0xB7, 0xBC)])
+        # Not the handshake's own SET_FEATURE, the log-start NACK opt-in (b70401).
+        asked = [w.hex() for w in s.link.writes if w[0] in (0xB7, 0xBC) and w.hex() != "b70401"]
+        probed = (s.probed, s.event_channel, s.audio, asked)
         steps: list = []
         await check.events_and_audio(s, True, lambda what, ok: steps.append((what, ok)))
         return probed, steps
@@ -240,7 +242,7 @@ def test_the_event_markers_and_audio_view_as_the_recorded_sensor_holds_it() -> N
     assert s.audio_status.startswith("mode 1, Off, fault: None, 0 s")
     assert s.event_stream == "event stream off: acknowledged; the firmware has the event channel"
     assert not s.event_streaming
-    assert [w.hex() for w in s.link.writes if w[0] in (0xB7, 0xB9, 0xBC)] == ["b70300", "b70301", "b9", "bc", "b70300"]
+    assert [w.hex() for w in s.link.writes if w[0] in (0xB7, 0xB9, 0xBC)] == ["b70401", "b70300", "b70301", "b9", "bc", "b70300"]
     assert view_lines(s) == (
         "Shimmer3R (recorded): event markers yes; audio recording yes; the markers are off",
         "event stream off: acknowledged; the firmware has the event channel",

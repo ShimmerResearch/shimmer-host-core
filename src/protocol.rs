@@ -742,9 +742,10 @@ fn is_log_start_nack(command: &Command) -> bool {
 const LOG_START_NACK_ON: &str =
     "log-start NACK: on; a log start the device cannot carry out is refused (NACK), and starts \
      nothing";
-/// The log-start NACK's `CommandResult` when the device refuses the opt-in.
+/// The log-start NACK's `CommandResult` when the device refuses the opt-in: firmware without the
+/// feature, as every release before it is. An answer, not a failure, so the result is complete.
 const LOG_START_NACK_REFUSED: &str =
-    "log-start NACK: refused (NACK); the firmware does not have it, so it acknowledges a log \
+    "log-start NACK: not supported by this firmware (feature 4 NACKed); it acknowledges a log \
      start it cannot carry out";
 
 /// For a command that ends with an `Event::CommandResult`, what its text calls it; None for another.
@@ -3399,7 +3400,7 @@ impl LogAndStreamProtocol {
                 self.log_start_nack = false;
                 out.events.push(Event::CommandResult {
                     command: names::SET_FEATURE_COMMAND,
-                    complete: false,
+                    complete: true,
                     text: LOG_START_NACK_REFUSED.into(),
                 });
             }

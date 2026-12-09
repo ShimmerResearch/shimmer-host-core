@@ -217,7 +217,8 @@ def test_the_event_channel_is_probed_its_status_read_and_its_records_heard() -> 
             (3, "Button pressed"),
         ]
         assert s.state is State.READY
-    assert [w.hex() for w in link.writes if w[0] in (0xB7, 0xB9)] == ["b70300", "b9", "b70301"]
+    # The handshake's own SET_FEATURE, the log-start NACK opt-in, comes first.
+    assert [w.hex() for w in link.writes if w[0] in (0xB7, 0xB9)] == ["b70401", "b70300", "b9", "b70301"]
 
 
 def test_the_audio_recorder_is_probed_and_its_status_read() -> None:

@@ -124,6 +124,20 @@ fn firmware_without_the_feature_nacks_it_and_a_start_it_cannot_carry_out_is_ackn
     let t = ready(&mut p, SHIMMER3R_SESSION, OptInReply::Nack);
     assert_eq!(opt_ins(&p), 1);
     assert!(!p.log_start_nack());
+    // The firmware's answer, not a failure: a complete result (the first value is 1.0).
+    let reported: Vec<&String> =
+        p.lines().iter().filter(|l| l.contains("log-start NACK")).collect();
+    assert_eq!(reported.len(), 1);
+    assert!(
+        reported[0].starts_with("event\tcommandresult\t3ff0000000000000 "),
+        "{}",
+        reported[0]
+    );
+    assert!(
+        reported[0].ends_with("; it acknowledges a log start it cannot carry out"),
+        "{}",
+        reported[0]
+    );
 
     p.start_logging(t + 10);
     let out = p.receive(&framed(0xFF), t + 20);
