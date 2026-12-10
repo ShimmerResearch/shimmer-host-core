@@ -55,6 +55,12 @@
 //! And one for the NeuroLynQ Span (ABI 40), the 802.15.4 dongle that polls its nodes: fed and
 //! drained as a protocol is (`span_*`, in `ffi::span`).
 //!
+//! And two for a NeuroLynQ node's files (ABI 41, in `ffi::neurolynq_files`): a GQ-format file,
+//! checked once from its bytes, its header and check read as named fields and a node's records in
+//! columns (`gq_file_*`); and the plan of a node's download into NeuroLynQ's Backup tree, built from
+//! what the node listed, with each downloaded file checked against it (`node_backup_plan_*`). With
+//! them, why a node's storage cannot be downloaded in the state it is in (`node_storage_refusal`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -112,6 +118,8 @@ pub mod reconnect;
 pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
+pub mod neurolynq_files;
+pub use neurolynq_files::*;
 pub mod span;
 pub use span::*;
 

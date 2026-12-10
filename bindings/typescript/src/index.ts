@@ -37,6 +37,11 @@
  * protocol's frames on its own port: `SpanProtocol` (`LogAndStream.span()`) reads and writes its
  * radio settings, scans the band, and sends the nodes their commands, reading their answers.
  * `SpanSession` runs one over a link (`SpanSerialLink`, from the package's `/web`, in a browser).
+ * A Verisense NeuroLynQ node logs its sessions as the files a ShimmerGQ writes to its SD card:
+ * `LogAndStream.checkGqFile` checks one from its bytes and `nodeRecords` reads a node's records;
+ * `planNodeBackup` lays a node's download out in NeuroLynQ's Backup tree, `verifyNodeBackupFile`
+ * checks each file before it is published there, and `nodeStorageRefusal` says why a node's storage
+ * cannot be downloaded in the state it is in.
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
@@ -72,6 +77,21 @@ export {
   type FactoryTestReportTest,
 } from "./factoryTestReport.ts";
 export { type FileRecord, type FileRecords } from "./fileRecords.ts";
+export {
+  GQ_FILE,
+  GQ_RECORD,
+  NodeStorageError,
+  backupStamp,
+  type CheckGqFileOptions,
+  type GqBlockLayout,
+  type GqFileCheck,
+  type GqFileHeader,
+  type NodeBackupFile,
+  type NodeBackupFileEntry,
+  type NodeBackupPlan,
+  type NodeBackupSession,
+  type NodeRecord,
+} from "./neurolynqFiles.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   DEFAULT_RECONNECT_POLICY,

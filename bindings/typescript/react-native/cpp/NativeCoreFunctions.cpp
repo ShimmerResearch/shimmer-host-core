@@ -4168,6 +4168,214 @@ jsi::Value spanEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, siz
   return bytes(rt, out, outLen);
 }
 
+// ShimmerGqFile *shimmer_host_core_gq_file_check(const uint8_t *data, uint32_t len, uint32_t record_bytes, const char *mac)
+jsi::Value gqFileCheck(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileCheck", a, n, 3);
+  Bytes data_(args, 0);
+  std::string mac_ = args.text(2);
+  return h.own(Kind::GqFile, shimmer_host_core_gq_file_check(data_.data(), data_.size(), args.u32(1), mac_.c_str()));
+}
+
+// void shimmer_host_core_gq_file_free(ShimmerGqFile *file)
+jsi::Value gqFileFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileFree", a, n, 1);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  shimmer_host_core_gq_file_free(file_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// const char *shimmer_host_core_gq_file_refusal(ShimmerGqFile *file)
+jsi::Value gqFileRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileRefusal", a, n, 1);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_gq_file_refusal(file_));
+}
+
+// uint32_t shimmer_host_core_gq_file_field_count(ShimmerGqFile *file)
+jsi::Value gqFileFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileFieldCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_gq_file_field_count(file_));
+}
+
+// const char *shimmer_host_core_gq_file_field_key(ShimmerGqFile *file, uint32_t i)
+jsi::Value gqFileFieldKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileFieldKey", a, n, 2);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_gq_file_field_key(file_, args.u32(1)));
+}
+
+// double shimmer_host_core_gq_file_field_number(ShimmerGqFile *file, uint32_t i)
+jsi::Value gqFileFieldNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileFieldNumber", a, n, 2);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_gq_file_field_number(file_, args.u32(1)));
+}
+
+// const char *shimmer_host_core_gq_file_field_text(ShimmerGqFile *file, uint32_t i)
+jsi::Value gqFileFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileFieldText", a, n, 2);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_gq_file_field_text(file_, args.u32(1)));
+}
+
+// uint32_t shimmer_host_core_gq_file_problem_count(ShimmerGqFile *file)
+jsi::Value gqFileProblemCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileProblemCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_gq_file_problem_count(file_));
+}
+
+// const char *shimmer_host_core_gq_file_problem(ShimmerGqFile *file, uint32_t i)
+jsi::Value gqFileProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileProblem", a, n, 2);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_gq_file_problem(file_, args.u32(1)));
+}
+
+// uint32_t shimmer_host_core_gq_file_record_count(ShimmerGqFile *file)
+jsi::Value gqFileRecordCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileRecordCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_gq_file_record_count(file_));
+}
+
+// const double *shimmer_host_core_gq_file_records(ShimmerGqFile *file, int32_t column, uint32_t *count)
+jsi::Value gqFileRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "gqFileRecords", a, n, 2);
+  auto* file_ = static_cast<ShimmerGqFile*>(h.get(args, 0, Kind::GqFile));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_gq_file_records(file_, args.i32(1), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// ShimmerNodeBackupPlan *shimmer_host_core_node_backup_plan_new(void)
+jsi::Value nodeBackupPlanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanNew", a, n, 0);
+  return h.own(Kind::NodeBackupPlan, shimmer_host_core_node_backup_plan_new());
+}
+
+// void shimmer_host_core_node_backup_plan_free(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFree", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  shimmer_host_core_node_backup_plan_free(plan_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_node_backup_plan_add_session(ShimmerNodeBackupPlan *plan, uint32_t handle, uint32_t db_session, const char *trial_folder, const char *session_folder)
+jsi::Value nodeBackupPlanAddSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanAddSession", a, n, 5);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  std::string trial_folder_ = args.text(3);
+  std::string session_folder_ = args.text(4);
+  return number(shimmer_host_core_node_backup_plan_add_session(plan_, args.u32(1), args.u32(2), trial_folder_.c_str(), session_folder_.c_str()));
+}
+
+// int32_t shimmer_host_core_node_backup_plan_add_file(ShimmerNodeBackupPlan *plan, uint32_t file, uint32_t size)
+jsi::Value nodeBackupPlanAddFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanAddFile", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_add_file(plan_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_node_backup_plan_make(ShimmerNodeBackupPlan *plan, const char *mac, const char *stamp)
+jsi::Value nodeBackupPlanMake(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanMake", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  std::string mac_ = args.text(1);
+  std::string stamp_ = args.text(2);
+  return number(shimmer_host_core_node_backup_plan_make(plan_, mac_.c_str(), stamp_.c_str()));
+}
+
+// const char *shimmer_host_core_node_backup_plan_refusal(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanRefusal", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_node_backup_plan_refusal(plan_));
+}
+
+// const char *shimmer_host_core_node_backup_plan_mac(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanMac(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanMac", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_node_backup_plan_mac(plan_));
+}
+
+// const char *shimmer_host_core_node_backup_plan_stamp(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanStamp(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanStamp", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_node_backup_plan_stamp(plan_));
+}
+
+// uint64_t shimmer_host_core_node_backup_plan_bytes(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanBytes", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_bytes(plan_));
+}
+
+// uint32_t shimmer_host_core_node_backup_plan_file_count(ShimmerNodeBackupPlan *plan)
+jsi::Value nodeBackupPlanFileCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFileCount", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_file_count(plan_));
+}
+
+// const char *shimmer_host_core_node_backup_plan_file_path(ShimmerNodeBackupPlan *plan, uint32_t i)
+jsi::Value nodeBackupPlanFilePath(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFilePath", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_node_backup_plan_file_path(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_node_backup_plan_file_session(ShimmerNodeBackupPlan *plan, uint32_t i)
+jsi::Value nodeBackupPlanFileSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFileSession", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_file_session(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_node_backup_plan_file_handle(ShimmerNodeBackupPlan *plan, uint32_t i)
+jsi::Value nodeBackupPlanFileHandle(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFileHandle", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_file_handle(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_node_backup_plan_file_number(ShimmerNodeBackupPlan *plan, uint32_t i)
+jsi::Value nodeBackupPlanFileNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFileNumber", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_file_number(plan_, args.u32(1)));
+}
+
+// int64_t shimmer_host_core_node_backup_plan_file_size(ShimmerNodeBackupPlan *plan, uint32_t i)
+jsi::Value nodeBackupPlanFileSize(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanFileSize", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_node_backup_plan_file_size(plan_, args.u32(1)));
+}
+
+// const char *shimmer_host_core_node_backup_plan_verify(ShimmerNodeBackupPlan *plan, uint32_t i, const uint8_t *data, uint32_t len, const char *device_mac)
+jsi::Value nodeBackupPlanVerify(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBackupPlanVerify", a, n, 4);
+  auto* plan_ = static_cast<ShimmerNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  Bytes data_(args, 2);
+  std::string device_mac_ = args.text(3);
+  return text(rt, shimmer_host_core_node_backup_plan_verify(plan_, args.u32(1), data_.data(), data_.size(), device_mac_.c_str()));
+}
+
+// const char *shimmer_host_core_node_storage_refusal(uint32_t state, uint32_t flags)
+jsi::Value nodeStorageRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeStorageRefusal", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_host_core_node_storage_refusal(args.u32(0), args.u32(1)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -4731,9 +4939,37 @@ const CoreFunction kCoreFunctions[] = {
     {"spanEventText", 1, spanEventText},
     {"spanEventValues", 1, spanEventValues},
     {"spanEventBytes", 1, spanEventBytes},
+    {"gqFileCheck", 3, gqFileCheck},
+    {"gqFileFree", 1, gqFileFree},
+    {"gqFileRefusal", 1, gqFileRefusal},
+    {"gqFileFieldCount", 1, gqFileFieldCount},
+    {"gqFileFieldKey", 2, gqFileFieldKey},
+    {"gqFileFieldNumber", 2, gqFileFieldNumber},
+    {"gqFileFieldText", 2, gqFileFieldText},
+    {"gqFileProblemCount", 1, gqFileProblemCount},
+    {"gqFileProblem", 2, gqFileProblem},
+    {"gqFileRecordCount", 1, gqFileRecordCount},
+    {"gqFileRecords", 2, gqFileRecords},
+    {"nodeBackupPlanNew", 0, nodeBackupPlanNew},
+    {"nodeBackupPlanFree", 1, nodeBackupPlanFree},
+    {"nodeBackupPlanAddSession", 5, nodeBackupPlanAddSession},
+    {"nodeBackupPlanAddFile", 3, nodeBackupPlanAddFile},
+    {"nodeBackupPlanMake", 3, nodeBackupPlanMake},
+    {"nodeBackupPlanRefusal", 1, nodeBackupPlanRefusal},
+    {"nodeBackupPlanMac", 1, nodeBackupPlanMac},
+    {"nodeBackupPlanStamp", 1, nodeBackupPlanStamp},
+    {"nodeBackupPlanBytes", 1, nodeBackupPlanBytes},
+    {"nodeBackupPlanFileCount", 1, nodeBackupPlanFileCount},
+    {"nodeBackupPlanFilePath", 2, nodeBackupPlanFilePath},
+    {"nodeBackupPlanFileSession", 2, nodeBackupPlanFileSession},
+    {"nodeBackupPlanFileHandle", 2, nodeBackupPlanFileHandle},
+    {"nodeBackupPlanFileNumber", 2, nodeBackupPlanFileNumber},
+    {"nodeBackupPlanFileSize", 2, nodeBackupPlanFileSize},
+    {"nodeBackupPlanVerify", 4, nodeBackupPlanVerify},
+    {"nodeStorageRefusal", 2, nodeStorageRefusal},
 };
 
-const size_t kCoreFunctionCount = 560;
+const size_t kCoreFunctionCount = 588;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4801,6 +5037,12 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Span:
       shimmer_host_core_span_free(static_cast<ShimmerSpan*>(ptr));
+      return;
+    case Kind::GqFile:
+      shimmer_host_core_gq_file_free(static_cast<ShimmerGqFile*>(ptr));
+      return;
+    case Kind::NodeBackupPlan:
+      shimmer_host_core_node_backup_plan_free(static_cast<ShimmerNodeBackupPlan*>(ptr));
       return;
   }
 }

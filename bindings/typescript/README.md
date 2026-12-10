@@ -624,6 +624,32 @@ await span.close();
 `test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
 checks the port's settings and the refusal.
 
+**A NeuroLynQ node's files** (C ABI 41). A Verisense NeuroLynQ node logs each session as the files a
+ShimmerGQ writes to its SD card, and a host downloads them into NeuroLynQ's Backup tree,
+`<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, from which NeuroLynQ
+imports them. `lib.checkGqFile(bytes, { mac, recordBytes })` checks one from its bytes: the header
+(`GqFileHeader`), the block layout, the records' timestamps, and `problems`, why it should not be
+imported (empty for a good file). A node's record size comes from its header; a ShimmerGQ's own
+file needs `recordBytes` (13 with GSR, ECG and the heart rate). `lib.nodeRecords(bytes)` reads a node's
+records. `lib.planNodeBackup(mac, listed, stamp)` lays out the sessions and files a node listed,
+and throws `NodeStorageError` for a MAC or a folder name no Backup folder can have;
+`lib.verifyNodeBackupFile(plan, i, data, mac)` checks each file once it is downloaded whole, and
+throws `NodeStorageError` for one not to be published; `lib.nodeStorageRefusal(state, flags)` says
+why a node's storage cannot be downloaded in the state its INFO gives. Reading the files off the
+node is a node session's.
+
+```ts
+const plan = lib.planNodeBackup(mac, listed); // listed: [{ session, files: [{ file, size }] }]
+for (const [i, f] of plan.files.entries()) {
+  const data = await readFromNode(f.session.handle, f.file, f.size);
+  lib.verifyNodeBackupFile(plan, i, data, mac); // throws NodeStorageError: publish nothing
+  await stage(f.segments, data);
+}
+```
+
+`test/neurolynqFiles.test.ts` checks a real ShimmerGQ file, the node firmware's golden files and
+files built here, the plan and its refusals.
+
 ## Build and test
 
 From the repository's root, the module; then here:

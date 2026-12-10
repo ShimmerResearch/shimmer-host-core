@@ -88,6 +88,10 @@ const char* kindName(Kind kind) {
       return "reconnect";
     case Kind::Span:
       return "Span";
+    case Kind::GqFile:
+      return "GQ file";
+    case Kind::NodeBackupPlan:
+      return "node backup plan";
   }
   return "handle";
 }
