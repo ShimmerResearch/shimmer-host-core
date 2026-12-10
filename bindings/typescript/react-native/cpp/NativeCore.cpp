@@ -90,6 +90,10 @@ const char* kindName(Kind kind) {
       return "Span";
     case Kind::Node:
       return "Node";
+    case Kind::GqFile:
+      return "GQ file";
+    case Kind::NodeBackupPlan:
+      return "node backup plan";
   }
   return "handle";
 }

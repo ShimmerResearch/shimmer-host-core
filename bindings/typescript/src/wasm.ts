@@ -567,6 +567,34 @@ export interface Exports {
   shimmer_host_core_node_event_text(n: Handle): Ptr;
   shimmer_host_core_node_event_values(n: Handle, count: Ptr): Ptr;
   shimmer_host_core_node_event_bytes(n: Handle, len: Ptr): Ptr;
+  shimmer_host_core_gq_file_check(data: Ptr, len: number, recordBytes: number, mac: Ptr): Handle;
+  shimmer_host_core_gq_file_free(f: Handle): void;
+  shimmer_host_core_gq_file_refusal(f: Handle): Ptr;
+  shimmer_host_core_gq_file_field_count(f: Handle): number;
+  shimmer_host_core_gq_file_field_key(f: Handle, i: number): Ptr;
+  shimmer_host_core_gq_file_field_number(f: Handle, i: number): number;
+  shimmer_host_core_gq_file_field_text(f: Handle, i: number): Ptr;
+  shimmer_host_core_gq_file_problem_count(f: Handle): number;
+  shimmer_host_core_gq_file_problem(f: Handle, i: number): Ptr;
+  shimmer_host_core_gq_file_record_count(f: Handle): number;
+  shimmer_host_core_gq_file_records(f: Handle, column: number, count: Ptr): Ptr;
+  shimmer_host_core_node_backup_plan_new(): Handle;
+  shimmer_host_core_node_backup_plan_free(p: Handle): void;
+  shimmer_host_core_node_backup_plan_add_session(p: Handle, handle: number, dbSession: number, trial: Ptr, session: Ptr): number;
+  shimmer_host_core_node_backup_plan_add_file(p: Handle, file: number, size: number): number;
+  shimmer_host_core_node_backup_plan_make(p: Handle, mac: Ptr, stamp: Ptr): number;
+  shimmer_host_core_node_backup_plan_refusal(p: Handle): Ptr;
+  shimmer_host_core_node_backup_plan_mac(p: Handle): Ptr;
+  shimmer_host_core_node_backup_plan_stamp(p: Handle): Ptr;
+  shimmer_host_core_node_backup_plan_bytes(p: Handle): bigint;
+  shimmer_host_core_node_backup_plan_file_count(p: Handle): number;
+  shimmer_host_core_node_backup_plan_file_path(p: Handle, i: number): Ptr;
+  shimmer_host_core_node_backup_plan_file_session(p: Handle, i: number): number;
+  shimmer_host_core_node_backup_plan_file_handle(p: Handle, i: number): number;
+  shimmer_host_core_node_backup_plan_file_number(p: Handle, i: number): number;
+  shimmer_host_core_node_backup_plan_file_size(p: Handle, i: number): bigint;
+  shimmer_host_core_node_backup_plan_verify(p: Handle, i: number, data: Ptr, len: number, mac: Ptr): Ptr;
+  shimmer_host_core_node_storage_refusal(state: number, flags: number): Ptr;
 
   shimmer_host_core_sd_session_new(): Handle;
   shimmer_host_core_sd_session_free(s: Handle): void;
@@ -2869,6 +2897,132 @@ export class WasmCore implements Core {
 
   nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_host_core_node_event_bytes(n, this.scratch));
+  }
+
+  // --- A NeuroLynQ node's files ----------------------------------------------------------------
+
+  gqFileCheck(data: Uint8Array, recordBytes: number, mac: string): Handle {
+    return this.withBytes(data, (ptr, len) =>
+      this.withText(mac, (macPtr) => this.x.shimmer_host_core_gq_file_check(ptr, len, recordBytes, macPtr)),
+    );
+  }
+
+  gqFileFree(file: Handle): void {
+    this.x.shimmer_host_core_gq_file_free(file);
+  }
+
+  gqFileRefusal(file: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_gq_file_refusal(file));
+  }
+
+  gqFileFieldCount(file: Handle): number {
+    return this.x.shimmer_host_core_gq_file_field_count(file);
+  }
+
+  gqFileFieldKey(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_gq_file_field_key(file, i));
+  }
+
+  gqFileFieldNumber(file: Handle, i: number): number {
+    return this.x.shimmer_host_core_gq_file_field_number(file, i);
+  }
+
+  gqFileFieldText(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_gq_file_field_text(file, i));
+  }
+
+  gqFileProblemCount(file: Handle): number {
+    return this.x.shimmer_host_core_gq_file_problem_count(file);
+  }
+
+  gqFileProblem(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_gq_file_problem(file, i));
+  }
+
+  gqFileRecordCount(file: Handle): number {
+    return this.x.shimmer_host_core_gq_file_record_count(file);
+  }
+
+  gqFileRecords(file: Handle, column: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_gq_file_records(file, column, this.scratch));
+  }
+
+  nodeBackupPlanNew(): Handle {
+    return this.x.shimmer_host_core_node_backup_plan_new();
+  }
+
+  nodeBackupPlanFree(plan: Handle): void {
+    this.x.shimmer_host_core_node_backup_plan_free(plan);
+  }
+
+  nodeBackupPlanAddSession(plan: Handle, handle: number, dbSession: number, trialFolder: string, sessionFolder: string): number {
+    return this.withText(trialFolder, (trial) =>
+      this.withText(sessionFolder, (session) =>
+        this.x.shimmer_host_core_node_backup_plan_add_session(plan, handle, dbSession, trial, session),
+      ),
+    );
+  }
+
+  nodeBackupPlanAddFile(plan: Handle, file: number, size: number): number {
+    return this.x.shimmer_host_core_node_backup_plan_add_file(plan, file, size);
+  }
+
+  nodeBackupPlanMake(plan: Handle, mac: string, stamp: string): number {
+    return this.withText(mac, (macPtr) =>
+      this.withText(stamp, (stampPtr) => this.x.shimmer_host_core_node_backup_plan_make(plan, macPtr, stampPtr)),
+    );
+  }
+
+  nodeBackupPlanRefusal(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_node_backup_plan_refusal(plan));
+  }
+
+  nodeBackupPlanMac(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_node_backup_plan_mac(plan));
+  }
+
+  nodeBackupPlanStamp(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_node_backup_plan_stamp(plan));
+  }
+
+  nodeBackupPlanBytes(plan: Handle): number {
+    return Number(this.x.shimmer_host_core_node_backup_plan_bytes(plan));
+  }
+
+  nodeBackupPlanFileCount(plan: Handle): number {
+    return this.x.shimmer_host_core_node_backup_plan_file_count(plan);
+  }
+
+  nodeBackupPlanFilePath(plan: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_node_backup_plan_file_path(plan, i));
+  }
+
+  nodeBackupPlanFileSession(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_node_backup_plan_file_session(plan, i);
+  }
+
+  nodeBackupPlanFileHandle(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_node_backup_plan_file_handle(plan, i);
+  }
+
+  nodeBackupPlanFileNumber(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_node_backup_plan_file_number(plan, i);
+  }
+
+  nodeBackupPlanFileSize(plan: Handle, i: number): number {
+    return Number(this.x.shimmer_host_core_node_backup_plan_file_size(plan, i));
+  }
+
+  nodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null {
+    return this.withBytes(data, (ptr, len) =>
+      this.withText(deviceMac, (macPtr) =>
+        this.text(this.x.shimmer_host_core_node_backup_plan_verify(plan, i, ptr, len, macPtr)),
+      ),
+    );
+  }
+
+  nodeStorageRefusal(state: number, flags: number): string | null {
+    return this.text(this.x.shimmer_host_core_node_storage_refusal(state, flags));
   }
 
   // --- SD sessions ---------------------------------------------------------------------------

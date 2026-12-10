@@ -749,6 +749,43 @@ export interface Core {
   nodeEventText(n: Handle): string | null;
   nodeEventValues(n: Handle): Float64Array;
   nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null;
+  /** A NeuroLynQ node's files (ABI 41): a GQ-format file checked from its bytes, its header and
+   * check read as named fields and a node's records in columns; a node's download planned and each
+   * file verified; and the state a download refuses. `recordBytes` 0 takes a node's record size
+   * from its header; `mac` "" checks no MAC. */
+  gqFileCheck(data: Uint8Array, recordBytes: number, mac: string): Handle;
+  gqFileFree(file: Handle): void;
+  /** Null for a file that was checked, whatever its problems. */
+  gqFileRefusal(file: Handle): string | null;
+  gqFileFieldCount(file: Handle): number;
+  gqFileFieldKey(file: Handle, i: number): string | null;
+  gqFileFieldNumber(file: Handle, i: number): number;
+  gqFileFieldText(file: Handle, i: number): string | null;
+  gqFileProblemCount(file: Handle): number;
+  gqFileProblem(file: Handle, i: number): string | null;
+  gqFileRecordCount(file: Handle): number;
+  /** A GQ_RECORD_ column; empty for a column the file does not have. */
+  gqFileRecords(file: Handle, column: number): Float64Array;
+  nodeBackupPlanNew(): Handle;
+  nodeBackupPlanFree(plan: Handle): void;
+  nodeBackupPlanAddSession(plan: Handle, handle: number, dbSession: number, trialFolder: string, sessionFolder: string): number;
+  nodeBackupPlanAddFile(plan: Handle, file: number, size: number): number;
+  /** OK, or ERROR_REFUSED with `nodeBackupPlanRefusal` saying why. */
+  nodeBackupPlanMake(plan: Handle, mac: string, stamp: string): number;
+  nodeBackupPlanRefusal(plan: Handle): string | null;
+  nodeBackupPlanMac(plan: Handle): string | null;
+  nodeBackupPlanStamp(plan: Handle): string | null;
+  nodeBackupPlanBytes(plan: Handle): number;
+  nodeBackupPlanFileCount(plan: Handle): number;
+  nodeBackupPlanFilePath(plan: Handle, i: number): string | null;
+  nodeBackupPlanFileSession(plan: Handle, i: number): number;
+  nodeBackupPlanFileHandle(plan: Handle, i: number): number;
+  nodeBackupPlanFileNumber(plan: Handle, i: number): number;
+  nodeBackupPlanFileSize(plan: Handle, i: number): number;
+  /** Null for a file that may be published; otherwise why not. */
+  nodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null;
+  /** Null for a state a download runs in. */
+  nodeStorageRefusal(state: number, flags: number): string | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;

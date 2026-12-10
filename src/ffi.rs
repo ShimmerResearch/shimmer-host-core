@@ -55,6 +55,16 @@
 //! And one for the NeuroLynQ Span (ABI 40), the 802.15.4 dongle that polls its nodes: fed and
 //! drained as a protocol is (`span_*`, in `ffi::span`).
 //!
+//! And one for a NeuroLynQ node over its own link (ABI 41), a ShimmerGQ in its dock or a Verisense
+//! running NeuroLynQ's node firmware over USB: fed and drained as the Span is (`node_*`, in
+//! `ffi::node`).
+//!
+//! And two for a NeuroLynQ node's files (ABI 41, in `ffi::neurolynq_files`): a GQ-format file,
+//! checked once from its bytes, its header and check read as named fields and a node's records in
+//! columns (`gq_file_*`); and the plan of a node's download into NeuroLynQ's Backup tree, built from
+//! what the node listed, with each downloaded file checked against it (`node_backup_plan_*`). With
+//! them, why a node's storage cannot be downloaded in the state it is in (`node_storage_refusal`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -114,6 +124,8 @@ pub mod recorded;
 pub use recorded::*;
 pub mod node;
 pub use node::*;
+pub mod neurolynq_files;
+pub use neurolynq_files::*;
 pub mod span;
 pub use span::*;
 
@@ -214,7 +226,9 @@ pub use span::*;
 /// 40: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
 /// NODE_STATUS, RADIO_FRAME, POWER_ON_RESET, SPAN_RESULT).
 /// 41: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
-/// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT).
+/// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT); and a node's files, a
+/// GQ-format file checked (gq_file_*), the plan of a node's download (node_backup_plan_*) and why its
+/// storage cannot be downloaded (node_storage_refusal).
 pub const ABI_VERSION: u32 = 41;
 
 pub const SHIMMER_OK: i32 = 0;

@@ -44,6 +44,8 @@ enum class Kind : uint8_t {
   Reconnector,
   Span,
   Node,
+  GqFile,
+  NodeBackupPlan,
 };
 
 const char* kindName(Kind kind);

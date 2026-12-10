@@ -999,6 +999,58 @@
  *         with it. A ShimmerGQ has no such command: NOT_SENT.
  *   After node_link_lost the handle is DISCONNECTED for good.
  *
+ * A NeuroLynQ node's files (ABI 41). A Verisense NeuroLynQ node logs each session into its own
+ * storage as the files a ShimmerGQ writes to its SD card, and a host downloads them over the node's
+ * '$' link into NeuroLynQ's Backup tree, from which NeuroLynQ imports them as it does a GQ's card:
+ *   <Backup>/<yyyy-MM-dd_HH.mm.ss>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>
+ * (verisense-firmware docs/VERISENSE_NEUROLYNQ_STORAGE.md section 2). What a download needs that
+ * no node has to be at hand for is here; the storage component's requests are a node's session's.
+ *   gq_file_check reads a GQ-format file whole from its bytes (the storage spec's section 3, after
+ *     the GQ's own writer, shimmerGQ-firmware SR56_GQ_802154/main.c Config2SdHead): a 256-byte
+ *     header, then blocks of records, each block a 9-byte sync field first when the header's byte
+ *     16 bit 2 says so, and N = floor((512 - 9 sync) / S) records of S bytes, as NeuroLynQ's
+ *     importer cuts them. A node's record size follows from its header: an SR61 logs GSR (S 5), an
+ *     SR68 GSR, a 24-bit count for each PPG channel its mask enables and the heart rate (S 9, 12
+ *     or 15). A ShimmerGQ's own file carries channels not modelled here, so its record size is the
+ *     caller's (13 with GSR, ECG and the heart rate). The handle holds the header's and the check's
+ *     fields, read as a file's records' are (gq_file_field_*): period_ticks, rate_hz, sensors,
+ *     gsr_range, ppg_mask, trial_config0, time_sync (0 or 1), mac (text: twelve lower-case hex
+ *     digits, as NeuroLynQ names the device's folder), hardware_id (57 a GQ, 61 or 68 a node),
+ *     trial_id, units, firmware_id (9), firmware_major, firmware_minor, firmware_internal,
+ *     derived_channels, rtc_difference_ticks, config_time, daughter_card_id,
+ *     daughter_card_revision, daughter_card_special, session_number, initial_timestamp,
+ *     is_node_file (0 or 1), ppg_channels; then, where the record size is known, record_bytes,
+ *     sync_bytes, records_per_block and block_bytes; then blocks, records, synced_blocks (blocks
+ *     whose sync field carries a SYNC) and wraps (of the 24-bit timestamp, every 512 s); then,
+ *     where there is a record, first_timestamp, last_timestamp, min_spacing_ticks and
+ *     max_spacing_ticks. A field not known is left out, so find a field by its key.
+ *     gq_file_problem gives each reason the file should not be imported, none for a good file: a
+ *     MAC not the device's, a sample period a node never writes, a node's header that contradicts
+ *     itself, no record size, bytes past the last whole block, no whole block, a sync field whose
+ *     sign byte is not 0 or 1, a first record more than a second after the header's initial
+ *     timestamp, and a record stamped the same as the one before or more than half the 24-bit range
+ *     after it (a step back, which NeuroLynQ takes for a wrap, moving everything after it 512 s).
+ *     A node's file has its records decoded too, every whole block's, each column of them in bulk
+ *     (gq_file_records, SHIMMER_GQ_RECORD_*): the timestamp, the GSR word, the heart rate (255 for
+ *     none, NaN on an SR61) and each PPG channel the file logs, in green, IR, red order.
+ *   A ShimmerNodeBackupPlan (node_backup_plan_new) plans a download: add each session the node
+ *     listed in the order it listed them (node_backup_plan_add_session, with SESSION's handle,
+ *     session number and folder names), each followed by its files (node_backup_plan_add_file,
+ *     with FILES's number and size); then node_backup_plan_make with the device's MAC and the
+ *     import stamp, which refuses a MAC that is not six bytes of hex, and a folder name the node
+ *     should never have sent: one a host's folder cannot have (it could climb out of the Backup
+ *     tree), or that is not <trialName>_<n> and <shimmerName>-<NNN> as NeuroLynQ splits them, at
+ *     the last '_' and the last '-'. The plan gives each file's path below the Backup root and the
+ *     handle and number READ takes for it. node_backup_plan_verify checks each file once it is
+ *     downloaded whole, before it is staged: gq_file_check's problems with the device's MAC and
+ *     the record size the node's header gives, and its header's configuration time and session
+ *     number against the trial folder and the session it was listed under. A download publishes
+ *     nothing unless every file passes, and erases the sessions it published (ERASE, one at a time,
+ *     the empty ones included) only after the publish.
+ *   node_storage_refusal says why a download cannot run in the state and flags INFO gives: the
+ *     orphaned flag (0x10), stock Verisense data (1), logging (3), formatting or checking (4, 6),
+ *     or any state but READY (2) and UNFORMATTED (0).
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -3420,6 +3472,86 @@ const char *shimmer_host_core_node_event_text(ShimmerNode *node);
 const double *shimmer_host_core_node_event_values(ShimmerNode *node, uint32_t *count);
 /* NODE_INFOMEM's bytes; NULL for other events */
 const uint8_t *shimmer_host_core_node_event_bytes(ShimmerNode *node, uint32_t *len);
+
+/* A NeuroLynQ node's files (ABI 41, above) */
+typedef struct ShimmerGqFile ShimmerGqFile;
+typedef struct ShimmerNodeBackupPlan ShimmerNodeBackupPlan;
+
+/* gq_file_records's columns; a PPG channel is SHIMMER_GQ_RECORD_PPG plus its place among the
+   file's ppg_channels */
+#define SHIMMER_GQ_RECORD_TIMESTAMP 0
+#define SHIMMER_GQ_RECORD_GSR 1
+#define SHIMMER_GQ_RECORD_HEART_RATE 2 /* 255: none; NaN on an SR61 */
+#define SHIMMER_GQ_RECORD_PPG 3
+
+/* A GQ-format file, whole. record_bytes: 0 to take a node's from its header. mac: the device's,
+   any case, or NULL or "" for none. NULL only for a NULL pointer with a length, or a mac that is
+   not UTF-8; a file that cannot be checked gives a handle whose gq_file_refusal says why. Free it
+   with gq_file_free */
+ShimmerGqFile *shimmer_host_core_gq_file_check(const uint8_t *data, uint32_t len,
+                                               uint32_t record_bytes, const char *mac);
+void shimmer_host_core_gq_file_free(ShimmerGqFile *file); /* NULL is ignored */
+/* Why it could not be checked; NULL for a file that was, whatever its problems */
+const char *shimmer_host_core_gq_file_refusal(ShimmerGqFile *file);
+/* The header's and the check's fields, as a file's records' are: 0, NULL or NaN out of range;
+   text NULL for a number, number NaN for text */
+uint32_t shimmer_host_core_gq_file_field_count(ShimmerGqFile *file);
+const char *shimmer_host_core_gq_file_field_key(ShimmerGqFile *file, uint32_t i);
+double shimmer_host_core_gq_file_field_number(ShimmerGqFile *file, uint32_t i);
+const char *shimmer_host_core_gq_file_field_text(ShimmerGqFile *file, uint32_t i);
+/* Why it should not be imported: 0 for a good file */
+uint32_t shimmer_host_core_gq_file_problem_count(ShimmerGqFile *file);
+const char *shimmer_host_core_gq_file_problem(ShimmerGqFile *file, uint32_t i);
+/* A node's records decoded; 0 for another file, a GQ's included, or one with no layout */
+uint32_t shimmer_host_core_gq_file_record_count(ShimmerGqFile *file);
+/* A SHIMMER_GQ_RECORD_ column of every record, valid until the next gq_file_records; NULL and
+   *count 0 for a column the file does not have, or no records */
+const double *shimmer_host_core_gq_file_records(ShimmerGqFile *file, int32_t column,
+                                                uint32_t *count);
+
+ShimmerNodeBackupPlan *shimmer_host_core_node_backup_plan_new(void);
+void shimmer_host_core_node_backup_plan_free(ShimmerNodeBackupPlan *plan); /* NULL is ignored */
+/* A session as SESSION gave it; the files added next are its. Handle and db_session up to 65535,
+   names UTF-8, NUL-terminated (SHIMMER_ERROR_ARGUMENT otherwise). Discards a plan made before */
+int32_t shimmer_host_core_node_backup_plan_add_session(ShimmerNodeBackupPlan *plan,
+                                                       uint32_t handle, uint32_t db_session,
+                                                       const char *trial_folder,
+                                                       const char *session_folder);
+/* A file of the last session added, as FILES gave it; file up to 65535. SHIMMER_ERROR_ARGUMENT
+   before any session. Discards a plan made before */
+int32_t shimmer_host_core_node_backup_plan_add_file(ShimmerNodeBackupPlan *plan, uint32_t file,
+                                                    uint32_t size);
+/* Plans every file added, for the device's MAC (any case, any separators) and the import stamp,
+   yyyy-MM-dd_HH.mm.ss in local time. SHIMMER_OK, or SHIMMER_ERROR_REFUSED with
+   node_backup_plan_refusal saying why */
+int32_t shimmer_host_core_node_backup_plan_make(ShimmerNodeBackupPlan *plan, const char *mac,
+                                                const char *stamp);
+/* Why the last make refused; NULL after one that planned */
+const char *shimmer_host_core_node_backup_plan_refusal(ShimmerNodeBackupPlan *plan);
+/* The plan's: NULL, 0 or -1 before one is made, or for no such file */
+const char *shimmer_host_core_node_backup_plan_mac(ShimmerNodeBackupPlan *plan);
+const char *shimmer_host_core_node_backup_plan_stamp(ShimmerNodeBackupPlan *plan);
+uint64_t shimmer_host_core_node_backup_plan_bytes(ShimmerNodeBackupPlan *plan);
+uint32_t shimmer_host_core_node_backup_plan_file_count(ShimmerNodeBackupPlan *plan);
+/* Below the Backup root: stamp/mac/data/<trial folder>/<session folder>/NNN */
+const char *shimmer_host_core_node_backup_plan_file_path(ShimmerNodeBackupPlan *plan, uint32_t i);
+/* Its session, in the order sessions were added (from 0) */
+int32_t shimmer_host_core_node_backup_plan_file_session(ShimmerNodeBackupPlan *plan, uint32_t i);
+/* Its session's handle and its number, which READ takes */
+int32_t shimmer_host_core_node_backup_plan_file_handle(ShimmerNodeBackupPlan *plan, uint32_t i);
+int32_t shimmer_host_core_node_backup_plan_file_number(ShimmerNodeBackupPlan *plan, uint32_t i);
+int64_t shimmer_host_core_node_backup_plan_file_size(ShimmerNodeBackupPlan *plan, uint32_t i);
+/* File i, downloaded whole, checked before it is staged: NULL if it may be published, otherwise
+   why not ("<path from data/>: <problem>; ..."), valid until the next verify. Also a text before
+   a plan is made, or for no such file; NULL for a NULL handle, a NULL pointer with a length, or
+   a device_mac that is NULL or not UTF-8 */
+const char *shimmer_host_core_node_backup_plan_verify(ShimmerNodeBackupPlan *plan, uint32_t i,
+                                                      const uint8_t *data, uint32_t len,
+                                                      const char *device_mac);
+/* Why a node's storage cannot be downloaded in INFO's state and flags; NULL in READY, and in
+   UNFORMATTED without the orphaned flag, and for a state or flags past 255. Lasts as long as the
+   library */
+const char *shimmer_host_core_node_storage_refusal(uint32_t state, uint32_t flags);
 
 #ifdef __cplusplus
 }

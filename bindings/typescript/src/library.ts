@@ -19,6 +19,18 @@ import {
 } from "./reconnect.ts";
 import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { readFileRecords, type FileRecords } from "./fileRecords.ts";
+import {
+  checkGqFile,
+  nodeRecords,
+  planNodeBackup,
+  verifyNodeBackupFile,
+  type CheckGqFileOptions,
+  type GqFileCheck,
+  type NodeBackupFileEntry,
+  type NodeBackupPlan,
+  type NodeBackupSession,
+  type NodeRecord,
+} from "./neurolynqFiles.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import { SdSession } from "./sdSession.ts";
 import {
@@ -230,6 +242,53 @@ export class LogAndStream {
    * dt, df, f1, hash and record_ticks (when it occurred). */
   parseAudioFingerprintFile(bytes: Uint8Array): FileRecords {
     return readFileRecords(this.core, this.core.audioFingerprintFileParse(bytes));
+  }
+
+  /** A GQ-format file, whole, checked from its bytes (C ABI 41): a NeuroLynQ node's, or a
+   * ShimmerGQ's SD file. Its header against itself and against `mac`, the MAC the device answered
+   * over `$`; its length against its blocks; every record's timestamp against the one before.
+   * `recordBytes` is the record size for a file whose header does not give it (a ShimmerGQ's: 13
+   * with GSR, ECG and the heart rate); a node's is taken from its header. What is wrong with the file is
+   * in `problems`; throws only for a file shorter than its header, or a record size no block can
+   * hold. */
+  checkGqFile(bytes: Uint8Array, opts: CheckGqFileOptions = {}): GqFileCheck {
+    return checkGqFile(this.core, bytes, opts);
+  }
+
+  /** Every record of a node's file, each whole block's in order (C ABI 41). Throws for a file that
+   * is not a node's, a ShimmerGQ's own included, or that `checkGqFile` would throw for. */
+  nodeRecords(bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
+    return nodeRecords(this.core, bytes, opts);
+  }
+
+  /** Where each file a NeuroLynQ node listed goes below NeuroLynQ's Backup root (C ABI 41):
+   * `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, for the device whose
+   * MAC is `macId` (as `$ MAC` answered it) and the import stamp `stamp` (this host's local time,
+   * yyyy-MM-dd_HH.mm.ss, by default now). Throws `NodeStorageError` for a MAC that is not six bytes
+   * of hex, and for a folder name the node should never have sent: one a host's folder cannot have,
+   * or that is not `<trialName>_<n>` and `<shimmerName>-<NNN>`. */
+  planNodeBackup<S extends NodeBackupSession>(
+    macId: string,
+    listed: readonly { session: S; files: readonly NodeBackupFileEntry[] }[],
+    stamp?: string,
+  ): NodeBackupPlan<S> {
+    return planNodeBackup(this.core, macId, listed, stamp);
+  }
+
+  /** Checks file `index` of a plan, downloaded whole, before it is staged for publishing (C ABI
+   * 41): its own header and blocks, the device it came off (`deviceMac`, as `$ MAC` answered it),
+   * and the trial and session it was listed under. Throws `NodeStorageError`, its path from
+   * `data/` on and every problem, for a file that is not to be published; then nothing staged is
+   * to be published. */
+  verifyNodeBackupFile(plan: NodeBackupPlan, index: number, data: Uint8Array, deviceMac: string): void {
+    verifyNodeBackupFile(this.core, plan, index, data, deviceMac);
+  }
+
+  /** Why a NeuroLynQ node's storage cannot be downloaded in the state and flags its INFO gives (C
+   * ABI 41): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
+   * but READY and UNFORMATTED; null for a state a download runs in. */
+  nodeStorageRefusal(state: number, flags: number): string | null {
+    return this.core.nodeStorageRefusal(state, flags);
   }
 
   /** Whether a value of configuration byte 233, or of its "audio_mode" setting, keeps raw audio
