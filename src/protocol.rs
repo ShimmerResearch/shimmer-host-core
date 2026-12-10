@@ -196,6 +196,11 @@ const BATTERY_RETRY_MS: u64 = 1000;
 /// only after about 1.8 s (Windows, a Shimmer3 and a Shimmer3R alike), close to
 /// DEFAULT_TIMEOUT_MS; BLE does not slow.
 pub const STATUS_READ_PERIOD_MS: u64 = 5000;
+/// With `set_first_stream_quiet` on, how long the host must have written nothing to a Shimmer3R
+/// before the link's first stream, or data-rate test, starts. macOS reads a connected device's GAP
+/// Device Name by itself, once the app has written nothing for about 1.1 s, at most 2.06 s after
+/// the app's last write as measured (one Mac, macOS 26); this is that with a margin.
+pub const FIRST_STREAM_QUIET_MS: u64 = 2500;
 /// While streaming with the streaming keep-alive on (`set_stream_keep_alive`), how often the core
 /// writes to the device. Android's Bluetooth stack puts a Classic link into sniff mode once the
 /// phone has written nothing to it for 5 s, and data arriving from the device does not count. A
@@ -884,6 +889,14 @@ pub struct LogAndStreamProtocol {
     /// When the streaming keep-alive's next write is due: set when a stream starts, whether the
     /// keep-alive is on or not, so that turned on mid-stream it writes once a period has passed.
     stream_keep_alive_at: Option<u64>,
+    /// Whether a Shimmer3R's first stream waits for the host's side of the link to be quiet
+    /// (`set_first_stream_quiet`).
+    first_stream_quiet: bool,
+    /// When the host last wrote anything to the device, for `set_first_stream_quiet`.
+    last_written_at: Option<u64>,
+    /// Whether the host's side of the link has been quiet for FIRST_STREAM_QUIET_MS since its
+    /// first write: no start waits after that.
+    quiet_spell_seen: bool,
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
     handshake_crc: u8,
     /// Whether the handshake opts the link in to the log-start NACK (`set_log_start_nack`).
@@ -1093,6 +1106,9 @@ impl LogAndStreamProtocol {
             keep_alive: true,
             stream_keep_alive: false,
             stream_keep_alive_at: None,
+            first_stream_quiet: false,
+            last_written_at: None,
+            quiet_spell_seen: false,
             handshake_crc: CRC_ONE_BYTE,
             log_start_nack_wanted: true,
             log_start_nack: false,
@@ -1254,6 +1270,69 @@ impl LogAndStreamProtocol {
     /// started.
     pub fn set_stream_keep_alive(&mut self, on: bool) {
         self.stream_keep_alive = on;
+    }
+
+    /// Whether a Shimmer3R's first stream waits for the host's side of the link to be quiet
+    /// (`set_first_stream_quiet`); false unless a host turned it on.
+    pub fn first_stream_quiet(&self) -> bool {
+        self.first_stream_quiet
+    }
+
+    /// Whether the first stream of a Shimmer3R's link waits until the host has written nothing to
+    /// the device for FIRST_STREAM_QUIET_MS (C ABI 40). A host turns this on for a BLE link on
+    /// macOS. Off by default.
+    ///
+    /// macOS reads a connected device's GAP Device Name by itself, shortly after the app's writes
+    /// stop. A Shimmer3R that is streaming hard when that read arrives often never answers it, and
+    /// the host's Bluetooth stack then holds every later write behind the unanswered read: the
+    /// stop never leaves the host, the unit streams on, and macOS drops the link 30 s later (seen
+    /// at 256 Hz on macOS's 30 ms connection interval, not at 51.2 Hz). Idle, the unit answers the
+    /// read every time, and macOS sends it once a link. So the wait lets the read come and be
+    /// answered before the unit streams.
+    ///
+    /// With it on, `start_streaming`, `start_streaming_and_logging` and `start_data_rate_test` on
+    /// a Shimmer3R go to STARTING, or TESTING, at once as they do, and their command is written
+    /// once FIRST_STREAM_QUIET_MS have passed since the host's last write to the device. No event
+    /// says so: `next_deadline` is then when it goes, and its ACK is timed from when it is written. Nothing waits once the link has had such a quiet spell,
+    /// whether a start waited for it or not: a stream started 2.5 s or more after the handshake
+    /// starts at once, and so does every stream after a link's first. A Shimmer3 is not held: its
+    /// module answers the read. It can be changed at any time, and sends nothing.
+    pub fn set_first_stream_quiet(&mut self, on: bool) {
+        self.first_stream_quiet = on;
+    }
+
+    /// A write to the device, at `now`: a quiet spell before it counts for
+    /// `set_first_stream_quiet`.
+    fn note_write(&mut self, now: Time) {
+        if self
+            .last_written_at
+            .is_some_and(|last| now.monotonic_ms >= last + FIRST_STREAM_QUIET_MS)
+        {
+            self.quiet_spell_seen = true;
+        }
+        self.last_written_at = Some(now.monotonic_ms);
+    }
+
+    /// Holds the command queue until the host's side of the link has been quiet for
+    /// FIRST_STREAM_QUIET_MS, for a start made before a Shimmer3R's link has had such a spell
+    /// (`set_first_stream_quiet`). It says nothing: a DISCARDED event is for what was dropped or
+    /// ignored, and hosts count one against a stream.
+    fn hold_first_stream(&mut self, now: Time) {
+        if !self.first_stream_quiet
+            || self.quiet_spell_seen
+            || self.model.hardware_version != SHIMMER_3R
+        {
+            return;
+        }
+        let Some(last) = self.last_written_at else {
+            return;
+        };
+        let until = last + FIRST_STREAM_QUIET_MS;
+        if now.monotonic_ms >= until {
+            self.quiet_spell_seen = true;
+            return;
+        }
+        self.held_until = Some(self.held_until.map_or(until, |held| held.max(until)));
     }
 
     /// Whether the keep-alive's status read may go once the link is quiet: it is on, the device
@@ -1593,6 +1672,7 @@ impl LogAndStreamProtocol {
         self.held_samples_until = None;
         self.set_state(State::Starting, &mut out);
         self.queue.push_back(command);
+        self.hold_first_stream(now);
         self.send_next(now, &mut out);
         out
     }
@@ -1625,6 +1705,7 @@ impl LogAndStreamProtocol {
             "SET_DATA_RATE_TEST",
             vec![SET_DATA_RATE_TEST, 1],
         ));
+        self.hold_first_stream(now);
         self.send_next(now, &mut out);
         out
     }
@@ -2686,6 +2767,7 @@ impl LogAndStreamProtocol {
         });
         self.expect_stream_replies();
         self.last_traffic_at = now.monotonic_ms;
+        self.note_write(now);
         out.writes.push(data);
     }
 
@@ -3968,10 +4050,13 @@ impl LogAndStreamProtocol {
             // Not sent yet: nothing to stop on the device.
             self.queue.remove(at);
             let result = download.aborted();
-            self.apply_sd_steps(vec![Step::Finished(result)], &mut out);
+            self.apply_sd_steps(vec![Step::Finished(result)], now, &mut out);
             return out;
         }
         out.writes.extend(download.abort(now.monotonic_ms));
+        if !out.writes.is_empty() {
+            self.note_write(now);
+        }
         out
     }
 
@@ -3980,20 +4065,20 @@ impl LogAndStreamProtocol {
             return false;
         };
         let steps = download.receive(&mut self.rx, now.monotonic_ms);
-        self.apply_sd_steps(steps, out);
+        self.apply_sd_steps(steps, now, out);
         false
     }
 
     fn tick_sd_download(&mut self, now: Time, mut out: Output) -> Output {
         if let Some(download) = self.sd_download.as_mut() {
             let steps = download.due(now.monotonic_ms);
-            self.apply_sd_steps(steps, &mut out);
+            self.apply_sd_steps(steps, now, &mut out);
         }
         out
     }
 
     /// What a download did, as writes and events; its bytes in one `SdData` per run.
-    fn apply_sd_steps(&mut self, steps: Vec<Step>, out: &mut Output) {
+    fn apply_sd_steps(&mut self, steps: Vec<Step>, now: Time, out: &mut Output) {
         for step in steps {
             match step {
                 Step::Data { offset, bytes } => {
@@ -4009,7 +4094,10 @@ impl LogAndStreamProtocol {
                     }
                     out.events.push(Event::SdData { offset, bytes });
                 }
-                Step::Write(bytes) => out.writes.push(bytes),
+                Step::Write(bytes) => {
+                    self.note_write(now);
+                    out.writes.push(bytes);
+                }
                 Step::Status(bytes) => self.in_stream_reply(STATUS_RESPONSE, &bytes, false, out),
                 Step::EventRecord(record) => out.events.push(Event::EventRecord(record)),
                 Step::Discarded(why) => out.events.push(Event::Discarded(why)),
@@ -4319,6 +4407,7 @@ impl LogAndStreamProtocol {
                 test.fail(why, Some(now.monotonic_ms));
                 test.stop(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
+                self.note_write(now);
                 out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
             } else if self
                 .in_flight
@@ -4330,7 +4419,7 @@ impl LogAndStreamProtocol {
                 self.deadline = None;
                 if let Some(download) = self.sd_download.as_ref() {
                     let result = download.unfinished(&why);
-                    self.apply_sd_steps(vec![Step::Finished(result)], &mut out);
+                    self.apply_sd_steps(vec![Step::Finished(result)], now, &mut out);
                 }
             } else if self
                 .in_flight
@@ -4406,6 +4495,7 @@ impl LogAndStreamProtocol {
         if !self.stop_sent {
             self.stop_sent = true;
             self.last_traffic_at = now.monotonic_ms;
+            self.note_write(now);
             out.writes.push(vec![STOP_STREAMING_COMMAND]);
         }
     }
@@ -4486,6 +4576,7 @@ impl LogAndStreamProtocol {
         self.last_traffic_at = now.monotonic_ms;
         self.ack_seen = false;
         self.in_flight = Some(cmd);
+        self.note_write(now);
         out.writes.push(data);
     }
 
@@ -4550,7 +4641,11 @@ impl LogAndStreamProtocol {
         } else if done.data[0] == sd_transfer::SD_FILE_READ_COMMAND {
             // The device sends the window's frames once this ACK is queued.
             if let Some(download) = self.sd_download.as_mut() {
+                let before = out.writes.len();
                 out.writes.extend(download.acknowledged(now.monotonic_ms));
+                if out.writes.len() > before {
+                    self.note_write(now);
+                }
             }
         } else if let Some(start) = self.logging_start(done.data[0]) {
             // As the Java driver's processAckFromSetCommand: the ACK taken for the change.
@@ -5493,7 +5588,8 @@ impl LogAndStreamProtocol {
                 if t >= test.started_at + test.duration_ms {
                     test.stop(t);
                     self.last_traffic_at = t;
-                    out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+                    self.note_write(now);
+                out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
                 } else if t >= test.next_progress_at {
                     // A late tick skips the reports it missed.
                     let periods = (t - test.started_at) / DATA_RATE_PROGRESS_MS + 1;
@@ -6038,6 +6134,7 @@ impl LogAndStreamProtocol {
                 }
                 self.battery_asked_at = Some(now.monotonic_ms);
                 self.last_traffic_at = now.monotonic_ms;
+                self.note_write(now);
                 out.writes.push(vec![GET_VBATT_COMMAND]);
             }
             // Another command, the data-rate test or a change of state holds the link.
@@ -6083,6 +6180,7 @@ impl LogAndStreamProtocol {
         }
         self.status_asked_at = Some(now.monotonic_ms);
         self.last_traffic_at = now.monotonic_ms;
+        self.note_write(now);
         out.writes.push(vec![GET_STATUS_COMMAND]);
     }
 
@@ -6102,6 +6200,7 @@ impl LogAndStreamProtocol {
         self.stream_keep_alive_at = Some(now.monotonic_ms + STREAM_KEEP_ALIVE_PERIOD_MS);
         if self.model.dummy_command_unanswered() {
             self.last_traffic_at = now.monotonic_ms;
+            self.note_write(now);
             out.writes.push(vec![DUMMY_COMMAND]);
         } else if self.model.has(Feature::StatusRead)
             && self.in_flight.is_none()

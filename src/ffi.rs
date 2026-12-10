@@ -204,7 +204,10 @@ pub use recorded::*;
 /// 39: the streaming keep-alive, a write to the device every 2 s while streaming, off by default
 /// (set_stream_keep_alive, stream_keep_alive): DUMMY_COMMAND where the firmware takes it
 /// unanswered, otherwise GET_STATUS.
-pub const ABI_VERSION: u32 = 39;
+/// 40: a Shimmer3R's first stream held until the host has written nothing for 2.5 s, off by
+/// default (set_first_stream_quiet, first_stream_quiet): for a BLE link on macOS, which reads the
+/// device's name by itself and gets no answer from a Shimmer3R that is streaming hard.
+pub const ABI_VERSION: u32 = 40;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -1174,6 +1177,27 @@ pub extern "C" fn shimmer_host_core_set_stream_keep_alive(p: *mut ShimmerHostCor
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_stream_keep_alive(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.stream_keep_alive()))
+}
+
+/// ABI 40: whether a Shimmer3R's first stream, or data-rate test, of a link waits until the host
+/// has written nothing to the device for 2.5 s: `on` 0 no (the default), any other value yes.
+/// macOS reads a connected device's name by itself shortly after the app's writes stop, and a
+/// Shimmer3R streaming hard often never answers it, after which no write leaves the host; a host
+/// turns it on for a BLE link on macOS. Sends nothing
+/// (`LogAndStreamProtocol::set_first_stream_quiet`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_set_first_stream_quiet(p: *mut ShimmerHostCore, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_first_stream_quiet(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 40: 1 if a Shimmer3R's first stream waits for the quiet spell, 0 if not, -1 for a null
+/// handle (`LogAndStreamProtocol::first_stream_quiet`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_first_stream_quiet(p: *mut ShimmerHostCore) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.first_stream_quiet()))
 }
 
 /// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock

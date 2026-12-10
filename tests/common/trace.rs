@@ -765,6 +765,17 @@ impl Traced {
         self.record(call, Output::default())
     }
 
+    /// `set_first_stream_quiet`, a call that sends nothing: `firststreamquiet  <1 or 0>`.
+    pub fn set_first_stream_quiet(&mut self, on: bool, t: u64) -> Output {
+        self.p.set_first_stream_quiet(on);
+        let call = format!(
+            "{}\t{}",
+            Self::call_line("firststreamquiet", time(t)),
+            u8::from(on)
+        );
+        self.record(call, Output::default())
+    }
+
     /// `set_handshake_crc_mode`, a call that sends nothing: `handshakecrc  <0, 1 or 2>`.
     pub fn set_handshake_crc_mode(&mut self, mode: u8, t: u64) -> Output {
         self.p
