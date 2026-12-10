@@ -86,6 +86,15 @@ deadline	none
 call	requeststatus	4165	1790960003165	0
 event	spanresult	4014000000000000 4020000000000000	GET_STATUS: not sent; 0x0000 is the Span's own address, not a node's
 deadline	none
+call	requeststatus	4166	1790960003166	65535
+write	2401060905ffff9c0015cd
+deadline	4170
+call	testcommand	4167	1790960003167	65535	6	0
+deadline	4170
+call	tick	4170	1790960003170
+event	spanresult	4014000000000000 0000000000000000	GET_STATUS: to every node; 0 node(s) answered within the 4 ms sweep
+event	spanresult	4022000000000000 4020000000000000	test command: not sent; test command 6 is not one a node takes (1 to 5)
+deadline	none
 call	receive	4170	1790960003170	24020c0906000500019d00000000ecca07
 event	discarded	a radio frame from 0x0001 to 0x0005 dropped: the Span is 0x0000
 deadline	none

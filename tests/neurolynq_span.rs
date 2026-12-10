@@ -621,6 +621,43 @@ fn arguments_a_node_or_the_span_does_not_take_are_not_sent() {
 }
 
 #[test]
+fn a_call_not_sent_while_another_is_under_way_ends_in_its_turn() {
+    let mut span = ready();
+    span.set_sweep(radio::WINDOW_TICKS_NEUROLYNQ, 1);
+    let out = span.request_status(BROADCAST, at(1000));
+    assert_eq!(out.writes, vec![unhex(TX_GET_STATUS_BROADCAST)]);
+    let out = span.test_command(BROADCAST, 6, 0, at(1001));
+    assert!(out.is_empty(), "nothing yet: the GET_STATUS is under way");
+    span.read_settings(at(1002));
+    let out = span.tick(at(1004));
+    let r = results(&out);
+    assert_eq!(
+        r.iter().map(|(q, o, _)| (*q, *o)).collect::<Vec<_>>(),
+        vec![
+            (SpanRequest::RequestStatus, SpanOutcome::Complete),
+            (SpanRequest::TestCommand, SpanOutcome::NotSent),
+        ],
+        "in the order made"
+    );
+    assert_eq!(
+        r[1].2,
+        "test command: not sent; test command 6 is not one a node takes (1 to 5)"
+    );
+    assert_eq!(out.writes, vec![unhex(TX_GET_SETTINGS)], "then the next call goes");
+    // Queued behind that one, and the link lost: still NOT_SENT, not UNFINISHED.
+    span.test_command(BROADCAST, 6, 0, at(1005));
+    let out = span.link_lost("unplugged", at(1006));
+    let r = results(&out);
+    assert_eq!(
+        r.iter().map(|(q, o, _)| (*q, *o)).collect::<Vec<_>>(),
+        vec![
+            (SpanRequest::ReadSettings, SpanOutcome::Unfinished),
+            (SpanRequest::TestCommand, SpanOutcome::NotSent),
+        ]
+    );
+}
+
+#[test]
 fn a_call_before_ready_is_not_sent_and_the_session_goes_on() {
     let mut span = SpanProtocol::new();
     let out = span.request_data(BROADCAST, at(0));
@@ -883,6 +920,10 @@ fn trace_node_commands() {
     span.send(BROADCAST, &[0u8; 125], now + 3);
     span.send(BROADCAST, &[], now + 4);
     span.request_status(0x0000, now + 5);
+    // Not sent while a call is under way: it ends in its turn, after that call's result.
+    span.request_status(BROADCAST, now + 6);
+    span.test_command(BROADCAST, 6, 0, now + 7);
+    span.tick(now + 10);
     // Unasked.
     span.receive(
         &rx_data(0x0005, 0x0001, &[am::RSP_STATUS, 0, 0, 0, 0], -20),

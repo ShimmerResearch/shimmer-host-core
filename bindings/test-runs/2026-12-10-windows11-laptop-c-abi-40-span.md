@@ -41,6 +41,16 @@ In a debug build (`cargo test` without `--release`) three tests fail the same wa
 the C ABI 39 run recorded (`2026-12-08-windows11-laptop-c-abi-39.md`); release builds pass them. Not rerun in debug
 for this change.
 
+## A later change: a refused call keeps the order
+
+A call with an argument not taken, made while another call was under way, ended NOT_SENT at once,
+before the result of the call under way: the results came out of the order made, which the header
+promises. It now waits its turn and ends NOT_SENT then, sending nothing (and NOT_SENT, not
+UNFINISHED, if the link goes first). `span_node_commands` gained the case. After it:
+`cargo test --release --test neurolynq_span --test abi` 33 and 53 passed; `--lib neurolynq` 3;
+clippy `-D warnings` clean; the release and `wasm32-unknown-unknown` builds built; WebAssembly 394 of
+394 traces and 8 of 8 staged traces replayed identically.
+
 ## On a unit
 
 None. The Span's tests replay frames captured from a Span (SR9, firmware 2.1.0) and two ShimmerGQ nodes (SR56) on
