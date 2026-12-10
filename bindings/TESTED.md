@@ -162,7 +162,7 @@ These rows sat in the matrix as stale duplicates of rows above, from before the 
 - **The nRF52840 Span (BL654, firmware 3.0.0) stops reading its USB port when, after its settings were written live,
   a radio frame addressed to it arrives (the Span firmware's fault):** it never passes the frame on and never takes
   another write, until a power cycle; booted with the same settings stored, it receives normally. Seen twice,
-  2026-12-10. `SpanSession` ends with "the Span is not reading its port" when a write is not taken within 2 s
+  2026-12-10; taken up as DEV-1728. `SpanSession` ends with "the Span is not reading its port" when a write is not taken within 2 s
   ([run](test-runs/2026-12-10-windows11-laptop-span-session.md)).
 
 - **A Shimmer3R streaming at 256 Hz over BLE from a Mac loses every later write on about one link in four, when the stream starts in the link's first seconds (DEV-1622, the unit's fault):** macOS reads the unit's Device Name a few seconds after connecting, the unit often never answers it mid-stream, and the host holds every later write behind the read. At C ABI 39 on LogAndStream v1.01.031, Swift's BLE HIL failed 4 of 6 items on Shimmer3R-EB67 for it, and the Python binding lost 9 of 16 stops; none of 16 after 8 s of idle. ([run](test-runs/2026-12-10-macmini-m4-hil-swift.md))

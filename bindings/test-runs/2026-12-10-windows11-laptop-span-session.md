@@ -91,7 +91,7 @@ The BL654 answered READ SETTINGS after every step, and was put back to its defau
 with them.
 
 **The BL654 stops reading its port after a live settings write and a frame addressed to it (the Span firmware's
-fault).** This happened twice, and the steps before it were these:
+fault, DEV-1728).** This happened twice, and the steps before it were these:
 
 1. The host wrote the BL654's settings while it ran: channel 11 to 19, group 0x0022 to 0x8DFF, address 0 to 1, window
    820 to 131.
