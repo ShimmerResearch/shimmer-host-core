@@ -46,6 +46,11 @@
  * checks each file before it is published there, and `nodeStorageRefusal` says why a node's storage
  * cannot be downloaded in the state it is in.
  *
+ * A trial's plan is the library's too (C ABI 41): `LogAndStream.neurolynqPlanner` gives each node its
+ * slot, surveys the band (`SpectrumAccumulator`), ranks the channels and deals the nodes across the
+ * Spans; and `probePort` says what is at the other end of a port (a Span, a node, a Verisense, its
+ * bootloader) before anything else speaks to it, never sending `$` to a Verisense first.
+ *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
  * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
@@ -81,6 +86,42 @@ export {
   type NodeBoard,
 } from "./node.ts";
 export { NodeSession, type NodeReply, type NodeSessionHandlers } from "./nodeSession.ts";
+export {
+  ChannelMetric,
+  NeuroLynqPlanner,
+  PAIRING_DEFAULTS,
+  SPECTRUM_SURVEY_DEFAULTS,
+  SpectrumAccumulator,
+  UnpairedReason,
+  type ChannelSelectionOptions,
+  type ChannelSurveyEntry,
+  type PairedNode,
+  type PairingOptions,
+  type PairingPlan,
+  type PlannedSpan,
+  type SlotFit,
+  type SlotObservation,
+  type SpanInTrial,
+  type Spectrum,
+  type TrialPlan,
+  type UnpairedNode,
+} from "./neurolynqPlan.ts";
+export {
+  PROBE_TIMEOUT_MS,
+  PortProbeRole,
+  UsbPortKind,
+  isNordicVid,
+  isShimmerBridge,
+  isVerisenseDfu,
+  probePort,
+  usbHintOf,
+  usbPortKind,
+  type ProbeOptions,
+  type ProbeResult,
+  type ProbeRole,
+  type ProbeStep,
+  type UsbHint,
+} from "./neurolynqProbe.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {

@@ -786,6 +786,69 @@ export interface Core {
   nodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null;
   /** Null for a state a download runs in. */
   nodeStorageRefusal(state: number, flags: number): string | null;
+  /** A NeuroLynQ trial's plan (ABI 41): slots, channels, a survey and the nodes dealt across the
+   * Spans. A spectrum is 86 dBm from 2400 MHz, NaN for a point not measured; `allowed` a mask, bit
+   * n for channel n. */
+  neurolynqSlotIndex(address: number): number;
+  neurolynqAddressesCollide(a: number, b: number): number;
+  neurolynqWindowMs(ticks: number): number;
+  neurolynqWindowTicks(windowMs: number): number;
+  neurolynqSlotOffsetMs(address: number, windowMs: number): number;
+  /** The addresses two bytes each, big-endian. */
+  neurolynqSweepDurationMs(addresses: Uint8Array, windowMs: number): number;
+  neurolynqMaxNodesPerSpan(samplingHz: number, windowMs: number): number;
+  slotFitNew(): Handle;
+  slotFitFree(f: Handle): void;
+  slotFitAdd(f: Handle, address: number, offsetMs: number): number;
+  /** [windowMs, interceptMs, slots, residualMs]; empty until two slots have replied. */
+  slotFitValues(f: Handle): Float64Array;
+  neurolynqChannelValue(spectrum: ArrayLike<number>, channel: number, item: number): number;
+  neurolynqChannelRanked(spectrum: ArrayLike<number>, allowed: number, metric: number, place: number): number;
+  neurolynqChannelRated(spectrum: ArrayLike<number>, metric: number): number;
+  neurolynqChannelAssigned(spectrum: ArrayLike<number>, allowed: number, metric: number, span: number): number;
+  spectrumSurveyNew(samplesToGet: number, percentile: number): Handle;
+  spectrumSurveyFree(s: Handle): void;
+  spectrumSurveyAdd(s: Handle, spectrum: ArrayLike<number>): number;
+  spectrumSurveySweeps(s: Handle): number;
+  spectrumSurveyComplete(s: Handle): number;
+  spectrumSurveyProgress(s: Handle): number;
+  /** 86 dBm, NaN for a point read in fewer than half the sweeps; empty before the first sweep. */
+  spectrumSurveyReduce(s: Handle): Float64Array;
+  trialPlanNew(): Handle;
+  trialPlanFree(p: Handle): void;
+  trialPlanSet(p: Handle, option: number, value: number): number;
+  trialPlanAddIdInUse(p: Handle, channel: number, id: number): number;
+  /** Each Span's channel, one byte each. */
+  trialPlanPair(p: Handle, channels: Uint8Array, nodes: number): number;
+  trialPlanPlan(
+    p: Handle,
+    spectrum: ArrayLike<number>,
+    allowed: number,
+    metric: number,
+    spans: number,
+    nodes: number,
+  ): number;
+  trialPlanValue(p: Handle, item: number): number;
+  trialPlanSpan(p: Handle, span: number, item: number): number;
+  trialPlanNode(p: Handle, node: number, item: number): number;
+  trialPlanNodeText(p: Handle, node: number): string | null;
+  /** A serial port's probe (ABI 41): fed and drained as a protocol is. USB ids 0 for one not
+   * known; nativeFirst 1, 0, or -1 by the ids. */
+  usbPortKind(vendor: number, product: number): number;
+  portProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;
+  portProbeFree(p: Handle): void;
+  portProbeStart(p: Handle, monotonicMs: number): number;
+  portProbeReceive(p: Handle, data: Uint8Array, monotonicMs: number): number;
+  portProbeTick(p: Handle, monotonicMs: number): number;
+  /** On the monotonic clock; negative if nothing is pending. */
+  portProbeNextDeadline(p: Handle): number;
+  portProbeNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** A SHIMMER_PROBE_ role; -1 until decided. */
+  portProbeRole(p: Handle): number;
+  /** A SHIMMER_DEVICE_ item, 1 to 5, of the READ VER reply; -1 when none was read. */
+  portProbeVersion(p: Handle, item: number): number;
+  portProbeStepCount(p: Handle): number;
+  portProbeStepText(p: Handle, step: number, item: number): string | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;

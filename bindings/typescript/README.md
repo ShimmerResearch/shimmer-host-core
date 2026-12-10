@@ -687,6 +687,52 @@ for (const [i, f] of plan.files.entries()) {
 `test/neurolynqFiles.test.ts` checks a real ShimmerGQ file, the node firmware's golden files and
 files built here, the plan and its refusals.
 
+**A NeuroLynQ trial's plan** (C ABI 41): `lib.neurolynqPlanner` works out what the NeuroLynQ
+application works out when a trial starts, and sends nothing. Slots: a node answers a broadcast
+(low byte of its address - 1) x window after it (`slotIndex`, `expectedSlotOffsetMs`,
+`windowMsFromTicks`, `ticksFromWindowMs`, `sweepDurationMs`, `addressesCollide`), and
+`inferWindowMs` fits the window from replies' timing; check its `residualMs` before its `windowMs`,
+since replies through an FTDI bridge with its latency timer at 16 ms fit a window that is not there.
+Channels take a spectrum as a SPECTRUM event gives it (`SpanSession.spectrum`, 86 points, null for
+none): `surveyChannels` rates each channel 11 to 26 (`occupiedDbm`, the loudest of the centre and
+1 MHz either side, or the centre alone with `{ metric: "centre" }`), `rankChannels` puts the
+quietest first (a tie to 15, 20, 25 or 26, then the lower channel), `assignChannelsToSpans` gives
+each Span a different one, and none when no real reading came back (`isAnyChannelRated`). The
+application ranks not one sweep but a survey: `spectrumAccumulator()` takes each SPECTRUM, is
+`complete` after more than 200, and `reduce()`s each frequency to its 99th percentile. Pairing:
+`planPairing(nodeIds, spans)` deals the nodes across the Spans, numbering each with the lowest
+address free on its Span's channel (1 to 99), and says why a node was not placed (`unpaired`,
+`UnpairedReason`); `planTrial(spectrum, spanIds, nodeIds)` does both, a Span given no channel taking
+no nodes.
+
+**What is at the other end of a port** (C ABI 41): `probePort(lib, link, { usb })` opens the link,
+asks, and closes it once the library has decided: a `"span"`, a `"gq"` or a
+`"verisense-neurolynq"` node by its READ VER reply, `"unknown"` for another reply,
+`"verisense-native"` for a standard Verisense, `"verisense-dfu"` for its bootloader (sent nothing),
+or `"silent"`, with the `steps` that show why. The order is the library's, and a matter of safety:
+`$` is a write of a Verisense's operational configuration, so on Nordic's vendor ID (a Verisense or
+NeuroLynQ node is 1915:520F, the nRF52840 Span 1915:5210) and on a port with no ids, READ STATUS
+(`11 00 00`) goes first and `$` only once that has gone unanswered; behind an FTDI bridge (0403:6010)
+READ VER goes first. `usbHintOf(port)` gives a Web Serial port's ids, and `usbPortKind` (with
+`isVerisenseDfu`, `isNordicVid`, `isShimmerBridge`) what they alone say. Open the port again with
+the link its role calls for.
+
+```ts
+import { probePort, usbHintOf } from "@shimmerresearch/host-core";
+import { UsbSerialLink, requestUsbSerialPort } from "@shimmerresearch/host-core/web";
+
+const port = await requestUsbSerialPort();
+const found = await probePort(lib, new UsbSerialLink(port), { usb: usbHintOf(port) });
+
+const survey = lib.neurolynqPlanner.spectrumAccumulator();
+while (!survey.complete) { await span.spectrumScan(); survey.add(span.spectrum!); }
+const plan = lib.neurolynqPlanner.planTrial(survey.reduce(), ["span-a"], ["node-1", "node-2"]);
+survey.close();
+```
+
+`test/neurolynqPlan.test.ts` plans over a survey of 201 sweeps captured from a Span, and
+`test/neurolynqProbe.test.ts` probes ports that answer as each device does.
+
 ## Build and test
 
 From the repository's root, the module; then here:
@@ -755,5 +801,7 @@ C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `S
 C ABI 41: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
 
 C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
+
+C ABI 41: a NeuroLynQ trial's plan (`lib.neurolynqPlanner`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.

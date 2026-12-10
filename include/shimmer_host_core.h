@@ -1051,6 +1051,61 @@
  *     orphaned flag (0x10), stock Verisense data (1), logging (3), formatting or checking (4, 6),
  *     or any state but READY (2) and UNFORMATTED (0).
  *
+ * A NeuroLynQ trial's plan (ABI 41), as the NeuroLynQ desktop application makes it when a trial
+ * starts; no handle holds a session, and nothing is sent. A spectrum crosses as 86 doubles, dBm
+ * from 2400 MHz in 1 MHz steps, NaN for a point not measured: a SPECTRUM event's values. Channels
+ * a selection may use cross as a mask, bit n for channel n (SHIMMER_CHANNELS_ALL for 11 to 26),
+ * and the metric is SHIMMER_CHANNEL_METRIC_OCCUPIED (the loudest of the centre and 1 MHz either
+ * side, inside the channel; a point not measured among them leaves it unrated) or _CENTRE (the
+ * centre alone, as the application rated before).
+ *   Slots: a node answers a broadcast (low byte of its address - 1) x window after it, the window
+ *     in ticks of 32768 Hz (neurolynq_slot_index, neurolynq_slot_offset_ms, neurolynq_window_ms,
+ *     neurolynq_window_ticks, neurolynq_sweep_duration_ms, neurolynq_addresses_collide), and one
+ *     Span polls 1 / (rate x window) nodes (neurolynq_max_nodes_per_span: 50 at 5 Hz and 4 ms).
+ *     A ShimmerSlotFit (slot_fit_new) fits the window from reply offsets by least squares
+ *     (slot_fit_add each, slot_fit_values the fit): check its residual before its window, since a
+ *     fit answers any input, and replies through an FTDI bridge with its latency timer at 16 ms
+ *     fit a window and a residual of 5 ms where the window is 4.
+ *   Channels: neurolynq_channel_value gives how a spectrum rates a channel (SHIMMER_CHANNEL_
+ *     items), neurolynq_channel_ranked the allowed channels quietest first, a channel without a
+ *     rating after every one with and a tie to 15, 20, 25 or 26 and then the lower channel,
+ *     neurolynq_channel_rated whether any channel is rated (none when no real reading came back,
+ *     and then no channel is assigned), and neurolynq_channel_assigned the channel each Span gets
+ *     as the Spans pick in turn, each a different one; span 0's is the quietest.
+ *   The survey: the application ranks not one sweep but more than 200, each frequency reduced to
+ *     its 99th percentile (Apache Commons Math's legacy estimation), a near-peak that a bursty
+ *     neighbour reaches and one sweep mostly misses. A ShimmerSpectrumSurvey
+ *     (spectrum_survey_new with SHIMMER_SURVEY_SAMPLES_TO_GET and SHIMMER_SURVEY_PERCENTILE)
+ *     takes each SPECTRUM's values (spectrum_survey_add), is complete after more than
+ *     samples_to_get, and reduces to a spectrum the calls above take (spectrum_survey_reduce), a
+ *     frequency read in fewer than half the sweeps NaN.
+ *   Pairing: a ShimmerTrialPlan (trial_plan_new; trial_plan_set and trial_plan_add_id_in_use for
+ *     another window, polling rate, trial limit or addresses already in use) deals nodes across
+ *     Spans in order, each to the Span with the fewest nodes that has room, and numbers each with
+ *     the lowest address free on its Span's channel, 1 to 99: the address is the node's slot.
+ *     Addresses belong to the channel, so two Spans on one channel share them, and a trial limit
+ *     of N admits N + 1, as the application does. trial_plan_pair takes the Spans' channels;
+ *     trial_plan_plan gives each Span a channel from a spectrum first, and a Span left without
+ *     one takes no nodes. trial_plan_value, trial_plan_span, trial_plan_node and
+ *     trial_plan_node_text read the plan, the nodes in the order given.
+ *
+ * A serial port's probe (ABI 41): what is at the other end, before anything else speaks to it. A
+ * ShimmerPortProbe (port_probe_new, with the port's USB IDs) is fed and drained as a protocol is:
+ * port_probe_start once the port is open, port_probe_receive with every chunk read,
+ * port_probe_tick at port_probe_next_deadline, and after each, every write (port_probe_next_write).
+ * port_probe_role is -1 until it has decided: SPAN, GQ or VERISENSE_NEUROLYNQ by READ VER
+ * (hardware 7 and firmware identifier 11 a Span; firmware identifier 9 with hardware 56 or 57 a
+ * ShimmerGQ, 61 to 68 a Verisense NeuroLynQ node), UNKNOWN for any other `$` reply,
+ * VERISENSE_NATIVE for a Verisense answering its own protocol, VERISENSE_DFU for its bootloader
+ * (1915:521F), sent nothing, and SILENT. The order is a matter of safety: `$` (0x24) is a write
+ * of the operational configuration to a Verisense, so on Nordic's vendor ID (whatever native_first
+ * says) and on a port with no IDs, READ STATUS (11 00 00) goes first and `$` READ VER only once
+ * that has gone unanswered; behind an FTDI bridge (0403:6010 a Span or a dock, 0403:6011 a base)
+ * READ VER goes first. A power-on reset and a relayed RX_DATA are never the answer, and bytes that
+ * start no frame are passed over. port_probe_version gives the READ VER reply's items,
+ * port_probe_step_count and port_probe_step_text the steps taken, the evidence for the role.
+ * usb_port_kind says what a port's IDs alone say about it.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -3552,6 +3607,173 @@ const char *shimmer_host_core_node_backup_plan_verify(ShimmerNodeBackupPlan *pla
    UNFORMATTED without the orphaned flag, and for a state or flags past 255. Lasts as long as the
    library */
 const char *shimmer_host_core_node_storage_refusal(uint32_t state, uint32_t flags);
+
+/* A NeuroLynQ trial's plan (ABI 41, above) */
+typedef struct ShimmerSlotFit ShimmerSlotFit;
+typedef struct ShimmerSpectrumSurvey ShimmerSpectrumSurvey;
+typedef struct ShimmerTrialPlan ShimmerTrialPlan;
+
+#define SHIMMER_CHANNELS_ALL 0x07FFF800    /* bits 11 to 26: every channel */
+#define SHIMMER_CHANNEL_METRIC_OCCUPIED 0  /* the loudest of the centre and 1 MHz either side */
+#define SHIMMER_CHANNEL_METRIC_CENTRE 1    /* the centre alone */
+
+/* neurolynq_channel_value's items */
+#define SHIMMER_CHANNEL_FREQUENCY_MHZ 0
+#define SHIMMER_CHANNEL_SCAN_INDEX 1       /* the centre's point, 5 to 80 */
+#define SHIMMER_CHANNEL_RSSI_DBM 2         /* the centre's reading */
+#define SHIMMER_CHANNEL_RSSI_RAW 3         /* the same before the -45 dBm offset */
+#define SHIMMER_CHANNEL_OCCUPIED_DBM 4     /* the rating */
+#define SHIMMER_CHANNEL_NEIGHBOURHOOD_DBM 5 /* to 9: the points 2 MHz below the centre to 2 above */
+
+#define SHIMMER_SURVEY_SAMPLES_TO_GET 200  /* complete after more than this many sweeps */
+#define SHIMMER_SURVEY_PERCENTILE 99
+
+/* trial_plan_set's options */
+#define SHIMMER_TRIAL_WINDOW_TICKS 0       /* 131 by default */
+#define SHIMMER_TRIAL_SAMPLING_HZ 1        /* 5 by default */
+#define SHIMMER_TRIAL_MAX_NODES 2          /* -1, none, by default */
+/* trial_plan_value's items */
+#define SHIMMER_TRIAL_MAX_NODES_PER_SPAN 0
+#define SHIMMER_TRIAL_PLAN_WINDOW_MS 1
+#define SHIMMER_TRIAL_SWEEP_DURATION_MS 2  /* the busiest Span's: its addresses x the window */
+#define SHIMMER_TRIAL_SPAN_COUNT 3
+#define SHIMMER_TRIAL_NODE_COUNT 4
+#define SHIMMER_TRIAL_PAIRED_COUNT 5
+/* trial_plan_span's items */
+#define SHIMMER_TRIAL_SPAN_CHANNEL 0       /* 11 for a Span given none */
+#define SHIMMER_TRIAL_SPAN_PLACED 1        /* 1 if it got a channel */
+/* trial_plan_node's items */
+#define SHIMMER_TRIAL_NODE_SPAN 0
+#define SHIMMER_TRIAL_NODE_CHANNEL 1
+#define SHIMMER_TRIAL_NODE_RADIO_ADDRESS 2
+#define SHIMMER_TRIAL_NODE_SLOT_INDEX 3
+#define SHIMMER_TRIAL_NODE_SLOT_OFFSET_MS 4
+#define SHIMMER_TRIAL_NODE_UNPAIRED_REASON 5
+/* Why a node was not placed */
+#define SHIMMER_UNPAIRED_NO_SPAN 0         /* no Span in the trial */
+#define SHIMMER_UNPAIRED_TRIAL_LIMIT 1     /* the trial limit passed */
+#define SHIMMER_UNPAIRED_SPANS_FULL 2      /* every Span holds as many as it can poll */
+#define SHIMMER_UNPAIRED_NO_RADIO_ID 3     /* no address free in 1 to 99 on the channel */
+
+/* Slots. -1: no slot (a low byte of 0), or an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_slot_index(uint32_t address);
+/* 1 if they share a slot or either has none, 0 if not; -1: an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_addresses_collide(uint32_t a, uint32_t b);
+/* NaN past 65535 ticks */
+double shimmer_host_core_neurolynq_window_ms(uint32_t ticks);
+/* Truncated; 65535 at most, 0 for a negative or NaN window */
+uint32_t shimmer_host_core_neurolynq_window_ticks(double window_ms);
+/* NaN: no slot, or an address over 0xFFFF */
+double shimmer_host_core_neurolynq_slot_offset_ms(uint32_t address, double window_ms);
+/* addresses: two bytes each, big-endian; NaN for an odd length */
+double shimmer_host_core_neurolynq_sweep_duration_ms(const uint8_t *addresses, uint32_t len,
+                                                     double window_ms);
+uint32_t shimmer_host_core_neurolynq_max_nodes_per_span(double sampling_hz, double window_ms);
+ShimmerSlotFit *shimmer_host_core_slot_fit_new(void);
+void shimmer_host_core_slot_fit_free(ShimmerSlotFit *fit); /* NULL is ignored */
+/* SHIMMER_ERROR_ARGUMENT: an address over 0xFFFF */
+int32_t shimmer_host_core_slot_fit_add(ShimmerSlotFit *fit, uint32_t address, double offset_ms);
+/* [window_ms, intercept_ms, slots, residual_ms]; NULL until two slots have replied */
+const double *shimmer_host_core_slot_fit_values(ShimmerSlotFit *fit, uint32_t *count);
+
+/* Channels. spectrum: 86 doubles. NaN: no reading, a channel outside 11 to 26, another item */
+double shimmer_host_core_neurolynq_channel_value(const double *spectrum, uint32_t channel,
+                                                 int32_t item);
+/* The channel at place (from 0) quietest first; -1 past the end or for another metric */
+int32_t shimmer_host_core_neurolynq_channel_ranked(const double *spectrum, uint32_t allowed,
+                                                   int32_t metric, uint32_t place);
+/* 1 if any channel is rated, 0 if none; -1 for another metric */
+int32_t shimmer_host_core_neurolynq_channel_rated(const double *spectrum, int32_t metric);
+/* The channel span (from 0) gets; -1 once they run out, when none is rated, for another metric */
+int32_t shimmer_host_core_neurolynq_channel_assigned(const double *spectrum, uint32_t allowed,
+                                                     int32_t metric, uint32_t span);
+
+/* The survey */
+ShimmerSpectrumSurvey *shimmer_host_core_spectrum_survey_new(uint32_t samples_to_get,
+                                                             double percentile);
+void shimmer_host_core_spectrum_survey_free(ShimmerSpectrumSurvey *survey); /* NULL is ignored */
+/* spectrum: a SPECTRUM event's 86 values */
+int32_t shimmer_host_core_spectrum_survey_add(ShimmerSpectrumSurvey *survey,
+                                              const double *spectrum);
+uint32_t shimmer_host_core_spectrum_survey_sweeps(ShimmerSpectrumSurvey *survey);
+/* 1 after more than samples_to_get sweeps, else 0 */
+int32_t shimmer_host_core_spectrum_survey_complete(ShimmerSpectrumSurvey *survey);
+/* 0 to 1 */
+double shimmer_host_core_spectrum_survey_progress(ShimmerSpectrumSurvey *survey);
+/* 86 dBm, NaN: read in fewer than half the sweeps; NULL before the first sweep */
+const double *shimmer_host_core_spectrum_survey_reduce(ShimmerSpectrumSurvey *survey,
+                                                       uint32_t *count);
+
+/* Pairing */
+ShimmerTrialPlan *shimmer_host_core_trial_plan_new(void);
+void shimmer_host_core_trial_plan_free(ShimmerTrialPlan *plan); /* NULL is ignored */
+/* WINDOW_TICKS a whole 1 to 65535, SAMPLING_HZ above 0, MAX_NODES a whole 0 or more or -1 for
+   none; another value or option is SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_trial_plan_set(ShimmerTrialPlan *plan, int32_t option, double value);
+/* SHIMMER_ERROR_ARGUMENT: a channel over 255, an address over 0xFFFF */
+int32_t shimmer_host_core_trial_plan_add_id_in_use(ShimmerTrialPlan *plan, uint32_t channel,
+                                                   uint32_t id);
+/* channels: each Span's, one byte each, in order */
+int32_t shimmer_host_core_trial_plan_pair(ShimmerTrialPlan *plan, const uint8_t *channels,
+                                          uint32_t len, uint32_t nodes);
+/* SHIMMER_ERROR_ARGUMENT: another metric */
+int32_t shimmer_host_core_trial_plan_plan(ShimmerTrialPlan *plan, const double *spectrum,
+                                          uint32_t allowed, int32_t metric, uint32_t spans,
+                                          uint32_t nodes);
+/* A SHIMMER_TRIAL_ item of the last plan; NaN before one, or for another item */
+double shimmer_host_core_trial_plan_value(ShimmerTrialPlan *plan, int32_t item);
+/* A SHIMMER_TRIAL_SPAN_ item of a Span (from 0); -1 for a Span or item not there */
+int32_t shimmer_host_core_trial_plan_span(ShimmerTrialPlan *plan, uint32_t span, int32_t item);
+/* A SHIMMER_TRIAL_NODE_ item of a node (from 0, as given); NaN for an item the node has not
+   (UNPAIRED_REASON of one placed, the others of one not), or a node not there */
+double shimmer_host_core_trial_plan_node(ShimmerTrialPlan *plan, uint32_t node, int32_t item);
+/* Why a node was not placed; NULL for one placed */
+const char *shimmer_host_core_trial_plan_node_text(ShimmerTrialPlan *plan, uint32_t node);
+
+/* A serial port's probe (ABI 41, above) */
+typedef struct ShimmerPortProbe ShimmerPortProbe;
+
+/* usb_port_kind's */
+#define SHIMMER_USB_PORT_UNKNOWN 0
+#define SHIMMER_USB_PORT_SHIMMER_BRIDGE 1  /* FTDI 0403:6010 or 0403:6011 */
+#define SHIMMER_USB_PORT_VERISENSE_DFU 2   /* 1915:521F: sent nothing */
+#define SHIMMER_USB_PORT_NORDIC 3          /* another on 1915: may speak the Verisense protocol */
+/* port_probe_role's */
+#define SHIMMER_PROBE_SPAN 0
+#define SHIMMER_PROBE_GQ 1
+#define SHIMMER_PROBE_VERISENSE_NEUROLYNQ 2
+#define SHIMMER_PROBE_UNKNOWN 3            /* a $ reply that names none of those */
+#define SHIMMER_PROBE_VERISENSE_NATIVE 4   /* a stock Verisense, not a NeuroLynQ build */
+#define SHIMMER_PROBE_VERISENSE_DFU 5
+#define SHIMMER_PROBE_SILENT 6
+#define SHIMMER_PROBE_TIMEOUT_MS 600       /* each step's wait by default */
+/* port_probe_step_text's items */
+#define SHIMMER_PROBE_STEP_SENT 0          /* hex, empty when nothing was sent */
+#define SHIMMER_PROBE_STEP_RECEIVED 1      /* hex, empty when nothing came */
+#define SHIMMER_PROBE_STEP_NOTE 2
+
+/* vendor, product: 0 for one not known */
+int32_t shimmer_host_core_usb_port_kind(uint32_t vendor, uint32_t product);
+/* usb_vendor, usb_product 0 for one not known; timeout_ms 0: SHIMMER_PROBE_TIMEOUT_MS;
+   native_first 1, 0, or -1 by the IDs (on Nordic's vendor ID, always first) */
+ShimmerPortProbe *shimmer_host_core_port_probe_new(uint32_t usb_vendor, uint32_t usb_product,
+                                                   uint32_t timeout_ms, int32_t native_first);
+void shimmer_host_core_port_probe_free(ShimmerPortProbe *probe); /* NULL is ignored */
+int32_t shimmer_host_core_port_probe_start(ShimmerPortProbe *probe, uint64_t monotonic_ms);
+int32_t shimmer_host_core_port_probe_receive(ShimmerPortProbe *probe, const uint8_t *data,
+                                             uint32_t len, uint64_t monotonic_ms);
+int32_t shimmer_host_core_port_probe_tick(ShimmerPortProbe *probe, uint64_t monotonic_ms);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_port_probe_next_deadline(ShimmerPortProbe *probe);
+const uint8_t *shimmer_host_core_port_probe_next_write(ShimmerPortProbe *probe, uint32_t *len);
+/* A SHIMMER_PROBE_ role; -1 until decided */
+int32_t shimmer_host_core_port_probe_role(ShimmerPortProbe *probe);
+/* A SHIMMER_DEVICE_ item of the READ VER reply, whatever it named; -1: none read */
+int32_t shimmer_host_core_port_probe_version(ShimmerPortProbe *probe, int32_t item);
+uint32_t shimmer_host_core_port_probe_step_count(ShimmerPortProbe *probe);
+/* NULL for a step or item not there */
+const char *shimmer_host_core_port_probe_step_text(ShimmerPortProbe *probe, uint32_t step,
+                                                   int32_t item);
 
 #ifdef __cplusplus
 }

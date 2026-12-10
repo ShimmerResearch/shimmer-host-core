@@ -7,6 +7,7 @@ import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
 import { NodeProtocol } from "./node.ts";
 import { SpanProtocol } from "./span.ts";
+import { NeuroLynqPlanner } from "./neurolynqPlan.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
 import {
@@ -81,12 +82,18 @@ export class LogAndStream {
    * passkey, the names of the files it syncs, its charger status and firmware version as text. */
   readonly verisenseUtilities: VerisenseUtilities;
 
+  /** A NeuroLynQ trial's plan (C ABI 41): the slot each node answers in, the channels a spectrum
+   * ranks and a survey of sweeps, and the nodes dealt across the Spans. `probePort` says what is at
+   * the other end of a port first. */
+  readonly neurolynqPlanner: NeuroLynqPlanner;
+
   /** The library over `core`; throws unless it has the ABI version this binding is written for. */
   constructor(core: Core) {
     const abi = core.abiVersion();
     if (abi !== ABI_VERSION) throw new Error(`the core has ABI version ${abi}; this binding needs ${ABI_VERSION}`);
     this.core = core;
     this.verisenseUtilities = new VerisenseUtilities(core);
+    this.neurolynqPlanner = new NeuroLynqPlanner(core);
   }
 
   /** The ABI version of the core loaded. */

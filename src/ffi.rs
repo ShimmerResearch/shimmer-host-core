@@ -65,6 +65,12 @@
 //! what the node listed, with each downloaded file checked against it (`node_backup_plan_*`). With
 //! them, why a node's storage cannot be downloaded in the state it is in (`node_storage_refusal`).
 //!
+//! And a NeuroLynQ trial's plan (ABI 41, in `ffi::neurolynq_plan`), as the desktop application
+//! makes it when a trial starts: the slot arithmetic (`neurolynq_*`), the window fitted from
+//! replies (`slot_fit_*`), a channel survey (`spectrum_survey_*`) and the channels it ranks, and
+//! the nodes dealt across the Spans (`trial_plan_*`). With it, what is at the other end of a serial
+//! port, found before anything else speaks to it (`port_probe_*`, in `ffi::port_probe`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -126,6 +132,10 @@ pub mod node;
 pub use node::*;
 pub mod neurolynq_files;
 pub use neurolynq_files::*;
+pub mod neurolynq_plan;
+pub use neurolynq_plan::*;
+pub mod port_probe;
+pub use port_probe::*;
 pub mod span;
 pub use span::*;
 
@@ -228,7 +238,8 @@ pub use span::*;
 /// 41: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
 /// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT); and a node's files, a
 /// GQ-format file checked (gq_file_*), the plan of a node's download (node_backup_plan_*) and why its
-/// storage cannot be downloaded (node_storage_refusal).
+/// storage cannot be downloaded (node_storage_refusal); and a trial's plan (neurolynq_*, slot_fit_*,
+/// spectrum_survey_*, trial_plan_*) and the port probe (usb_port_kind, port_probe_*).
 pub const ABI_VERSION: u32 = 41;
 
 pub const SHIMMER_OK: i32 = 0;
