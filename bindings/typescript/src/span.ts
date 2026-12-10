@@ -181,7 +181,8 @@ export class SpanProtocol {
     return deadline < 0 ? null : deadline;
   }
 
-  /** The Span's version as READ VER gave it (hardware 7, firmware identifier 11); null before. */
+  /** The Span's version as READ VER gave it (hardware 7, firmware identifier 11); null until a Span
+   * has answered it. */
   get spanVersion(): BaseVersion | null {
     const s = this.handle();
     const items: number[] = [];

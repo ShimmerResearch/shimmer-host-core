@@ -53,6 +53,11 @@ drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives 
 A multi-slot dock (a Base6 or a Base15) is driven through its command port by
 ``SmartDockProtocol``; the slot it selects is then a ``DockProtocol``'s, on the base's other port.
 
+A NeuroLynQ Span (C ABI 40), the USB dongle through which a host polls NeuroLynQ's nodes over an
+802.15.4 radio, is driven over its serial port by ``SpanProtocol``: its radio settings, a spectrum
+scan, and commands to one node or to every node (``SPAN_BROADCAST``), whose answers come as
+NODE_DATA, NODE_STATUS and RADIO_FRAME events.
+
 A link that is lost (the device out of range or switched off) is reconnected by the host, a new link
 to the same device each try: a ``Reconnector``, made when it is lost, says when to start each try,
 when to release one that overran, and when to give up (``ReconnectPolicy``); ``plan_stream_resume``
@@ -123,12 +128,19 @@ from .protocol import (
     NameRecord,
     Names,
     NamesResult,
+    NodeData,
+    NodeStatus,
     Output,
+    RadioFrame,
     SdCommand,
     SdCompanionKind,
     SdEntry,
     SdResult,
     SlotAccess,
+    SpanOutcome,
+    SpanRequest,
+    SpanResult,
+    SpanSettings,
     SrBoard,
     State,
     Timeline,
@@ -141,6 +153,15 @@ from .protocol import (
 )
 from .dock import DockProtocol
 from .smart_dock import SmartDockProtocol
+from .span import (
+    SPAN_BROADCAST,
+    SPAN_DEFAULT_HIGHEST_ADDRESS,
+    SPAN_DEFAULT_WINDOW_TICKS,
+    SPAN_REPLY_TIMEOUT_MS,
+    SPAN_RETRIES,
+    SpanProtocol,
+    SpanTest,
+)
 from .factory_test_report import FactoryTestReport, FailedTest, TestResult
 from .file_records import FileRecords
 from .if820_update import If820Update, ModuleUpdateResult, UpdateStep, update_available
@@ -221,6 +242,11 @@ __all__ = [
     "SHIMMER3R_GATT",
     "SHIMMER3_GATT",
     "SHIMMER_NAME_PREFIXES",
+    "SPAN_BROADCAST",
+    "SPAN_DEFAULT_HIGHEST_ADDRESS",
+    "SPAN_DEFAULT_WINDOW_TICKS",
+    "SPAN_REPLY_TIMEOUT_MS",
+    "SPAN_RETRIES",
     "is_shimmer",
     "matches_name",
     "shown_name",
@@ -268,7 +294,10 @@ __all__ = [
     "NameRecord",
     "Names",
     "NamesResult",
+    "NodeData",
+    "NodeStatus",
     "Output",
+    "RadioFrame",
     "ReconnectAction",
     "ReconnectActionKind",
     "ReconnectOutcome",
@@ -289,6 +318,12 @@ __all__ = [
     "SettingOption",
     "SlotAccess",
     "SmartDockProtocol",
+    "SpanOutcome",
+    "SpanProtocol",
+    "SpanRequest",
+    "SpanResult",
+    "SpanSettings",
+    "SpanTest",
     "SrBoard",
     "State",
     "StreamResumeAction",

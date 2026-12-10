@@ -94,6 +94,20 @@ namespace ShimmerResearch.HostCore
         AudioSupport = Abi.EventAudioSupport,
         /// <summary>The audio recorder's status; see <see cref="Event.AudioStatus"/>.</summary>
         AudioStatus = Abi.EventAudioStatus,
+        /// <summary>A Span's radio settings, from its Connect, ReadSettings and WriteSettings; see <see cref="Event.SpanSettings"/>.</summary>
+        SpanSettings = Abi.EventSpanSettings,
+        /// <summary>The energy a Span measured on each MHz from 2400 (<see cref="SpanProtocol.SpectrumScan"/>); see <see cref="Event.Spectrum"/>.</summary>
+        Spectrum = Abi.EventSpectrum,
+        /// <summary>A node's reading (RSP_DATA), as the Span received it; see <see cref="Event.Frame"/> and <see cref="Event.NodeData"/>.</summary>
+        NodeData = Abi.EventNodeData,
+        /// <summary>A node's status (RSP_STATUS), as the Span received it; see <see cref="Event.Frame"/> and <see cref="Event.NodeStatus"/>.</summary>
+        NodeStatus = Abi.EventNodeStatus,
+        /// <summary>Any other radio frame addressed to the Span; see <see cref="Event.Frame"/>.</summary>
+        RadioFrame = Abi.EventRadioFrame,
+        /// <summary>The Span restarted, and holds the settings it stored.</summary>
+        PowerOnReset = Abi.EventPowerOnReset,
+        /// <summary>How a Span's request ended; see <see cref="Event.Span"/>.</summary>
+        SpanResult = Abi.EventSpanResult,
     }
 
     /// <summary>A channel's format.</summary>
@@ -493,9 +507,9 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>
         /// The text of Initialised, Error, Discarded, LinkLost, DataRateResult, ConfigurationResult,
-        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult, BaseResult, EventStreamResult and
-        /// AudioSupport; Battery's, Status's, EventChannelStatus's and AudioStatus's summary; what an
-        /// EventRecord is, in words; FactoryTestResult's report.
+        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult, BaseResult, SpanResult,
+        /// EventStreamResult and AudioSupport; Battery's, Status's, EventChannelStatus's and AudioStatus's
+        /// summary; what an EventRecord is, in words; FactoryTestResult's report.
         /// </summary>
         public string? Message { get; internal set; }
 
@@ -543,6 +557,24 @@ namespace ShimmerResearch.HostCore
         public EventChannelStatus? EventChannelStatus { get; internal set; }
         public AudioSupport? AudioSupport { get; internal set; }
         public AudioStatus? AudioStatus { get; internal set; }
+
+        /// <summary>SpanSettings's: the Span's radio settings, as read.</summary>
+        public SpanSettings? SpanSettings { get; internal set; }
+
+        /// <summary>Spectrum's: the energy on each MHz from 2400, in dBm, 86 points; null for a point the Span could not measure.</summary>
+        public IReadOnlyList<double?>? Spectrum { get; internal set; }
+
+        /// <summary>The radio frame of NodeData, NodeStatus and RadioFrame, as the Span received it.</summary>
+        public RadioFrame? Frame { get; internal set; }
+
+        /// <summary>NodeData's: the node's reading.</summary>
+        public NodeData? NodeData { get; internal set; }
+
+        /// <summary>NodeStatus's: the node's status.</summary>
+        public NodeStatus? NodeStatus { get; internal set; }
+
+        /// <summary>SpanResult's: how a <see cref="SpanProtocol"/> request ended.</summary>
+        public SpanResult? Span { get; internal set; }
 
         public override string ToString() => Message == null ? Type.ToString() : $"{Type}: {Message}";
     }

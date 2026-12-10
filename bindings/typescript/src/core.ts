@@ -690,7 +690,7 @@ export interface Core {
   spanState(s: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
   spanNextDeadline(s: Handle): number;
-  /** A SHIMMER_DEVICE_ item of the Span's version, 1 to 5; -1 before READ VER is answered. */
+  /** A SHIMMER_DEVICE_ item of the Span's version, 1 to 5; -1 until a Span has answered READ VER. */
   spanVersion(s: Handle, item: number): number;
   /** A SHIMMER_SPAN_SETTING_ item, 0 to 3, as last read; -1 before. */
   spanSettings(s: Handle, item: number): number;

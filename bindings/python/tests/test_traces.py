@@ -7,7 +7,8 @@ Verisense session's through VerisenseSession (its operations among it) and
 VerisenseConnectRetry, a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, a
 button mode trace's through split_button_mode and its kin, and a reconnect trace's through
 Reconnector and plan_stream_resume, and what it produced written back in the trace's form, must be
-the trace's lines exactly. Values are compared as their IEEE bits."""
+the trace's lines exactly. So must each staged trace's (conformance/staged-traces), a NeuroLynQ
+Span's through SpanProtocol. Values are compared as their IEEE bits."""
 
 from __future__ import annotations
 
@@ -43,6 +44,8 @@ from shimmer_host_core import (
     SdDataFileError,
     SlotAccess,
     SmartDockProtocol,
+    SpanProtocol,
+    SpanSettings,
     SdSession,
     StreamResumeAction,
     Timeline,
@@ -76,6 +79,9 @@ VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1"
 VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1"
 BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1"
 RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1"
+# Traces of calls not every binding has yet (conformance/README.md): a NeuroLynQ Span's (C ABI 40).
+STAGED = TRACES.parent / "staged-traces"
+SPAN_HEADER = "shimmer-host-core-span-trace\t1"
 
 
 def bits(value: float) -> str:
@@ -1206,3 +1212,108 @@ def replay_smart_dock(lines: list) -> None:
             i = end
     if uart is not None:
         uart.close()
+
+
+SPAN_CALLS = {
+    "connect": lambda s, m, w, a: s.connect(m, w),
+    "receive": lambda s, m, w, a: s.receive(bytes.fromhex(a[0]), m, w),
+    "tick": lambda s, m, w, a: s.tick(m, w),
+    "linklost": lambda s, m, w, a: s.link_lost(a[0] if a else "", m, w),
+    "readsettings": lambda s, m, w, a: s.read_settings(m, w),
+    "writesettings": lambda s, m, w, a: s.write_settings(SpanSettings(*(int(x) for x in a[:4])), m, w),
+    "spectrumscan": lambda s, m, w, a: s.spectrum_scan(m, w),
+    "send": lambda s, m, w, a: s.send(int(a[0]), bytes.fromhex(a[1] if len(a) > 1 else ""), m, w),
+    "requestdata": lambda s, m, w, a: s.request_data(int(a[0]), m, w),
+    "requeststatus": lambda s, m, w, a: s.request_status(int(a[0]), m, w),
+    "startrecording": lambda s, m, w, a: s.start_recording(int(a[0]), int(a[1]), m, w),
+    "stoprecording": lambda s, m, w, a: s.stop_recording(int(a[0]), m, w),
+    "stopall": lambda s, m, w, a: s.stop_all(int(a[0]), m, w),
+    "testcommand": lambda s, m, w, a: s.test_command(int(a[0]), int(a[1]), int(a[2]), m, w),
+    "sync": lambda s, m, w, a: s.sync(int(a[0]), m, w),
+}
+
+
+def frame_values(f) -> list:
+    return [f.destination, f.source, f.am, f.rssi_raw, f.rssi_dbm, f.monotonic_ms, f.wall_ms]
+
+
+def span_event_lines(events) -> list:
+    """A Span's events in the trace's form: the protocol's, and its own from their typed fields."""
+    lines = []
+    for e in events:
+        if e.type is EventType.SPAN_SETTINGS:
+            st = e.span_settings
+            values = (st.channel, st.group, st.address, st.window_ticks)
+            lines.append(f"event\tspansettings\t{' '.join(bits(float(v)) for v in values)}")
+        elif e.type is EventType.SPECTRUM:
+            values = (math.nan if v is None else v for v in e.spectrum)
+            lines.append(f"event\tspectrum\t{' '.join(bits(v) for v in values)}")
+        elif e.type is EventType.NODE_DATA:
+            d = e.node_data
+            values = frame_values(e.frame) + [d.gsr_range, d.gsr_adc, -1 if d.heart_rate is None else d.heart_rate]
+            lines.append(f"event\tnodedata\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+        elif e.type is EventType.NODE_STATUS:
+            st = e.node_status
+            values = frame_values(e.frame) + [
+                st.status,
+                st.battery_adc,
+                st.charger,
+                -1 if st.free_kb is None else st.free_kb,
+            ]
+            lines.append(f"event\tnodestatus\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+        elif e.type is EventType.RADIO_FRAME:
+            values = frame_values(e.frame)
+            lines.append(f"event\tradioframe\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+        elif e.type is EventType.POWER_ON_RESET:
+            lines.append("event\tpoweronreset")
+        elif e.type is EventType.SPAN_RESULT:
+            lines.append(f"event\tspanresult\t{' '.join(bits(v) for v in e.span.values)}\t{e.span.message}")
+        else:
+            lines += event_lines([e], ())
+    return lines
+
+
+def replay_span(lines: list) -> None:
+    """A Span trace through one SpanProtocol. ``span`` asks for its version and settings; ``sweep``
+    sets the sweep, which sends nothing."""
+    with SpanProtocol() as s:
+        i = 1
+        while i < len(lines):
+            fields = lines[i].split("\t")
+            assert fields[0] == "call", f"line {i + 1}"
+            op, m, w, args = fields[1], int(fields[2]), int(fields[3]), fields[4:]
+            got = []
+            if op == "span":
+                v, st = s.span_version, s.settings
+                version = "none" if v is None else "\t".join(str(x) for x in astuple(v))
+                settings = "none" if st is None else "\t".join(str(x) for x in astuple(st))
+                got.append(f"span\t{version}\t{settings}")
+                out = Output([], [])
+            elif op == "sweep":
+                s.set_sweep(int(args[0]), int(args[1]))
+                out = Output([], [])
+            else:
+                assert op in SPAN_CALLS, f"an unknown call {op!r} on line {i + 1}"
+                out = SPAN_CALLS[op](s, m, w, args)
+            got += [f"write\t{x.hex()}" for x in out.writes]
+            got += span_event_lines(out.events)
+            deadline = s.next_deadline
+            got.append("deadline\tnone" if deadline is None else f"deadline\t{deadline}")
+            end = i + 1
+            while end < len(lines) and not lines[end].startswith("call\t"):
+                end += 1
+            assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
+            i = end
+
+
+@pytest.mark.parametrize("trace", sorted(STAGED.glob("*.trace")), ids=lambda t: t.stem)
+def test_staged_trace_replays_identically(trace: Path) -> None:
+    lines = trace.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == SPAN_HEADER, f"{trace.name} is not a Span trace"
+    replay_span(lines)
+
+
+def test_there_are_staged_traces() -> None:
+    traces = list(STAGED.glob("*.trace"))
+    assert len(traces) >= 8
+    assert all(t.name.startswith("span_") for t in traces)

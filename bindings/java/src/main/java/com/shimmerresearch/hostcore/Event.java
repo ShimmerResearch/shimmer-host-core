@@ -1,8 +1,8 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * Something the protocol, an SD data file's reader, a {@link DockProtocol} or a
- * {@link SmartDockProtocol} reports.
+ * Something the protocol, an SD data file's reader, a {@link DockProtocol}, a
+ * {@link SmartDockProtocol} or a {@link SpanProtocol} reports.
  */
 public final class Event {
 
@@ -148,7 +148,25 @@ public final class Event {
 		 * The audio recorder's status, from the reply to {@link LogAndStreamProtocol#readAudioStatus}.
 		 * See {@link #audioStatus}, and {@link #message} for a summary.
 		 */
-		AUDIO_STATUS
+		AUDIO_STATUS,
+		/**
+		 * A NeuroLynQ Span's radio settings (C ABI 40), from {@link SpanProtocol#connect},
+		 * {@link SpanProtocol#readSettings} and {@link SpanProtocol#writeSettings}; see
+		 * {@link #spanSettings}.
+		 */
+		SPAN_SETTINGS,
+		/** The energy a Span measured on each MHz from 2400 ({@link SpanProtocol#spectrumScan}); see {@link #spectrum}. */
+		SPECTRUM,
+		/** A node's reading (RSP_DATA), as the Span received it; see {@link #frame} and {@link #nodeData}. */
+		NODE_DATA,
+		/** A node's status (RSP_STATUS), as the Span received it; see {@link #frame} and {@link #nodeStatus}. */
+		NODE_STATUS,
+		/** Any other radio frame addressed to the Span; see {@link #frame}. */
+		RADIO_FRAME,
+		/** The Span restarted, and holds the settings it stored. */
+		POWER_ON_RESET,
+		/** How a {@link SpanProtocol} request ended; see {@link #span}. */
+		SPAN_RESULT
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -172,7 +190,7 @@ public final class Event {
 	 * The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT, CONFIGURATION_RESULT,
 	 * LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary, FACTORY_TEST_RESULT's
 	 * report and FACTORY_TEST_REPORT_TEXT's part of it, and the text of EVENT_STREAM_RESULT, EVENT_RECORD, EVENT_CHANNEL_STATUS, AUDIO_SUPPORT
-	 * and AUDIO_STATUS; null for others.
+	 * and AUDIO_STATUS, and SPAN_RESULT's; null for others.
 	 */
 	public final String message;
 	/**
@@ -184,13 +202,18 @@ public final class Event {
 	 * (see {@link #realTimeClockMs}); LOGGING_RESULT's and COMMAND_RESULT's two; FACTORY_TEST_RESULT's
 	 * five; EVENT_STREAM_RESULT's two, EVENT_RECORD's seven, EVENT_CHANNEL_STATUS's ten,
 	 * AUDIO_SUPPORT's one and AUDIO_STATUS's twelve (see {@link #eventStream}, {@link #eventRecord},
-	 * {@link #eventChannelStatus}, {@link #audioSupport} and {@link #audioStatus}); null for other
-	 * events.
+	 * {@link #eventChannelStatus}, {@link #audioSupport} and {@link #audioStatus}); SPAN_SETTINGS's
+	 * four, SPECTRUM's 86 (NaN for a point not measured), the radio frame's seven for RADIO_FRAME,
+	 * then the reading's three for NODE_DATA or the status's four for NODE_STATUS, and SPAN_RESULT's
+	 * two (see {@link #spanSettings}, {@link #spectrum}, {@link #frame}, {@link #nodeData},
+	 * {@link #nodeStatus} and {@link #span}); null for other events.
 	 */
 	public final double[] values;
 	/**
 	 * A SAMPLE's data packet as received, without its header and checksum, or its record as the SD
-	 * data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; null for others.
+	 * data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; the radio payload after
+	 * its AM id of NODE_DATA, NODE_STATUS and RADIO_FRAME (their {@link RadioFrame#payload}); null for
+	 * others.
 	 */
 	public final byte[] packet;
 	/** DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures; null for others. */
@@ -233,6 +256,21 @@ public final class Event {
 	public final Boolean audioSupport;
 	/** AUDIO_STATUS's; null for others. */
 	public final AudioStatus audioStatus;
+	/** SPAN_SETTINGS's; null for others. */
+	public final SpanSettings spanSettings;
+	/**
+	 * SPECTRUM's: the energy on each MHz from 2400, in dBm, 86 points; null for a point the Span could
+	 * not measure. Null for other events.
+	 */
+	public final Double[] spectrum;
+	/** NODE_DATA's, NODE_STATUS's and RADIO_FRAME's: the frame as the Span received it; null for others. */
+	public final RadioFrame frame;
+	/** NODE_DATA's; null for others. */
+	public final NodeData nodeData;
+	/** NODE_STATUS's; null for others. */
+	public final NodeStatus nodeStatus;
+	/** SPAN_RESULT's; null for others. */
+	public final SpanResult span;
 
 	Event(Type type, LogAndStreamProtocol.State state, String message, double[] values, byte[] packet) {
 		this(type, state, message, values, packet, null, null);
@@ -267,6 +305,21 @@ public final class Event {
 		this.eventChannelStatus = type == Type.EVENT_CHANNEL_STATUS ? new EventChannelStatus(values, message) : null;
 		this.audioSupport = type == Type.AUDIO_SUPPORT && values[0] >= 0 ? Boolean.valueOf(values[0] != 0) : null;
 		this.audioStatus = type == Type.AUDIO_STATUS ? new AudioStatus(values, message) : null;
+		this.spanSettings = type == Type.SPAN_SETTINGS ? SpanSettings.of(values) : null;
+		this.spectrum = type == Type.SPECTRUM ? spectrumOf(values) : null;
+		boolean radio = type == Type.NODE_DATA || type == Type.NODE_STATUS || type == Type.RADIO_FRAME;
+		this.frame = radio ? new RadioFrame(values, packet) : null;
+		this.nodeData = type == Type.NODE_DATA ? new NodeData(values) : null;
+		this.nodeStatus = type == Type.NODE_STATUS ? new NodeStatus(values) : null;
+		this.span = type == Type.SPAN_RESULT ? new SpanResult(values, message) : null;
+	}
+
+	private static Double[] spectrumOf(double[] values) {
+		Double[] points = new Double[values.length];
+		for (int i = 0; i < values.length; i++) {
+			points[i] = Double.isNaN(values[i]) ? null : Double.valueOf(values[i]);
+		}
+		return points;
 	}
 
 	private static boolean[] occupancyOf(double[] values) {
@@ -293,7 +346,18 @@ public final class Event {
 		case ACTIVE_SLOT:
 			return type + " " + (activeSlot == null ? "none" : activeSlot.toString());
 		case BASE_RESTARTED:
+		case POWER_ON_RESET:
 			return type.toString();
+		case SPAN_SETTINGS:
+			return type + " " + spanSettings;
+		case SPECTRUM:
+			return type + " (" + spectrum.length + " points)";
+		case NODE_DATA:
+			return type + " " + nodeData + "; " + frame;
+		case NODE_STATUS:
+			return type + " " + nodeStatus + "; " + frame;
+		case RADIO_FRAME:
+			return type + " " + frame;
 		default:
 			return type + " " + message;
 		}

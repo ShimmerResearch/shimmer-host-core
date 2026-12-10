@@ -781,8 +781,8 @@ handle of its own (`shimmer_host_core_span_*`), with seven events of its own (it
 spectrum, a node's reading, a node's status, any other radio frame, its restart, and each request's
 SPAN_RESULT). `tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and
 writes eight Span traces into `conformance/staged-traces/`, which the C ABI's replay, the WebAssembly
-interpreter and the TypeScript binding (`SpanProtocol`, `LogAndStream.span()`) replay; the other
-bindings do not carry the Span yet. Not here yet: a node over its own dock, and the Verisense
+interpreter and the TypeScript (`SpanProtocol`, `LogAndStream.span()`), Java and Android, Python and
+C# bindings (`SpanProtocol`) replay; the Swift and Dart bindings do not carry the Span yet. Not here yet: a node over its own dock, and the Verisense
 NeuroLynQ node's storage. Not yet run on a Span through the library.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
@@ -977,7 +977,8 @@ binding below replay, each at C ABI 40. Five more, of the Verisense session's qu
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them. Eight more, of the NeuroLynQ Span (C ABI 40), are in `conformance/staged-traces/`: the
 C ABI carries their calls and not every binding does yet, so the C ABI's replay, the WebAssembly
-interpreter and the TypeScript binding replay them, and the other bindings do not yet.
+interpreter and the TypeScript, Java (and Android), Python and C# bindings replay them, and the
+Swift and Dart bindings do not yet.
 
 **CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. The table
 says where CI ran each binding while it was on. Since then every run is local and recorded in

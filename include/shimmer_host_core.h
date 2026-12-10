@@ -950,7 +950,8 @@
  *   span_event_bytes gives the radio payload after its AM id. A frame addressed to another node is
  *   a DISCARDED, as the Java driver drops it. A frame whose CRC fails is dropped and counted in a
  *   DISCARDED, and does not end the request in flight: its reply may yet come. After
- *   span_link_lost the handle is DISCONNECTED for good.
+ *   span_link_lost the handle is DISCONNECTED for good: a request made after it produces nothing,
+ *   not even a SPAN_RESULT, and span_connect only an ERROR.
  *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
@@ -3246,8 +3247,8 @@ int32_t shimmer_host_core_span_set_sweep(ShimmerSpan *span, uint32_t window_tick
 int32_t shimmer_host_core_span_state(ShimmerSpan *span);
 /* Monotonic ms, or -1: none */
 int64_t shimmer_host_core_span_next_deadline(ShimmerSpan *span);
-/* A SHIMMER_DEVICE_ item of the Span's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 before
-   READ VER is answered, or for another item */
+/* A SHIMMER_DEVICE_ item of the Span's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 until a
+   Span has answered READ VER (another device's answer is not kept), or for another item */
 int32_t shimmer_host_core_span_version(ShimmerSpan *span, int32_t item);
 /* A SHIMMER_SPAN_SETTING_ item as last read; -1 before, or for another item */
 int32_t shimmer_host_core_span_settings(ShimmerSpan *span, int32_t item);
@@ -3260,7 +3261,8 @@ int32_t shimmer_host_core_span_event_state(ShimmerSpan *span);
 const char *shimmer_host_core_span_event_text(ShimmerSpan *span);
 /* NULL: no values */
 const double *shimmer_host_core_span_event_values(ShimmerSpan *span, uint32_t *count);
-/* NODE_DATA's, NODE_STATUS's or RADIO_FRAME's radio payload after its AM id; NULL otherwise */
+/* NODE_DATA's, NODE_STATUS's or RADIO_FRAME's radio payload after its AM id; NULL for other
+   events, and for a frame with nothing after its AM id (an empty payload) */
 const uint8_t *shimmer_host_core_span_event_bytes(ShimmerSpan *span, uint32_t *len);
 
 #ifdef __cplusplus

@@ -122,8 +122,9 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 
 `staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
 the formats below. The C ABI's own replay (`tests/abi.rs`), the WebAssembly's (`run_traces.mjs`)
-and the TypeScript binding's (`test/traces.test.ts`) replay them; the other bindings do not, and the
-recorded sensor does not answer from them. They move to `traces/` once every binding carries their
+and the TypeScript (`test/traces.test.ts`), Java (`TraceReplayTest.Staged`, and Android's
+`AndroidTraceReplayTest`), Python (`tests/test_traces.py`) and C# (`TraceReplayTests`) bindings'
+replay them; the Swift and Dart bindings do not, and the recorded sensor does not answer from them. They move to `traces/` once every binding carries their
 calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`):
 
 | Staged trace | What it covers |
@@ -511,7 +512,7 @@ arguments decimal unless said otherwise:
 | `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_span_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
 | `readsettings`, `spectrumscan` | `span_read_settings`, `span_spectrum_scan` | |
 | `writesettings` | `span_write_settings` | four fields: the channel, group, address and window in ticks |
-| `send` | `span_send` | two fields: the destination, and the payload, hex |
+| `send` | `span_send` | two fields: the destination, and the payload, hex; an empty payload is an empty last field, so the line ends in a tab |
 | `requestdata`, `requeststatus`, `stoprecording`, `stopall`, `sync` | `span_request_data`, `span_request_status`, `span_stop_recording`, `span_stop_all`, `span_sync` | the destination (65535: every node) |
 | `startrecording` | `span_start_recording` | two fields: the destination and the session |
 | `testcommand` | `span_test_command` | three fields: the destination, the sub-command and the LED byte |
@@ -519,7 +520,8 @@ arguments decimal unless said otherwise:
 | `span` | a query: each `span_version` item and each `span_settings` item | |
 
 **What a call produced.** A query's answer first, `span  <the five SHIMMER_DEVICE_ items,
-HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_SPAN_SETTING_ items, or none>`;
+HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_SPAN_SETTING_ items, or none>`
+(one `none` for each part, not one for each item);
 then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
 (`span_next_deadline`). The events are a protocol trace's where they are the same kind (`state`,
 `initialised` with no channel lines, `error`, `discarded`, `linklost`), and seven of the Span's

@@ -801,4 +801,18 @@ loaded).
 
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
 
-**The NeuroLynQ Span** (C ABI 40): not in this binding yet. It loads a library at C ABI 40 and has no Span class, and does not replay `conformance/staged-traces/`.
+**The NeuroLynQ Span** (C ABI 40): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
+over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),
+driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
+(`span_version`, `settings`: a SPAN_SETTINGS event, `span_settings`); `read_settings()`,
+`write_settings(SpanSettings(channel, group, address, window_ticks))` and `spectrum_scan()` (a
+SPECTRUM event, `spectrum` in dBm from 2400 MHz, None where unmeasured) go to the Span itself.
+`request_data`, `request_status`, `start_recording`, `stop_recording`, `stop_all`, `test_command`
+(`SpanTest`), `sync` and `send` go to one node by its address or to every node (`SPAN_BROADCAST`); a
+node's answer is a NODE_DATA (`node_data`) or NODE_STATUS (`node_status`) event, any other frame a
+RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and the payload). A command to
+every node ends once the nodes' slots are over: `set_sweep(window_ticks, highest_address)` says how
+long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a `SpanRequest` and a
+`SpanOutcome`); one before READY, or with an argument not taken, ends NOT_SENT and sends nothing.
+The Span traces are in `conformance/staged-traces/`, which `tests/test_traces.py` replays;
+`tests/test_span.py` checks the typed events by name.

@@ -505,8 +505,8 @@ pub extern "C" fn shimmer_host_core_span_next_deadline(s: *mut ShimmerSpan) -> i
 }
 
 /// The Span's version, as READ VER gave it: SHIMMER_DEVICE_HARDWARE_VERSION (7),
-/// _FIRMWARE_IDENTIFIER (11), _FIRMWARE_MAJOR, _FIRMWARE_MINOR or _FIRMWARE_INTERNAL; -1 before
-/// it is read, or for another item.
+/// _FIRMWARE_IDENTIFIER (11), _FIRMWARE_MAJOR, _FIRMWARE_MINOR or _FIRMWARE_INTERNAL; -1 until a
+/// Span has answered READ VER (another device's answer is not kept), or for another item.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_span_version(s: *mut ShimmerSpan, item: i32) -> i32 {
     with(s, -1, |s| match s.span.version() {

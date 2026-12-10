@@ -134,6 +134,8 @@ test {
     systemProperty 'shimmer.verisense', new File(coreRoot, 'conformance/verisense').absolutePath
     systemProperty 'shimmer.sd', new File(coreRoot, 'tests/data/sd').absolutePath
     inputs.dir new File(coreRoot, 'conformance/traces')
+    // TraceReplayTest.Staged finds it beside shimmer.traces, so it needs no property of its own.
+    inputs.dir new File(coreRoot, 'conformance/staged-traces')
     inputs.dir new File(coreRoot, 'conformance/verisense')
     inputs.files fileTree(nativeDir) { include nativeNames }
     testLogging {

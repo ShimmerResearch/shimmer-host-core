@@ -5,7 +5,8 @@
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, for a
-// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, or for a reconnect trace
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, for a Span trace (in
+// conformance/staged-traces too) through SpanProtocol, or for a reconnect trace
 // through Reconnector (its policy a ReconnectPolicy) and PlanStreamResume (a calibrationwarnings query
 // through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
 // ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
@@ -38,10 +39,14 @@ namespace ShimmerResearch.HostCore.Tests
         private const string ButtonModeHeader = "shimmer-host-core-button-mode-trace\t1";
         private const string VerisenseSessionHeader = "shimmer-host-core-verisense-session-trace\t1";
         private const string VerisenseDfuHeader = "shimmer-host-core-verisense-dfu-trace\t1";
+        private const string SpanHeader = "shimmer-host-core-span-trace\t1";
 
         internal static readonly string Root = FindRoot();
 
         private static string Traces => Path.Combine(Root, "conformance", "traces");
+
+        /// <summary>The staged traces (conformance/README.md): calls the C ABI carries that not every binding has yet.</summary>
+        private static string StagedTraces => Path.Combine(Root, "conformance", "staged-traces");
 
         private static string FindRoot()
         {
@@ -50,9 +55,21 @@ namespace ShimmerResearch.HostCore.Tests
             return dir ?? throw new DirectoryNotFoundException("the repository's root (Cargo.toml) above " + AppContext.BaseDirectory);
         }
 
-        public static IEnumerable<object[]> AllTraces() =>
-            Directory.GetFiles(Traces, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
+        public static IEnumerable<object[]> AllTraces() => TracesIn(Traces);
+
+        /// <summary>The staged traces this binding carries the calls of: today every one, the Span's.</summary>
+        public static IEnumerable<object[]> AllStagedTraces() => TracesIn(StagedTraces);
+
+        private static IEnumerable<object[]> TracesIn(string folder) =>
+            Directory.GetFiles(folder, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
                 .Select(p => new object[] { Path.GetFileNameWithoutExtension(p) });
+
+        /// <summary>A trace's lines, without the empty one after its last LF.</summary>
+        private static string[] TraceLines(string path)
+        {
+            var lines = File.ReadAllText(path, Encoding.UTF8).Split('\n');
+            return lines.Length > 0 && lines[lines.Length - 1].Length == 0 ? lines.Take(lines.Length - 1).ToArray() : lines;
+        }
 
         [Fact]
         public void ThereAreTraces()
@@ -82,9 +99,7 @@ namespace ShimmerResearch.HostCore.Tests
         [MemberData(nameof(AllTraces))]
         public void ReplaysIdentically(string trace)
         {
-            var text = File.ReadAllText(Path.Combine(Traces, trace + ".trace"), Encoding.UTF8);
-            var lines = text.Split('\n');
-            if (lines.Length > 0 && lines[lines.Length - 1].Length == 0) lines = lines.Take(lines.Length - 1).ToArray();
+            var lines = TraceLines(Path.Combine(Traces, trace + ".trace"));
             switch (lines[0])
             {
                 case SdHeader: ReplaySdDataFile(lines); return;
@@ -98,8 +113,26 @@ namespace ShimmerResearch.HostCore.Tests
                 case VerisenseSessionHeader: ReplayVerisenseSession(lines); return;
                 case VerisenseDfuHeader: ReplayVerisenseDfu(lines); return;
                 case ReconnectHeader: ReplayReconnect(lines); return;
+                case SpanHeader: ReplaySpan(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
+        }
+
+        [Fact]
+        public void ThereAreStagedTraces()
+        {
+            var names = AllStagedTraces().Select(a => (string)a[0]).ToList();
+            Assert.True(names.Count(n => n.StartsWith("span_", StringComparison.Ordinal)) >= 8);
+        }
+
+        /// <summary>Each staged trace, every line of it reproduced exactly, as the C ABI's own replay and the TypeScript binding's do.</summary>
+        [Theory]
+        [MemberData(nameof(AllStagedTraces))]
+        public void ReplaysStagedTracesIdentically(string trace)
+        {
+            var lines = TraceLines(Path.Combine(StagedTraces, trace + ".trace"));
+            Assert.Equal(SpanHeader, lines[0]);
+            ReplaySpan(lines);
         }
 
         // --- The trace's forms -----------------------------------------------------------------
@@ -1085,6 +1118,128 @@ namespace ShimmerResearch.HostCore.Tests
             finally
             {
                 uart?.Dispose();
+            }
+        }
+
+        // --- Span traces ---------------------------------------------------------------------------
+
+        /// <summary>The core's quiet NaN (its bits 7ff8000000000000), as a trace writes a spectrum's point not measured.</summary>
+        private static readonly double QuietNaN = BitConverter.Int64BitsToDouble(0x7ff8000000000000);
+
+        private static Output? SpanCall(SpanProtocol s, string op, long m, long w, string[] a)
+        {
+            uint U(int i) => uint.Parse(a[i], CultureInfo.InvariantCulture);
+            int I(int i) => int.Parse(a[i], CultureInfo.InvariantCulture);
+            switch (op)
+            {
+                case "connect": return s.Connect(m, w);
+                case "receive": return s.Receive(FromHex(a[0]), m, w);
+                case "tick": return s.Tick(m, w);
+                case "linklost": return s.LinkLost(a[0], m, w);
+                case "readsettings": return s.ReadSettings(m, w);
+                case "writesettings": return s.WriteSettings(new SpanSettings(I(0), I(1), I(2), I(3)), m, w);
+                case "spectrumscan": return s.SpectrumScan(m, w);
+                case "send": return s.Send(U(0), FromHex(a[1]), m, w);
+                case "requestdata": return s.RequestData(U(0), m, w);
+                case "requeststatus": return s.RequestStatus(U(0), m, w);
+                case "startrecording": return s.StartRecording(U(0), U(1), m, w);
+                case "stoprecording": return s.StopRecording(U(0), m, w);
+                case "stopall": return s.StopAll(U(0), m, w);
+                case "testcommand": return s.TestCommand(U(0), (SpanTest)U(1), U(2), m, w);
+                case "sync": return s.Sync(U(0), m, w);
+                case "sweep": s.SetSweep(U(0), U(1)); return null; // sends nothing; its times are only the line's
+                case "span": return null; // a query: its answer comes first, below
+                default: throw new InvalidOperationException($"unknown Span call {op}");
+            }
+        }
+
+        /// <summary>A radio frame's seven values, in a trace's order.</summary>
+        private static double[] FrameValues(RadioFrame f) =>
+            new double[] { f.Destination, f.Source, f.Am, f.RssiRaw, f.RssiDbm, f.MonotonicMs, f.WallMs };
+
+        /// <summary>A Span's events in the trace's form: the protocol's, and its own seven from their typed fields.</summary>
+        private static List<string> SpanEventLines(IEnumerable<Event> events)
+        {
+            var lines = new List<string>();
+            foreach (var e in events)
+            {
+                switch (e.Type)
+                {
+                    case EventType.SpanSettings:
+                    {
+                        var st = e.SpanSettings!;
+                        lines.Add($"event\tspansettings\t{Bits(new double[] { st.Channel, st.Group, st.Address, st.WindowTicks })}");
+                        break;
+                    }
+                    case EventType.Spectrum:
+                        lines.Add($"event\tspectrum\t{Bits(e.Spectrum!.Select(v => v ?? QuietNaN))}");
+                        break;
+                    case EventType.NodeData:
+                    {
+                        var d = e.NodeData!;
+                        var values = FrameValues(e.Frame!).Concat(new double[] { d.GsrRange, d.GsrAdc, d.HeartRate ?? -1 });
+                        lines.Add($"event\tnodedata\t{Bits(values)}\t{Hex(e.Frame!.Payload)}");
+                        break;
+                    }
+                    case EventType.NodeStatus:
+                    {
+                        var st = e.NodeStatus!;
+                        var values = FrameValues(e.Frame!).Concat(new double[] { st.Status, st.BatteryAdc, st.Charger, st.FreeKb ?? -1 });
+                        lines.Add($"event\tnodestatus\t{Bits(values)}\t{Hex(e.Frame!.Payload)}");
+                        break;
+                    }
+                    case EventType.RadioFrame:
+                        lines.Add($"event\tradioframe\t{Bits(FrameValues(e.Frame!))}\t{Hex(e.Frame!.Payload)}");
+                        break;
+                    case EventType.PowerOnReset:
+                        lines.Add("event\tpoweronreset");
+                        break;
+                    case EventType.SpanResult:
+                        lines.Add($"event\tspanresult\t{Bits(e.Span!.Values)}\t{e.Span.Message}");
+                        break;
+                    default:
+                        lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
+                        break;
+                }
+            }
+            return lines;
+        }
+
+        /// <summary>A Span query's answer, the trace's line before the call's output.</summary>
+        private static List<string> SpanAnswer(SpanProtocol s, string op)
+        {
+            var got = new List<string>();
+            if (op != "span") return got;
+            var v = s.SpanVersion;
+            var version = v == null ? "none" : string.Join("\t", v.Hardware, v.FirmwareIdentifier, v.Major, v.Minor, v.Internal);
+            var st = s.Settings;
+            var settings = st == null ? "none" : string.Join("\t", st.Channel, st.Group, st.Address, st.WindowTicks);
+            got.Add($"span\t{version}\t{settings}");
+            return got;
+        }
+
+        /// <summary>A Span trace through one SpanProtocol.</summary>
+        private static void ReplaySpan(string[] lines)
+        {
+            using var s = new SpanProtocol();
+            var i = 1;
+            while (i < lines.Length)
+            {
+                var f = lines[i].Split('\t');
+                Assert.True(f[0] == "call", $"line {i + 1}: {lines[i]}");
+                var args = f.Skip(4).ToArray();
+                var got = SpanAnswer(s, f[1]);
+                var output = SpanCall(s, f[1], long.Parse(f[2], CultureInfo.InvariantCulture), long.Parse(f[3], CultureInfo.InvariantCulture), args);
+                if (output != null)
+                {
+                    got.AddRange(output.Writes.Select(x => $"write\t{Hex(x)}"));
+                    got.AddRange(SpanEventLines(output.Events));
+                }
+                var deadline = s.NextDeadline;
+                got.Add(deadline == null ? "deadline\tnone" : $"deadline\t{deadline}");
+                var expected = Expected(lines, i, out var end);
+                Assert.True(expected.SequenceEqual(got), Difference($"the output of the call on line {i + 1}", expected, got));
+                i = end;
             }
         }
 
