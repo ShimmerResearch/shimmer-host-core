@@ -201,11 +201,11 @@ final class VerisenseReplay {
             return try changedLines(c) { try c.setSensorEnabled(call[2], call[3] == "1") }
         case "ppgneedshub":
             let c = try #require(config)
-            return ["ppgneedshub	\(c.ppgNeedsAlgorithmHub ? 1 : 0)"]
+            return ["ppgneedshub\t\(c.ppgNeedsAlgorithmHub ? 1 : 0)"]
         case "hubissues":
             let c = try #require(config)
             let issues = c.algorithmHubIssues()
-            return ["issues	\(issues.count)"] + issues.map { "issue	\($0.key)	\($0.message)" }
+            return ["issues\t\(issues.count)"] + issues.map { "issue\t\($0.key)\t\($0.message)" }
         case "stream":
             let n = call[2..<7].map { Int($0)! }
             let board = VerisenseBoard(
