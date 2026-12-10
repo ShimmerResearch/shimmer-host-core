@@ -130,7 +130,7 @@ public final class SdCard: ObservableObject {
             folders = [:]
             at = "/"
             selected = []
-            return await list("/")
+            return await list("/")?.message
         }
     }
 

@@ -366,7 +366,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// The data file a file written beside one goes with (`sdDataPathForCompanion`); nil for any
     /// other path, or no session.
     public func sdDataPathForCompanion(_ path: String) -> String? {
-        queue.sync { p?.sdDataPathForCompanion(path) }
+        queue.sync { p?.sdDataPath(forCompanion: path) }
     }
 
     /// Reads the device's clock (`ClockReading`, in the figures).

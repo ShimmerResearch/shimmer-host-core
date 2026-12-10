@@ -164,6 +164,14 @@ The serial services, the same in every binding:
 
 Over Classic, both are the standard serial port profile (SPP).
 
+**A Shimmer3R on a Mac: a stream started in a link's first seconds can lose every later write**
+(DEV-1622, a fault of the unit's). macOS reads the unit's GAP Device Name by itself a few seconds
+after connecting. A Shimmer3R streaming at 256 Hz on macOS's 30 ms connection interval often never
+answers that read, and the host then holds every write behind it: the stop never leaves the Mac,
+the unit streams on, and macOS drops the link 30 s after the read. Seen on about one link in four
+through the Swift link and one in two through the Python one (LogAndStream v1.01.031); a stream
+started once the link is 8 to 10 s old was not affected. No link here waits before its first stream.
+
 ### The USB link (the dock protocol)
 
 A serial port that speaks the dock protocol rather than LogAndStream: a Shimmer3R's USB-C port (a
