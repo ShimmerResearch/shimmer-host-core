@@ -36,6 +36,7 @@
  * NeuroLynQ's Span, the USB dongle that polls its nodes over an 802.15.4 radio, speaks the dock
  * protocol's frames on its own port: `SpanProtocol` (`LogAndStream.span()`) reads and writes its
  * radio settings, scans the band, and sends the nodes their commands, reading their answers.
+ * `SpanSession` runs one over a link (`SpanSerialLink`, from the package's `/web`, in a browser).
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
@@ -62,6 +63,7 @@ export {
   SpanProtocol,
   SpanTest,
 } from "./span.ts";
+export { SpanSession, type SpanFrameEvent, type SpanReply, type SpanSessionHandlers } from "./spanSession.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {

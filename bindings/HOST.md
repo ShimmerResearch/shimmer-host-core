@@ -259,13 +259,28 @@ The library's `SpanProtocol` (`shimmer_host_core_span_*`) speaks to it over one 
 | Span | USB | The port the library speaks on |
 |---|---|---|
 | SR9 (MSP430) | an FTDI FT2232H, 0403:6010, two ports (`HwDriverShimmerDeviceDetails.SERIAL_PORT.FTDI_FT2232H`, "used in the Shimmer Dock (Base1) and Shimmer SPAN") | The second, its UART (`Span.mSpanUARTComPort`); the first is its bootloader's (`mSpanBSLComPort`), not opened |
-| nRF52840 | Nordic's vendor ID, 1915 (`SERIAL_PORT.NORDIC_VEND_ID`), one port | That port |
+| nRF52840 | Nordic's vendor ID, 1915 (`SERIAL_PORT.NORDIC_VEND_ID`), product ID 5210, one port: a product ID the Span's firmware chose that is not yet allocated, so it changes once one is (`verisense-firmware` `SR9_SPAN_NRF52840/span_config.h`, `SPAN_USB_PID`) | That port |
 
 **The port's settings,** as the Java Span driver opens it (`SpanComms.createSpanCommsInterface`, a
 `SerialPortCommJssc` at `SHIMMER_UART_BAUD_RATES.SPAN`): 230400 baud (`SPAN = 230400`; `Span`
 falls back to 115200 only for a hardware version it does not support), 8 data bits, no parity, 1
 stop bit, no flow control, RTS asserted on open (`setRtsOnConnect`, true) and DTR deasserted
-(`setDtrOnConnect`, false).
+(`setDtrOnConnect`, false). The nRF52840 Span's firmware takes its CDC port as open whatever DTR
+says, for this reason (`SR9_SPAN_NRF52840/sdk_patches/app_usbd_cdc_acm.c`, `SPAN_CDC_IGNORE_DTR`), so
+the same signals serve both.
+
+**A port that stops taking writes.** A Span's port takes a frame at once. One that has not taken a
+write within the Span's reply time, 2 s, belongs to a Span that has stopped reading it, and a write
+to it may then never end (a blocking write on Windows cannot even be stopped until the device goes).
+A host bounds its writes and ends the session then, rather than waiting on them.
+
+**Choosing the port.** A Shimmer3's dock is an FT2232H too, with the same USB ids, so a chooser
+filtered on them lists both; on an SR9 the Span's is the second of the two. **A Verisense is on
+Nordic's vendor ID too** (its application 520F, its bootloader 521F), and a Span's frame starts
+with `$`, 0x24, which a Verisense reads as the header of a write to its operational configuration
+(Write, 0x20, with ConfigOper, 0x04). So a host sends nothing to a Nordic port with another product
+ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort`). A port that gives
+no USB ids may be a Span's.
 
 **The protocol.** Driven as the dock's is (open, `connect`, every chunk to `receive`, each write
 written, `tick` at `next_deadline`, `link_lost` when the port goes). `connect` reads the Span's

@@ -1,8 +1,8 @@
 /**
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
  * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a Shimmer3R's
- * USB-C port or a dock's (`UsbSerialLink`, at the end), and a multi-slot dock's two ports
- * (`requestBasePort`).
+ * USB-C port or a dock's (`UsbSerialLink`), a multi-slot dock's two ports (`requestBasePort`), and a
+ * NeuroLynQ Span's port (`SpanSerialLink`, at the end).
  *
  *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
  *     const [port] = await allowedSerialPorts();                // or one allowed before
@@ -339,4 +339,105 @@ export function requestBasePort(
 ): Promise<SerialPortLike> {
   if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
   return serial.requestPort(BASE_SERIAL_REQUEST_OPTIONS);
+}
+
+/**
+ * How a NeuroLynQ Span's port is opened (bindings/HOST.md, the Span's link): 230400 baud, 8 data
+ * bits, no parity, 1 stop bit, no flow control, as the NeuroLynQ application opens it
+ * (SpanComms.createSpanCommsInterface, SHIMMER_UART_BAUD_RATES.SPAN, through SerialPortCommJssc).
+ * The nRF52840 Span's port is a CDC-ACM port, which ignores the rate.
+ */
+export const SPAN_SERIAL_OPTIONS = {
+  baudRate: 230400,
+  dataBits: 8,
+  stopBits: 1,
+  parity: "none",
+  flowControl: "none",
+} as const;
+
+/**
+ * A Span's USB ids. An SR9 is an FTDI FT2232H, 0403:6010, with two ports, the second the Span's
+ * (Span.mSpanUARTComPort); a Shimmer3's dock is the same chip, so a chooser filtered on it lists
+ * both. The nRF52840 Span is one CDC port, 1915:5210, a product ID its firmware chose under Nordic's
+ * vendor ID that is not yet allocated (verisense-firmware SR9_SPAN_NRF52840, span_config.h), so it
+ * changes once one is.
+ */
+export const SPAN_USB_IDS = {
+  SR9: { usbVendorId: FTDI_USB_VENDOR_ID, usbProductId: 0x6010 },
+  NRF52840: { usbVendorId: 0x1915, usbProductId: 0x5210 },
+} as const;
+
+/** For `requestPort`: an SR9's ports, and the nRF52840 Span's. */
+export const SPAN_SERIAL_REQUEST_OPTIONS = {
+  filters: [SPAN_USB_IDS.SR9, SPAN_USB_IDS.NRF52840],
+} as const;
+
+/**
+ * Why `port` is not a Span's, or null if it may be one. A port on Nordic's vendor ID with another
+ * product ID is a Verisense's (its application, 1915:520F, or its bootloader, 1915:521F), and a '$'
+ * sent to a Verisense reads as a write to its operational configuration; so that is refused before
+ * anything is sent. A Bluetooth port is not a Span's either. A port that gives no ids may be one.
+ */
+export function notASpanPort(port: SerialPortLike): string | null {
+  const info = port.getInfo?.() ?? {};
+  if (info.bluetoothServiceClassId !== undefined) return "a Bluetooth serial port is not a Span's";
+  const nordic = SPAN_USB_IDS.NRF52840;
+  if (info.usbVendorId === nordic.usbVendorId && info.usbProductId !== nordic.usbProductId) {
+    const product = info.usbProductId?.toString(16).toUpperCase().padStart(4, "0") ?? "????";
+    return `USB 1915:${product} is a Nordic device that is not a Span (a Verisense, say), which would read a Span's request as a write to its configuration`;
+  }
+  return null;
+}
+
+/** The Span ports this page is already allowed to open: those with an SR9's or the nRF52840 Span's
+ * USB ids. An SR9 gives two, and only the second is the Span's. */
+export async function allowedSpanPorts(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike[]> {
+  if (!serial?.getPorts) return [];
+  const isSpan = (p: SerialPortLike) => {
+    const info = p.getInfo?.() ?? {};
+    return SPAN_SERIAL_REQUEST_OPTIONS.filters.some(
+      (f) => f.usbVendorId === info.usbVendorId && f.usbProductId === info.usbProductId,
+    );
+  };
+  return (await serial.getPorts()).filter(isSpan);
+}
+
+/** Opens the browser's chooser for a Span's port (`SPAN_SERIAL_REQUEST_OPTIONS`); on an SR9, pick
+ * the second of its two. Call it from a click. */
+export function requestSpanPort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort(SPAN_SERIAL_REQUEST_OPTIONS);
+}
+
+/**
+ * A NeuroLynQ Span's port, as a `Link` for `SpanSession` (bindings/HOST.md, the Span's link):
+ * `SPAN_SERIAL_OPTIONS`, RTS asserted and DTR deasserted, as the NeuroLynQ application opens it
+ * (setRtsOnConnect true, setDtrOnConnect false). It refuses, before sending anything, a port that
+ * `notASpanPort` says is not a Span's.
+ */
+export class SpanSerialLink extends SerialLink {
+  override readonly description: string = "USB";
+  private readonly refusal: string | null;
+
+  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+    super(port, { name: options.name ?? "Span", timeoutMs: options.timeoutMs ?? 5000 });
+    this.refusal = notASpanPort(port);
+  }
+
+  override open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.refusal !== null) return Promise.reject(new Error(`not opened: ${this.refusal}`));
+    return super.open(onBytes, onLost);
+  }
+
+  protected override openOptions(): SerialOpenSettings {
+    return SPAN_SERIAL_OPTIONS;
+  }
+
+  protected override signals(): SerialSignals {
+    return { dataTerminalReady: false, requestToSend: true };
+  }
 }

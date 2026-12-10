@@ -590,10 +590,39 @@ node (`SPAN_BROADCAST`); a node's answer is a NODE_DATA (`nodeData`) or NODE_STA
 event, any other frame a RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and
 the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks,
 highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
-`SpanRequest` and a `SpanOutcome`); one before READY, or with an argument not taken, ends NOT_SENT
-and sends nothing. The Span traces are in `conformance/staged-traces/`, which this binding replays
-(`test/traces.test.ts`); `test/span.test.ts` checks the typed events by name. There is no session or
-`/web` port helper for the Span yet.
+`SpanRequest` and a `SpanOutcome`), in the order the calls were made; one before READY, or with an
+argument not taken, ends NOT_SENT and sends nothing, in its turn if another call is under way. The
+Span traces are in `conformance/staged-traces/`, which this binding replays (`test/traces.test.ts`);
+`test/span.test.ts` checks the typed events by name.
+
+`SpanSession` runs a `SpanProtocol` over a `Link`, as `SmartDockSession` runs a base: `start()`
+opens the link and resolves once the Span is identified and its settings read (`identity`,
+`version`, `settings`). Each command resolves with a `SpanReply`: its `result`, the radio `frames`
+that came while it was under way (for a command to every node, the nodes' answers in its sweep),
+and `sentMs`, when the port took its write, which a node's slot is measured from. Calls made while
+one is under way wait their turn. Every event also goes to `onEvent`; the port lost ends what is
+awaited UNFINISHED and calls `onEnded`. So does a port that has not taken a write within 2 s, the
+Span's reply time: a Span's port takes a frame at once, and one that does not is no longer being
+read, so a write to it may never end. `close()` does not wait on such a write. In a browser the link is `/web`'s `SpanSerialLink`
+(`bindings/HOST.md`, the Span's link): `requestSpanPort()` asks for an SR9's ports or the nRF52840
+Span's by their USB ids (on an SR9, choose the second), `allowedSpanPorts()` lists those the page
+may already open, and the link refuses, before sending anything, a Nordic port that is not a
+Span's: a Verisense reads a Span's frame as a write to its configuration (`notASpanPort`).
+
+```ts
+import { SPAN_BROADCAST, SpanSession } from "@shimmerresearch/host-core";
+import { SpanSerialLink, requestSpanPort } from "@shimmerresearch/host-core/web";
+
+const span = new SpanSession(lib, new SpanSerialLink(await requestSpanPort()));
+await span.start();
+span.setSweep(131, 2); // the nodes' window, 4 ms, and the highest address: an 8 ms sweep
+const polled = await span.requestStatus(SPAN_BROADCAST);
+for (const f of polled.frames) console.log(f.frame.source, f.frame.rssiDbm);
+await span.close();
+```
+
+`test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
+checks the port's settings and the refusal.
 
 ## Build and test
 
@@ -660,6 +689,6 @@ C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
 
-C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one.
+C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.
