@@ -127,8 +127,10 @@ npm run example:capture       # builds the binding, then serves http://localhost
 Open http://localhost:8129/ in Chrome or Edge, and connect a sensor:
 - **Connect BLE:** the browser's chooser lists the Shimmers near the host.
 - **Connect Bluetooth Classic:** pair the Shimmer with the computer first. The chooser then lists
-  the serial ports that offer Bluetooth's serial port profile, and the computer makes the Bluetooth
-  connection as the port opens, which can take some seconds.
+  every serial port: Chrome on Windows does not say which ports offer Bluetooth's serial port
+  profile, so the page cannot ask for those alone. Pick the sensor's, the outgoing port of its
+  pairing. The computer makes the Bluetooth connection as the port opens, which can take some
+  seconds.
 - **Connect USB:** plug the Shimmer3R in by its USB-C cable, or dock the Shimmer3, and pick its
   serial port in the chooser (bindings/HOST.md, the USB link).
 - **Connect base:** a Base6 or a Base15, in the Base card. The chooser lists the base's four
