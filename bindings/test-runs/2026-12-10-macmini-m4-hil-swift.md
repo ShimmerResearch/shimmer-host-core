@@ -31,7 +31,7 @@
   STOP_STREAMING within 2000 ms (`smoke.quick`, `stream.rest`, `link.reconnect_loop`), and the
   data-rate test not stopped within 2000 ms (`link.data_rate`). `link.start_on_connected` and
   `stream.in_stream` passed, and no stream lost a sample. This is what Shimmer3R-2F31 did on
-  v1.01.025 on 2026-11-06, so it is not one unit's or one firmware's.
+  v1.01.025 on 2026-11-06, so it is not one unit's or one firmware's. It is DEV-1622 (below).
 
 ## The missed stop on Shimmer3R-EB67, looked into
 
@@ -59,10 +59,14 @@ links to Shimmer3R-EB67 at 256 Hz:
   So the host-to-device direction dies on about one link in four when a stream is running in the
   link's first seconds, and shows at the next write, whenever that is. A link idle for its first
   8 s was not affected.
-- **Not found:** which side stops it. An outgoing path blocked while the incoming one runs is what
-  a peripheral refusing data at the link layer looks like (the module's receive side full), and
-  also what a stalled host controller looks like; telling them apart takes a BLE sniffer, or the
-  same test from another host stack. Shimmer3-BE69 (RN4678) passed every item, at 51.2 Hz.
+- **The cause is known, and is the unit's: DEV-1622.** macOS reads the unit's GAP Device Name by
+  itself a few seconds after every connection. A Shimmer3R streaming at 256 Hz on macOS's 30 ms
+  connection interval often never answers that read, and ATT allows one request awaiting its
+  response per link, so the host holds every later write behind it. A stream started after the
+  read has been answered is not affected, which is the 8 s of idle here. That ticket has the HCI
+  captures and the same fault reproduced from Windows; this run was not captured, so the match is
+  by the symptoms. It adds that LogAndStream v1.01.031 does not change it. Shimmer3-BE69 (RN4678)
+  passed every item, at 51.2 Hz.
 
 ### The same through the Python binding
 
@@ -77,8 +81,7 @@ for 12 s:
 
 Each failure is the same: the unit streams on (33.8 kB in the 12 s after the stop), and RX flow
 indicated once. So it is not the Swift link's: two host libraries over macOS's Bluetooth stack do
-the same, and the 8 s of idle clears it in both. What is left is macOS's stack or controller, or
-the unit's module.
+the same, and the 8 s of idle clears it in both, as DEV-1622 has it.
 
 ## The Swift binding at C ABI 39, with no hardware
 
