@@ -9,9 +9,11 @@
  *     const session = new ShimmerSession(lib, link);
  *     await session.start();                                    // opens the port, then the handshake
  *
- * Both devices offer Bluetooth Classic's serial port profile (SPP), so the chooser lists the paired
- * Shimmers that offer it. Pair the sensor with the computer first. The protocol is the same as over
- * BLE; only the bytes' path differs, and the library frames whatever chunks arrive.
+ * Both devices offer Bluetooth Classic's serial port profile (SPP). Pair the sensor with the
+ * computer first. The chooser lists every serial port, not only the ones that offer SPP: Chrome on
+ * Windows gives a paired device's Bluetooth serial port no service class, so a filter on SPP would
+ * match none of them. The protocol is the same as over BLE; only the bytes' path differs, and the
+ * library frames whatever chunks arrive.
  */
 
 import type { Link } from "./link.ts";
@@ -19,9 +21,12 @@ import type { Link } from "./link.ts";
 /** Bluetooth Classic's serial port profile (SPP), the service both devices offer. */
 export const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";
 
-/** For `requestPort`: the ports that offer SPP, which the page may then open. */
+/**
+ * For `requestPort`: every serial port, with SPP allowed. No filter: Chrome on Windows gives a paired
+ * device's Bluetooth serial port no service class (its `getInfo()` is empty), so a filter on SPP
+ * would match none of them, and the chooser would be empty.
+ */
 export const SHIMMER_SERIAL_REQUEST_OPTIONS = {
-  filters: [{ bluetoothServiceClassId: SERIAL_PORT_PROFILE }],
   allowedBluetoothServiceClassIds: [SERIAL_PORT_PROFILE],
 };
 
@@ -76,19 +81,32 @@ function offersSerialPortProfile(id: string | number | undefined): boolean {
 }
 
 /**
- * The Shimmer serial ports this page is already allowed to open, with no chooser. Chrome remembers
- * a port a person picked, for that site and that browser profile, until it is forgotten. Web Serial
- * gives no device name, so with more than one allowed, which is which is not known.
+ * Whether a port may be a Shimmer's Bluetooth Classic port: it offers SPP, or it says nothing of
+ * itself, neither a Bluetooth service nor USB ids, as Chrome on Windows gives a paired device's
+ * Bluetooth serial port. A port with USB ids, or another Bluetooth service, is not one.
+ */
+function mayBeBluetoothClassic(port: SerialPortLike): boolean {
+  const info = port.getInfo?.() ?? {};
+  if (info.bluetoothServiceClassId !== undefined) return offersSerialPortProfile(info.bluetoothServiceClassId);
+  return info.usbVendorId === undefined && info.usbProductId === undefined;
+}
+
+/**
+ * The Shimmer serial ports this page is already allowed to open, with no chooser: those that offer
+ * SPP, and those that say nothing of themselves (Chrome on Windows). Chrome remembers a port a person
+ * picked, for that site and that browser profile, until it is forgotten. Web Serial gives no device
+ * name, so with more than one allowed, which is which is not known.
  */
 export async function allowedSerialPorts(
   serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
 ): Promise<SerialPortLike[]> {
   if (!serial?.getPorts) return [];
-  return (await serial.getPorts()).filter((p) => offersSerialPortProfile(p.getInfo?.().bluetoothServiceClassId));
+  return (await serial.getPorts()).filter(mayBeBluetoothClassic);
 }
 
 /**
- * Opens the browser's chooser for a Shimmer's Bluetooth Classic serial port. Call it from a click:
+ * Opens the browser's chooser for a Shimmer's Bluetooth Classic serial port. It lists every serial
+ * port (`SHIMMER_SERIAL_REQUEST_OPTIONS`), so the person picks the sensor's. Call it from a click:
  * Web Serial asks for a user's gesture.
  */
 export function requestSerialPort(

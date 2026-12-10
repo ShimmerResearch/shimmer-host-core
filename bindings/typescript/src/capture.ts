@@ -1310,9 +1310,9 @@ export function transportAdvice(p: PlatformSupport, need: TransportNeed): string
 
 /** What to add to a failed Bluetooth Classic connection: the port picked may not be the sensor's. */
 export const WRONG_CLASSIC_PORT_HINT =
-  "The serial port picked did not answer as a Shimmer. The chooser lists every serial port that offers " +
-  "Bluetooth's serial profile, so with more than one sensor paired the right one can take a try: pick " +
-  "the port of this sensor's pairing, keep it awake and in range, and pair it first if it is not.";
+  "The serial port picked did not answer as a Shimmer. The chooser lists every serial port, each paired " +
+  "Bluetooth device's among them, so the right one can take a try: pick the port of this sensor's " +
+  "pairing, keep it awake and in range, and pair it first if it is not.";
 
 /** What to add to a USB connect that failed because the port was silent: a Shimmer3's dock lists two
  * USB serial ports with the same name (one FTDI chip, two channels), and only one speaks the dock
