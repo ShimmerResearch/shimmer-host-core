@@ -358,4 +358,4 @@ C ABI 38: a call made in a state that does not take it is refused unsent, a `.di
 
 C ABI 39: `streamKeepAlive`, true to have the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s. Written on Windows, not compiled.
 
-C ABI 40 added the NeuroLynQ Span (`shimmer_host_core_span_*`), which this binding does not carry yet: its test expects a library at C ABI 40, and it has no Span type and does not replay `conformance/staged-traces/`.
+C ABI 40 added the NeuroLynQ Span (`shimmer_host_core_span_*`) and C ABI 41 a NeuroLynQ node over its own link (`shimmer_host_core_node_*`), which this binding does not carry yet: its test expects a library at C ABI 41, and it has no Span or node type and does not replay `conformance/staged-traces/`.

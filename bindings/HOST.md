@@ -293,6 +293,47 @@ the answers (`span_set_sweep`) is the window the host has set on its nodes, in t
 and its highest node address; by default 131 ticks (4 ms, the NeuroLynQ application's) and 50
 nodes.
 
+### A NeuroLynQ node's own link (C ABI 41)
+
+A NeuroLynQ node is reached over the radio through a Span, and also over its own link, which is how
+a host reads its battery, sets its clock, and reads or writes its radio settings and InfoMem
+before a trial. The library's `NodeProtocol` (`shimmer_host_core_node_*`) speaks to it there, with
+the dock protocol's `$` frames:
+
+| Node | Its link |
+|---|---|
+| ShimmerGQ (MSP430; hardware 57, or 56 for the long-range GQ) | Its dock, an FTDI FT2232H, 0403:6010, two ports: the second is the GQ's UART |
+| Verisense running NeuroLynQ's node firmware (hardware 61 to 68) | Its own USB port, which keeps the Verisense's application ID, 1915:520F |
+
+**The port's settings:** 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control, with
+DTR and RTS asserted, as the GQ's dock is opened. A Verisense node's CDC port ignores the rate.
+
+**A Verisense port is checked before any `$` is sent.** A stock Verisense and a Verisense node have
+the same USB ids, and a stock Verisense reads a `$` frame as a write to its operational
+configuration. So a host first sends the Verisense's own status read, `11 00 00`, and listens: a
+stock Verisense answers it, and the host does not go on; NeuroLynQ's node firmware speaks only the
+dock protocol and leaves it unanswered (`verisense-firmware`
+`docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`). The TypeScript binding's `NodeSerialLink` listens for
+300 ms. A GQ's dock port needs no such check.
+
+**The protocol.** Driven as the Span's is. `connect` reads the node's version, which must name a
+node (firmware identifier 9 with one of the hardware versions above), then its MAC, its identity
+page and the radio settings InfoMem holds. Another device's identity fails the connection at once;
+a request unanswered for 500 ms fails it, since a node on its own link answers at once or not at
+all, and no request is sent again. Every later call ends with one result, in the order made.
+
+**Where a ShimmerGQ and a Verisense node differ,** the library says so in the result rather than
+hiding it:
+
+- A GQ stores a radio settings write and runs on its old settings until it next starts; a node
+  applies them at once. The library reads InfoMem back after a write either way.
+- A GQ's live radio settings read as zero until its radio first starts.
+- A GQ answers a LED write with two bytes, `CA B0` (the CRC of an empty buffer, with no `$`), where
+  a node ACKs; the library reads the LED back.
+- A GQ has no bootloader entry over its dock (it answers BAD_CMD), so the library does not send one.
+- InfoMem is 512 bytes, read and written in requests of up to 128. The node keeps its own MAC
+  (offsets 224 to 229) whatever is written there.
+
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same

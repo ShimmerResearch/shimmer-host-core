@@ -88,6 +88,8 @@ const char* kindName(Kind kind) {
       return "reconnect";
     case Kind::Span:
       return "Span";
+    case Kind::Node:
+      return "Node";
   }
   return "handle";
 }

@@ -877,3 +877,208 @@ fn a_lost_link_ends_every_call() {
     assert!(node.receive(&unhex(RX_ACK), at(105)).is_empty());
     assert!(node.tick(at(10_000)).is_empty());
 }
+
+// --- Conformance traces ------------------------------------------------------------------------
+//
+// The cases above through a traced node (conformance/README.md, "Node traces"), written to
+// `conformance/staged-traces/node/`: the C ABI test and the TypeScript binding replay them.
+
+mod common;
+
+use common::trace::TracedNode;
+
+const T0: u64 = 1_797_100_000_000;
+
+/// A traced GQ connected, READY, with the stored settings of 20 Sep; the next free time.
+fn traced_gq(name: &str) -> (TracedNode, u64) {
+    let mut node = TracedNode::new(name);
+    node.connect(T0);
+    node.receive(&unhex(RX_VER_GQ), T0 + 60);
+    node.receive(&unhex(RX_MAC), T0 + 120);
+    node.receive(&unhex(RX_CARD_ID), T0 + 180);
+    node.receive(&unhex(RX_STORED_19), T0 + 240);
+    assert_eq!(node.state(), State::Ready);
+    (node, T0 + 300)
+}
+
+#[test]
+fn trace_connect() {
+    let mut node = TracedNode::new("node_connect");
+    node.query(T0 - 1);
+    node.connect(T0);
+    node.receive(&unhex(RX_VER_GQ), T0 + 60);
+    node.receive(&unhex(RX_MAC), T0 + 120);
+    let card = unhex(RX_CARD_ID);
+    node.receive(&card[..9], T0 + 170);
+    node.receive(&card[9..], T0 + 180);
+    node.receive(&unhex(RX_STORED_DEC), T0 + 240);
+    node.query(T0 + 241);
+    node.connect(T0 + 242);
+}
+
+#[test]
+fn trace_connect_to_a_span() {
+    let mut node = TracedNode::new("node_connect_span");
+    node.connect(T0);
+    node.receive(&unhex(RX_VER_SPAN), T0 + 60);
+    node.query(T0 + 61);
+    node.read_battery(T0 + 62);
+}
+
+#[test]
+fn trace_connect_unanswered() {
+    let mut node = TracedNode::new("node_connect_unanswered");
+    node.connect(T0);
+    node.tick(T0 + REPLY_TIMEOUT_MS);
+    node.link_lost("unplugged", T0 + REPLY_TIMEOUT_MS + 1);
+}
+
+#[test]
+fn trace_connect_a_verisense_node() {
+    let mut node = TracedNode::new("node_connect_verisense");
+    node.receive(&unhex(RX_POWER_ON), T0 - 10);
+    node.connect(T0);
+    node.receive(&ver_node(), T0 + 60);
+    node.receive(
+        &data_response(0x01, 0x02, &[0xC1, 0x7E, 0x24, 0x10, 0x01, 0x02]),
+        T0 + 120,
+    );
+    node.receive(
+        &data_response(
+            0x03,
+            0x02,
+            &[
+                64, 6, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            ],
+        ),
+        T0 + 180,
+    );
+    node.receive(&unhex(RX_STORED_19), T0 + 240);
+    node.query(T0 + 241);
+    node.set_led(LED_HOLD_ON, T0 + 300);
+    node.receive(&unhex(RX_ACK), T0 + 340);
+    node.receive(&unhex(RX_LED_HELD_ON), T0 + 380);
+    node.enter_bootloader(5, T0 + 400);
+    node.receive(&unhex(RX_ACK), T0 + 440);
+}
+
+#[test]
+fn trace_reads() {
+    let (mut node, t) = traced_gq("node_reads");
+    node.read_battery(t);
+    node.read_real_time_clock(t + 1);
+    node.read_clock_set_time(t + 2);
+    node.read_live_radio_settings(t + 3);
+    node.receive(&unhex(RX_BATTERY), t + 60);
+    node.receive(&unhex(RX_LOCAL_TIME_SET), t + 120);
+    node.receive(&unhex(RX_CLOCK_SET_TIME_ZERO), t + 180);
+    node.receive(&unhex(RX_LIVE_ZEROS), t + 240);
+    node.read_radio_settings(t + 300);
+    node.receive(&unhex(RX_STORED_19), t + 360);
+    node.query(t + 361);
+}
+
+#[test]
+fn trace_clock_set() {
+    let (mut node, t) = traced_gq("node_clock_set");
+    node.set_real_time_clock(t);
+    node.receive(&unhex(RX_ACK), t + 60);
+}
+
+#[test]
+fn trace_radio_settings() {
+    let (mut node, t) = traced_gq("node_radio_settings");
+    let channel_20 = RadioSettings {
+        channel: 20,
+        group: 0x9BC8,
+        address: 2,
+        window_ticks: 131,
+    };
+    node.write_radio_settings(channel_20, t);
+    node.receive(&unhex(RX_ACK), t + 60);
+    node.receive(&unhex(RX_STORED_20), t + 120);
+    node.read_live_radio_settings(t + 200);
+    node.receive(&unhex(RX_LIVE_19), t + 260);
+    node.write_radio_settings(
+        RadioSettings {
+            channel: 19,
+            ..channel_20
+        },
+        t + 300,
+    );
+    node.receive(&unhex(RX_ACK), t + 360);
+    // Read back as channel 20: not stored.
+    node.receive(&unhex(RX_STORED_20), t + 420);
+    node.write_radio_settings(
+        RadioSettings {
+            channel: 10,
+            ..channel_20
+        },
+        t + 500,
+    );
+    node.write_radio_settings(
+        RadioSettings {
+            address: 0xFFFF,
+            ..channel_20
+        },
+        t + 501,
+    );
+}
+
+#[test]
+fn trace_led() {
+    let (mut node, t) = traced_gq("node_led");
+    node.set_led(LED_HOLD_ON, t);
+    node.receive(&unhex(RX_GQ_EMPTY), t + 40);
+    node.receive(&unhex(RX_LED_HELD_ON), t + 80);
+    node.set_led(LED_RELEASE, t + 100);
+    node.receive(&[0xCA], t + 140);
+    node.receive(&[0xB0], t + 141);
+    node.receive(&unhex(RX_LED_RELEASED), t + 180);
+    node.set_led(LED_HOLD_OFF, t + 200);
+    node.receive(&unhex(RX_GQ_EMPTY), t + 240);
+    node.receive(&unhex(RX_LED_HELD_ON), t + 280);
+    node.set_led(4, t + 300);
+    node.enter_bootloader(0, t + 301);
+    // CA B0 with no LED write in flight.
+    node.receive(&unhex(RX_GQ_EMPTY), t + 302);
+}
+
+#[test]
+fn trace_infomem() {
+    let (mut node, t) = traced_gq("node_infomem");
+    node.read_infomem(0, 200, t);
+    node.receive(&unhex(RX_INFOMEM_0_128), t + 100);
+    let rest: Vec<u8> = (0..72).collect();
+    node.receive(&data_response(0x01, 0x06, &rest), t + 200);
+    let image: Vec<u8> = (0..150).map(|i| (i * 3) as u8).collect();
+    node.write_infomem(0xC0, &image, t + 300);
+    node.receive(&unhex(RX_ACK), t + 360);
+    node.receive(&unhex(RX_ACK), t + 420);
+    node.read_infomem(0x1F8, 16, t + 500);
+    node.write_infomem(0, &[], t + 501);
+    node.read_infomem(0, 8, t + 502);
+    node.receive(&unhex(RX_BAD_ARG), t + 560);
+}
+
+#[test]
+fn trace_failures() {
+    let (mut node, t) = traced_gq("node_failures");
+    node.read_battery(t);
+    node.read_live_radio_settings(t + 1);
+    node.read_clock_set_time(t + 2);
+    node.read_battery(t + 3);
+    node.receive(&unhex(RX_BAD_CRC), t + 60);
+    node.receive(&data_response(0x09, 0x00, &[19, 0x9B]), t + 120);
+    node.tick(t + 120 + REPLY_TIMEOUT_MS);
+    let mut damaged = unhex(RX_BATTERY);
+    damaged[6] ^= 0x01;
+    let mut data = unhex("00 11");
+    data.extend(unhex(RX_POWER_ON));
+    data.extend(damaged);
+    node.receive(&data, t + 700);
+    node.read_battery(t + 800);
+    node.set_led(9, t + 801);
+    node.link_lost("unplugged", t + 802);
+    node.read_battery(t + 803);
+}

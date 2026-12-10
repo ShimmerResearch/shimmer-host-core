@@ -39,6 +39,8 @@ import {
   type ReconnectAction,
   type RadioFrame,
   type SmartDockProtocol,
+  type NodeLed,
+  type NodeProtocol,
   type SpanProtocol,
   type SpanTest,
   type StreamResume,
@@ -66,6 +68,7 @@ const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
 /** A NeuroLynQ Span's (C ABI 40), in conformance/staged-traces. */
 const SPAN_HEADER = "shimmer-host-core-span-trace\t1";
+const NODE_HEADER = "shimmer-host-core-node-trace\t1";
 const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
@@ -267,6 +270,15 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.SPAN_RESULT:
         lines.push(`event\tspanresult\t${bits(e.span.request)} ${bits(e.span.outcome)}\t${e.span.message}`);
+        break;
+      case EventType.NODE_INFOMEM:
+        lines.push(`event\tnodeinfomem\t${allBits(e.values)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.NODE_RADIO_SETTINGS:
+        lines.push(`event\tnoderadiosettings\t${allBits(e.values)}`);
+        break;
+      case EventType.NODE_RESULT:
+        lines.push(`event\tnoderesult\t${bits(e.node.request)} ${bits(e.node.outcome)}\t${e.node.message}`);
         break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
@@ -893,6 +905,64 @@ function replaySpan(lib: LogAndStream, lines: string[], equal: Equal): void {
   }
 }
 
+/** A node's call, from its trace line's fields after the times. */
+type NodeCall = (p: NodeProtocol, mono: number, wall: number, args: string[]) => Output;
+
+const NODE_CALLS: Record<string, NodeCall> = {
+  connect: (p, m, w) => p.connect(m, w),
+  receive: (p, m, w, a) => p.receive(unhex(a[0]!), m, w),
+  tick: (p, m, w) => p.tick(m, w),
+  linklost: (p, m, w, a) => p.linkLost(a[0] ?? "", m, w),
+  readbattery: (p, m, w) => p.readBattery(m, w),
+  readclock: (p, m, w) => p.readRealTimeClock(m, w),
+  setclock: (p, m, w) => p.setRealTimeClock(m, w),
+  readclocksettime: (p, m, w) => p.readClockSetTime(m, w),
+  readinfomem: (p, m, w, a) => p.readInfoMem(n(a, 0), n(a, 1), m, w),
+  writeinfomem: (p, m, w, a) => p.writeInfoMem(n(a, 0), unhex(a[1] ?? ""), m, w),
+  readradiosettings: (p, m, w) => p.readRadioSettings(m, w),
+  readliveradiosettings: (p, m, w) => p.readLiveRadioSettings(m, w),
+  writeradiosettings: (p, m, w, a) =>
+    p.writeRadioSettings({ channel: n(a, 0), group: n(a, 1), address: n(a, 2), windowTicks: n(a, 3) }, m, w),
+  setled: (p, m, w, a) => p.setLed(n(a, 0) as NodeLed, m, w),
+  enterbootloader: (p, m, w, a) => p.enterBootloader(n(a, 0), m, w),
+};
+
+/** A node's query's answer, the trace's lines before the deadline. */
+function nodeAnswer(p: NodeProtocol, op: string): string[] {
+  if (op !== "node") return [];
+  const v = p.nodeVersion;
+  const version = v === null ? "none" : [v.hardware, v.firmwareIdentifier, v.major, v.minor, v.internal].join("\t");
+  const b = p.board;
+  const board = b === null ? "none" : [b.id, b.revision, b.specialRevision].join("\t");
+  const st = p.storedSettings;
+  const settings = st === null ? "none" : [st.channel, st.group, st.address, st.windowTicks].join("\t");
+  const clock = p.clockSetTimeMs ?? "none";
+  return [`node\t${p.kind ?? "none"}\t${version}\t${p.mac ?? "none"}\t${board}\t${settings}\t${clock}`];
+}
+
+/** A node trace through one NodeProtocol. */
+function replayNode(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const p = lib.node();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const got = nodeAnswer(p, op);
+      const call = NODE_CALLS[op];
+      if (!call && op !== "node") unknownCall(i, op);
+      const out = call ? call(p, Number(mono), Number(wall), args) : { writes: [], events: [] };
+      got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+      const deadline = p.nextDeadline;
+      got.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    p.close();
+  }
+}
+
 /** An SD session's trace through one SdSession; the files chosen through the library. */
 function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void {
   const s: SdSession = lib.sdSession();
@@ -1316,6 +1386,7 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
   if (lines[0] === SPAN_HEADER) return replaySpan(lib, lines, equal);
+  if (lines[0] === NODE_HEADER) return replayNode(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
   if (lines[0] === FILE_RECORDS_HEADER) return replayFileRecords(lib, lines, equal);

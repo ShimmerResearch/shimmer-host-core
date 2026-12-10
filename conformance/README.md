@@ -138,6 +138,25 @@ calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`)
 | `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its card space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
 | `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
 
+`staged-traces/node/` holds a NeuroLynQ node's over its own link (C ABI 41, `tests/neurolynq_node.rs`),
+in their own folder because fewer bindings replay them yet: the C ABI's replay, the WebAssembly's
+and the TypeScript binding's do; the Java, Python, C# and Android replays read only the files at
+the top of `staged-traces/`, so they skip it. The bytes are a ShimmerGQ's, captured in its dock,
+apart from a Verisense node's identity, built from the node firmware's dock protocol.
+
+| Node trace | What it covers |
+|---|---|
+| `node_connect` | A ShimmerGQ identified (READ VER, MAC, its identity page split across two reads, the stored radio settings); the query before and after; connect again, discarded |
+| `node_connect_span` | A Span's version: an ERROR and FAILED, and a call after it not sent |
+| `node_connect_unanswered` | READ VER unanswered for 500 ms, not asked again: FAILED; the link lost after |
+| `node_connect_verisense` | A power-on notice before connect; a Verisense node identified; a LED write ACKed and read back; a bootloader entry in 5 s, ACKed |
+| `node_reads` | The battery, the clock, the clock's set time and the live radio settings (zero, before the radio has started) asked at once and answered in turn; the stored settings read |
+| `node_clock_set` | The clock set to the wall clock of the call that sent it |
+| `node_radio_settings` | Channel 20 written and read back stored; the live settings still 19 (a GQ runs on its old ones until it next starts); a write read back otherwise (NOT_STORED); channel 10 and address 0xFFFF not sent |
+| `node_led` | A LED held on, answered `CA B0` and read back; released, the `CA B0` split across reads; held off, read back otherwise (NOT_STORED); LED state 4 and a GQ's bootloader entry not sent; `CA B0` with no LED write under way |
+| `node_infomem` | 200 bytes read in two requests; 150 written at 192 in two; a range past 512 and one of no bytes not sent; a read answered BAD_ARG |
+| `node_failures` | Four calls queued: BAD_CRC, a reply too short (MALFORMED_REPLY), one unanswered, and a damaged reply after junk and a power-on notice; a LED state not taken; the link lost, and a call after it |
+
 ## Replaying
 
 | Binding | Traces | Verisense vectors |
@@ -536,6 +555,40 @@ own, their values written as a sample's are:
 | RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
 | POWER_ON_RESET | `event  poweronreset` |
 | SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_SPAN_REQUEST_*` and `SHIMMER_SPAN_*`, then the text |
+
+## Node traces, version 1
+
+The same, for a NeuroLynQ node over its own link (ABI 41): a ShimmerGQ in its dock, or a Verisense
+running NeuroLynQ's node firmware over USB. The first line is `shimmer-host-core-node-trace<TAB>1`,
+and the file name starts with `node_`. One node handle (`shimmer_host_core_node_new`) serves the
+whole trace. They are written by `tests/neurolynq_node.rs` and are in `staged-traces/node/` (above).
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a Span trace's:
+
+| op | The call | arguments |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_node_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readbattery`, `readclock`, `setclock`, `readclocksettime` | `node_read_battery`, `node_read_real_time_clock`, `node_set_real_time_clock`, `node_read_clock_set_time` | |
+| `readradiosettings`, `readliveradiosettings` | `node_read_radio_settings`, `node_read_live_radio_settings` | |
+| `writeradiosettings` | `node_write_radio_settings` | four fields: the channel, group, address and window in ticks |
+| `readinfomem` | `node_read_infomem` | two fields: the offset and the length |
+| `writeinfomem` | `node_write_infomem` | two fields: the offset, and the bytes, hex; no bytes is an empty last field |
+| `setled` | `node_set_led` | the LED state, `SHIMMER_NODE_LED_*` |
+| `enterbootloader` | `node_enter_bootloader` | the delay in seconds |
+| `node` | a query: `node_kind`, each `node_version` item, `node_mac`, each `node_board` item, each `node_stored_settings` item and `node_clock_set_time` | |
+
+**What a call produced.** A query's answer first, `node  <kind>  <the five SHIMMER_DEVICE_ items>
+<the MAC>  <the three SHIMMER_NODE_BOARD_ items>  <the four SHIMMER_SPAN_SETTING_ items>  <the
+clock's set time>`, each part `none` while unknown (one `none` for each part, not one for each item);
+then each write, each event, and the deadline (`node_next_deadline`), as a Span trace's. The events
+are a protocol trace's where they are the same kind (`state`, `initialised`, `error`, `discarded`,
+`linklost`, `battery`, `clock`, `poweronreset`), and three of the node's own:
+
+| Event | Line |
+|---|---|
+| NODE_INFOMEM | `event  nodeinfomem  <values>  <bytes>`: the offset; then `node_event_bytes`, hex |
+| NODE_RADIO_SETTINGS | `event  noderadiosettings  <values>`: the channel, group, address and window in ticks, then 1 for InfoMem's (stored) or 0 for the radio's own |
+| NODE_RESULT | `event  noderesult  <values>  <text>`: the request and the outcome, `SHIMMER_NODE_REQUEST_*` and `SHIMMER_NODE_*`, then the text |
 
 ## SD session traces, version 1
 

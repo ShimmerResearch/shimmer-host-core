@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 40;
+export const ABI_VERSION = 41;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -702,6 +702,53 @@ export interface Core {
   spanEventValues(s: Handle): Float64Array;
   /** A radio event's payload after its AM id; null for another event. */
   spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
+
+  // A NeuroLynQ node over its own link (ABI 41)
+  nodeNew(): Handle;
+  nodeFree(n: Handle): void;
+  nodeConnect(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReceive(n: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  nodeTick(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeLinkLost(n: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  nodeReadBattery(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeSetRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadClockSetTime(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadInfomem(n: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  nodeWriteInfomem(n: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  nodeReadRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadLiveRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeWriteRadioSettings(
+    n: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
+  nodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number;
+  nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
+  nodeState(n: Handle): number;
+  /** Monotonic ms, or -1: none. */
+  nodeNextDeadline(n: Handle): number;
+  /** A SHIMMER_NODE_KIND_, or -1. */
+  nodeKind(n: Handle): number;
+  /** A SHIMMER_DEVICE_ item of the node's version, or -1. */
+  nodeVersion(n: Handle, item: number): number;
+  nodeMac(n: Handle): string | null;
+  /** A SHIMMER_NODE_BOARD_ item, or -1. */
+  nodeBoard(n: Handle, item: number): number;
+  /** A SHIMMER_SPAN_SETTING_ item of the stored settings, or -1. */
+  nodeStoredSettings(n: Handle, item: number): number;
+  /** ms since 1970, or -1: not read. */
+  nodeClockSetTime(n: Handle): number;
+  nodeNextWrite(n: Handle): Uint8Array<ArrayBuffer> | null;
+  nodeNextEvent(n: Handle): number;
+  nodeEventState(n: Handle): number;
+  nodeEventText(n: Handle): string | null;
+  nodeEventValues(n: Handle): Float64Array;
+  nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;

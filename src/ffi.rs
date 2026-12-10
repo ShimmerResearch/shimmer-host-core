@@ -112,6 +112,8 @@ pub mod reconnect;
 pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
+pub mod node;
+pub use node::*;
 pub mod span;
 pub use span::*;
 
@@ -211,7 +213,9 @@ pub use span::*;
 /// unanswered, otherwise GET_STATUS.
 /// 40: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
 /// NODE_STATUS, RADIO_FRAME, POWER_ON_RESET, SPAN_RESULT).
-pub const ABI_VERSION: u32 = 40;
+/// 41: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
+/// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT).
+pub const ABI_VERSION: u32 = 41;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

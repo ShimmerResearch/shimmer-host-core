@@ -5,7 +5,8 @@
 // factory test reports' through a report, the files written beside a data file through a file's
 // records, the button mode in two parts through its calls, a reconnect through a reconnector (and
 // what to send once back through plan_stream_resume), and a Verisense's sessions and firmware
-// updates through theirs; then the staged traces (a NeuroLynQ Span's, through a Span); then every
+// updates through theirs; then the staged traces (a NeuroLynQ Span's, through a Span, and a node's,
+// through a node); then every
 // Verisense vector, through a Verisense's messages (and a host's
 // utilities on them), its operational configuration, a stream of its data, the files it logs and
 // its calibration blob. Build first:
@@ -32,6 +33,7 @@ const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
 const SPAN_HEADER = "shimmer-host-core-span-trace\t1";
+const NODE_HEADER = "shimmer-host-core-node-trace\t1";
 const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
@@ -2263,6 +2265,116 @@ function spanReplay(name, trace) {
   }
 }
 
+// --- A NeuroLynQ node over its own link (C ABI 41), in staged-traces/node/ ----------------------
+
+const NODE_EVENTS = { 50: "nodeinfomem", 51: "noderadiosettings", 52: "noderesult" };
+
+/** Everything one node call produced, in the trace's form: writes, events, the next deadline. */
+function nodeDrain(n) {
+  const lines = [];
+  for (let w = x.shimmer_host_core_node_next_write(n, scratch); w; w = x.shimmer_host_core_node_next_write(n, scratch)) {
+    lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
+  }
+  const eventText = () => text(x.shimmer_host_core_node_event_text(n));
+  const bits = () => valueBits(n, x.shimmer_host_core_node_event_values);
+  const bytes = () => {
+    const ptr = x.shimmer_host_core_node_event_bytes(n, scratch);
+    return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "";
+  };
+  for (let kind = x.shimmer_host_core_node_next_event(n); kind !== 0; kind = x.shimmer_host_core_node_next_event(n)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_node_event_state(n)]}`);
+    else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
+    else if (kind === 10) lines.push(`event\tbattery\t${bits()}\t${eventText()}`);
+    else if (kind === 12) lines.push(`event\tclock\t${bits()}`);
+    else if (kind === 50) lines.push(`event\tnodeinfomem\t${bits()}\t${bytes()}`);
+    else if (kind === 51) lines.push(`event\tnoderadiosettings\t${bits()}`);
+    else if (kind === 52) lines.push(`event\tnoderesult\t${bits()}\t${eventText()}`);
+    else if (kind === POWER_ON_RESET) lines.push("event\tpoweronreset");
+    else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
+    else throw new Error(`a node has no event kind ${kind}`);
+  }
+  const deadline = x.shimmer_host_core_node_next_deadline(n);
+  lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+/** Makes one node call through the module; a query makes none. */
+function nodeCall(n, op, mono, wall, args) {
+  const u = (i) => Number(args[i]);
+  switch (op) {
+    case "connect":
+      return x.shimmer_host_core_node_connect(n, mono, wall);
+    case "receive":
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_node_receive(n, ptr, len, mono, wall));
+    case "tick":
+      return x.shimmer_host_core_node_tick(n, mono, wall);
+    case "linklost":
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_node_link_lost(n, reason, mono, wall));
+    case "readbattery":
+      return x.shimmer_host_core_node_read_battery(n, mono, wall);
+    case "readclock":
+      return x.shimmer_host_core_node_read_real_time_clock(n, mono, wall);
+    case "setclock":
+      return x.shimmer_host_core_node_set_real_time_clock(n, mono, wall);
+    case "readclocksettime":
+      return x.shimmer_host_core_node_read_clock_set_time(n, mono, wall);
+    case "readinfomem":
+      return x.shimmer_host_core_node_read_infomem(n, u(0), u(1), mono, wall);
+    case "writeinfomem":
+      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_node_write_infomem(n, u(0), ptr, len, mono, wall));
+    case "readradiosettings":
+      return x.shimmer_host_core_node_read_radio_settings(n, mono, wall);
+    case "readliveradiosettings":
+      return x.shimmer_host_core_node_read_live_radio_settings(n, mono, wall);
+    case "writeradiosettings":
+      return x.shimmer_host_core_node_write_radio_settings(n, u(0), u(1), u(2), u(3), mono, wall);
+    case "setled":
+      return x.shimmer_host_core_node_set_led(n, u(0), mono, wall);
+    case "enterbootloader":
+      return x.shimmer_host_core_node_enter_bootloader(n, u(0), mono, wall);
+    case "node":
+      return 0;
+    default:
+      throw new Error(`unknown node call ${op}`);
+  }
+}
+
+/** A node query's answer, the trace's lines before the deadline. */
+function nodeAnswer(n, op) {
+  if (op !== "node") return [];
+  const noneOr = (v) => (Number(v[0]) === -1 ? "none" : v.join("\t"));
+  const kind = noneOr([x.shimmer_host_core_node_kind(n)]);
+  const version = noneOr([1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_node_version(n, item)));
+  const macPtr = x.shimmer_host_core_node_mac(n);
+  const mac = macPtr ? text(macPtr) : "none";
+  const board = noneOr([0, 1, 2].map((item) => x.shimmer_host_core_node_board(n, item)));
+  const settings = noneOr([0, 1, 2, 3].map((item) => x.shimmer_host_core_node_stored_settings(n, item)));
+  const clock = noneOr([x.shimmer_host_core_node_clock_set_time(n)]);
+  return [`node\t${kind}\t${version}\t${mac}\t${board}\t${settings}\t${clock}`];
+}
+
+/** A node's trace through one node handle. */
+function nodeReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== NODE_HEADER) throw new Error(`${name}: not a version 1 node trace`);
+  const n = x.shimmer_host_core_node_new();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, mono, wall, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const rc = nodeCall(n, op, BigInt(mono), BigInt(wall), args);
+      if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+      const got = [...nodeAnswer(n, op), ...nodeDrain(n)];
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_host_core_node_free(n);
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
@@ -2312,6 +2424,18 @@ for (const name of stagedNames) {
     console.error(`FAIL ${e.message}`);
   }
 }
+// A node's, in their own folder, which the bindings without the node yet do not list.
+const nodeDir = new URL("staged-traces/node/", here);
+const nodeNames = (await readdir(nodeDir)).filter((n) => n.endsWith(".trace")).sort();
+for (const name of nodeNames) {
+  try {
+    nodeReplay(`node/${name}`, await readFile(new URL(name, nodeDir), "utf8"));
+  } catch (e) {
+    stagedFailed++;
+    console.error(`FAIL ${e.message}`);
+  }
+}
+const stagedCount = stagedNames.length + nodeNames.length;
 const verisenseDir = new URL("verisense/", here);
 const vectorNames = (await readdir(verisenseDir)).filter((n) => n.endsWith(".vectors")).sort();
 let vectorsFailed = 0;
@@ -2324,7 +2448,7 @@ for (const name of vectorNames) {
   }
 }
 console.log(`WebAssembly: ${names.length - failed} of ${names.length} traces replayed identically (ABI ${x.shimmer_host_core_abi_version()})`);
-console.log(`WebAssembly: ${stagedNames.length - stagedFailed} of ${stagedNames.length} staged traces replayed identically`);
+console.log(`WebAssembly: ${stagedCount - stagedFailed} of ${stagedCount} staged traces replayed identically`);
 console.log(`WebAssembly: ${vectorNames.length - vectorsFailed} of ${vectorNames.length} Verisense vector files replayed identically`);
 process.exit(
   failed === 0 && names.length > 0 && stagedFailed === 0 && vectorsFailed === 0 && vectorNames.length > 0 ? 0 : 1,

@@ -1303,7 +1303,7 @@ interface NativeLibrary extends Library {
 	// The streaming keep-alive (ABI 39).
 	// The NeuroLynQ Span (ABI 40): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
 	// on a handle of its own, its seven events, and how each of its requests ended.
-	int ABI_VERSION = 40;
+	int ABI_VERSION = 41;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

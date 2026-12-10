@@ -49,7 +49,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report read test by test (C ABI 19) |
 | `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
 | `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port: its version and slots, and a slot routed to the Shimmer's UART with or without its SD card, for a `DockProtocol` there (C ABI 18) |
-| `src/neurolynq/` | NeuroLynQ: `radio.rs`, the Span's radio commands, settings, spectrum and the nodes' replies, as bytes; `span.rs`, the Span (the 802.15.4 USB dongle that polls the nodes), a protocol object of its own on its port (C ABI 40) |
+| `src/neurolynq/` | NeuroLynQ: `radio.rs`, the Span's radio commands, settings, spectrum and the nodes' replies, as bytes; `span.rs`, the Span (the 802.15.4 USB dongle that polls the nodes), a protocol object of its own on its port (C ABI 40); `node.rs`, a node (ShimmerGQ, or a Verisense running NeuroLynQ's node firmware) over its own link (C ABI 41) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
@@ -782,8 +782,29 @@ spectrum, a node's reading, a node's status, any other radio frame, its restart,
 SPAN_RESULT). `tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and
 writes eight Span traces into `conformance/staged-traces/`, which the C ABI's replay, the WebAssembly
 interpreter and the TypeScript (`SpanProtocol`, `LogAndStream.span()`), Java and Android, Python and
-C# bindings (`SpanProtocol`) replay; the Swift and Dart bindings do not carry the Span yet. Not here yet: a node over its own dock, and the Verisense
-NeuroLynQ node's storage. Not yet run on a Span through the library.
+C# bindings (`SpanProtocol`) replay; the Swift and Dart bindings do not carry the Span yet. The
+TypeScript binding's `SpanSession` has been run on Spans through the library
+([run](bindings/test-runs/2026-12-10-windows11-laptop-span-session.md)).
+
+**A NeuroLynQ node over its own link** (DEV-1726, `src/neurolynq/node.rs`; C ABI 41): a ShimmerGQ in
+its dock, or a Verisense running NeuroLynQ's node firmware over USB, each spoken to with the dock
+protocol's `$` frames as the firmware answers them (`shimmerGQ-firmware`, and `verisense-firmware`
+`docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`). `NodeProtocol` identifies the node (its version, MAC,
+identity page and stored radio settings), and reads its battery and clock, sets its clock, reads and
+writes InfoMem in requests of up to 128 bytes, reads its stored and live radio settings, writes them
+and reads them back, holds or releases its LED, and sends a Verisense node to its bootloader. Each
+request waits 500 ms and is not sent again. Where a ShimmerGQ differs (a radio settings write stored
+but not applied until it next starts, live settings of zero before its radio first starts, a LED
+write answered `CA B0`, no bootloader entry), the result says so. Through the C ABI it is a handle of
+its own (`shimmer_host_core_node_*`), with three events of its own (InfoMem's bytes, the radio
+settings, and each request's NODE_RESULT) beside the battery, clock and power-on events it shares
+with the protocol. `tests/neurolynq_node.rs` holds it to bytes captured from a docked ShimmerGQ and
+writes ten traces into `conformance/staged-traces/node/`, which the C ABI's replay, the WebAssembly
+interpreter and the TypeScript binding (`NodeProtocol`, `LogAndStream.node()`, `NodeSession`)
+replay; the Java, Python, C#, Android, Swift and Dart bindings do not carry the node yet. Run on a
+docked ShimmerGQ through the TypeScript binding
+([run](bindings/test-runs/2026-12-10-windows11-laptop-node-session.md)); not yet on a Verisense
+node. Not here yet: the node's storage, read over its link.
 
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
@@ -969,16 +990,18 @@ Android Classic link (the Java binding's `Transport.streamKeepAlive()`); a PC's 
 does not sniff a streaming link (Windows, by its HCI log), and BLE has no sniff mode.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 40 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 41 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 40. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 41. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
 replays them. Eight more, of the NeuroLynQ Span (C ABI 40), are in `conformance/staged-traces/`: the
 C ABI carries their calls and not every binding does yet, so the C ABI's replay, the WebAssembly
 interpreter and the TypeScript, Java (and Android), Python and C# bindings replay them, and the
-Swift and Dart bindings do not yet.
+Swift and Dart bindings do not yet. Ten more, of a NeuroLynQ node over its own link (C ABI 41), are
+in `conformance/staged-traces/node/`, which the C ABI's replay, the WebAssembly interpreter and the
+TypeScript binding replay.
 
 **CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. The table
 says where CI ran each binding while it was on. Since then every run is local and recorded in

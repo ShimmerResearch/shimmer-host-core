@@ -441,3 +441,88 @@ export class SpanSerialLink extends SerialLink {
     return { dataTerminalReady: false, requestToSend: true };
   }
 }
+
+/**
+ * A NeuroLynQ node's USB ids. A ShimmerGQ's dock is an FTDI FT2232H, 0403:6010 (the same chip as an
+ * SR9 Span and a Shimmer3's dock), whose second port is the node's. A Verisense running NeuroLynQ's
+ * node firmware keeps the Verisense's own application id, 1915:520F, so a stock Verisense and a node
+ * are told apart only by what they answer (`NodeSerialLink`).
+ */
+export const NODE_USB_IDS = {
+  GQ_DOCK: { usbVendorId: FTDI_USB_VENDOR_ID, usbProductId: 0x6010 },
+  VERISENSE: { usbVendorId: 0x1915, usbProductId: 0x520f },
+} as const;
+
+/** For `requestPort`: a ShimmerGQ dock's ports, and a Verisense's. */
+export const NODE_SERIAL_REQUEST_OPTIONS = {
+  filters: [NODE_USB_IDS.GQ_DOCK, NODE_USB_IDS.VERISENSE],
+} as const;
+
+/** How long a Verisense port is listened to after the native status read before '$' is sent: a
+ * stock Verisense answers it within this, a node never answers it. */
+export const NODE_NATIVE_PROBE_MS = 300;
+
+/** The Verisense's own status read (command 0x11, no payload): harmless to a stock Verisense, and
+ * unanswered by the node firmware, which speaks only the dock protocol. */
+const VERISENSE_NATIVE_STATUS_READ = new Uint8Array([0x11, 0x00, 0x00]);
+
+/** Opens the browser's chooser for a node's port (`NODE_SERIAL_REQUEST_OPTIONS`); on a ShimmerGQ's
+ * dock, pick the second of its two. Call it from a click. */
+export function requestNodePort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort(NODE_SERIAL_REQUEST_OPTIONS);
+}
+
+/**
+ * A NeuroLynQ node's port, as a `Link` for `NodeSession` (bindings/HOST.md, the node's link):
+ * `DOCK_SERIAL_OPTIONS` with DTR and RTS asserted. On a Verisense's port (Nordic's vendor ID) it
+ * first sends the Verisense's own status read and listens for `NODE_NATIVE_PROBE_MS`: a stock
+ * Verisense answers, and would read the dock protocol's '$' as a write to its configuration, so the
+ * link refuses to open; the node firmware stays silent, and the link opens (verisense-firmware
+ * `docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`, §1). A Bluetooth port is refused.
+ */
+export class NodeSerialLink extends SerialLink {
+  override readonly description: string = "USB";
+  private readonly nodePort: SerialPortLike;
+  private probing = false;
+
+  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+    super(port, { name: options.name ?? "node", timeoutMs: options.timeoutMs ?? 5000 });
+    this.nodePort = port;
+  }
+
+  override async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    const info = this.nodePort.getInfo?.() ?? {};
+    if (info.bluetoothServiceClassId !== undefined) throw new Error("not opened: a Bluetooth serial port is not a node's");
+    const verisense = info.usbVendorId === NODE_USB_IDS.VERISENSE.usbVendorId;
+    let answered = 0;
+    this.probing = verisense;
+    await super.open(
+      (bytes) => {
+        if (this.probing) answered += bytes.length;
+        else onBytes(bytes);
+      },
+      onLost,
+    );
+    if (!verisense) return;
+    await this.write(VERISENSE_NATIVE_STATUS_READ);
+    await new Promise((resolve) => setTimeout(resolve, NODE_NATIVE_PROBE_MS));
+    this.probing = false;
+    if (answered > 0) {
+      await this.close();
+      throw new Error(
+        `not opened: this Verisense answered its own status read (${answered} byte(s)), so it runs the Verisense firmware, not NeuroLynQ's node firmware, and would read a node request as a write to its configuration`,
+      );
+    }
+  }
+
+  protected override openOptions(): SerialOpenSettings {
+    return DOCK_SERIAL_OPTIONS;
+  }
+
+  protected override signals(): SerialSignals {
+    return { dataTerminalReady: true, requestToSend: true };
+  }
+}

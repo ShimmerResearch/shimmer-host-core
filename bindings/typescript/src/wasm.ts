@@ -529,6 +529,44 @@ export interface Exports {
   shimmer_host_core_span_event_text(s: Handle): Ptr;
   shimmer_host_core_span_event_values(s: Handle, count: Ptr): Ptr;
   shimmer_host_core_span_event_bytes(s: Handle, len: Ptr): Ptr;
+  shimmer_host_core_node_new(): Handle;
+  shimmer_host_core_node_free(n: Handle): void;
+  shimmer_host_core_node_connect(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_receive(n: Handle, data: Ptr, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_tick(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_link_lost(n: Handle, reason: Ptr, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_battery(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_real_time_clock(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_set_real_time_clock(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_clock_set_time(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_infomem(n: Handle, offset: number, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_write_infomem(n: Handle, offset: number, data: Ptr, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_radio_settings(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_live_radio_settings(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_write_radio_settings(
+    n: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_node_set_led(n: Handle, state: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_enter_bootloader(n: Handle, seconds: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_state(n: Handle): number;
+  shimmer_host_core_node_next_deadline(n: Handle): bigint;
+  shimmer_host_core_node_kind(n: Handle): number;
+  shimmer_host_core_node_version(n: Handle, item: number): number;
+  shimmer_host_core_node_mac(n: Handle): Ptr;
+  shimmer_host_core_node_board(n: Handle, item: number): number;
+  shimmer_host_core_node_stored_settings(n: Handle, item: number): number;
+  shimmer_host_core_node_clock_set_time(n: Handle): bigint;
+  shimmer_host_core_node_next_write(n: Handle, len: Ptr): Ptr;
+  shimmer_host_core_node_next_event(n: Handle): number;
+  shimmer_host_core_node_event_state(n: Handle): number;
+  shimmer_host_core_node_event_text(n: Handle): Ptr;
+  shimmer_host_core_node_event_values(n: Handle, count: Ptr): Ptr;
+  shimmer_host_core_node_event_bytes(n: Handle, len: Ptr): Ptr;
 
   shimmer_host_core_sd_session_new(): Handle;
   shimmer_host_core_sd_session_free(s: Handle): void;
@@ -2685,6 +2723,152 @@ export class WasmCore implements Core {
 
   spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null {
     return this.bytesOut(this.x.shimmer_host_core_span_event_bytes(s, this.scratch));
+  }
+
+  // --- A NeuroLynQ node over its own link ------------------------------------------------------
+
+  nodeNew(): Handle {
+    return this.x.shimmer_host_core_node_new();
+  }
+
+  nodeFree(n: Handle): void {
+    this.x.shimmer_host_core_node_free(n);
+  }
+
+  nodeConnect(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_connect(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReceive(n: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_node_receive(n, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  nodeTick(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_tick(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeLinkLost(n: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) => this.x.shimmer_host_core_node_link_lost(n, r, BigInt(monotonicMs), BigInt(wallMs)));
+  }
+
+  nodeReadBattery(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_battery(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_real_time_clock(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeSetRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_set_real_time_clock(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadClockSetTime(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_clock_set_time(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadInfomem(n: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_infomem(n, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeWriteInfomem(n: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_node_write_infomem(n, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  nodeReadRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_radio_settings(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadLiveRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_live_radio_settings(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeWriteRadioSettings(
+    n: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_node_write_radio_settings(
+      n,
+      channel,
+      group,
+      address,
+      windowTicks,
+      BigInt(monotonicMs), BigInt(wallMs),
+    );
+  }
+
+  nodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_set_led(n, state, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_enter_bootloader(n, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeState(n: Handle): number {
+    return this.x.shimmer_host_core_node_state(n);
+  }
+
+  nodeNextDeadline(n: Handle): number {
+    return Number(this.x.shimmer_host_core_node_next_deadline(n));
+  }
+
+  nodeKind(n: Handle): number {
+    return this.x.shimmer_host_core_node_kind(n);
+  }
+
+  nodeVersion(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_node_version(n, item);
+  }
+
+  nodeMac(n: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_node_mac(n));
+  }
+
+  nodeBoard(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_node_board(n, item);
+  }
+
+  nodeStoredSettings(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_node_stored_settings(n, item);
+  }
+
+  nodeClockSetTime(n: Handle): number {
+    return Number(this.x.shimmer_host_core_node_clock_set_time(n));
+  }
+
+  nodeNextWrite(n: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_node_next_write(n, this.scratch));
+  }
+
+  nodeNextEvent(n: Handle): number {
+    return this.x.shimmer_host_core_node_next_event(n);
+  }
+
+  nodeEventState(n: Handle): number {
+    return this.x.shimmer_host_core_node_event_state(n);
+  }
+
+  nodeEventText(n: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_node_event_text(n));
+  }
+
+  nodeEventValues(n: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_node_event_values(n, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_node_event_bytes(n, this.scratch));
   }
 
   // --- SD sessions ---------------------------------------------------------------------------

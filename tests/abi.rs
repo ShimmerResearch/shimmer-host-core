@@ -12,7 +12,7 @@ use std::fs;
 
 use common::{
     bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
-    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER,
+    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, NODE_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER,
     SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, SPAN_TRACE_HEADER, TRACE_HEADER,
     VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
@@ -1261,7 +1261,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 40);
+    assert_eq!(shimmer_host_core_abi_version(), 41);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -7804,4 +7804,263 @@ fn the_span_refuses_values_that_do_not_fit() {
     assert_eq!(shimmer_host_core_span_settings(s, 0), -1);
     unsafe { shimmer_host_core_span_free(s) };
     unsafe { shimmer_host_core_span_free(std::ptr::null_mut()) };
+}
+
+// --- A NeuroLynQ node over its own link (ABI 41) ------------------------------------------------
+
+unsafe fn node_values(n: *mut ShimmerNode) -> Vec<f64> {
+    let mut count = 0;
+    let values = shimmer_host_core_node_event_values(n, &mut count);
+    if values.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
+
+unsafe fn node_bytes(n: *mut ShimmerNode) -> String {
+    let mut len = 0;
+    let data = shimmer_host_core_node_event_bytes(n, &mut len);
+    if data.is_null() {
+        return String::new();
+    }
+    hex(std::slice::from_raw_parts(data, len as usize))
+}
+
+/// Everything one node call produced, in the trace's form: writes, events, the next deadline.
+fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            let mut len = 0;
+            let w = shimmer_host_core_node_next_write(n, &mut len);
+            if w.is_null() {
+                break;
+            }
+            lines.push(format!(
+                "write\t{}",
+                hex(std::slice::from_raw_parts(w, len as usize))
+            ));
+        }
+        loop {
+            let kind = shimmer_host_core_node_next_event(n);
+            let event_text = || text(shimmer_host_core_node_event_text(n));
+            lines.push(match kind {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_STATE_CHANGED => {
+                    let state = shimmer_host_core_node_event_state(n);
+                    format!("event\tstate\t{}", STATES[state as usize])
+                }
+                SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
+                SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
+                SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
+                SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
+                SHIMMER_EVENT_BATTERY => format!(
+                    "event\tbattery\t{}\t{}",
+                    bits(&node_values(n)),
+                    event_text()
+                ),
+                SHIMMER_EVENT_REAL_TIME_CLOCK => {
+                    format!("event\tclock\t{}", bits(&node_values(n)))
+                }
+                SHIMMER_EVENT_NODE_INFOMEM => format!(
+                    "event\tnodeinfomem\t{}\t{}",
+                    bits(&node_values(n)),
+                    node_bytes(n)
+                ),
+                SHIMMER_EVENT_NODE_RADIO_SETTINGS => {
+                    format!("event\tnoderadiosettings\t{}", bits(&node_values(n)))
+                }
+                SHIMMER_EVENT_POWER_ON_RESET => "event\tpoweronreset".to_string(),
+                SHIMMER_EVENT_NODE_RESULT => format!(
+                    "event\tnoderesult\t{}\t{}",
+                    bits(&node_values(n)),
+                    event_text()
+                ),
+                other => panic!("a node has no event kind {}", other),
+            });
+        }
+        lines.push(match shimmer_host_core_node_next_deadline(n) {
+            -1 => "deadline\tnone".to_string(),
+            t => format!("deadline\t{}", t),
+        });
+    }
+    lines
+}
+
+/// Makes one node call through the ABI; a query makes none.
+unsafe fn node_call(n: *mut ShimmerNode, call: &[&str]) -> i32 {
+    let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+    let u = |i: usize| -> u32 { call[i].parse().unwrap() };
+    match call[1] {
+        "connect" => shimmer_host_core_node_connect(n, mono, wall),
+        "receive" => {
+            let data = unhex(call[4]);
+            shimmer_host_core_node_receive(n, data.as_ptr(), data.len() as u32, mono, wall)
+        }
+        "tick" => shimmer_host_core_node_tick(n, mono, wall),
+        "linklost" => {
+            let reason = CString::new(call[4]).unwrap();
+            shimmer_host_core_node_link_lost(n, reason.as_ptr(), mono, wall)
+        }
+        "readbattery" => shimmer_host_core_node_read_battery(n, mono, wall),
+        "readclock" => shimmer_host_core_node_read_real_time_clock(n, mono, wall),
+        "setclock" => shimmer_host_core_node_set_real_time_clock(n, mono, wall),
+        "readclocksettime" => shimmer_host_core_node_read_clock_set_time(n, mono, wall),
+        "readinfomem" => shimmer_host_core_node_read_infomem(n, u(4), u(5), mono, wall),
+        "writeinfomem" => {
+            let data = unhex(call[5]);
+            let len = data.len() as u32;
+            shimmer_host_core_node_write_infomem(n, u(4), data.as_ptr(), len, mono, wall)
+        }
+        "readradiosettings" => shimmer_host_core_node_read_radio_settings(n, mono, wall),
+        "readliveradiosettings" => shimmer_host_core_node_read_live_radio_settings(n, mono, wall),
+        "writeradiosettings" => {
+            shimmer_host_core_node_write_radio_settings(n, u(4), u(5), u(6), u(7), mono, wall)
+        }
+        "setled" => shimmer_host_core_node_set_led(n, u(4), mono, wall),
+        "enterbootloader" => shimmer_host_core_node_enter_bootloader(n, u(4), mono, wall),
+        "node" => SHIMMER_OK,
+        other => panic!("unknown node call {}", other),
+    }
+}
+
+/// What a host reads of the node through its queries, as a trace's `node` line.
+unsafe fn node_query(n: *mut ShimmerNode) -> String {
+    let none_or = |v: Vec<i64>| {
+        if v[0] == -1 {
+            "none".to_string()
+        } else {
+            v.iter().map(i64::to_string).collect::<Vec<_>>().join("\t")
+        }
+    };
+    let kind = none_or(vec![i64::from(shimmer_host_core_node_kind(n))]);
+    let version = none_or(
+        (1..=5)
+            .map(|item| i64::from(shimmer_host_core_node_version(n, item)))
+            .collect(),
+    );
+    let mac = shimmer_host_core_node_mac(n);
+    let mac = if mac.is_null() {
+        "none".to_string()
+    } else {
+        text(mac)
+    };
+    let board = none_or(
+        (0..3)
+            .map(|item| i64::from(shimmer_host_core_node_board(n, item)))
+            .collect(),
+    );
+    let settings = none_or(
+        (0..4)
+            .map(|item| i64::from(shimmer_host_core_node_stored_settings(n, item)))
+            .collect(),
+    );
+    let clock = none_or(vec![shimmer_host_core_node_clock_set_time(n)]);
+    format!(
+        "node\t{}\t{}\t{}\t{}\t{}\t{}",
+        kind, version, mac, board, settings, clock
+    )
+}
+
+/// Replays one node trace through a node handle.
+fn node_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], NODE_TRACE_HEADER, "{}", name);
+    let n = shimmer_host_core_node_new();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let got = unsafe {
+            let rc = node_call(n, &call);
+            assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+            let mut got = Vec::new();
+            if call[1] == "node" {
+                got.push(node_query(n));
+            }
+            got.extend(node_drain(n));
+            got
+        };
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe { shimmer_host_core_node_free(n) };
+}
+
+/// The node's staged traces (conformance/README.md, "Node traces"), in their own folder, which the
+/// bindings without the node yet do not list.
+#[test]
+fn every_node_trace_replays_identically_through_the_c_abi() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/staged-traces/node");
+    let mut nodes = 0;
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "trace") {
+            let trace = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+            let name = path.file_name().unwrap().to_str().unwrap();
+            node_replay(name, &trace);
+            nodes += 1;
+        }
+    }
+    assert!(nodes >= 10, "{} node traces", nodes);
+}
+
+#[test]
+fn the_node_refuses_values_that_do_not_fit() {
+    let null: *mut ShimmerNode = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_host_core_node_connect(null, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_host_core_node_state(null), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_host_core_node_next_deadline(null), -1);
+    assert_eq!(shimmer_host_core_node_kind(null), -1);
+    assert_eq!(shimmer_host_core_node_version(null, 1), -1);
+    assert!(shimmer_host_core_node_mac(null).is_null());
+    assert_eq!(shimmer_host_core_node_clock_set_time(null), -1);
+    assert_eq!(shimmer_host_core_node_next_event(null), SHIMMER_EVENT_NONE);
+    let n = shimmer_host_core_node_new();
+    assert_eq!(shimmer_host_core_node_state(n), 0);
+    assert_eq!(
+        shimmer_host_core_node_write_radio_settings(n, 256, 0, 1, 0, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_node_write_radio_settings(n, 20, 0x10000, 1, 0, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_node_read_infomem(n, 0x10000, 1, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_node_set_led(n, 256, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_node_enter_bootloader(n, 256, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { shimmer_host_core_node_write_infomem(n, 0, std::ptr::null(), 2, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { shimmer_host_core_node_receive(n, std::ptr::null(), 1, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_host_core_node_board(n, 0), -1);
+    assert_eq!(shimmer_host_core_node_stored_settings(n, 0), -1);
+    unsafe { shimmer_host_core_node_free(n) };
 }

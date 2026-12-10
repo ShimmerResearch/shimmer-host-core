@@ -184,7 +184,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 40 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 41 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 

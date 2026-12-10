@@ -953,6 +953,52 @@
  *   span_link_lost the handle is DISCONNECTED for good: a request made after it produces nothing,
  *   not even a SPAN_RESULT, and span_connect only an ERROR.
  *
+ * A NeuroLynQ node over its own link (ABI 41): a ShimmerGQ in its dock (the dock's FT2232H, second
+ * port, at 115200 baud, 8N1, DTR and RTS on), or a Verisense running NeuroLynQ's node firmware over
+ * its USB port. Both answer the dock protocol's '$' frames with one command set; the ShimmerGQ's
+ * firmware is the reference for the bytes, and the node firmware's documentation for a node. A
+ * ShimmerNode (node_new) is fed and drained as the Span is (node_connect, node_receive, node_tick,
+ * node_link_lost; node_next_write, node_next_event and the node_event_ accessors). Its events are a
+ * protocol's kinds where they are the same thing, with the same values and text: STATE_CHANGED,
+ * INITIALISED, ERROR, DISCARDED, LINK_LOST, BATTERY (event_values volts, percent and the charger's
+ * status byte, which a Verisense node sends in its own encoding) and REAL_TIME_CLOCK (ms since
+ * 1970); the Span's POWER_ON_RESET (the node started docked, or a node's port was opened), at any
+ * time; and three of its own: NODE_INFOMEM (event_values [offset], node_event_bytes the bytes),
+ * NODE_RADIO_SETTINGS (event_values [channel, group, address, window_ticks, stored], stored 1 for
+ * the settings InfoMem holds, 0 for the radio's own) and NODE_RESULT.
+ *   node_connect sends READ VER, which must name a node: firmware identifier 9 with hardware 57 or
+ *     56 (a ShimmerGQ) or 61 to 68 (a Verisense node); another device fails the connection after
+ *     its version, a Span's ERROR saying so. Then READ MAC, READ CARD_ID (the identity page's 16
+ *     bytes) and InfoMem 0x0100 (the stored radio settings): a NODE_RADIO_SETTINGS (stored),
+ *     INITIALISED, its text naming the node, and READY. If any fails, an ERROR and FAILED.
+ *     node_kind, node_version, node_mac, node_board and node_stored_settings give what it read.
+ *   Each of these, from READY, ends with exactly one NODE_RESULT, in the order made, with the
+ *     Span's rules: event_values [request (SHIMMER_NODE_REQUEST_*), outcome (SHIMMER_NODE_*)],
+ *     event_text what was done or why not; one frame in flight at a time, others waiting their
+ *     turn; NOT_SENT for a call before READY or with an argument the node does not take. A request
+ *     waits 500 ms for its reply and is never sent again, as the dock protocol's; a frame whose
+ *     CRC fails while a reply is awaited ends the request DAMAGED_REPLY.
+ *       node_read_battery: a BATTERY first. node_read_real_time_clock: a REAL_TIME_CLOCK first.
+ *       node_set_real_time_clock: the wall clock of the call that sends it.
+ *       node_read_clock_set_time: when the clock was set (node_clock_set_time; 0 if not since the
+ *         node started).
+ *       node_read_infomem, node_write_infomem: offsets 0 to 511, in requests of up to 128 bytes; a
+ *         read's NODE_INFOMEM first. The node keeps its own MAC (224 to 229) whatever is written.
+ *       node_read_radio_settings: InfoMem 0x0100, what the node is set to.
+ *       node_read_live_radio_settings: the radio's own. A ShimmerGQ's are zero until its radio
+ *         first starts (a GQ docked since it was powered never starts it), and its old ones after
+ *         a write.
+ *       node_write_radio_settings: WRITE RADIO_802154 SETTINGS, then InfoMem 0x0100 read back; a
+ *         NODE_RADIO_SETTINGS (stored) of it first, and NOT_STORED if it differs. A node applies
+ *         them at once; a ShimmerGQ runs on its old settings until it next starts, and the text
+ *         says so. A channel outside 11 to 26, and address 0x0000 or 0xFFFF, are not sent.
+ *       node_set_led: WRITE TOGGLE_LED0 (SHIMMER_NODE_LED_RELEASE, _HOLD_OFF, _HOLD_ON), then read
+ *         back, NOT_STORED if it differs. A node ACKs the write; a ShimmerGQ answers with the two
+ *         bytes CA B0 (the CRC of an empty reply, with no '$'), which is its reply here.
+ *       node_enter_bootloader: a Verisense node restarts into its bootloader, and the link goes
+ *         with it. A ShimmerGQ has no such command: NOT_SENT.
+ *   After node_link_lost the handle is DISCONNECTED for good.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -1419,7 +1465,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 40
+#define SHIMMER_HOST_CORE_ABI_VERSION 41
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3264,6 +3310,116 @@ const double *shimmer_host_core_span_event_values(ShimmerSpan *span, uint32_t *c
 /* NODE_DATA's, NODE_STATUS's or RADIO_FRAME's radio payload after its AM id; NULL for other
    events, and for a frame with nothing after its AM id (an empty payload) */
 const uint8_t *shimmer_host_core_span_event_bytes(ShimmerSpan *span, uint32_t *len);
+
+/* A NeuroLynQ node over its own link (ABI 41, above) */
+typedef struct ShimmerNode ShimmerNode;
+
+#define SHIMMER_EVENT_NODE_INFOMEM 50         /* event_values [offset]; node_event_bytes */
+#define SHIMMER_EVENT_NODE_RADIO_SETTINGS 51  /* [channel, group, address, window_ticks, stored] */
+#define SHIMMER_EVENT_NODE_RESULT 52          /* event_values [request, outcome], event_text */
+
+/* node_kind */
+#define SHIMMER_NODE_KIND_SHIMMER_GQ 1
+#define SHIMMER_NODE_KIND_VERISENSE 2
+/* A NODE_RESULT's request, its first value */
+#define SHIMMER_NODE_REQUEST_READ_BATTERY 0
+#define SHIMMER_NODE_REQUEST_READ_REAL_TIME_CLOCK 1
+#define SHIMMER_NODE_REQUEST_SET_REAL_TIME_CLOCK 2
+#define SHIMMER_NODE_REQUEST_READ_CLOCK_SET_TIME 3
+#define SHIMMER_NODE_REQUEST_READ_INFOMEM 4
+#define SHIMMER_NODE_REQUEST_WRITE_INFOMEM 5
+#define SHIMMER_NODE_REQUEST_READ_RADIO_SETTINGS 6
+#define SHIMMER_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS 7
+#define SHIMMER_NODE_REQUEST_WRITE_RADIO_SETTINGS 8
+#define SHIMMER_NODE_REQUEST_SET_LED 9
+#define SHIMMER_NODE_REQUEST_ENTER_BOOTLOADER 10
+/* Its outcome, the second; 0 to 8 as a SPAN_RESULT's */
+#define SHIMMER_NODE_COMPLETE 0
+#define SHIMMER_NODE_BAD_COMMAND 1
+#define SHIMMER_NODE_BAD_ARGUMENT 2
+#define SHIMMER_NODE_BAD_CRC 3
+#define SHIMMER_NODE_UNANSWERED 4      /* no reply in 500 ms */
+#define SHIMMER_NODE_DAMAGED_REPLY 5   /* a frame whose CRC failed came while the reply was awaited */
+#define SHIMMER_NODE_MALFORMED_REPLY 6
+#define SHIMMER_NODE_UNFINISHED 7
+#define SHIMMER_NODE_NOT_SENT 8
+#define SHIMMER_NODE_NOT_STORED 9      /* a write acknowledged, read back otherwise */
+/* node_set_led's states: bit 1 the host holds the LED, bit 0 its state */
+#define SHIMMER_NODE_LED_RELEASE 0
+#define SHIMMER_NODE_LED_HOLD_OFF 2
+#define SHIMMER_NODE_LED_HOLD_ON 3
+/* node_board's items */
+#define SHIMMER_NODE_BOARD_ID 0
+#define SHIMMER_NODE_BOARD_REVISION 1
+#define SHIMMER_NODE_BOARD_SPECIAL_REVISION 2
+
+ShimmerNode *shimmer_host_core_node_new(void);
+void shimmer_host_core_node_free(ShimmerNode *node); /* NULL is ignored */
+/* Input */
+int32_t shimmer_host_core_node_connect(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_receive(ShimmerNode *node, const uint8_t *data, uint32_t len,
+                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_tick(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_host_core_node_link_lost(ShimmerNode *node, const char *reason,
+                                         uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_battery(ShimmerNode *node, uint64_t monotonic_ms,
+                                            uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_real_time_clock(ShimmerNode *node, uint64_t monotonic_ms,
+                                                    uint64_t wall_ms);
+int32_t shimmer_host_core_node_set_real_time_clock(ShimmerNode *node, uint64_t monotonic_ms,
+                                                   uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_clock_set_time(ShimmerNode *node, uint64_t monotonic_ms,
+                                                   uint64_t wall_ms);
+/* offset and len up to 65535 (SHIMMER_ERROR_ARGUMENT past them); past 512 bytes ends NOT_SENT */
+int32_t shimmer_host_core_node_read_infomem(ShimmerNode *node, uint32_t offset, uint32_t len,
+                                            uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_write_infomem(ShimmerNode *node, uint32_t offset,
+                                             const uint8_t *data, uint32_t len,
+                                             uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_radio_settings(ShimmerNode *node, uint64_t monotonic_ms,
+                                                   uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_live_radio_settings(ShimmerNode *node, uint64_t monotonic_ms,
+                                                        uint64_t wall_ms);
+/* channel up to 255, the others up to 65535 (SHIMMER_ERROR_ARGUMENT past them) */
+int32_t shimmer_host_core_node_write_radio_settings(ShimmerNode *node, uint32_t channel,
+                                                    uint32_t group, uint32_t address,
+                                                    uint32_t window_ticks, uint64_t monotonic_ms,
+                                                    uint64_t wall_ms);
+/* state a SHIMMER_NODE_LED_ (another up to 255 ends NOT_SENT; past 255 SHIMMER_ERROR_ARGUMENT) */
+int32_t shimmer_host_core_node_set_led(ShimmerNode *node, uint32_t state, uint64_t monotonic_ms,
+                                       uint64_t wall_ms);
+/* seconds 0 to 255 (SHIMMER_ERROR_ARGUMENT past 255) */
+int32_t shimmer_host_core_node_enter_bootloader(ShimmerNode *node, uint32_t seconds,
+                                                uint64_t monotonic_ms, uint64_t wall_ms);
+/* Queries */
+int32_t shimmer_host_core_node_state(ShimmerNode *node);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_node_next_deadline(ShimmerNode *node);
+/* A SHIMMER_NODE_KIND_; -1 until READ VER named a node */
+int32_t shimmer_host_core_node_kind(ShimmerNode *node);
+/* A SHIMMER_DEVICE_ item of the node's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 until a
+   node has answered READ VER, or for another item */
+int32_t shimmer_host_core_node_version(ShimmerNode *node, int32_t item);
+/* Twelve hex digits in capitals, valid until the next call on the handle; NULL before READ MAC */
+const char *shimmer_host_core_node_mac(ShimmerNode *node);
+/* A SHIMMER_NODE_BOARD_ item; -1 before READ CARD_ID, or for another item */
+int32_t shimmer_host_core_node_board(ShimmerNode *node, int32_t item);
+/* A SHIMMER_SPAN_SETTING_ item of the settings InfoMem holds, as last read; -1 before */
+int32_t shimmer_host_core_node_stored_settings(ShimmerNode *node, int32_t item);
+/* ms since 1970 (0: not set since the node started); -1 before node_read_clock_set_time */
+int64_t shimmer_host_core_node_clock_set_time(ShimmerNode *node);
+/* Output: writes first, then events */
+const uint8_t *shimmer_host_core_node_next_write(ShimmerNode *node, uint32_t *len);
+int32_t shimmer_host_core_node_next_event(ShimmerNode *node);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_host_core_node_event_state(ShimmerNode *node);
+/* NULL: no text */
+const char *shimmer_host_core_node_event_text(ShimmerNode *node);
+/* NULL: no values */
+const double *shimmer_host_core_node_event_values(ShimmerNode *node, uint32_t *count);
+/* NODE_INFOMEM's bytes; NULL for other events */
+const uint8_t *shimmer_host_core_node_event_bytes(ShimmerNode *node, uint32_t *len);
 
 #ifdef __cplusplus
 }

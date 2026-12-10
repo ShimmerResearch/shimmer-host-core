@@ -37,6 +37,8 @@
  * protocol's frames on its own port: `SpanProtocol` (`LogAndStream.span()`) reads and writes its
  * radio settings, scans the band, and sends the nodes their commands, reading their answers.
  * `SpanSession` runs one over a link (`SpanSerialLink`, from the package's `/web`, in a browser).
+ * A node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, speaks the same
+ * frames: `NodeProtocol` (`LogAndStream.node()`), run by `NodeSession` over a `NodeSerialLink`.
  *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
@@ -64,6 +66,15 @@ export {
   SpanTest,
 } from "./span.ts";
 export { SpanSession, type SpanFrameEvent, type SpanReply, type SpanSessionHandlers } from "./spanSession.ts";
+export {
+  NODE_INFOMEM,
+  NODE_INFOMEM_CHUNK,
+  NODE_INFOMEM_SIZE,
+  NODE_REPLY_TIMEOUT_MS,
+  NodeProtocol,
+  type NodeBoard,
+} from "./node.ts";
+export { NodeSession, type NodeReply, type NodeSessionHandlers } from "./nodeSession.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {
@@ -218,6 +229,11 @@ export {
   SPAN_BROADCAST,
   SpanOutcome,
   SpanRequest,
+  NodeKind,
+  NodeLed,
+  NodeOutcome,
+  NodeRequest,
+  nodeResultFrom,
   State,
   TimelineSource,
   monotonicMs,
@@ -255,6 +271,7 @@ export {
   type NodeStatus,
   type RadioFrame,
   type SpanResult,
+  type NodeResult,
   type SpanSettings,
   type NamesResult,
   type Output,

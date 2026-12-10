@@ -78,3 +78,17 @@ for (const name of staged) {
     replayTrace(lib, await readFile(new URL(name, STAGED), "utf8"), equal);
   });
 }
+
+// A NeuroLynQ node's, in their own folder.
+const NODE_STAGED = new URL("node/", STAGED);
+const nodeStaged = (await readdir(NODE_STAGED)).filter((n) => n.endsWith(".trace")).sort();
+
+test("there are node traces", () => {
+  assert.ok(nodeStaged.length >= 10);
+});
+
+for (const name of nodeStaged) {
+  test(`staged node/${name.replace(/\.trace$/, "")}`, async () => {
+    replayTrace(lib, await readFile(new URL(name, NODE_STAGED), "utf8"), equal);
+  });
+}

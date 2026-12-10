@@ -129,6 +129,13 @@ export const EventType = {
   POWER_ON_RESET: 48,
   /** How a `SpanProtocol` request ended; see `span`. */
   SPAN_RESULT: 49,
+  /** InfoMem a NeuroLynQ node read (`NodeProtocol.readInfoMem`); see `offset` and `bytes`. */
+  NODE_INFOMEM: 50,
+  /** A NeuroLynQ node's radio settings, stored (InfoMem's) or live (the radio's own); see
+   * `settings` and `stored`. */
+  NODE_RADIO_SETTINGS: 51,
+  /** How a `NodeProtocol` request ended; see `node`. */
+  NODE_RESULT: 52,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -302,6 +309,80 @@ export interface SpanResult {
 export function spanResultFrom(v: ArrayLike<number>, message: string): SpanResult {
   const outcome = v[1] as SpanOutcome;
   return { request: v[0] as SpanRequest, outcome, complete: outcome === SpanOutcome.COMPLETE, message };
+}
+
+/** Which kind of NeuroLynQ node answered, by the C ABI's fixed codes (SHIMMER_NODE_KIND_). */
+export const NodeKind = {
+  /** A ShimmerGQ (hardware 57, or 56 long range), in its dock. */
+  SHIMMER_GQ: 1,
+  /** A Verisense running NeuroLynQ's node firmware (hardware 61 to 68), over USB. */
+  VERISENSE: 2,
+} as const;
+export type NodeKind = (typeof NodeKind)[keyof typeof NodeKind];
+
+/** What a `NodeProtocol` call asked, by the C ABI's fixed codes (SHIMMER_NODE_REQUEST_). */
+export const NodeRequest = {
+  READ_BATTERY: 0,
+  READ_REAL_TIME_CLOCK: 1,
+  SET_REAL_TIME_CLOCK: 2,
+  READ_CLOCK_SET_TIME: 3,
+  READ_INFOMEM: 4,
+  WRITE_INFOMEM: 5,
+  READ_RADIO_SETTINGS: 6,
+  READ_LIVE_RADIO_SETTINGS: 7,
+  WRITE_RADIO_SETTINGS: 8,
+  SET_LED: 9,
+  ENTER_BOOTLOADER: 10,
+} as const;
+export type NodeRequest = (typeof NodeRequest)[keyof typeof NodeRequest];
+
+/** How it ended, by the C ABI's fixed codes (SHIMMER_NODE_); 0 to 8 as a `SpanOutcome`. */
+export const NodeOutcome = {
+  COMPLETE: 0,
+  /** The node answered BAD_CMD: it does not take that component and property. */
+  BAD_COMMAND: 1,
+  /** The node answered BAD_ARG: it takes that property with another length or argument. */
+  BAD_ARGUMENT: 2,
+  /** The node answered BAD_CRC: it received the request damaged. */
+  BAD_CRC: 3,
+  /** No reply within 500 ms. */
+  UNANSWERED: 4,
+  /** A frame whose CRC failed came while the reply was awaited. */
+  DAMAGED_REPLY: 5,
+  /** A reply that does not hold what its property holds. */
+  MALFORMED_REPLY: 6,
+  /** The link was lost, or the protocol failed, first. */
+  UNFINISHED: 7,
+  /** Called before READY, or with an argument the node does not take: nothing was sent. */
+  NOT_SENT: 8,
+  /** A write the node acknowledged and read back otherwise. */
+  NOT_STORED: 9,
+} as const;
+export type NodeOutcome = (typeof NodeOutcome)[keyof typeof NodeOutcome];
+
+/** `NodeProtocol.setLed`'s states: bit 1 the host holds the LED, bit 0 its state. */
+export const NodeLed = {
+  /** Hands the LED back to the node's own indication. */
+  RELEASE: 0,
+  HOLD_OFF: 2,
+  HOLD_ON: 3,
+} as const;
+export type NodeLed = (typeof NodeLed)[keyof typeof NodeLed];
+
+/** How a `NodeProtocol` request ended: every call but `connect` ends with exactly one, in the order
+ * made. */
+export interface NodeResult {
+  readonly request: NodeRequest;
+  readonly outcome: NodeOutcome;
+  readonly complete: boolean;
+  /** What was done, or why not. */
+  readonly message: string;
+}
+
+/** From NODE_RESULT's two values, in the C ABI's order. */
+export function nodeResultFrom(v: ArrayLike<number>, message: string): NodeResult {
+  const outcome = v[1] as NodeOutcome;
+  return { request: v[0] as NodeRequest, outcome, complete: outcome === NodeOutcome.COMPLETE, message };
 }
 
 /** A Span's radio settings: its 802.15.4 channel (11 to 26), its group (PAN identifier), its own
@@ -1100,6 +1181,28 @@ export type Event =
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
       readonly span: SpanResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.NODE_INFOMEM;
+      /** The offset, as the C ABI gives it. */
+      readonly values: Float64Array;
+      readonly offset: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.NODE_RADIO_SETTINGS;
+      /** The four settings, then 1 for stored or 0 for live, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly settings: SpanSettings;
+      /** True for the settings InfoMem holds (what the node is set to), false for the radio's own. */
+      readonly stored: boolean;
+    }
+  | {
+      readonly type: typeof EventType.NODE_RESULT;
+      /** The request and the outcome, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly node: NodeResult;
       readonly message: string;
     }
   | {

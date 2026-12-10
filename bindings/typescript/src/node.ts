@@ -1,0 +1,287 @@
+/** A NeuroLynQ node over its own link (C ABI 41), from the shimmer-host-core library through its C
+ * ABI. */
+
+import { check, type Core, type Handle } from "./core.ts";
+import {
+  EventType,
+  batteryFrom,
+  monotonicMs,
+  nodeResultFrom,
+  spanSettingsFrom,
+  wallMs,
+  type BaseVersion,
+  type Event,
+  type NodeKind,
+  type NodeLed,
+  type Output,
+  type SpanSettings,
+  type State,
+} from "./types.ts";
+
+type Times = [monotonicMs?: number, wallMs?: number];
+
+/** How long a request waits for the node's reply, as the dock protocol waits. */
+export const NODE_REPLY_TIMEOUT_MS = 500;
+
+/** The most InfoMem one request reads or writes; a call over more is cut into requests of this. */
+export const NODE_INFOMEM_CHUNK = 128;
+
+/** The InfoMem a request reaches: offsets 0 to 511. */
+export const NODE_INFOMEM_SIZE = 512;
+
+/** Where InfoMem holds the node's MAC (six bytes, which a write never changes) and its radio
+ * settings (seven, laid out as the radio's own). */
+export const NODE_INFOMEM = { MAC: 0x00e0, RADIO_SETTINGS: 0x0100 } as const;
+
+/** A node's identity page: the board's ID, revision and special revision. */
+export interface NodeBoard {
+  readonly id: number;
+  readonly revision: number;
+  readonly specialRevision: number;
+}
+
+/**
+ * A NeuroLynQ node over its own link: a ShimmerGQ in its dock (the dock's FT2232H, second port, at
+ * 115200 baud, 8N1, DTR and RTS on), or a Verisense running NeuroLynQ's node firmware over its USB
+ * port. Both answer the dock protocol's '$' frames with one command set. Made by
+ * `LogAndStream.node()`.
+ *
+ * Driven as `SpanProtocol` is: the host opens the port, calls `connect()`, passes every chunk it
+ * reads to `receive()`, calls `tick()` when `nextDeadline` is due, writes each of `Output.writes` as
+ * one write, and calls `linkLost()` when the port goes. Both clocks default to now.
+ *
+ * Every call but `connect` ends with one NODE_RESULT (`node`), in the order made; calls made while
+ * one is under way wait their turn. A call before READY, or with an argument the node does not take,
+ * ends NOT_SENT and sends nothing. A request waits 500 ms for its reply and is never sent again.
+ *
+ * Where a ShimmerGQ and a Verisense node differ, the result says so: a GQ runs on its old radio
+ * settings until it next starts, reads its live settings as zero until its radio first starts,
+ * answers a LED write with two bytes (CA B0) rather than ACK, and has no bootloader entry.
+ *
+ * One object serves one connection; close it when done (or `using` it).
+ */
+export class NodeProtocol {
+  private readonly core: Core;
+  private n: Handle;
+
+  /** @internal Use `LogAndStream.node()`. */
+  constructor(core: Core) {
+    this.core = core;
+    this.n = core.nodeNew();
+  }
+
+  // --- Calls from the host -------------------------------------------------------------------
+
+  /** Call once the port is open: READ VER, which must name a node, then MAC, CARD_ID and the stored
+   * radio settings; a NODE_RADIO_SETTINGS (stored), INITIALISED naming the node, and READY; or an
+   * ERROR and FAILED. */
+  connect(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeConnect(n, m, w), t);
+  }
+
+  /** Bytes read from the port, in the order they arrived. */
+  receive(data: Uint8Array, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReceive(n, data, m, w), t);
+  }
+
+  /** Call when `nextDeadline` is due: a reply not come. */
+  tick(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeTick(n, m, w), t);
+  }
+
+  /** The port went: every request not yet ended ends UNFINISHED; DISCONNECTED for good. */
+  linkLost(reason: string, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeLinkLost(n, reason, m, w), t);
+  }
+
+  /** The battery: a BATTERY, then its result. */
+  readBattery(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadBattery(n, m, w), t);
+  }
+
+  /** The node's clock: a REAL_TIME_CLOCK, then its result. */
+  readRealTimeClock(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadRealTimeClock(n, m, w), t);
+  }
+
+  /** Sets the node's clock to the wall clock of the call that sends it. */
+  setRealTimeClock(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeSetRealTimeClock(n, m, w), t);
+  }
+
+  /** When the node's clock was set, into `clockSetTimeMs`. */
+  readClockSetTime(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadClockSetTime(n, m, w), t);
+  }
+
+  /** `length` bytes of InfoMem from `offset`, in requests of up to 128: a NODE_INFOMEM, then its
+   * result. A range of no bytes, or past 512, is not sent. */
+  readInfoMem(offset: number, length: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadInfomem(n, offset, length, m, w), t);
+  }
+
+  /** `bytes` into InfoMem at `offset`, in requests of up to 128. The node keeps its own MAC whatever
+   * is written there. A range of no bytes, or past 512, is not sent. */
+  writeInfoMem(offset: number, bytes: Uint8Array, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeWriteInfomem(n, offset, bytes, m, w), t);
+  }
+
+  /** The radio settings InfoMem holds, what the node is set to: a NODE_RADIO_SETTINGS (stored),
+   * then its result. */
+  readRadioSettings(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadRadioSettings(n, m, w), t);
+  }
+
+  /** The radio's own settings: a NODE_RADIO_SETTINGS (live), then its result. A ShimmerGQ's are
+   * zero until its radio first starts, and its old ones after a write. */
+  readLiveRadioSettings(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadLiveRadioSettings(n, m, w), t);
+  }
+
+  /** Writes the node's radio settings, then reads InfoMem back: a NODE_RADIO_SETTINGS of what was
+   * read back, then its result, NOT_STORED if that differs. A node applies them at once; a
+   * ShimmerGQ runs on its old ones until it next starts. A channel outside 11 to 26, and address
+   * 0x0000 or 0xFFFF, are not sent. */
+  writeRadioSettings(settings: SpanSettings, ...t: Times): Output {
+    const { channel, group, address, windowTicks } = settings;
+    return this.call(
+      (n, m, w) => this.core.nodeWriteRadioSettings(n, channel, group, address, windowTicks, m, w),
+      t,
+    );
+  }
+
+  /** Holds the node's LED on or off, or hands it back (`NodeLed`), then reads it back: NOT_STORED if
+   * that differs. */
+  setLed(state: NodeLed, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeSetLed(n, state, m, w), t);
+  }
+
+  /** Restarts a Verisense node into its bootloader after `seconds` (0: at once); the link goes with
+   * it. Not sent to a ShimmerGQ. */
+  enterBootloader(seconds = 0, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeEnterBootloader(n, seconds, m, w), t);
+  }
+
+  // --- Queries -------------------------------------------------------------------------------
+
+  /** DISCONNECTED, CONNECTING, READY or FAILED. */
+  get state(): State {
+    const code = this.core.nodeState(this.handle());
+    check(code, "node");
+    return code as State;
+  }
+
+  /** When to call `tick()` next, on the monotonic clock; null if nothing is pending. */
+  get nextDeadline(): number | null {
+    const deadline = this.core.nodeNextDeadline(this.handle());
+    return deadline < 0 ? null : deadline;
+  }
+
+  /** Which kind of node answered; null until one has. */
+  get kind(): NodeKind | null {
+    const kind = this.core.nodeKind(this.handle());
+    return kind < 0 ? null : (kind as NodeKind);
+  }
+
+  /** The node's version as READ VER gave it; null until a node has answered it. */
+  get nodeVersion(): BaseVersion | null {
+    const n = this.handle();
+    const items: number[] = [];
+    for (let item = 1; item <= 5; item++) items.push(this.core.nodeVersion(n, item));
+    if (items.some((v) => v < 0)) return null;
+    const [hardware, firmwareIdentifier, major, minor, internal] = items;
+    return { hardware: hardware!, firmwareIdentifier: firmwareIdentifier!, major: major!, minor: minor!, internal: internal! };
+  }
+
+  /** The node's MAC, twelve hex digits in capitals; null before it is read. */
+  get mac(): string | null {
+    return this.core.nodeMac(this.handle());
+  }
+
+  /** The board its identity page names; null before it is read. */
+  get board(): NodeBoard | null {
+    const n = this.handle();
+    const [id, revision, specialRevision] = [0, 1, 2].map((item) => this.core.nodeBoard(n, item));
+    return id! < 0 ? null : { id: id!, revision: revision!, specialRevision: specialRevision! };
+  }
+
+  /** The radio settings InfoMem holds, as last read; null before. */
+  get storedSettings(): SpanSettings | null {
+    const n = this.handle();
+    const items = [0, 1, 2, 3].map((item) => this.core.nodeStoredSettings(n, item));
+    return items.some((v) => v < 0) ? null : spanSettingsFrom(items);
+  }
+
+  /** When the node's clock was set, in ms since 1970 (0: not since it started), as
+   * `readClockSetTime` last read it; null before. */
+  get clockSetTimeMs(): number | null {
+    const ms = this.core.nodeClockSetTime(this.handle());
+    return ms < 0 ? null : ms;
+  }
+
+  /** Frees the core's node. Further calls throw; closing again does nothing. */
+  close(): void {
+    if (this.n) {
+      this.core.nodeFree(this.n);
+      this.n = 0;
+    }
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
+  }
+
+  // --- Internals -----------------------------------------------------------------------------
+
+  private handle(): Handle {
+    if (!this.n) throw new Error("this NodeProtocol is closed");
+    return this.n;
+  }
+
+  private call(f: (n: Handle, mono: number, wall: number) => number, [mono, wall]: Times): Output {
+    const n = this.handle();
+    const m = Math.floor(mono ?? monotonicMs());
+    const w = Math.floor(wall ?? wallMs());
+    check(f(n, m, w), "node");
+    return this.drain(n);
+  }
+
+  /** Everything the last call produced: every write, then every event. */
+  private drain(n: Handle): Output {
+    const writes: Uint8Array<ArrayBuffer>[] = [];
+    for (let w = this.core.nodeNextWrite(n); w; w = this.core.nodeNextWrite(n)) writes.push(w);
+    const events: Event[] = [];
+    for (let kind = this.core.nodeNextEvent(n); kind !== 0; kind = this.core.nodeNextEvent(n)) {
+      events.push(this.event(n, kind));
+    }
+    return { writes, events };
+  }
+
+  private event(n: Handle, kind: number): Event {
+    const message = this.core.nodeEventText(n) ?? "";
+    const values = this.core.nodeEventValues(n);
+    switch (kind) {
+      case EventType.STATE_CHANGED:
+        return { type: kind, state: this.core.nodeEventState(n) as State };
+      case EventType.BATTERY:
+        return { type: kind, values, battery: batteryFrom(values), message };
+      case EventType.REAL_TIME_CLOCK:
+        return { type: kind, values, realTimeClockMs: values[0]! };
+      case EventType.NODE_INFOMEM:
+        return { type: kind, values, offset: values[0]!, bytes: this.core.nodeEventBytes(n) ?? new Uint8Array(0) };
+      case EventType.NODE_RADIO_SETTINGS:
+        return { type: kind, values, settings: spanSettingsFrom(values), stored: values[4] === 1 };
+      case EventType.POWER_ON_RESET:
+        return { type: kind };
+      case EventType.NODE_RESULT:
+        return { type: kind, values, node: nodeResultFrom(values, message), message };
+      case EventType.INITIALISED:
+      case EventType.ERROR:
+      case EventType.DISCARDED:
+      case EventType.LINK_LOST:
+        return { type: kind, message };
+      default:
+        throw new Error(`unknown node event kind ${kind} from the shimmer-host-core library`);
+    }
+  }
+}

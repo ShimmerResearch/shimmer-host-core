@@ -4168,6 +4168,233 @@ jsi::Value spanEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, siz
   return bytes(rt, out, outLen);
 }
 
+// ShimmerNode *shimmer_host_core_node_new(void)
+jsi::Value nodeNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeNew", a, n, 0);
+  return h.own(Kind::Node, shimmer_host_core_node_new());
+}
+
+// void shimmer_host_core_node_free(ShimmerNode *node)
+jsi::Value nodeFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeFree", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  shimmer_host_core_node_free(node_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_node_connect(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeConnect", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_connect(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_receive(ShimmerNode *node, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReceive", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_node_receive(node_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_tick(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeTick", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_tick(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_link_lost(ShimmerNode *node, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeLinkLost", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  std::string reason_ = args.text(1);
+  return number(shimmer_host_core_node_link_lost(node_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_read_battery(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadBattery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadBattery", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_battery(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_real_time_clock(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadRealTimeClock", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_real_time_clock(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_set_real_time_clock(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeSetRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeSetRealTimeClock", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_set_real_time_clock(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_clock_set_time(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadClockSetTime", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_clock_set_time(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_infomem(ShimmerNode *node, uint32_t offset, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadInfomem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadInfomem", a, n, 5);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_infomem(node_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_node_write_infomem(ShimmerNode *node, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeWriteInfomem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeWriteInfomem", a, n, 5);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  Bytes data_(args, 2);
+  return number(shimmer_host_core_node_write_infomem(node_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_node_read_radio_settings(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadRadioSettings", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_radio_settings(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_live_radio_settings(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadLiveRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadLiveRadioSettings", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_live_radio_settings(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_write_radio_settings(ShimmerNode *node, uint32_t channel, uint32_t group, uint32_t address, uint32_t window_ticks, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeWriteRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeWriteRadioSettings", a, n, 7);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_write_radio_settings(node_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_node_set_led(ShimmerNode *node, uint32_t state, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeSetLed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeSetLed", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_set_led(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_enter_bootloader(ShimmerNode *node, uint32_t seconds, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEnterBootloader", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_enter_bootloader(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_state(ShimmerNode *node)
+jsi::Value nodeState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeState", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_state(node_));
+}
+
+// int64_t shimmer_host_core_node_next_deadline(ShimmerNode *node)
+jsi::Value nodeNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeNextDeadline", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_next_deadline(node_));
+}
+
+// int32_t shimmer_host_core_node_kind(ShimmerNode *node)
+jsi::Value nodeKind(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeKind", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_kind(node_));
+}
+
+// int32_t shimmer_host_core_node_version(ShimmerNode *node, int32_t item)
+jsi::Value nodeVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeVersion", a, n, 2);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_version(node_, args.i32(1)));
+}
+
+// const char *shimmer_host_core_node_mac(ShimmerNode *node)
+jsi::Value nodeMac(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeMac", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return text(rt, shimmer_host_core_node_mac(node_));
+}
+
+// int32_t shimmer_host_core_node_board(ShimmerNode *node, int32_t item)
+jsi::Value nodeBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeBoard", a, n, 2);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_board(node_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_node_stored_settings(ShimmerNode *node, int32_t item)
+jsi::Value nodeStoredSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeStoredSettings", a, n, 2);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_stored_settings(node_, args.i32(1)));
+}
+
+// int64_t shimmer_host_core_node_clock_set_time(ShimmerNode *node)
+jsi::Value nodeClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeClockSetTime", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_clock_set_time(node_));
+}
+
+// const uint8_t *shimmer_host_core_node_next_write(ShimmerNode *node, uint32_t *len)
+jsi::Value nodeNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeNextWrite", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_node_next_write(node_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_node_next_event(ShimmerNode *node)
+jsi::Value nodeNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeNextEvent", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_next_event(node_));
+}
+
+// int32_t shimmer_host_core_node_event_state(ShimmerNode *node)
+jsi::Value nodeEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEventState", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_event_state(node_));
+}
+
+// const char *shimmer_host_core_node_event_text(ShimmerNode *node)
+jsi::Value nodeEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEventText", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return text(rt, shimmer_host_core_node_event_text(node_));
+}
+
+// const double *shimmer_host_core_node_event_values(ShimmerNode *node, uint32_t *count)
+jsi::Value nodeEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEventValues", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_node_event_values(node_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_node_event_bytes(ShimmerNode *node, uint32_t *len)
+jsi::Value nodeEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEventBytes", a, n, 1);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_node_event_bytes(node_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -4731,9 +4958,40 @@ const CoreFunction kCoreFunctions[] = {
     {"spanEventText", 1, spanEventText},
     {"spanEventValues", 1, spanEventValues},
     {"spanEventBytes", 1, spanEventBytes},
+    {"nodeNew", 0, nodeNew},
+    {"nodeFree", 1, nodeFree},
+    {"nodeConnect", 3, nodeConnect},
+    {"nodeReceive", 4, nodeReceive},
+    {"nodeTick", 3, nodeTick},
+    {"nodeLinkLost", 4, nodeLinkLost},
+    {"nodeReadBattery", 3, nodeReadBattery},
+    {"nodeReadRealTimeClock", 3, nodeReadRealTimeClock},
+    {"nodeSetRealTimeClock", 3, nodeSetRealTimeClock},
+    {"nodeReadClockSetTime", 3, nodeReadClockSetTime},
+    {"nodeReadInfomem", 5, nodeReadInfomem},
+    {"nodeWriteInfomem", 5, nodeWriteInfomem},
+    {"nodeReadRadioSettings", 3, nodeReadRadioSettings},
+    {"nodeReadLiveRadioSettings", 3, nodeReadLiveRadioSettings},
+    {"nodeWriteRadioSettings", 7, nodeWriteRadioSettings},
+    {"nodeSetLed", 4, nodeSetLed},
+    {"nodeEnterBootloader", 4, nodeEnterBootloader},
+    {"nodeState", 1, nodeState},
+    {"nodeNextDeadline", 1, nodeNextDeadline},
+    {"nodeKind", 1, nodeKind},
+    {"nodeVersion", 2, nodeVersion},
+    {"nodeMac", 1, nodeMac},
+    {"nodeBoard", 2, nodeBoard},
+    {"nodeStoredSettings", 2, nodeStoredSettings},
+    {"nodeClockSetTime", 1, nodeClockSetTime},
+    {"nodeNextWrite", 1, nodeNextWrite},
+    {"nodeNextEvent", 1, nodeNextEvent},
+    {"nodeEventState", 1, nodeEventState},
+    {"nodeEventText", 1, nodeEventText},
+    {"nodeEventValues", 1, nodeEventValues},
+    {"nodeEventBytes", 1, nodeEventBytes},
 };
 
-const size_t kCoreFunctionCount = 560;
+const size_t kCoreFunctionCount = 591;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4801,6 +5059,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Span:
       shimmer_host_core_span_free(static_cast<ShimmerSpan*>(ptr));
+      return;
+    case Kind::Node:
+      shimmer_host_core_node_free(static_cast<ShimmerNode*>(ptr));
       return;
   }
 }

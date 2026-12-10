@@ -624,6 +624,43 @@ await span.close();
 `test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
 checks the port's settings and the refusal.
 
+**A NeuroLynQ node over its own link** (C ABI 41): `lib.node()` is a `NodeProtocol`, a ShimmerGQ in
+its dock or a Verisense running NeuroLynQ's node firmware over USB, driven as `SpanProtocol` is
+(`bindings/HOST.md`, the node's own link). `connect()` identifies the node and reads its MAC, its
+identity page and its stored radio settings (`kind`, a `NodeKind`; `nodeVersion`, `mac`, `board`,
+`storedSettings`). `readBattery()` (a BATTERY), `readRealTimeClock()` (a REAL_TIME_CLOCK),
+`setRealTimeClock()`, `readClockSetTime()` (`clockSetTimeMs`), `readInfoMem(offset, length)` (a
+NODE_INFOMEM), `writeInfoMem(offset, bytes)`, `readRadioSettings()` and `readLiveRadioSettings()` (a
+NODE_RADIO_SETTINGS, `stored` saying which), `writeRadioSettings(settings)`, `setLed(NodeLed.*)` and
+`enterBootloader(seconds)` each end with one NODE_RESULT (`node`: a `NodeRequest` and a
+`NodeOutcome`). A ShimmerGQ's differences are in the result's text: a radio settings write stored
+but not applied until it next starts, live settings of zero before its radio first starts, and no
+bootloader entry (NOT_SENT). Node traces are in `conformance/staged-traces/node/`, which this binding
+replays.
+
+`NodeSession` runs one over a `Link`: `start()` resolves once the node is identified (`identity`),
+and each command resolves with a `NodeReply` (`result`, and what it read: `battery`,
+`realTimeClockMs`, `infoMem`, `settings` and `stored`). In a browser the link is `/web`'s
+`NodeSerialLink`: `requestNodePort()` asks for a GQ dock's ports or a Verisense's (on a dock, choose
+the second). On a Verisense's port it sends the Verisense's own status read first and refuses to
+open if it is answered, since a stock Verisense would read a node request as a write to its
+configuration.
+
+```ts
+import { NodeLed, NodeSession } from "@shimmerresearch/host-core";
+import { NodeSerialLink, requestNodePort } from "@shimmerresearch/host-core/web";
+
+const node = new NodeSession(lib, new NodeSerialLink(await requestNodePort()));
+await node.start(); // node.identity: "ShimmerGQ, hardware 57, firmware 1.1.1, MAC ..."
+const { battery } = await node.readBattery();
+await node.setRealTimeClock();
+await node.writeRadioSettings({ ...node.storedSettings!, channel: 20 });
+await node.close();
+```
+
+`test/nodeSession.test.ts` runs a session over a scripted GQ answering with captured bytes, and
+checks the port's settings and the Verisense check.
+
 ## Build and test
 
 From the repository's root, the module; then here:
@@ -688,6 +725,8 @@ C ABI 38: a call made in a state that does not take it is refused unsent, a DISC
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
+
+C ABI 41: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
 
 C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
 

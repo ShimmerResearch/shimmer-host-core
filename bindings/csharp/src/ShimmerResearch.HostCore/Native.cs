@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 40;
+        public const uint Version = 41;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;

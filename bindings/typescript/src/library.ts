@@ -5,6 +5,7 @@ import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, ERROR_REFUSED, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
+import { NodeProtocol } from "./node.ts";
 import { SpanProtocol } from "./span.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
@@ -107,6 +108,12 @@ export class LogAndStream {
    * 802.15.4 radio. Close it when done. */
   span(): SpanProtocol {
     return new SpanProtocol(this.core);
+  }
+
+  /** A NeuroLynQ node over its own link: a ShimmerGQ in its dock, or a Verisense running
+   * NeuroLynQ's node firmware over USB. Close it when done. */
+  node(): NodeProtocol {
+    return new NodeProtocol(this.core);
   }
 
   /** A reader for one SD data file. Close it when done. */
