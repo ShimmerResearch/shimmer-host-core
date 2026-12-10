@@ -88,6 +88,14 @@ const char* kindName(Kind kind) {
       return "reconnect";
     case Kind::Span:
       return "Span";
+    case Kind::SlotFit:
+      return "slot fit";
+    case Kind::SpectrumSurvey:
+      return "spectrum survey";
+    case Kind::TrialPlan:
+      return "trial plan";
+    case Kind::PortProbe:
+      return "port probe";
   }
   return "handle";
 }

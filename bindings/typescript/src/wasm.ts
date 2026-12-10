@@ -530,6 +530,59 @@ export interface Exports {
   shimmer_host_core_span_event_values(s: Handle, count: Ptr): Ptr;
   shimmer_host_core_span_event_bytes(s: Handle, len: Ptr): Ptr;
 
+  shimmer_host_core_neurolynq_slot_index(address: number): number;
+  shimmer_host_core_neurolynq_addresses_collide(a: number, b: number): number;
+  shimmer_host_core_neurolynq_window_ms(ticks: number): number;
+  shimmer_host_core_neurolynq_window_ticks(windowMs: number): number;
+  shimmer_host_core_neurolynq_slot_offset_ms(address: number, windowMs: number): number;
+  shimmer_host_core_neurolynq_sweep_duration_ms(addresses: Ptr, len: number, windowMs: number): number;
+  shimmer_host_core_neurolynq_max_nodes_per_span(samplingHz: number, windowMs: number): number;
+  shimmer_host_core_slot_fit_new(): Handle;
+  shimmer_host_core_slot_fit_free(f: Handle): void;
+  shimmer_host_core_slot_fit_add(f: Handle, address: number, offsetMs: number): number;
+  shimmer_host_core_slot_fit_values(f: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_channel_value(spectrum: Ptr, channel: number, item: number): number;
+  shimmer_host_core_neurolynq_channel_ranked(spectrum: Ptr, allowed: number, metric: number, place: number): number;
+  shimmer_host_core_neurolynq_channel_rated(spectrum: Ptr, metric: number): number;
+  shimmer_host_core_neurolynq_channel_assigned(spectrum: Ptr, allowed: number, metric: number, span: number): number;
+  shimmer_host_core_spectrum_survey_new(samplesToGet: number, percentile: number): Handle;
+  shimmer_host_core_spectrum_survey_free(s: Handle): void;
+  shimmer_host_core_spectrum_survey_add(s: Handle, spectrum: Ptr): number;
+  shimmer_host_core_spectrum_survey_sweeps(s: Handle): number;
+  shimmer_host_core_spectrum_survey_complete(s: Handle): number;
+  shimmer_host_core_spectrum_survey_progress(s: Handle): number;
+  shimmer_host_core_spectrum_survey_reduce(s: Handle, count: Ptr): Ptr;
+  shimmer_host_core_trial_plan_new(): Handle;
+  shimmer_host_core_trial_plan_free(p: Handle): void;
+  shimmer_host_core_trial_plan_set(p: Handle, option: number, value: number): number;
+  shimmer_host_core_trial_plan_add_id_in_use(p: Handle, channel: number, id: number): number;
+  shimmer_host_core_trial_plan_pair(p: Handle, channels: Ptr, len: number, nodes: number): number;
+  shimmer_host_core_trial_plan_plan(
+    p: Handle,
+    spectrum: Ptr,
+    allowed: number,
+    metric: number,
+    spans: number,
+    nodes: number,
+  ): number;
+  shimmer_host_core_trial_plan_value(p: Handle, item: number): number;
+  shimmer_host_core_trial_plan_span(p: Handle, span: number, item: number): number;
+  shimmer_host_core_trial_plan_node(p: Handle, node: number, item: number): number;
+  shimmer_host_core_trial_plan_node_text(p: Handle, node: number): Ptr;
+
+  shimmer_host_core_usb_port_kind(vendor: number, product: number): number;
+  shimmer_host_core_port_probe_new(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;
+  shimmer_host_core_port_probe_free(p: Handle): void;
+  shimmer_host_core_port_probe_start(p: Handle, mono: Time): number;
+  shimmer_host_core_port_probe_receive(p: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_host_core_port_probe_tick(p: Handle, mono: Time): number;
+  shimmer_host_core_port_probe_next_deadline(p: Handle): bigint;
+  shimmer_host_core_port_probe_next_write(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_port_probe_role(p: Handle): number;
+  shimmer_host_core_port_probe_version(p: Handle, item: number): number;
+  shimmer_host_core_port_probe_step_count(p: Handle): number;
+  shimmer_host_core_port_probe_step_text(p: Handle, step: number, item: number): Ptr;
+
   shimmer_host_core_sd_session_new(): Handle;
   shimmer_host_core_sd_session_free(s: Handle): void;
   shimmer_host_core_sd_session_choose_files(s: Handle, names: Ptr): number;
@@ -2687,6 +2740,203 @@ export class WasmCore implements Core {
     return this.bytesOut(this.x.shimmer_host_core_span_event_bytes(s, this.scratch));
   }
 
+  // --- A NeuroLynQ trial's plan --------------------------------------------------------------
+
+  neurolynqSlotIndex(address: number): number {
+    return this.x.shimmer_host_core_neurolynq_slot_index(address);
+  }
+
+  neurolynqAddressesCollide(a: number, b: number): number {
+    return this.x.shimmer_host_core_neurolynq_addresses_collide(a, b);
+  }
+
+  neurolynqWindowMs(ticks: number): number {
+    return this.x.shimmer_host_core_neurolynq_window_ms(ticks);
+  }
+
+  neurolynqWindowTicks(windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_window_ticks(windowMs) >>> 0;
+  }
+
+  neurolynqSlotOffsetMs(address: number, windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_slot_offset_ms(address, windowMs);
+  }
+
+  neurolynqSweepDurationMs(addresses: Uint8Array, windowMs: number): number {
+    return this.withBytes(addresses, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_sweep_duration_ms(ptr, len, windowMs),
+    );
+  }
+
+  neurolynqMaxNodesPerSpan(samplingHz: number, windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_max_nodes_per_span(samplingHz, windowMs) >>> 0;
+  }
+
+  slotFitNew(): Handle {
+    return this.x.shimmer_host_core_slot_fit_new();
+  }
+
+  slotFitFree(f: Handle): void {
+    this.x.shimmer_host_core_slot_fit_free(f);
+  }
+
+  slotFitAdd(f: Handle, address: number, offsetMs: number): number {
+    return this.x.shimmer_host_core_slot_fit_add(f, address, offsetMs);
+  }
+
+  slotFitValues(f: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_slot_fit_values(f, this.scratch));
+  }
+
+  neurolynqChannelValue(spectrum: ArrayLike<number>, channel: number, item: number): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_neurolynq_channel_value(ptr, channel, item));
+  }
+
+  neurolynqChannelRanked(spectrum: ArrayLike<number>, allowed: number, metric: number, place: number): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_neurolynq_channel_ranked(ptr, allowed, metric, place),
+    );
+  }
+
+  neurolynqChannelRated(spectrum: ArrayLike<number>, metric: number): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_neurolynq_channel_rated(ptr, metric));
+  }
+
+  neurolynqChannelAssigned(spectrum: ArrayLike<number>, allowed: number, metric: number, span: number): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_neurolynq_channel_assigned(ptr, allowed, metric, span),
+    );
+  }
+
+  spectrumSurveyNew(samplesToGet: number, percentile: number): Handle {
+    return this.x.shimmer_host_core_spectrum_survey_new(samplesToGet, percentile);
+  }
+
+  spectrumSurveyFree(s: Handle): void {
+    this.x.shimmer_host_core_spectrum_survey_free(s);
+  }
+
+  spectrumSurveyAdd(s: Handle, spectrum: ArrayLike<number>): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_spectrum_survey_add(s, ptr));
+  }
+
+  spectrumSurveySweeps(s: Handle): number {
+    return this.x.shimmer_host_core_spectrum_survey_sweeps(s) >>> 0;
+  }
+
+  spectrumSurveyComplete(s: Handle): number {
+    return this.x.shimmer_host_core_spectrum_survey_complete(s);
+  }
+
+  spectrumSurveyProgress(s: Handle): number {
+    return this.x.shimmer_host_core_spectrum_survey_progress(s);
+  }
+
+  spectrumSurveyReduce(s: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_spectrum_survey_reduce(s, this.scratch));
+  }
+
+  trialPlanNew(): Handle {
+    return this.x.shimmer_host_core_trial_plan_new();
+  }
+
+  trialPlanFree(p: Handle): void {
+    this.x.shimmer_host_core_trial_plan_free(p);
+  }
+
+  trialPlanSet(p: Handle, option: number, value: number): number {
+    return this.x.shimmer_host_core_trial_plan_set(p, option, value);
+  }
+
+  trialPlanAddIdInUse(p: Handle, channel: number, id: number): number {
+    return this.x.shimmer_host_core_trial_plan_add_id_in_use(p, channel, id);
+  }
+
+  trialPlanPair(p: Handle, channels: Uint8Array, nodes: number): number {
+    return this.withBytes(channels, (ptr, len) => this.x.shimmer_host_core_trial_plan_pair(p, ptr, len, nodes));
+  }
+
+  trialPlanPlan(
+    p: Handle,
+    spectrum: ArrayLike<number>,
+    allowed: number,
+    metric: number,
+    spans: number,
+    nodes: number,
+  ): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_trial_plan_plan(p, ptr, allowed, metric, spans, nodes),
+    );
+  }
+
+  trialPlanValue(p: Handle, item: number): number {
+    return this.x.shimmer_host_core_trial_plan_value(p, item);
+  }
+
+  trialPlanSpan(p: Handle, span: number, item: number): number {
+    return this.x.shimmer_host_core_trial_plan_span(p, span, item);
+  }
+
+  trialPlanNode(p: Handle, node: number, item: number): number {
+    return this.x.shimmer_host_core_trial_plan_node(p, node, item);
+  }
+
+  trialPlanNodeText(p: Handle, node: number): string | null {
+    return this.text(this.x.shimmer_host_core_trial_plan_node_text(p, node));
+  }
+
+  // --- A serial port's probe -----------------------------------------------------------------
+
+  usbPortKind(vendor: number, product: number): number {
+    return this.x.shimmer_host_core_usb_port_kind(vendor, product);
+  }
+
+  portProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle {
+    return this.x.shimmer_host_core_port_probe_new(usbVendor, usbProduct, timeoutMs, nativeFirst);
+  }
+
+  portProbeFree(p: Handle): void {
+    this.x.shimmer_host_core_port_probe_free(p);
+  }
+
+  portProbeStart(p: Handle, monotonicMs: number): number {
+    return this.x.shimmer_host_core_port_probe_start(p, BigInt(monotonicMs));
+  }
+
+  portProbeReceive(p: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_port_probe_receive(p, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  portProbeTick(p: Handle, monotonicMs: number): number {
+    return this.x.shimmer_host_core_port_probe_tick(p, BigInt(monotonicMs));
+  }
+
+  portProbeNextDeadline(p: Handle): number {
+    return Number(this.x.shimmer_host_core_port_probe_next_deadline(p));
+  }
+
+  portProbeNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_port_probe_next_write(p, this.scratch));
+  }
+
+  portProbeRole(p: Handle): number {
+    return this.x.shimmer_host_core_port_probe_role(p);
+  }
+
+  portProbeVersion(p: Handle, item: number): number {
+    return this.x.shimmer_host_core_port_probe_version(p, item);
+  }
+
+  portProbeStepCount(p: Handle): number {
+    return this.x.shimmer_host_core_port_probe_step_count(p) >>> 0;
+  }
+
+  portProbeStepText(p: Handle, step: number, item: number): string | null {
+    return this.text(this.x.shimmer_host_core_port_probe_step_text(p, step, item));
+  }
+
   // --- SD sessions ---------------------------------------------------------------------------
 
   sdSessionNew(): Handle {
@@ -3492,6 +3742,12 @@ export class WasmCore implements Core {
   /** `len` zeroed bytes in the module, aligned for a double or an int64, for `f`; freed after. */
   private withBuffer<T>(len: number, f: (ptr: Ptr) => T): T {
     return this.withBytes(new Uint8Array(len + 7), (ptr) => f(Math.ceil(ptr / 8) * 8));
+  }
+
+  /** As `withDoubles`, for a NeuroLynQ spectrum: 86 points, or a RangeError. */
+  private withSpectrum<T>(values: ArrayLike<number>, f: (ptr: Ptr) => T): T {
+    if (values.length !== 86) throw new RangeError(`a spectrum is 86 points, not ${values.length}`);
+    return this.withDoubles(values, f);
   }
 
   /** As `withBytes`, for doubles: `f` gets their address. */

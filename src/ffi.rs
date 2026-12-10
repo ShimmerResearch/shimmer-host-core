@@ -112,6 +112,10 @@ pub mod reconnect;
 pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
+pub mod neurolynq_plan;
+pub use neurolynq_plan::*;
+pub mod port_probe;
+pub use port_probe::*;
 pub mod span;
 pub use span::*;
 

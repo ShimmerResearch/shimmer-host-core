@@ -4168,6 +4168,333 @@ jsi::Value spanEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, siz
   return bytes(rt, out, outLen);
 }
 
+// int32_t shimmer_host_core_neurolynq_slot_index(uint32_t address)
+jsi::Value neurolynqSlotIndex(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotIndex", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_slot_index(args.u32(0)));
+}
+
+// int32_t shimmer_host_core_neurolynq_addresses_collide(uint32_t a, uint32_t b)
+jsi::Value neurolynqAddressesCollide(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqAddressesCollide", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_addresses_collide(args.u32(0), args.u32(1)));
+}
+
+// double shimmer_host_core_neurolynq_window_ms(uint32_t ticks)
+jsi::Value neurolynqWindowMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqWindowMs", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_window_ms(args.u32(0)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_window_ticks(double window_ms)
+jsi::Value neurolynqWindowTicks(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqWindowTicks", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_window_ticks(args.f64(0)));
+}
+
+// double shimmer_host_core_neurolynq_slot_offset_ms(uint32_t address, double window_ms)
+jsi::Value neurolynqSlotOffsetMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotOffsetMs", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_slot_offset_ms(args.u32(0), args.f64(1)));
+}
+
+// double shimmer_host_core_neurolynq_sweep_duration_ms(const uint8_t *addresses, uint32_t len, double window_ms)
+jsi::Value neurolynqSweepDurationMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSweepDurationMs", a, n, 2);
+  Bytes addresses_(args, 0);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_sweep_duration_ms(addresses_.data(), addresses_.size(), args.f64(1)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_max_nodes_per_span(double sampling_hz, double window_ms)
+jsi::Value neurolynqMaxNodesPerSpan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqMaxNodesPerSpan", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_max_nodes_per_span(args.f64(0), args.f64(1)));
+}
+
+// ShimmerSlotFit *shimmer_host_core_slot_fit_new(void)
+jsi::Value slotFitNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "slotFitNew", a, n, 0);
+  return h.own(Kind::SlotFit, shimmer_host_core_slot_fit_new());
+}
+
+// void shimmer_host_core_slot_fit_free(ShimmerSlotFit *fit)
+jsi::Value slotFitFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "slotFitFree", a, n, 1);
+  auto* fit_ = static_cast<ShimmerSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  shimmer_host_core_slot_fit_free(fit_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_slot_fit_add(ShimmerSlotFit *fit, uint32_t address, double offset_ms)
+jsi::Value slotFitAdd(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "slotFitAdd", a, n, 3);
+  auto* fit_ = static_cast<ShimmerSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  return number(shimmer_host_core_slot_fit_add(fit_, args.u32(1), args.f64(2)));
+}
+
+// const double *shimmer_host_core_slot_fit_values(ShimmerSlotFit *fit, uint32_t *count)
+jsi::Value slotFitValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "slotFitValues", a, n, 1);
+  auto* fit_ = static_cast<ShimmerSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_slot_fit_values(fit_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// double shimmer_host_core_neurolynq_channel_value(const double *spectrum, uint32_t channel, int32_t item)
+jsi::Value neurolynqChannelValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelValue", a, n, 3);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_value(spectrum_.data(), args.u32(1), args.i32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_ranked(const double *spectrum, uint32_t allowed, int32_t metric, uint32_t place)
+jsi::Value neurolynqChannelRanked(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelRanked", a, n, 4);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_ranked(spectrum_.data(), args.u32(1), args.i32(2), args.u32(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_rated(const double *spectrum, int32_t metric)
+jsi::Value neurolynqChannelRated(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelRated", a, n, 2);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_rated(spectrum_.data(), args.i32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_assigned(const double *spectrum, uint32_t allowed, int32_t metric, uint32_t span)
+jsi::Value neurolynqChannelAssigned(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelAssigned", a, n, 4);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_assigned(spectrum_.data(), args.u32(1), args.i32(2), args.u32(3)));
+}
+
+// ShimmerSpectrumSurvey *shimmer_host_core_spectrum_survey_new(uint32_t samples_to_get, double percentile)
+jsi::Value spectrumSurveyNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyNew", a, n, 2);
+  return h.own(Kind::SpectrumSurvey, shimmer_host_core_spectrum_survey_new(args.u32(0), args.f64(1)));
+}
+
+// void shimmer_host_core_spectrum_survey_free(ShimmerSpectrumSurvey *survey)
+jsi::Value spectrumSurveyFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyFree", a, n, 1);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  shimmer_host_core_spectrum_survey_free(survey_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_spectrum_survey_add(ShimmerSpectrumSurvey *survey, const double *spectrum)
+jsi::Value spectrumSurveyAdd(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyAdd", a, n, 2);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  Doubles spectrum_(args, 1, 86);
+  return number(shimmer_host_core_spectrum_survey_add(survey_, spectrum_.data()));
+}
+
+// uint32_t shimmer_host_core_spectrum_survey_sweeps(ShimmerSpectrumSurvey *survey)
+jsi::Value spectrumSurveySweeps(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveySweeps", a, n, 1);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_spectrum_survey_sweeps(survey_));
+}
+
+// int32_t shimmer_host_core_spectrum_survey_complete(ShimmerSpectrumSurvey *survey)
+jsi::Value spectrumSurveyComplete(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyComplete", a, n, 1);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_spectrum_survey_complete(survey_));
+}
+
+// double shimmer_host_core_spectrum_survey_progress(ShimmerSpectrumSurvey *survey)
+jsi::Value spectrumSurveyProgress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyProgress", a, n, 1);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_spectrum_survey_progress(survey_));
+}
+
+// const double *shimmer_host_core_spectrum_survey_reduce(ShimmerSpectrumSurvey *survey, uint32_t *count)
+jsi::Value spectrumSurveyReduce(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spectrumSurveyReduce", a, n, 1);
+  auto* survey_ = static_cast<ShimmerSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_spectrum_survey_reduce(survey_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// ShimmerTrialPlan *shimmer_host_core_trial_plan_new(void)
+jsi::Value trialPlanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanNew", a, n, 0);
+  return h.own(Kind::TrialPlan, shimmer_host_core_trial_plan_new());
+}
+
+// void shimmer_host_core_trial_plan_free(ShimmerTrialPlan *plan)
+jsi::Value trialPlanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanFree", a, n, 1);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  shimmer_host_core_trial_plan_free(plan_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_trial_plan_set(ShimmerTrialPlan *plan, int32_t option, double value)
+jsi::Value trialPlanSet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanSet", a, n, 3);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_trial_plan_set(plan_, args.i32(1), args.f64(2)));
+}
+
+// int32_t shimmer_host_core_trial_plan_add_id_in_use(ShimmerTrialPlan *plan, uint32_t channel, uint32_t id)
+jsi::Value trialPlanAddIdInUse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanAddIdInUse", a, n, 3);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_trial_plan_add_id_in_use(plan_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_trial_plan_pair(ShimmerTrialPlan *plan, const uint8_t *channels, uint32_t len, uint32_t nodes)
+jsi::Value trialPlanPair(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanPair", a, n, 3);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  Bytes channels_(args, 1);
+  return number(shimmer_host_core_trial_plan_pair(plan_, channels_.data(), channels_.size(), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_trial_plan_plan(ShimmerTrialPlan *plan, const double *spectrum, uint32_t allowed, int32_t metric, uint32_t spans, uint32_t nodes)
+jsi::Value trialPlanPlan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanPlan", a, n, 6);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  Doubles spectrum_(args, 1, 86);
+  return number(shimmer_host_core_trial_plan_plan(plan_, spectrum_.data(), args.u32(2), args.i32(3), args.u32(4), args.u32(5)));
+}
+
+// double shimmer_host_core_trial_plan_value(ShimmerTrialPlan *plan, int32_t item)
+jsi::Value trialPlanValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanValue", a, n, 2);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_trial_plan_value(plan_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_trial_plan_span(ShimmerTrialPlan *plan, uint32_t span, int32_t item)
+jsi::Value trialPlanSpan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanSpan", a, n, 3);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_trial_plan_span(plan_, args.u32(1), args.i32(2)));
+}
+
+// double shimmer_host_core_trial_plan_node(ShimmerTrialPlan *plan, uint32_t node, int32_t item)
+jsi::Value trialPlanNode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanNode", a, n, 3);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_trial_plan_node(plan_, args.u32(1), args.i32(2)));
+}
+
+// const char *shimmer_host_core_trial_plan_node_text(ShimmerTrialPlan *plan, uint32_t node)
+jsi::Value trialPlanNodeText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "trialPlanNodeText", a, n, 2);
+  auto* plan_ = static_cast<ShimmerTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return text(rt, shimmer_host_core_trial_plan_node_text(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_usb_port_kind(uint32_t vendor, uint32_t product)
+jsi::Value usbPortKind(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "usbPortKind", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_usb_port_kind(args.u32(0), args.u32(1)));
+}
+
+// ShimmerPortProbe *shimmer_host_core_port_probe_new(uint32_t usb_vendor, uint32_t usb_product, uint32_t timeout_ms, int32_t native_first)
+jsi::Value portProbeNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeNew", a, n, 4);
+  return h.own(Kind::PortProbe, shimmer_host_core_port_probe_new(args.u32(0), args.u32(1), args.u32(2), args.i32(3)));
+}
+
+// void shimmer_host_core_port_probe_free(ShimmerPortProbe *probe)
+jsi::Value portProbeFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeFree", a, n, 1);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  shimmer_host_core_port_probe_free(probe_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_port_probe_start(ShimmerPortProbe *probe, uint64_t monotonic_ms)
+jsi::Value portProbeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeStart", a, n, 2);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_start(probe_, args.u64(1)));
+}
+
+// int32_t shimmer_host_core_port_probe_receive(ShimmerPortProbe *probe, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value portProbeReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeReceive", a, n, 3);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_port_probe_receive(probe_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_port_probe_tick(ShimmerPortProbe *probe, uint64_t monotonic_ms)
+jsi::Value portProbeTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeTick", a, n, 2);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_tick(probe_, args.u64(1)));
+}
+
+// int64_t shimmer_host_core_port_probe_next_deadline(ShimmerPortProbe *probe)
+jsi::Value portProbeNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeNextDeadline", a, n, 1);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_next_deadline(probe_));
+}
+
+// const uint8_t *shimmer_host_core_port_probe_next_write(ShimmerPortProbe *probe, uint32_t *len)
+jsi::Value portProbeNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeNextWrite", a, n, 1);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_port_probe_next_write(probe_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_port_probe_role(ShimmerPortProbe *probe)
+jsi::Value portProbeRole(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeRole", a, n, 1);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_role(probe_));
+}
+
+// int32_t shimmer_host_core_port_probe_version(ShimmerPortProbe *probe, int32_t item)
+jsi::Value portProbeVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeVersion", a, n, 2);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_version(probe_, args.i32(1)));
+}
+
+// uint32_t shimmer_host_core_port_probe_step_count(ShimmerPortProbe *probe)
+jsi::Value portProbeStepCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeStepCount", a, n, 1);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_port_probe_step_count(probe_));
+}
+
+// const char *shimmer_host_core_port_probe_step_text(ShimmerPortProbe *probe, uint32_t step, int32_t item)
+jsi::Value portProbeStepText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "portProbeStepText", a, n, 3);
+  auto* probe_ = static_cast<ShimmerPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return text(rt, shimmer_host_core_port_probe_step_text(probe_, args.u32(1), args.i32(2)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -4731,9 +5058,53 @@ const CoreFunction kCoreFunctions[] = {
     {"spanEventText", 1, spanEventText},
     {"spanEventValues", 1, spanEventValues},
     {"spanEventBytes", 1, spanEventBytes},
+    {"neurolynqSlotIndex", 1, neurolynqSlotIndex},
+    {"neurolynqAddressesCollide", 2, neurolynqAddressesCollide},
+    {"neurolynqWindowMs", 1, neurolynqWindowMs},
+    {"neurolynqWindowTicks", 1, neurolynqWindowTicks},
+    {"neurolynqSlotOffsetMs", 2, neurolynqSlotOffsetMs},
+    {"neurolynqSweepDurationMs", 2, neurolynqSweepDurationMs},
+    {"neurolynqMaxNodesPerSpan", 2, neurolynqMaxNodesPerSpan},
+    {"slotFitNew", 0, slotFitNew},
+    {"slotFitFree", 1, slotFitFree},
+    {"slotFitAdd", 3, slotFitAdd},
+    {"slotFitValues", 1, slotFitValues},
+    {"neurolynqChannelValue", 3, neurolynqChannelValue},
+    {"neurolynqChannelRanked", 4, neurolynqChannelRanked},
+    {"neurolynqChannelRated", 2, neurolynqChannelRated},
+    {"neurolynqChannelAssigned", 4, neurolynqChannelAssigned},
+    {"spectrumSurveyNew", 2, spectrumSurveyNew},
+    {"spectrumSurveyFree", 1, spectrumSurveyFree},
+    {"spectrumSurveyAdd", 2, spectrumSurveyAdd},
+    {"spectrumSurveySweeps", 1, spectrumSurveySweeps},
+    {"spectrumSurveyComplete", 1, spectrumSurveyComplete},
+    {"spectrumSurveyProgress", 1, spectrumSurveyProgress},
+    {"spectrumSurveyReduce", 1, spectrumSurveyReduce},
+    {"trialPlanNew", 0, trialPlanNew},
+    {"trialPlanFree", 1, trialPlanFree},
+    {"trialPlanSet", 3, trialPlanSet},
+    {"trialPlanAddIdInUse", 3, trialPlanAddIdInUse},
+    {"trialPlanPair", 3, trialPlanPair},
+    {"trialPlanPlan", 6, trialPlanPlan},
+    {"trialPlanValue", 2, trialPlanValue},
+    {"trialPlanSpan", 3, trialPlanSpan},
+    {"trialPlanNode", 3, trialPlanNode},
+    {"trialPlanNodeText", 2, trialPlanNodeText},
+    {"usbPortKind", 2, usbPortKind},
+    {"portProbeNew", 4, portProbeNew},
+    {"portProbeFree", 1, portProbeFree},
+    {"portProbeStart", 2, portProbeStart},
+    {"portProbeReceive", 3, portProbeReceive},
+    {"portProbeTick", 2, portProbeTick},
+    {"portProbeNextDeadline", 1, portProbeNextDeadline},
+    {"portProbeNextWrite", 1, portProbeNextWrite},
+    {"portProbeRole", 1, portProbeRole},
+    {"portProbeVersion", 2, portProbeVersion},
+    {"portProbeStepCount", 1, portProbeStepCount},
+    {"portProbeStepText", 3, portProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 560;
+const size_t kCoreFunctionCount = 604;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4801,6 +5172,18 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Span:
       shimmer_host_core_span_free(static_cast<ShimmerSpan*>(ptr));
+      return;
+    case Kind::SlotFit:
+      shimmer_host_core_slot_fit_free(static_cast<ShimmerSlotFit*>(ptr));
+      return;
+    case Kind::SpectrumSurvey:
+      shimmer_host_core_spectrum_survey_free(static_cast<ShimmerSpectrumSurvey*>(ptr));
+      return;
+    case Kind::TrialPlan:
+      shimmer_host_core_trial_plan_free(static_cast<ShimmerTrialPlan*>(ptr));
+      return;
+    case Kind::PortProbe:
+      shimmer_host_core_port_probe_free(static_cast<ShimmerPortProbe*>(ptr));
       return;
   }
 }
