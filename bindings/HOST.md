@@ -185,7 +185,7 @@ that drives the protocol itself, turns the wait on from that:
 | Python | `BleLink.first_stream_quiet`, taken by `Session` | macOS (`sys.platform`) |
 | Dart, Flutter | `BleLink.firstStreamQuiet` (`FirstStreamQuietLink`), taken by `ShimmerSession` | macOS, a browser on a Mac included |
 | TypeScript, in a browser | `GattLink.firstStreamQuiet`, taken by `ShimmerSession` | a browser on a Mac (`navigator.userAgentData.platform`, else `navigator.platform`) |
-| React Native | the same, from `blePlxGatt`'s `onMac` option | where the app says it runs on a Mac: React Native cannot tell a "Designed for iPad" app from one on an iPad |
+| React Native | the same: `BlePlxLink` asks the native module (`onMac()`), unless its `onMac` option says | an iOS app run on a Mac as "Designed for iPad", and Mac Catalyst (`isiOSAppOnMac`) |
 | Java | `Transport.firstStreamQuiet()`, taken by `LogAndStreamSession` | no transport here: there is no BLE link for Java on a Mac yet |
 | C# | `LogAndStreamProtocol.FirstStreamQuiet` | no link: its BLE link is Windows-only |
 

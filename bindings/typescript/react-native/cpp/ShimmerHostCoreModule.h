@@ -1,5 +1,6 @@
-// The native module: a C++ Turbo Module, one source for iOS and Android. Its one method makes the
+// The native module: a C++ Turbo Module, one source for iOS and Android. `createCore` makes the
 // `Core` (bindings/typescript/src/core.ts) the TypeScript binding's classes call: NativeCore.h.
+// `onMac` says whether the app runs on a Mac, which only the platform knows.
 #pragma once
 
 #include <ShimmerHostCoreSpecJSI.h>
@@ -14,6 +15,11 @@ class ShimmerHostCoreModule : public NativeShimmerHostCoreCxxSpec<ShimmerHostCor
 
   /// A new `Core`, with a handle table of its own.
   jsi::Object createCore(jsi::Runtime& rt);
+
+  /// Whether the app runs on a Mac: an iOS app run there as "Designed for iPad", or Mac Catalyst.
+  /// Always false on Android. A BLE link on a Mac has a Shimmer3R's first stream wait for the
+  /// link's quiet spell (bindings/HOST.md).
+  bool onMac(jsi::Runtime& rt);
 };
 
 }  // namespace facebook::react
