@@ -66,7 +66,7 @@ the first wave also proves the release process itself.
 | 3 | Java | `hilClassic`, `hilUsb` | Windows, macOS, Linux | Nothing beyond the gate |
 | 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB) | Nothing beyond the gate |
 | 3 | Android (the AAR) | `HilTest` in `bindings/android/capture` | an Android phone | Nothing beyond the gate |
-| 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its runners built and run on a Mac |
+| 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its BLE runner passing on a Shimmer3R: built and run on a Mac on 2026-12-10, a Shimmer3 passed, and a Shimmer3R lost the stop of a stream started in a link's first seconds, through the Python binding on the Mac too (`bindings/test-runs/2026-12-10-macmini-m4-hil-swift.md`). Its USB and Classic runners run on a unit |
 
 Wave 2 holds the bindings the library is mainly for, but their runners have the least behind them,
 so they are brought up on phones while wave 1 goes through the gate. Wave 3's bindings are complete
