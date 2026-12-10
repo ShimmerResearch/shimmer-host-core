@@ -33,6 +33,37 @@
   `stream.in_stream` passed, and no stream lost a sample. This is what Shimmer3R-2F31 did on
   v1.01.025 on 2026-11-06, so it is not one unit's or one firmware's.
 
+## The missed stop on Shimmer3R-EB67, looked into
+
+With temporary logging in the BLE link and experiment items in the runner (neither kept), on fresh
+links to Shimmer3R-EB67 at 256 Hz:
+
+- **The stop never leaves the Mac.** On a failing link, CoreBluetooth takes the STOP_STREAMING
+  write, then `canSendWriteWithoutResponse` is false for the rest of the link and
+  `peripheralIsReady(toSendWriteWithoutResponse:)` never comes. The unit keeps streaming at full
+  rate, with no samples lost: after one stop, 56 kB arrived over the next 20 s.
+- **Nothing the host writes afterwards gets through:** 79 more stop bytes over 20 s, held for
+  `canSend` or written regardless of it, changed nothing.
+- **The module signals no flow control:** CYSPP's RX flow characteristic indicated once, 0x00, at
+  subscribe, and not again.
+- **It depends on how early in the link the stream runs:**
+
+  | Stream started | Stop written, after the link opened | Stops that failed |
+  |---|---|---|
+  | at once | 3.6 s | 2 of 8 |
+  | at once | 5.1 s | 5 of 24 |
+  | at once | 6.6 s | 3 of 8 |
+  | after 8 s idle | 13.0 s | 0 of 8 |
+  | at once, then five more 5 s streams on the same link | 10 to 30 s | 0 of 5 |
+
+  So the host-to-device direction dies on about one link in four when a stream is running in the
+  link's first seconds, and shows at the next write, whenever that is. A link idle for its first
+  8 s was not affected.
+- **Not found:** which side stops it. An outgoing path blocked while the incoming one runs is what
+  a peripheral refusing data at the link layer looks like (the module's receive side full), and
+  also what a stalled host controller looks like; telling them apart takes a BLE sniffer, or the
+  same test from another host stack. Shimmer3-BE69 (RN4678) passed every item, at 51.2 Hz.
+
 ## The Swift binding at C ABI 39, with no hardware
 
 The first build of the Swift binding on a Mac since C ABI 21.
