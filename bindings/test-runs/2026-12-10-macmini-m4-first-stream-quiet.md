@@ -34,7 +34,7 @@ write leaves the Mac afterwards. Each binding's BLE link turns it on on a Mac an
 | React Native, the package's tests under Node: `npm test` in `bindings/typescript/react-native` | passed, 71; `cpp/NativeCoreFunctions.cpp` regenerated, 534 functions |
 | React Native, the example app: `npm run typecheck` | clean |
 | React Native, the example app on the iOS Simulator (iPhone 17 Pro, iOS 26.5), release build: `sh scripts/replay-ios.sh` | **failed**, 535 of 536 files: the app builds with the native module's new `onMac`, loads it, and replays every `first_stream_quiet_*` trace and the Capture check's 79 steps; 521 of 534 core functions called. `timeline_host_with_a_missed_wrap.trace` (C ABI 37's) differs at line 116 in the sign bit of its NaNs, `fff8000000000000` for `7ff8000000000000`: how the app's JavaScript engine gives a NaN's bits, and not this change's. React Native had not run on iOS since C ABI 21 |
-| React Native, the example app for a Mac ("Designed for iPad"), release build with `xcodebuild` | builds and signs; not run (below) |
+| React Native, the example app for a Mac ("Designed for iPad"), release build with `xcodebuild` | builds and signs; macOS does not launch that build as it is, so the Mac run below was Xcode's |
 | Dart: `dart analyze --fatal-infos` and `dart test` in `bindings/dart` | no issues; passed, 531 |
 | Flutter, the BLE link: `flutter analyze --fatal-infos` in `bindings/dart/ble` | no issues |
 | Flutter Capture: `flutter analyze --fatal-infos` and `flutter test` in `bindings/dart/capture` | no issues; passed, 27 |
@@ -57,22 +57,42 @@ day, each at a stop that was never acknowledged
 binding as they are in this change, before the other bindings were brought to ABI 40; the core and
 the Swift code did not change after them.
 
+## React Native's HIL on the Mac, on Shimmer3R-EB67, with the wait on
+
+The example app run by Xcode on "My Mac (Designed for iPad)", a debug build served by Metro, and
+its HIL mode opened with `open -b shimmerresearch.hostcorereactnative.example
+"hostcore://hil?unit=Shimmer3R-EB67"`. The app logged `on a Mac: yes`, from the native module's
+`onMac()`, so its `BlePlxLink` had the wait on. Two runs, one after the other, each of the five
+items the React Native runner covers, on fresh links, 256 Hz, LogAndStream v1.01.031:
+
+| Item | Run 1 | Run 2 |
+|---|---|---|
+| `smoke.quick` | passed: 1249 samples, 0 missing; stop returned READY | passed |
+| `stream.rest` | passed: 5089 samples, 0 missing, longest silence 58 ms | passed: 5093 samples, 0 missing, longest silence 107 ms |
+| `stream.in_stream` | passed: 2532 samples, 0 missing | passed: 2532 samples, 0 missing |
+| `link.data_rate` | passed: 31.36 KiB/s, 32119 packets, 0 missing | passed: 31.23 KiB/s, 32060 packets, 0 missing |
+| `link.reconnect_loop` | passed: 5 cycles, each 1249 or 1250 samples, 0 missing | passed: 5 cycles |
+
+10 of 10, about 18 fresh links. Not covered by this runner: `link.start_on_connected` and
+`stream.in_stream_overlap` (not yet in it), `config.sampling_rate` and `stream.rollover` (opt-in),
+`classic.idle_start` (no Classic link). The same app was not run without the wait, so the
+comparison is with the Swift and Python links on this unit and Mac earlier the same day, which
+lost a stop on one link in four and one in two.
+
+It showed one thing in the example app, fixed in this change: on a Mac the link the app is opened
+with arrives after launch, and the app read only the link it was launched with, so it opened as
+Capture. `App.tsx` now takes a test or HIL link that arrives later.
+
 ## Not run, and why
 
 - **A Shimmer3 on hardware.** Shimmer3-BE69 was not found in three scans: it had stopped
   advertising, and its battery read 3.26 V in the run before. That a Shimmer3 is never held is
   covered by the core's test and its trace (`first_stream_quiet_shimmer3`), not on a unit.
-- **The wait through any binding's link but Swift's, on a unit.** Python's, Flutter's, the web
-  page's and React Native's links turn it on by the same rule, and their tests above cover the
-  rule, not a unit.
+- **The wait through Python's, Flutter's and the web page's links, on a unit.** They turn it on
+  by the same rule as Swift's and React Native's, and their tests above cover the rule, not a
+  unit.
 - **The detection of a Mac in a browser, in a browser.** `onMac` is tested on the values Chrome
   gives, under Node.
-- **React Native's HIL on a Mac, on a unit.** The example app was built for the Mac with
-  `xcodebuild`, which makes an iOS app macOS will not launch as it is: Xcode installs it in a
-  wrapper when it runs it. A copy wrapped by hand was refused by macOS as damaged, so the app did
-  not run, and it takes Xcode's Run on "My Mac (Designed for iPad)". So that `onMac()` is true on
-  a Mac is by the platform's documentation of `isiOSAppOnMac`, not seen here. On the Simulator it
-  is false, and the app ran as before.
 - **React Native on an iPhone or iPad, and on Android.**
 - **iOS and Android.** The wait is off there, and whether they need it has not been measured.
 - **The Swift USB and Classic HIL runners on a unit**, and the iOS Simulator's tests.

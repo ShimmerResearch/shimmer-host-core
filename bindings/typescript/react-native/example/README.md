@@ -82,6 +82,6 @@ Later: the HIL on iOS from a script (the link opens the mode there too, by hand)
 answering found and blamed as the Python suite does; the rig file's per-unit keys (the data-rate
 baseline, known issues); several units in one run; the items not yet ported.
 
-**Running it on a Mac:** there is no macOS target. On Apple silicon, the iOS app runs as "Designed for iPad", with the Mac's Bluetooth: choose **My Mac (Designed for iPad)** as Xcode's destination, with a signing team. The iOS Simulator has no Bluetooth, so the scan there says BluetoothLE is unsupported. On a Mac the package's `BlePlxLink` has a Shimmer3R's first stream wait for the link's quiet spell (`onMac()`, `bindings/HOST.md`), and the HIL mode logs which it found.
+**Running it on a Mac:** there is no macOS target. On Apple silicon, the iOS app runs as "Designed for iPad", with the Mac's Bluetooth: choose **My Mac (Designed for iPad)** as Xcode's destination, with a signing team. The iOS Simulator has no Bluetooth, so the scan there says BluetoothLE is unsupported. On a Mac the package's `BlePlxLink` has a Shimmer3R's first stream wait for the link's quiet spell (`onMac()`, `bindings/HOST.md`), and the HIL mode logs which it found. A link reaches the app on a Mac once it is open, not at launch: run it from Xcode, then `open -b shimmerresearch.hostcorereactnative.example "hostcore://hil?unit=Shimmer3R-2F31"`. A build made with `xcodebuild` alone does not launch on a Mac; Xcode's Run installs it.
 
 How to build and run it: `../README.md`.
