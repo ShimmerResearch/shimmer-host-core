@@ -64,6 +64,22 @@ links to Shimmer3R-EB67 at 256 Hz:
   also what a stalled host controller looks like; telling them apart takes a BLE sniffer, or the
   same test from another host stack. Shimmer3-BE69 (RN4678) passed every item, at 51.2 Hz.
 
+### The same through the Python binding
+
+The same experiment through the Python binding and bleak (Python 3.13, started from Terminal), on
+fresh links to Shimmer3R-EB67, the library's timeout not fired after the stop and the link watched
+for 12 s:
+
+| Stream started | Stop written, after the link opened | Stops that failed |
+|---|---|---|
+| at once | 5.4 s | 9 of 16 |
+| after 8 s idle | 14 s | 0 of 8 |
+
+Each failure is the same: the unit streams on (33.8 kB in the 12 s after the stop), and RX flow
+indicated once. So it is not the Swift link's: two host libraries over macOS's Bluetooth stack do
+the same, and the 8 s of idle clears it in both. What is left is macOS's stack or controller, or
+the unit's module.
+
 ## The Swift binding at C ABI 39, with no hardware
 
 The first build of the Swift binding on a Mac since C ABI 21.
