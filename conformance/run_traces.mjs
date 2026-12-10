@@ -5,7 +5,8 @@
 // factory test reports' through a report, the files written beside a data file through a file's
 // records, the button mode in two parts through its calls, a reconnect through a reconnector (and
 // what to send once back through plan_stream_resume), and a Verisense's sessions and firmware
-// updates through theirs; then every Verisense vector, through a Verisense's messages (and a host's
+// updates through theirs; then the staged traces (a NeuroLynQ Span's, through a Span); then every
+// Verisense vector, through a Verisense's messages (and a host's
 // utilities on them), its operational configuration, a stream of its data, the files it logs and
 // its calibration blob. Build first:
 //
@@ -30,6 +31,7 @@ const IF820_HEADER = "shimmer-host-core-if820-trace\t1";
 const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
+const SPAN_HEADER = "shimmer-host-core-span-trace\t1";
 const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
@@ -2147,6 +2149,120 @@ function reconnectReplay(name, trace) {
   }
 }
 
+// --- The NeuroLynQ Span (C ABI 40), in staged-traces/ -------------------------------------------
+
+const SPAN_EVENTS = {
+  43: "spansettings",
+  44: "spectrum",
+  45: "nodedata",
+  46: "nodestatus",
+  47: "radioframe",
+};
+const POWER_ON_RESET = 48;
+const SPAN_RESULT = 49;
+
+/** Everything one Span call produced, in the trace's form: writes, events, the next deadline. */
+function spanDrain(s) {
+  const lines = [];
+  for (let w = x.shimmer_host_core_span_next_write(s, scratch); w; w = x.shimmer_host_core_span_next_write(s, scratch)) {
+    lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
+  }
+  const eventText = () => text(x.shimmer_host_core_span_event_text(s));
+  const bits = () => valueBits(s, x.shimmer_host_core_span_event_values);
+  const bytes = () => {
+    const ptr = x.shimmer_host_core_span_event_bytes(s, scratch);
+    return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "";
+  };
+  for (let kind = x.shimmer_host_core_span_next_event(s); kind !== 0; kind = x.shimmer_host_core_span_next_event(s)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_span_event_state(s)]}`);
+    else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
+    else if (kind === 43 || kind === 44) lines.push(`event\t${SPAN_EVENTS[kind]}\t${bits()}`);
+    else if (SPAN_EVENTS[kind]) lines.push(`event\t${SPAN_EVENTS[kind]}\t${bits()}\t${bytes()}`);
+    else if (kind === POWER_ON_RESET) lines.push("event\tpoweronreset");
+    else if (kind === SPAN_RESULT) lines.push(`event\tspanresult\t${bits()}\t${eventText()}`);
+    else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
+    else throw new Error(`a Span has no event kind ${kind}`);
+  }
+  const deadline = x.shimmer_host_core_span_next_deadline(s);
+  lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
+  return lines;
+}
+
+/** Makes one Span call through the module; a query makes none. */
+function spanCall(s, op, mono, wall, args) {
+  const n = (i) => Number(args[i]);
+  switch (op) {
+    case "connect":
+      return x.shimmer_host_core_span_connect(s, mono, wall);
+    case "receive":
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_span_receive(s, ptr, len, mono, wall));
+    case "tick":
+      return x.shimmer_host_core_span_tick(s, mono, wall);
+    case "linklost":
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_span_link_lost(s, reason, mono, wall));
+    case "readsettings":
+      return x.shimmer_host_core_span_read_settings(s, mono, wall);
+    case "writesettings":
+      return x.shimmer_host_core_span_write_settings(s, n(0), n(1), n(2), n(3), mono, wall);
+    case "spectrumscan":
+      return x.shimmer_host_core_span_spectrum_scan(s, mono, wall);
+    case "send":
+      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_span_send(s, n(0), ptr, len, mono, wall));
+    case "requestdata":
+      return x.shimmer_host_core_span_request_data(s, n(0), mono, wall);
+    case "requeststatus":
+      return x.shimmer_host_core_span_request_status(s, n(0), mono, wall);
+    case "startrecording":
+      return x.shimmer_host_core_span_start_recording(s, n(0), n(1), mono, wall);
+    case "stoprecording":
+      return x.shimmer_host_core_span_stop_recording(s, n(0), mono, wall);
+    case "stopall":
+      return x.shimmer_host_core_span_stop_all(s, n(0), mono, wall);
+    case "testcommand":
+      return x.shimmer_host_core_span_test_command(s, n(0), n(1), n(2), mono, wall);
+    case "sync":
+      return x.shimmer_host_core_span_sync(s, n(0), mono, wall);
+    case "sweep":
+      return x.shimmer_host_core_span_set_sweep(s, n(0), n(1));
+    case "span":
+      return 0;
+    default:
+      throw new Error(`unknown Span call ${op}`);
+  }
+}
+
+/** A query's answer, the trace's lines before the deadline. */
+function spanAnswer(s, op) {
+  if (op !== "span") return [];
+  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_span_version(s, item));
+  const settings = [0, 1, 2, 3].map((item) => x.shimmer_host_core_span_settings(s, item));
+  const v = version[0] === -1 ? "none" : version.join("\t");
+  const st = settings[0] === -1 ? "none" : settings.join("\t");
+  return [`span\t${v}\t${st}`];
+}
+
+/** A Span's trace through one Span handle. */
+function spanReplay(name, trace) {
+  const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
+  if (lines[0] !== SPAN_HEADER) throw new Error(`${name}: not a version 1 Span trace`);
+  const s = x.shimmer_host_core_span_new();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op, mono, wall, ...args] = lines[i].split("\t");
+      if (kind !== "call") throw new Error(`${name} line ${i + 1}: expected a call`);
+      const rc = spanCall(s, op, BigInt(mono), BigInt(wall), args);
+      if (rc !== 0) throw new Error(`${name} line ${i + 1}: ${op} returned ${rc}`);
+      const got = [...spanAnswer(s, op), ...spanDrain(s)];
+      let end = i + 1;
+      while (end < lines.length && !lines[end].startsWith("call\t")) end++;
+      compare(name, i, got, lines.slice(i + 1, end));
+      i = end;
+    }
+  } finally {
+    x.shimmer_host_core_span_free(s);
+  }
+}
+
 const dir = new URL("traces/", here);
 const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
 let failed = 0;
@@ -2182,6 +2298,20 @@ for (const name of names) {
     console.error(`FAIL ${e.message}`);
   }
 }
+// The staged traces: calls the C ABI carries that not every binding has yet (README.md).
+const stagedDir = new URL("staged-traces/", here);
+const stagedNames = (await readdir(stagedDir)).filter((n) => n.endsWith(".trace")).sort();
+let stagedFailed = 0;
+for (const name of stagedNames) {
+  try {
+    const trace = await readFile(new URL(name, stagedDir), "utf8");
+    if (!trace.startsWith(SPAN_HEADER)) throw new Error(`${name}: an unknown staged trace`);
+    spanReplay(name, trace);
+  } catch (e) {
+    stagedFailed++;
+    console.error(`FAIL ${e.message}`);
+  }
+}
 const verisenseDir = new URL("verisense/", here);
 const vectorNames = (await readdir(verisenseDir)).filter((n) => n.endsWith(".vectors")).sort();
 let vectorsFailed = 0;
@@ -2194,5 +2324,8 @@ for (const name of vectorNames) {
   }
 }
 console.log(`WebAssembly: ${names.length - failed} of ${names.length} traces replayed identically (ABI ${x.shimmer_host_core_abi_version()})`);
+console.log(`WebAssembly: ${stagedNames.length - stagedFailed} of ${stagedNames.length} staged traces replayed identically`);
 console.log(`WebAssembly: ${vectorNames.length - vectorsFailed} of ${vectorNames.length} Verisense vector files replayed identically`);
-process.exit(failed === 0 && names.length > 0 && vectorsFailed === 0 && vectorNames.length > 0 ? 0 : 1);
+process.exit(
+  failed === 0 && names.length > 0 && stagedFailed === 0 && vectorsFailed === 0 && vectorNames.length > 0 ? 0 : 1,
+);

@@ -357,3 +357,5 @@ C ABI 37: `Timeline.skewMs`, the device's clock minus the host's at the clock re
 C ABI 38: a call made in a state that does not take it is refused unsent, a `.discarded` event saying why, and the protocol goes on (it failed the protocol before; an argument a call does not take still does); and `keepAlive`, false to turn off the status read that keeps a quiet READY link awake, as a host does for BLE, which does not slow when left quiet. None is read while the device logs to its SD card. Written on Windows, not compiled.
 
 C ABI 39: `streamKeepAlive`, true to have the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s. Written on Windows, not compiled.
+
+C ABI 40 added the NeuroLynQ Span (`shimmer_host_core_span_*`), which this binding does not carry yet: its test expects a library at C ABI 40, and it has no Span type and does not replay `conformance/staged-traces/`.

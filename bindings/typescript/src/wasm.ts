@@ -493,6 +493,42 @@ export interface Exports {
   shimmer_host_core_smart_dock_event_state(b: Handle): number;
   shimmer_host_core_smart_dock_event_text(b: Handle): Ptr;
   shimmer_host_core_smart_dock_event_values(b: Handle, count: Ptr): Ptr;
+  shimmer_host_core_span_new(): Handle;
+  shimmer_host_core_span_free(s: Handle): void;
+  shimmer_host_core_span_connect(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_span_receive(s: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_tick(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_span_link_lost(s: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_span_read_settings(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_span_write_settings(
+    s: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    mono: Time,
+    wall: Time,
+  ): number;
+  shimmer_host_core_span_spectrum_scan(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_span_send(s: Handle, destination: number, payload: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_request_data(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_request_status(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_start_recording(s: Handle, destination: number, session: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_stop_recording(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_stop_all(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_test_command(s: Handle, destination: number, sub: number, led: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_sync(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_span_set_sweep(s: Handle, windowTicks: number, highestAddress: number): number;
+  shimmer_host_core_span_state(s: Handle): number;
+  shimmer_host_core_span_next_deadline(s: Handle): bigint;
+  shimmer_host_core_span_version(s: Handle, item: number): number;
+  shimmer_host_core_span_settings(s: Handle, item: number): number;
+  shimmer_host_core_span_next_write(s: Handle, len: Ptr): Ptr;
+  shimmer_host_core_span_next_event(s: Handle): number;
+  shimmer_host_core_span_event_state(s: Handle): number;
+  shimmer_host_core_span_event_text(s: Handle): Ptr;
+  shimmer_host_core_span_event_values(s: Handle, count: Ptr): Ptr;
+  shimmer_host_core_span_event_bytes(s: Handle, len: Ptr): Ptr;
 
   shimmer_host_core_sd_session_new(): Handle;
   shimmer_host_core_sd_session_free(s: Handle): void;
@@ -2506,6 +2542,149 @@ export class WasmCore implements Core {
   smartDockEventValues(b: Handle): Float64Array {
     const ptr = this.x.shimmer_host_core_smart_dock_event_values(b, this.scratch);
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  // --- The NeuroLynQ Span ----------------------------------------------------------------------
+
+  spanNew(): Handle {
+    return this.x.shimmer_host_core_span_new();
+  }
+
+  spanFree(s: Handle): void {
+    this.x.shimmer_host_core_span_free(s);
+  }
+
+  spanConnect(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_connect(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanReceive(s: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_span_receive(s, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  spanTick(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_tick(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanLinkLost(s: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) =>
+      this.x.shimmer_host_core_span_link_lost(s, r, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  spanReadSettings(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_read_settings(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanWriteSettings(
+    s: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_span_write_settings(
+      s,
+      channel,
+      group,
+      address,
+      windowTicks,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  spanSpectrumScan(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_spectrum_scan(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanSend(s: Handle, destination: number, payload: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(payload, (ptr, len) =>
+      this.x.shimmer_host_core_span_send(s, destination, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  spanRequestData(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_request_data(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanRequestStatus(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_request_status(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanStartRecording(s: Handle, destination: number, session: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_start_recording(
+      s,
+      destination,
+      session,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  spanStopRecording(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_stop_recording(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanStopAll(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_stop_all(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanTestCommand(s: Handle, destination: number, sub: number, led: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_test_command(s, destination, sub, led, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanSync(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_span_sync(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  spanSetSweep(s: Handle, windowTicks: number, highestAddress: number): number {
+    return this.x.shimmer_host_core_span_set_sweep(s, windowTicks, highestAddress);
+  }
+
+  spanState(s: Handle): number {
+    return this.x.shimmer_host_core_span_state(s);
+  }
+
+  spanNextDeadline(s: Handle): number {
+    return Number(this.x.shimmer_host_core_span_next_deadline(s));
+  }
+
+  spanVersion(s: Handle, item: number): number {
+    return this.x.shimmer_host_core_span_version(s, item);
+  }
+
+  spanSettings(s: Handle, item: number): number {
+    return this.x.shimmer_host_core_span_settings(s, item);
+  }
+
+  spanNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_span_next_write(s, this.scratch));
+  }
+
+  spanNextEvent(s: Handle): number {
+    return this.x.shimmer_host_core_span_next_event(s);
+  }
+
+  spanEventState(s: Handle): number {
+    return this.x.shimmer_host_core_span_event_state(s);
+  }
+
+  spanEventText(s: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_span_event_text(s));
+  }
+
+  spanEventValues(s: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_span_event_values(s, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_span_event_bytes(s, this.scratch));
   }
 
   // --- SD sessions ---------------------------------------------------------------------------

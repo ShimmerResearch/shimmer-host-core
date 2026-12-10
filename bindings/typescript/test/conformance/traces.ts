@@ -37,7 +37,10 @@ import {
   type NameField,
   type Output,
   type ReconnectAction,
+  type RadioFrame,
   type SmartDockProtocol,
+  type SpanProtocol,
+  type SpanTest,
   type StreamResume,
   type Timeline,
   type UpdateStep,
@@ -61,6 +64,8 @@ const IF820_HEADER = "shimmer-host-core-if820-trace\t1";
 const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
+/** A NeuroLynQ Span's (C ABI 40), in conformance/staged-traces. */
+const SPAN_HEADER = "shimmer-host-core-span-trace\t1";
 const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";
 const FACTORY_REPORT_HEADER = "shimmer-host-core-factory-report-trace\t1";
 const FILE_RECORDS_HEADER = "shimmer-host-core-file-records-trace\t1";
@@ -232,6 +237,36 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.BASE_RESULT:
         lines.push(`event\tbaseresult\t${bits(e.base.request)} ${bits(e.base.outcome)}\t${e.base.message}`);
+        break;
+      // A Span's, from the typed fields too.
+      case EventType.SPAN_SETTINGS: {
+        const st = e.settings;
+        lines.push(`event\tspansettings\t${[st.channel, st.group, st.address, st.windowTicks].map(bits).join(" ")}`);
+        break;
+      }
+      case EventType.SPECTRUM:
+        lines.push(`event\tspectrum\t${e.spectrum.map((v) => bits(v ?? Number.NaN)).join(" ")}`);
+        break;
+      case EventType.NODE_DATA: {
+        const d = e.nodeData;
+        const values = [...frameValues(e.frame), d.gsrRange, d.gsrAdc, d.heartRate ?? -1];
+        lines.push(`event\tnodedata\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        break;
+      }
+      case EventType.NODE_STATUS: {
+        const st = e.nodeStatus;
+        const values = [...frameValues(e.frame), st.status, st.batteryAdc, st.charger, st.freeKb ?? -1];
+        lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        break;
+      }
+      case EventType.RADIO_FRAME:
+        lines.push(`event\tradioframe\t${frameValues(e.frame).map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        break;
+      case EventType.POWER_ON_RESET:
+        lines.push("event\tpoweronreset");
+        break;
+      case EventType.SPAN_RESULT:
+        lines.push(`event\tspanresult\t${bits(e.span.request)} ${bits(e.span.outcome)}\t${e.span.message}`);
         break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
@@ -792,6 +827,72 @@ function replaySmartDock(lib: LogAndStream, lines: string[], equal: Equal): void
   }
 }
 
+/** A radio frame's seven values, in a trace's order. */
+function frameValues(f: RadioFrame): number[] {
+  return [f.destination, f.source, f.am, f.rssiRaw, f.rssiDbm, f.monotonicMs, f.wallMs];
+}
+
+/** A Span's call, from its trace line's fields after the times. */
+type SpanCall = (s: SpanProtocol, mono: number, wall: number, args: string[]) => Output;
+
+const n = (a: string[], i: number) => Number(a[i]);
+
+const SPAN_CALLS: Record<string, SpanCall> = {
+  connect: (s, m, w) => s.connect(m, w),
+  receive: (s, m, w, a) => s.receive(unhex(a[0]!), m, w),
+  tick: (s, m, w) => s.tick(m, w),
+  linklost: (s, m, w, a) => s.linkLost(a[0] ?? "", m, w),
+  readsettings: (s, m, w) => s.readSettings(m, w),
+  writesettings: (s, m, w, a) =>
+    s.writeSettings({ channel: n(a, 0), group: n(a, 1), address: n(a, 2), windowTicks: n(a, 3) }, m, w),
+  spectrumscan: (s, m, w) => s.spectrumScan(m, w),
+  send: (s, m, w, a) => s.send(n(a, 0), unhex(a[1] ?? ""), m, w),
+  requestdata: (s, m, w, a) => s.requestData(n(a, 0), m, w),
+  requeststatus: (s, m, w, a) => s.requestStatus(n(a, 0), m, w),
+  startrecording: (s, m, w, a) => s.startRecording(n(a, 0), n(a, 1), m, w),
+  stoprecording: (s, m, w, a) => s.stopRecording(n(a, 0), m, w),
+  stopall: (s, m, w, a) => s.stopAll(n(a, 0), m, w),
+  testcommand: (s, m, w, a) => s.testCommand(n(a, 0), n(a, 1) as SpanTest, n(a, 2), m, w),
+  sync: (s, m, w, a) => s.sync(n(a, 0), m, w),
+  sweep: (s, _m, _w, a) => {
+    s.setSweep(n(a, 0), n(a, 1));
+    return { writes: [], events: [] };
+  },
+};
+
+/** A Span's query's answer, the trace's lines before the deadline. */
+function spanAnswer(s: SpanProtocol, op: string): string[] {
+  if (op !== "span") return [];
+  const v = s.spanVersion;
+  const version = v === null ? "none" : [v.hardware, v.firmwareIdentifier, v.major, v.minor, v.internal].join("\t");
+  const st = s.settings;
+  const settings = st === null ? "none" : [st.channel, st.group, st.address, st.windowTicks].join("\t");
+  return [`span\t${version}\t${settings}`];
+}
+
+/** A Span trace through one SpanProtocol. */
+function replaySpan(lib: LogAndStream, lines: string[], equal: Equal): void {
+  const s = lib.span();
+  try {
+    for (let i = 1; i < lines.length; ) {
+      const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
+      equal([kind!], ["call"], `line ${i + 1}`);
+      const got = spanAnswer(s, op);
+      const call = SPAN_CALLS[op];
+      if (!call && op !== "span") unknownCall(i, op);
+      const out = call ? call(s, Number(mono), Number(wall), args) : { writes: [], events: [] };
+      got.push(...out.writes.map((w) => `write\t${hex(w)}`), ...eventLines(out.events, []));
+      const deadline = s.nextDeadline;
+      got.push(deadline === null ? "deadline\tnone" : `deadline\t${deadline}`);
+      const [expected, end] = expectedAfter(lines, i);
+      equal(got, expected, `the output of the call on line ${i + 1}`);
+      i = end;
+    }
+  } finally {
+    s.close();
+  }
+}
+
 /** An SD session's trace through one SdSession; the files chosen through the library. */
 function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void {
   const s: SdSession = lib.sdSession();
@@ -1214,6 +1315,7 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
   if (lines[0] === DOCK_HEADER) return replayDock(lib, lines, equal);
   if (lines[0] === SMART_DOCK_HEADER) return replaySmartDock(lib, lines, equal);
+  if (lines[0] === SPAN_HEADER) return replaySpan(lib, lines, equal);
   if (lines[0] === SD_SESSION_HEADER) return replaySdSession(lib, lines, equal);
   if (lines[0] === FACTORY_REPORT_HEADER) return replayFactoryReports(lib, lines, equal);
   if (lines[0] === FILE_RECORDS_HEADER) return replayFileRecords(lib, lines, equal);

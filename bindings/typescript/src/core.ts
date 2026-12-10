@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 39;
+export const ABI_VERSION = 40;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -660,6 +660,48 @@ export interface Core {
   smartDockEventText(b: Handle): string | null;
   /** Empty for an event without values. */
   smartDockEventValues(b: Handle): Float64Array;
+  /** The NeuroLynQ Span (ABI 40): a handle per Span's port, fed and drained as a dock is. */
+  spanNew(): Handle;
+  spanFree(s: Handle): void;
+  spanConnect(s: Handle, monotonicMs: number, wallMs: number): number;
+  spanReceive(s: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  spanTick(s: Handle, monotonicMs: number, wallMs: number): number;
+  spanLinkLost(s: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  spanReadSettings(s: Handle, monotonicMs: number, wallMs: number): number;
+  spanWriteSettings(
+    s: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
+  spanSpectrumScan(s: Handle, monotonicMs: number, wallMs: number): number;
+  spanSend(s: Handle, destination: number, payload: Uint8Array, monotonicMs: number, wallMs: number): number;
+  spanRequestData(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  spanRequestStatus(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  spanStartRecording(s: Handle, destination: number, session: number, monotonicMs: number, wallMs: number): number;
+  spanStopRecording(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  spanStopAll(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  spanTestCommand(s: Handle, destination: number, sub: number, led: number, monotonicMs: number, wallMs: number): number;
+  spanSync(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  spanSetSweep(s: Handle, windowTicks: number, highestAddress: number): number;
+  spanState(s: Handle): number;
+  /** On the monotonic clock; negative if nothing is pending. */
+  spanNextDeadline(s: Handle): number;
+  /** A SHIMMER_DEVICE_ item of the Span's version, 1 to 5; -1 before READ VER is answered. */
+  spanVersion(s: Handle, item: number): number;
+  /** A SHIMMER_SPAN_SETTING_ item, 0 to 3, as last read; -1 before. */
+  spanSettings(s: Handle, item: number): number;
+  spanNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null;
+  spanNextEvent(s: Handle): number;
+  spanEventState(s: Handle): number;
+  spanEventText(s: Handle): string | null;
+  /** Empty for an event without values. */
+  spanEventValues(s: Handle): Float64Array;
+  /** A radio event's payload after its AM id; null for another event. */
+  spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;

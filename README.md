@@ -49,6 +49,7 @@ is the reference: the core's tests require its results to the last bit (DEV-1134
 | `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report read test by test (C ABI 19) |
 | `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
 | `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port: its version and slots, and a slot routed to the Shimmer's UART with or without its SD card, for a `DockProtocol` there (C ABI 18) |
+| `src/neurolynq/` | NeuroLynQ: `radio.rs`, the Span's radio commands, settings, spectrum and the nodes' replies, as bytes; `span.rs`, the Span (the 802.15.4 USB dongle that polls the nodes), a protocol object of its own on its port (C ABI 40) |
 | `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
 | `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
 | `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
@@ -761,6 +762,29 @@ and its Shimmer then a docked device, and every slot released. The library has r
 `bindings/test-runs/2026-11-25-windows11-laptop-hil-base15-15-tries.md`); the TypeScript app's base view
 not yet.
 
+**The NeuroLynQ Span** (DEV-1726, `src/neurolynq/`; C ABI 40): the USB dongle through which a
+NeuroLynQ host polls its nodes (ShimmerGQ, and the Verisense NeuroLynQ node) over an 802.15.4 radio,
+as the NeuroLynQ application's Java Span driver (`Span`, `SpanComms`, `AmCommandDetails`) speaks to
+it, and as the firmware answers it: the Span's (the MSP430 SR9 and its nRF52840 port) and the
+ShimmerGQ node's. The host speaks the dock protocol's `$` frames to the Span at 230400 baud (component RADIO_802154, 0x09:
+its settings, a spectrum scan, a raw radio command, the radio frames it receives, its power-on
+notice), and the Span carries each radio command to the nodes unanswered on its port; the nodes'
+answers come back as radio frames. `radio.rs` builds the radio commands (GET_DATA, GET_STATUS,
+STARTSTOP, TEST_COMMAND, SYNC and any payload) and reads the settings, the spectrum and the nodes'
+readings and statuses; `span.rs` is `SpanProtocol`, built as the dock's is: it identifies the Span
+and reads its settings, writes them and reads them back, scans the band, and sends each command to
+one node or to every node. A request to the Span is asked again up to three times, 2000 ms apart, as
+the Java driver does; a command to one node ends with its answer or 2000 ms on and is not sent again;
+a command to every node ends once the nodes' reply slots are over (a window per node, 131 ticks of
+32768 Hz by default, which the host sets to what its nodes hold). Through the C ABI (40) it is a
+handle of its own (`shimmer_host_core_span_*`), with seven events of its own (its settings, the
+spectrum, a node's reading, a node's status, any other radio frame, its restart, and each request's
+SPAN_RESULT). `tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and
+writes eight Span traces into `conformance/staged-traces/`, which the C ABI's replay, the WebAssembly
+interpreter and the TypeScript binding (`SpanProtocol`, `LogAndStream.span()`) replay; the other
+bindings do not carry the Span yet. Not here yet: a node over its own dock, and the Verisense
+NeuroLynQ node's storage. Not yet run on a Span through the library.
+
 **The Bluetooth module's update** (DEV-1134, C ABI 16; `src/if820_update.rs`): a Shimmer3R's IF820
 updated over BLE through Infineon's OTA firmware upgrade service, which the Java driver does not
 have. `If820Update` runs it with no I/O, as `SdDownload` runs a download:
@@ -945,13 +969,15 @@ Android Classic link (the Java binding's `Transport.streamKeepAlive()`); a PC's 
 does not sniff a streaming link (Windows, by its HCI log), and BLE has no sniff mode.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 39 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 40 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
 reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
 button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
-binding below replay, each at C ABI 39. Five more, of the Verisense session's queries, are in
+binding below replay, each at C ABI 40. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
-replays them.
+replays them. Eight more, of the NeuroLynQ Span (C ABI 40), are in `conformance/staged-traces/`: the
+C ABI carries their calls and not every binding does yet, so the C ABI's replay, the WebAssembly
+interpreter and the TypeScript binding replay them, and the other bindings do not yet.
 
 **CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. The table
 says where CI ran each binding while it was on. Since then every run is local and recorded in

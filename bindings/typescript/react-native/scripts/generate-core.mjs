@@ -37,6 +37,7 @@ export const KINDS = {
   ShimmerFileRecords: "FileRecords",
   ShimmerRecordedSensor: "RecordedSensor",
   ShimmerReconnector: "Reconnector",
+  ShimmerSpan: "Span",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */

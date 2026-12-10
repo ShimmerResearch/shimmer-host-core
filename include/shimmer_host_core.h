@@ -888,6 +888,70 @@
  *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
  *   After smart_dock_link_lost the handle is DISCONNECTED for good.
  *
+ * The NeuroLynQ Span (ABI 40). A Span is the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ
+ * and Verisense NeuroLynQ) over an 802.15.4 radio. The host speaks the dock protocol's '$' frames
+ * to it at 230400 baud, 8N1, RTS on and DTR off: on an SR9 the FT2232H's second port (the first is
+ * its bootloader's), on the nRF52840 Span its one port. A ShimmerSpan (span_new) is fed and drained
+ * as a protocol is: span_connect once the port is open, span_receive with every chunk it reads,
+ * span_tick at span_next_deadline, span_link_lost when the port goes; after each, every write
+ * (span_next_write) and every event (span_next_event and the span_event_ accessors). The Java Span
+ * driver the NeuroLynQ desktop application runs is the reference, and the Span's firmware where it
+ * is silent or wrong. Its events are a protocol's kinds where they are the same thing, with the
+ * same text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED), INITIALISED (no channels
+ * follow), ERROR, DISCARDED and LINK_LOST; and seven of its own: SPAN_SETTINGS (event_values the
+ * channel, group, address and window in ticks of 32768 Hz), SPECTRUM (86 values, dBm from 2400 MHz
+ * in 1 MHz steps, NaN for a point the Span could not measure), NODE_DATA, NODE_STATUS and
+ * RADIO_FRAME (below), POWER_ON_RESET (the Span restarted, and holds the settings it stored) and
+ * SPAN_RESULT.
+ *   span_connect sends READ VER, which must name a Span (hardware 7, firmware identifier 11;
+ *     another fails the connection), then READ SETTINGS: a SPAN_SETTINGS, INITIALISED, its text
+ *     naming the firmware and the settings, and READY. If either fails, an ERROR and FAILED.
+ *     span_version gives the version's items (SHIMMER_DEVICE_HARDWARE_VERSION to
+ *     _FIRMWARE_INTERNAL) and span_settings the settings as last read.
+ *   Each of these, from READY, ends with exactly one SPAN_RESULT, in the order they were made: its
+ *     event_values are two doubles, the request (SHIMMER_SPAN_REQUEST_*) and the outcome
+ *     (SHIMMER_SPAN_*), and its event_text says what was done, or why not. One request is in
+ *     flight at a time; calls made meanwhile wait their turn. A call before READY, or with an
+ *     argument the Span or the nodes do not take, ends at once NOT_SENT and sends nothing; the
+ *     session goes on. A value that does not fit its parameter's field is SHIMMER_ERROR_ARGUMENT.
+ *       span_read_settings: READ SETTINGS; a SPAN_SETTINGS first.
+ *       span_write_settings: WRITE SETTINGS, which the Span applies at once and stores, then READ
+ *         SETTINGS; a SPAN_SETTINGS of what was read back first, and NOT_APPLIED if it differs
+ *         from what was written. A channel outside 11 to 26 is not sent.
+ *       span_spectrum_scan: READ SPECTRUM_SCAN; a SPECTRUM first.
+ *     A request to the Span waits 2000 ms for its reply and is sent again up to 3 times, as the
+ *     Java driver does; BAD_CMD, BAD_ARG and BAD_CRC end a try too, and the last try's ends the
+ *     call. The rest are radio commands, sent with SEND_RAW_CMD, which the Span never answers on
+ *     its port. Each goes to one node (its address) or to every node (0xFFFF); 0x0000, the Span's
+ *     own address, is not sent. To one node, a command ends with the node's answer, or UNANSWERED
+ *     2000 ms on, and is never sent again, as the Java driver never sends one again. To every
+ *     node, it ends once the nodes' slots are over (the sweep: by default 50 slots of 131 ticks,
+ *     200 ms; span_set_sweep sets the window the nodes hold and the highest address), and its text
+ *     counts the nodes that answered meanwhile. The nodes' answers are events as they come.
+ *       span_request_data: GET_DATA; a node answers RSP_DATA (NODE_DATA), or RSP_STATUS while it
+ *         starts sensing, which an idle node does on its first GET_DATA.
+ *       span_request_status: GET_STATUS, answered RSP_STATUS (NODE_STATUS).
+ *       span_start_recording (session 1 to 65535), span_stop_recording (the node keeps sensing),
+ *         span_stop_all (sensing, recording and streaming): STARTSTOP, answered RSP_STATUS.
+ *       span_test_command: TEST_COMMAND, its sub-command 1 to 5 (SD and LED test start, SD test
+ *         stop, LED test, heart rate reset, set LED with the led byte after it), answered
+ *         RSP_STATUS.
+ *       span_sync: SYNC, the host's time as ticks of 32768 Hz since 1970, stamped with the wall
+ *         clock of the call that sends it. A node answers SYNC only while recording with time
+ *         sync on.
+ *       span_send: any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun
+ *         the Span's receive buffer); to one node it ends once written.
+ *   Every radio frame the Span receives addressed to it (its settings' address) is an event as it
+ *   comes: NODE_DATA for a node's reading, NODE_STATUS for its status, RADIO_FRAME for any other.
+ *   Each one's event_values start [destination, source, am, rssi_raw, rssi_dbm, monotonic_ms,
+ *   wall_ms], the RSSI in dBm the raw byte less 45 and the times those span_receive was given with
+ *   the frame's last byte; NODE_DATA's go on [gsr_range, gsr_adc, heart_rate] (-1: no heart rate),
+ *   NODE_STATUS's [status, battery_adc, charger, free_kb] (-1: the node sent no card space).
+ *   span_event_bytes gives the radio payload after its AM id. A frame addressed to another node is
+ *   a DISCARDED, as the Java driver drops it. A frame whose CRC fails is dropped and counted in a
+ *   DISCARDED, and does not end the request in flight: its reply may yet come. After
+ *   span_link_lost the handle is DISCONNECTED for good.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -1354,7 +1418,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 39
+#define SHIMMER_HOST_CORE_ABI_VERSION 40
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3091,6 +3155,113 @@ const uint8_t *shimmer_host_core_recorded_action_bytes(ShimmerRecordedSensor *se
 const char *shimmer_host_core_recorded_action_text(ShimmerRecordedSensor *sensor);
 /* An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action */
 int32_t shimmer_host_core_recorded_action_status(ShimmerRecordedSensor *sensor);
+
+/* The NeuroLynQ Span (ABI 40, above) */
+typedef struct ShimmerSpan ShimmerSpan;
+
+#define SHIMMER_EVENT_SPAN_SETTINGS 43   /* event_values [channel, group, address, window_ticks] */
+#define SHIMMER_EVENT_SPECTRUM 44        /* event_values 86 dBm, NaN: not measured */
+#define SHIMMER_EVENT_NODE_DATA 45       /* event_values the frame's, [gsr_range, gsr_adc, heart_rate] */
+#define SHIMMER_EVENT_NODE_STATUS 46     /* the frame's, [status, battery_adc, charger, free_kb] */
+#define SHIMMER_EVENT_RADIO_FRAME 47     /* [destination, source, am, rssi_raw, rssi_dbm,
+                                            monotonic_ms, wall_ms]; span_event_bytes */
+#define SHIMMER_EVENT_POWER_ON_RESET 48  /* no values */
+#define SHIMMER_EVENT_SPAN_RESULT 49     /* event_values [request, outcome], event_text */
+
+/* A SPAN_RESULT's request, its first value */
+#define SHIMMER_SPAN_REQUEST_READ_SETTINGS 0
+#define SHIMMER_SPAN_REQUEST_WRITE_SETTINGS 1
+#define SHIMMER_SPAN_REQUEST_SPECTRUM_SCAN 2
+#define SHIMMER_SPAN_REQUEST_SEND 3
+#define SHIMMER_SPAN_REQUEST_REQUEST_DATA 4
+#define SHIMMER_SPAN_REQUEST_REQUEST_STATUS 5
+#define SHIMMER_SPAN_REQUEST_START_RECORDING 6
+#define SHIMMER_SPAN_REQUEST_STOP_RECORDING 7
+#define SHIMMER_SPAN_REQUEST_STOP_ALL 8
+#define SHIMMER_SPAN_REQUEST_TEST_COMMAND 9
+#define SHIMMER_SPAN_REQUEST_SYNC 10
+/* Its outcome, the second; 0 to 7 as a DOCK_RESULT's */
+#define SHIMMER_SPAN_COMPLETE 0
+#define SHIMMER_SPAN_BAD_COMMAND 1    /* BAD_CMD to the last try */
+#define SHIMMER_SPAN_BAD_ARGUMENT 2   /* BAD_ARG to the last try */
+#define SHIMMER_SPAN_BAD_CRC 3        /* BAD_CRC to the last try */
+#define SHIMMER_SPAN_UNANSWERED 4     /* no reply to the last try, or no answer from the node, in 2000 ms */
+#define SHIMMER_SPAN_DAMAGED_REPLY 5  /* not used: a damaged frame ends no request */
+#define SHIMMER_SPAN_MALFORMED_REPLY 6 /* a reply that does not hold what its property holds */
+#define SHIMMER_SPAN_UNFINISHED 7     /* the link was lost, or the protocol failed, first */
+#define SHIMMER_SPAN_NOT_SENT 8       /* called before READY, or with an argument not taken */
+#define SHIMMER_SPAN_NOT_APPLIED 9    /* a settings write acknowledged, read back otherwise */
+
+/* span_settings's items */
+#define SHIMMER_SPAN_SETTING_CHANNEL 0
+#define SHIMMER_SPAN_SETTING_GROUP 1
+#define SHIMMER_SPAN_SETTING_ADDRESS 2
+#define SHIMMER_SPAN_SETTING_WINDOW_TICKS 3
+
+ShimmerSpan *shimmer_host_core_span_new(void);
+void shimmer_host_core_span_free(ShimmerSpan *span); /* NULL is ignored */
+/* Input */
+int32_t shimmer_host_core_span_connect(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_receive(ShimmerSpan *span, const uint8_t *data, uint32_t len,
+                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_tick(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_host_core_span_link_lost(ShimmerSpan *span, const char *reason,
+                                         uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_read_settings(ShimmerSpan *span, uint64_t monotonic_ms,
+                                             uint64_t wall_ms);
+/* channel up to 255, the others up to 65535 (SHIMMER_ERROR_ARGUMENT past them) */
+int32_t shimmer_host_core_span_write_settings(ShimmerSpan *span, uint32_t channel, uint32_t group,
+                                              uint32_t address, uint32_t window_ticks,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_spectrum_scan(ShimmerSpan *span, uint64_t monotonic_ms,
+                                             uint64_t wall_ms);
+/* destination: a node's address, or 0xFFFF every node (SHIMMER_ERROR_ARGUMENT past 0xFFFF) */
+int32_t shimmer_host_core_span_send(ShimmerSpan *span, uint32_t destination,
+                                    const uint8_t *payload, uint32_t len, uint64_t monotonic_ms,
+                                    uint64_t wall_ms);
+int32_t shimmer_host_core_span_request_data(ShimmerSpan *span, uint32_t destination,
+                                            uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_request_status(ShimmerSpan *span, uint32_t destination,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+/* session 1 to 65535 (0 ends NOT_SENT; SHIMMER_ERROR_ARGUMENT past 65535) */
+int32_t shimmer_host_core_span_start_recording(ShimmerSpan *span, uint32_t destination,
+                                               uint32_t session, uint64_t monotonic_ms,
+                                               uint64_t wall_ms);
+int32_t shimmer_host_core_span_stop_recording(ShimmerSpan *span, uint32_t destination,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_stop_all(ShimmerSpan *span, uint32_t destination,
+                                        uint64_t monotonic_ms, uint64_t wall_ms);
+/* sub 1 to 5, another ends NOT_SENT; led follows SET_LED (5) only; either past 255 is
+   SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_span_test_command(ShimmerSpan *span, uint32_t destination, uint32_t sub,
+                                            uint32_t led, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_span_sync(ShimmerSpan *span, uint32_t destination,
+                                    uint64_t monotonic_ms, uint64_t wall_ms);
+/* The window the nodes hold, in ticks, and the highest node address, for a broadcast's sweep;
+   131 and 50 by default. Sends nothing. */
+int32_t shimmer_host_core_span_set_sweep(ShimmerSpan *span, uint32_t window_ticks,
+                                         uint32_t highest_address);
+/* Queries */
+int32_t shimmer_host_core_span_state(ShimmerSpan *span);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_span_next_deadline(ShimmerSpan *span);
+/* A SHIMMER_DEVICE_ item of the Span's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 before
+   READ VER is answered, or for another item */
+int32_t shimmer_host_core_span_version(ShimmerSpan *span, int32_t item);
+/* A SHIMMER_SPAN_SETTING_ item as last read; -1 before, or for another item */
+int32_t shimmer_host_core_span_settings(ShimmerSpan *span, int32_t item);
+/* Output: writes first, then events */
+const uint8_t *shimmer_host_core_span_next_write(ShimmerSpan *span, uint32_t *len);
+int32_t shimmer_host_core_span_next_event(ShimmerSpan *span);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_host_core_span_event_state(ShimmerSpan *span);
+/* NULL: no text */
+const char *shimmer_host_core_span_event_text(ShimmerSpan *span);
+/* NULL: no values */
+const double *shimmer_host_core_span_event_values(ShimmerSpan *span, uint32_t *count);
+/* NODE_DATA's, NODE_STATUS's or RADIO_FRAME's radio payload after its AM id; NULL otherwise */
+const uint8_t *shimmer_host_core_span_event_bytes(ShimmerSpan *span, uint32_t *len);
 
 #ifdef __cplusplus
 }

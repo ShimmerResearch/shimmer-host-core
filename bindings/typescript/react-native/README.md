@@ -149,7 +149,7 @@ calibrations, their warnings and the bytes its firmware rewrites (`dock_calibrat
 the host's, a 6th value of `timeline_values` (no new function or Kind): 528 functions; C ABI 38 the
 keep-alive turned on or off (`set_keep_alive`, `keep_alive`, no new Kind): 530 functions; C ABI 39 the
 streaming keep-alive turned on or off (`set_stream_keep_alive`, `stream_keep_alive`, no new Kind): 532
-functions, regenerated with `node scripts/generate-core.mjs`
+functions; C ABI 40 the NeuroLynQ Span (`span_*`, Kind::Span): 560 functions, regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

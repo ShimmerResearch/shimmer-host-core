@@ -32,7 +32,8 @@ The core's tests require it to reproduce the Java driver's results
   Until then the library keeps the old rule, and nothing reports it.
 - **Where the driver has no such feature, or is wrong, the firmware is the reference.** For
   Shimmer3 and Shimmer3R that is `log-and-stream-common`'s `docs/` and source; for Verisense it is
-  `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
+  `verisense-firmware`; for the NeuroLynQ Span and its nodes it is `shimmerGQ-firmware`'s
+  `SR9_SPAN` and `SR56_GQ_802154`, and their nRF52840 ports in `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
   to the Java value, as the Verisense tests do.
 - **State the rule itself, and cite the firmware or the Java driver where they agree.** Never cite
   another host API's port as the reference: the library is meant to replace those ports.
@@ -41,6 +42,10 @@ The core's tests require it to reproduce the Java driver's results
 
 The core's Rust tests write `conformance/traces/` and the Verisense vectors. Every binding replays
 them through its own API and must reproduce every line, on every OS.
+
+`conformance/staged-traces/` holds traces of calls the C ABI carries that not every binding has
+yet (the NeuroLynQ Span's, C ABI 40). `tests/abi.rs`, `conformance/run_traces.mjs` and each binding
+that has those calls replay them; a trace moves to `traces/` once every binding does.
 
 - **Regenerate traces only when the core's behaviour changes on purpose.** Run
   `SHIMMER_UPDATE_TRACES=1 cargo test --release`, then read the diff line by line. Every changed
@@ -126,5 +131,5 @@ applies to them too. Check them, and say in the PR which need it, "none" include
 The README's status tables, `conformance/README.md`, `tests/data/README.md` and the binding READMEs
 are believed over the code. Change behaviour, and update the doc that describes it in the same PR.
 
-Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
-covers Verisense. PRs are squash-merged.
+Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, `DEV-1381`
+covers Verisense, and `DEV-1726` the NeuroLynQ Span and its nodes. PRs are squash-merged.

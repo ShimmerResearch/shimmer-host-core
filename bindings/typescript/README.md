@@ -579,6 +579,22 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
+**The NeuroLynQ Span** (C ABI 40): `lib.span()` is a `SpanProtocol`, the USB dongle that polls
+NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),
+driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
+(`spanVersion`, `settings`: a SPAN_SETTINGS event); `readSettings()`, `writeSettings({ channel,
+group, address, windowTicks })` and `spectrumScan()` (a SPECTRUM event, `spectrum` in dBm from 2400
+MHz) go to the Span itself. `requestData`, `requestStatus`, `startRecording`, `stopRecording`,
+`stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its address or to every
+node (`SPAN_BROADCAST`); a node's answer is a NODE_DATA (`nodeData`) or NODE_STATUS (`nodeStatus`)
+event, any other frame a RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and
+the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks,
+highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
+`SpanRequest` and a `SpanOutcome`); one before READY, or with an argument not taken, ends NOT_SENT
+and sends nothing. The Span traces are in `conformance/staged-traces/`, which this binding replays
+(`test/traces.test.ts`); `test/span.test.ts` checks the typed events by name. There is no session or
+`/web` port helper for the Span yet.
+
 ## Build and test
 
 From the repository's root, the module; then here:
@@ -643,5 +659,7 @@ C ABI 38: a call made in a state that does not take it is refused unsent, a DISC
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
+
+C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.

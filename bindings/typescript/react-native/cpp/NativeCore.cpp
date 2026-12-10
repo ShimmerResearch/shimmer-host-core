@@ -86,6 +86,8 @@ const char* kindName(Kind kind) {
       return "recorded sensor";
     case Kind::Reconnector:
       return "reconnect";
+    case Kind::Span:
+      return "Span";
   }
   return "handle";
 }

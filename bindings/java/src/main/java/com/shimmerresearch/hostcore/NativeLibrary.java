@@ -1239,7 +1239,8 @@ interface NativeLibrary extends Library {
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
 	// The streaming keep-alive (ABI 39).
-	int ABI_VERSION = 39;
+	// The NeuroLynQ Span (ABI 40), which this binding does not carry yet.
+	int ABI_VERSION = 40;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

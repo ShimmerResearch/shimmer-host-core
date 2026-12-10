@@ -1,0 +1,25 @@
+shimmer-host-core-span-trace	1
+call	connect	1000	1790960000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	3000
+call	tick	3000	1790960002000
+write	2403020103cadc
+event	discarded	no reply to READ VER within 2000 ms; asking again
+deadline	5000
+call	tick	5000	1790960004000
+write	2403020103cadc
+event	discarded	no reply to READ VER within 2000 ms; asking again
+deadline	7000
+call	tick	7000	1790960006000
+write	2403020103cadc
+event	discarded	no reply to READ VER within 2000 ms; asking again
+deadline	9000
+call	tick	9000	1790960008000
+event	error	connect: no reply to READ VER within 2000 ms
+event	state	FAILED
+deadline	none
+call	linklost	9001	1790960008001	unplugged
+event	linklost	unplugged
+event	state	DISCONNECTED
+deadline	none

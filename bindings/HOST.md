@@ -251,6 +251,33 @@ the Shimmer's UART is that slot's Shimmer's: the host opens it, if not open yet,
 port. Neither protocol sees the other's port, so the order of a slot's dock requests between two
 slot changes is the host's to keep.
 
+### A NeuroLynQ Span's link (C ABI 40)
+
+A Span is the USB dongle through which a NeuroLynQ host polls its nodes over an 802.15.4 radio.
+The library's `SpanProtocol` (`shimmer_host_core_span_*`) speaks to it over one serial port:
+
+| Span | USB | The port the library speaks on |
+|---|---|---|
+| SR9 (MSP430) | an FTDI FT2232H, 0403:6010, two ports (`HwDriverShimmerDeviceDetails.SERIAL_PORT.FTDI_FT2232H`, "used in the Shimmer Dock (Base1) and Shimmer SPAN") | The second, its UART (`Span.mSpanUARTComPort`); the first is its bootloader's (`mSpanBSLComPort`), not opened |
+| nRF52840 | Nordic's vendor ID, 1915 (`SERIAL_PORT.NORDIC_VEND_ID`), one port | That port |
+
+**The port's settings,** as the Java Span driver opens it (`SpanComms.createSpanCommsInterface`, a
+`SerialPortCommJssc` at `SHIMMER_UART_BAUD_RATES.SPAN`): 230400 baud (`SPAN = 230400`; `Span`
+falls back to 115200 only for a hardware version it does not support), 8 data bits, no parity, 1
+stop bit, no flow control, RTS asserted on open (`setRtsOnConnect`, true) and DTR deasserted
+(`setDtrOnConnect`, false).
+
+**The protocol.** Driven as the dock's is (open, `connect`, every chunk to `receive`, each write
+written, `tick` at `next_deadline`, `link_lost` when the port goes). `connect` reads the Span's
+version, which must name a Span (hardware 7, firmware identifier 11), and its radio settings. A
+port that answers with another device's identity fails the connection at once, and one that
+answers nothing fails it after four tries, 8 s. The nodes are reached only through the
+Span: each command the host makes to a node is carried by the Span over the radio, and the node's
+answer comes back as a radio frame on the same port. How long a command to every node waits for
+the answers (`span_set_sweep`) is the window the host has set on its nodes, in ticks of 32768 Hz,
+and its highest node address; by default 131 ticks (4 ms, the NeuroLynQ application's) and 50
+nodes.
+
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same

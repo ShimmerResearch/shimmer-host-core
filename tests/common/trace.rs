@@ -3127,3 +3127,302 @@ impl Drop for TracedReconnector {
         }
     }
 }
+
+// --- The NeuroLynQ Span (ABI 40) ---------------------------------------------------------------
+
+pub const SPAN_TRACE_HEADER: &str = "shimmer-host-core-span-trace\t1";
+
+use shimmer_host_core::neurolynq::radio::RadioSettings;
+use shimmer_host_core::neurolynq::span::{Received, SpanEvent, SpanOutput, SpanProtocol};
+
+/// A Span, recording every call and its output (conformance/README.md, "Span traces"); checks the
+/// trace in `conformance/staged-traces/` when dropped (unless the test already failed). Times are
+/// wall-clock milliseconds, as in the tests; see `time`.
+pub struct TracedSpan {
+    p: SpanProtocol,
+    name: String,
+    lines: Vec<String>,
+}
+
+/// A radio event's values, as `span_event_values` gives them: the frame's seven, then its own.
+fn span_frame_values(r: &Received) -> Vec<f64> {
+    let f = &r.frame;
+    vec![
+        f64::from(f.destination),
+        f64::from(f.source),
+        f64::from(f.am),
+        f64::from(f.rssi_raw),
+        f64::from(f.rssi_dbm()),
+        r.at.monotonic_ms as f64,
+        r.at.wall_ms as f64,
+    ]
+}
+
+/// The lines for one Span call's output: writes, then events, then the next deadline.
+pub fn span_output_lines(out: &SpanOutput, p: &SpanProtocol) -> Vec<String> {
+    let mut lines = Vec::new();
+    for w in &out.writes {
+        lines.push(format!("write\t{}", hex(w)));
+    }
+    for e in &out.events {
+        lines.push(match e {
+            SpanEvent::StateChanged(s) => format!("event\tstate\t{}", state_name(*s)),
+            SpanEvent::Initialised(text) => format!("event\tinitialised\t{}", text),
+            SpanEvent::Error(text) => format!("event\terror\t{}", text),
+            SpanEvent::Discarded(text) => format!("event\tdiscarded\t{}", text),
+            SpanEvent::LinkLost(text) => format!("event\tlinklost\t{}", text),
+            SpanEvent::Settings(s) => format!(
+                "event\tspansettings\t{}",
+                bits(&[
+                    f64::from(s.channel),
+                    f64::from(s.group),
+                    f64::from(s.address),
+                    f64::from(s.window_ticks)
+                ])
+            ),
+            SpanEvent::Spectrum(points) => {
+                let values: Vec<f64> = points
+                    .iter()
+                    .map(|p| p.map_or(f64::NAN, f64::from))
+                    .collect();
+                format!("event\tspectrum\t{}", bits(&values))
+            }
+            SpanEvent::NodeData { received, data } => {
+                let mut v = span_frame_values(received);
+                v.extend([
+                    f64::from(data.gsr_range),
+                    f64::from(data.gsr_adc),
+                    data.heart_rate.map_or(-1.0, f64::from),
+                ]);
+                format!(
+                    "event\tnodedata\t{}\t{}",
+                    bits(&v),
+                    hex(&received.frame.data)
+                )
+            }
+            SpanEvent::NodeStatus { received, status } => {
+                let mut v = span_frame_values(received);
+                v.extend([
+                    f64::from(status.status),
+                    f64::from(status.battery_adc),
+                    f64::from(status.charger),
+                    status.free_kb.map_or(-1.0, f64::from),
+                ]);
+                format!(
+                    "event\tnodestatus\t{}\t{}",
+                    bits(&v),
+                    hex(&received.frame.data)
+                )
+            }
+            SpanEvent::RadioFrame(received) => format!(
+                "event\tradioframe\t{}\t{}",
+                bits(&span_frame_values(received)),
+                hex(&received.frame.data)
+            ),
+            SpanEvent::PowerOnReset => "event\tpoweronreset".to_string(),
+            SpanEvent::RequestResult {
+                request,
+                outcome,
+                text,
+            } => format!(
+                "event\tspanresult\t{}\t{}",
+                bits(&[*request as i32 as f64, *outcome as i32 as f64]),
+                text
+            ),
+        });
+    }
+    lines.push(match p.next_deadline() {
+        Some(d) => format!("deadline\t{}", d),
+        None => "deadline\tnone".to_string(),
+    });
+    lines
+}
+
+impl TracedSpan {
+    pub fn new(name: &str) -> Self {
+        TracedSpan {
+            p: SpanProtocol::new(),
+            name: name.to_string(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, call: String, out: SpanOutput) -> SpanOutput {
+        self.lines.push(call);
+        let lines = span_output_lines(&out, &self.p);
+        self.lines.extend(lines);
+        out
+    }
+
+    fn call_line(op: &str, t: u64) -> String {
+        let now = time(t);
+        format!("call\t{}\t{}\t{}", op, now.monotonic_ms, now.wall_ms)
+    }
+
+    pub fn connect(&mut self, t: u64) -> SpanOutput {
+        let out = self.p.connect(time(t));
+        self.record(Self::call_line("connect", t), out)
+    }
+
+    pub fn receive(&mut self, data: &[u8], t: u64) -> SpanOutput {
+        let out = self.p.receive(data, time(t));
+        let call = format!("{}\t{}", Self::call_line("receive", t), hex(data));
+        self.record(call, out)
+    }
+
+    pub fn tick(&mut self, t: u64) -> SpanOutput {
+        let out = self.p.tick(time(t));
+        self.record(Self::call_line("tick", t), out)
+    }
+
+    pub fn link_lost(&mut self, reason: &str, t: u64) -> SpanOutput {
+        let out = self.p.link_lost(reason, time(t));
+        let call = format!("{}\t{}", Self::call_line("linklost", t), reason);
+        self.record(call, out)
+    }
+
+    pub fn read_settings(&mut self, t: u64) -> SpanOutput {
+        let out = self.p.read_settings(time(t));
+        self.record(Self::call_line("readsettings", t), out)
+    }
+
+    pub fn write_settings(&mut self, s: RadioSettings, t: u64) -> SpanOutput {
+        let out = self.p.write_settings(s, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}\t{}",
+            Self::call_line("writesettings", t),
+            s.channel,
+            s.group,
+            s.address,
+            s.window_ticks
+        );
+        self.record(call, out)
+    }
+
+    pub fn spectrum_scan(&mut self, t: u64) -> SpanOutput {
+        let out = self.p.spectrum_scan(time(t));
+        self.record(Self::call_line("spectrumscan", t), out)
+    }
+
+    pub fn send(&mut self, destination: u16, payload: &[u8], t: u64) -> SpanOutput {
+        let out = self.p.send(destination, payload, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("send", t),
+            destination,
+            hex(payload)
+        );
+        self.record(call, out)
+    }
+
+    fn to(&mut self, op: &str, destination: u16, t: u64, out: SpanOutput) -> SpanOutput {
+        let call = format!("{}\t{}", Self::call_line(op, t), destination);
+        self.record(call, out)
+    }
+
+    pub fn request_data(&mut self, destination: u16, t: u64) -> SpanOutput {
+        let out = self.p.request_data(destination, time(t));
+        self.to("requestdata", destination, t, out)
+    }
+
+    pub fn request_status(&mut self, destination: u16, t: u64) -> SpanOutput {
+        let out = self.p.request_status(destination, time(t));
+        self.to("requeststatus", destination, t, out)
+    }
+
+    pub fn start_recording(&mut self, destination: u16, session: u16, t: u64) -> SpanOutput {
+        let out = self.p.start_recording(destination, session, time(t));
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("startrecording", t),
+            destination,
+            session
+        );
+        self.record(call, out)
+    }
+
+    pub fn stop_recording(&mut self, destination: u16, t: u64) -> SpanOutput {
+        let out = self.p.stop_recording(destination, time(t));
+        self.to("stoprecording", destination, t, out)
+    }
+
+    pub fn stop_all(&mut self, destination: u16, t: u64) -> SpanOutput {
+        let out = self.p.stop_all(destination, time(t));
+        self.to("stopall", destination, t, out)
+    }
+
+    pub fn test_command(&mut self, destination: u16, sub: u8, led: u8, t: u64) -> SpanOutput {
+        let out = self.p.test_command(destination, sub, led, time(t));
+        let call = format!(
+            "{}\t{}\t{}\t{}",
+            Self::call_line("testcommand", t),
+            destination,
+            sub,
+            led
+        );
+        self.record(call, out)
+    }
+
+    pub fn sync(&mut self, destination: u16, t: u64) -> SpanOutput {
+        let out = self.p.sync(destination, time(t));
+        self.to("sync", destination, t, out)
+    }
+
+    /// `set_sweep`, which sends nothing: its lines are the deadline alone.
+    pub fn set_sweep(&mut self, window_ticks: u16, highest_address: u16, t: u64) {
+        self.p.set_sweep(window_ticks, highest_address);
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("sweep", t),
+            window_ticks,
+            highest_address
+        );
+        self.record(call, SpanOutput::default());
+    }
+
+    /// What a host reads of the Span, as the C ABI's span_version and span_settings give it:
+    /// `span  <the five SHIMMER_DEVICE_ items, or none>  <the four settings, or none>`.
+    pub fn query(&mut self, t: u64) {
+        let version = match self.p.version() {
+            Some(v) => [
+                u32::from(v.hardware),
+                u32::from(v.firmware_id),
+                u32::from(v.major),
+                u32::from(v.minor),
+                u32::from(v.internal),
+            ]
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join("\t"),
+            None => "none".to_string(),
+        };
+        let settings = match self.p.settings() {
+            Some(s) => format!(
+                "{}\t{}\t{}\t{}",
+                s.channel, s.group, s.address, s.window_ticks
+            ),
+            None => "none".to_string(),
+        };
+        self.lines.push(Self::call_line("span", t));
+        self.lines.push(format!("span\t{}\t{}", version, settings));
+        let lines = span_output_lines(&SpanOutput::default(), &self.p);
+        self.lines.extend(lines);
+    }
+}
+
+impl Deref for TracedSpan {
+    type Target = SpanProtocol;
+    fn deref(&self) -> &SpanProtocol {
+        &self.p
+    }
+}
+
+impl Drop for TracedSpan {
+    fn drop(&mut self) {
+        if !self.name.is_empty() && !std::thread::panicking() {
+            let path = trace_path_in("staged-traces", &self.name);
+            check_file(&path, SPAN_TRACE_HEADER, &self.lines);
+        }
+    }
+}

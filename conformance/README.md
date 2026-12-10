@@ -120,6 +120,23 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `timeline_shimmer3r_exact`, `timeline_shimmer3_estimated`, `timeline_shimmer3_estimated_first_packets_late`, `timeline_host_with_a_missed_wrap` | Each sample's time on the device's clock (`tests/timeline.rs`, C ABI 32), the `RealTime` channel turned on before `connect` (`sensorclocktime 1`), after the recorded handshakes: a clock read on the Shimmer3R, then its stream placed to the tick; a clock read on the Shimmer3, then its stream placed from the read's midpoint against the packet with the least delay in its first 500 ms of arrivals, its samples held until then (once as recorded, once with its first data notification 60 ms late); and no read on the Shimmer3R, its stream placed on the first arrival, with 600 s of host time before the 20th notification and one wrap of the counter added back. `timeline` before a stream and after each |
 | `calibration_warning_stale_ln_accel_default`, `calibration_warning_none`, `sd_calibration_warning_stale_ln_accel_default` | What to tell a person about the device's calibrations (`tests/calibration_warnings.rs`, C ABI 30): `calibrationwarnings` before the recorded Shimmer3's handshake (none), then after it (the pre-2025 low-noise accel default its calibration dump holds); after the recorded Shimmer3R's (none); and the recorded Shimmer3's SD file, before its header (none) and after it (the same record in the header) |
 
+`staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
+the formats below. The C ABI's own replay (`tests/abi.rs`), the WebAssembly's (`run_traces.mjs`)
+and the TypeScript binding's (`test/traces.test.ts`) replay them; the other bindings do not, and the
+recorded sensor does not answer from them. They move to `traces/` once every binding carries their
+calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`):
+
+| Staged trace | What it covers |
+|---|---|
+| `span_connect` | The Span identified (READ VER) and its settings read, the reply split across two reads; its version and settings as a host reads them before and after; connect again, discarded |
+| `span_connect_not_a_span` | A version naming another device: an ERROR and FAILED, and a call after it not sent |
+| `span_connect_unanswered` | READ VER unanswered, asked three times more, 2000 ms apart, then FAILED; the link lost after |
+| `span_settings` | A channel written and read back as captured; a write read back otherwise (NOT_APPLIED); a channel outside 11 to 26 not sent; a read answered BAD_CRC and asked again; a read unanswered four times |
+| `span_spectrum_scan` | A spectrum scan as captured (86 points, from 2400 MHz); one refused BAD_CMD on every try; a reply too short on every try (MALFORMED_REPLY) |
+| `span_broadcast_poll` | GET_STATUS to every node, two nodes answering in one read; the sweep set to 2 nodes; GET_DATA to every node with a SYNC queued behind it and stamped when sent; replies split across reads, and two in one read |
+| `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its card space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
+| `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
+
 ## Replaying
 
 | Binding | Traces | Verisense vectors |
@@ -477,6 +494,46 @@ per slot, 1 or 0), `event  activeslot  <values>` (ACTIVE_SLOT: the slot and the 
 -1), `event  restarted` (BASE_RESTARTED) and `event  baseresult  <values>  <text>` (BASE_RESULT:
 the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then the text). A
 `uart` call's is a dock trace's: that dock's writes, events and deadline.
+
+## Span traces, version 1
+
+The same, for the NeuroLynQ Span (ABI 40): the 802.15.4 dongle that polls NeuroLynQ's nodes, over
+its USB port. The first line is `shimmer-host-core-span-trace<TAB>1`, and the file name starts with
+`span_`. One Span handle (`shimmer_host_core_span_new`) serves the whole trace. They are written
+by `tests/neurolynq_span.rs`, from bytes captured from a Span and its nodes, and are in
+`staged-traces/` (above).
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a protocol trace's, the
+arguments decimal unless said otherwise:
+
+| op | The call | arguments |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_span_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readsettings`, `spectrumscan` | `span_read_settings`, `span_spectrum_scan` | |
+| `writesettings` | `span_write_settings` | four fields: the channel, group, address and window in ticks |
+| `send` | `span_send` | two fields: the destination, and the payload, hex |
+| `requestdata`, `requeststatus`, `stoprecording`, `stopall`, `sync` | `span_request_data`, `span_request_status`, `span_stop_recording`, `span_stop_all`, `span_sync` | the destination (65535: every node) |
+| `startrecording` | `span_start_recording` | two fields: the destination and the session |
+| `testcommand` | `span_test_command` | three fields: the destination, the sub-command and the LED byte |
+| `sweep` | `span_set_sweep` (which sends nothing; its times are only the line's) | two fields: the window in ticks and the highest node address |
+| `span` | a query: each `span_version` item and each `span_settings` item | |
+
+**What a call produced.** A query's answer first, `span  <the five SHIMMER_DEVICE_ items,
+HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_SPAN_SETTING_ items, or none>`;
+then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
+(`span_next_deadline`). The events are a protocol trace's where they are the same kind (`state`,
+`initialised` with no channel lines, `error`, `discarded`, `linklost`), and seven of the Span's
+own, their values written as a sample's are:
+
+| Event | Line |
+|---|---|
+| SPAN_SETTINGS | `event  spansettings  <values>`: the channel, group, address and window in ticks |
+| SPECTRUM | `event  spectrum  <values>`: 86 values in dBm, NaN for a point not measured |
+| NODE_DATA | `event  nodedata  <values>  <bytes>`: the frame's seven values (destination, source, AM id, raw RSSI, RSSI in dBm, and the monotonic and wall times of the read that ended the frame), then the GSR range, the GSR ADC value and the heart rate (-1: none); then `span_event_bytes`, hex |
+| NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the free card space in kB (-1: not sent); then the bytes |
+| RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
+| POWER_ON_RESET | `event  poweronreset` |
+| SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_SPAN_REQUEST_*` and `SHIMMER_SPAN_*`, then the text |
 
 ## SD session traces, version 1
 

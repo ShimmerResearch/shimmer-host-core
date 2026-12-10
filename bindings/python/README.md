@@ -800,3 +800,5 @@ loads each from a clean environment (`python -m shimmer_host_core` prints which 
 loaded).
 
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
+
+**The NeuroLynQ Span** (C ABI 40): not in this binding yet. It loads a library at C ABI 40 and has no Span class, and does not replay `conformance/staged-traces/`.

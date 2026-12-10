@@ -1,0 +1,24 @@
+shimmer-host-core-span-trace	1
+call	span	999	1790959999999
+span	none	none
+deadline	none
+call	connect	1000	1790960000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	3000
+call	receive	1005	1790960000005	2402090103070b000200010033fd
+write	24030209003820
+deadline	3005
+call	receive	1009	1790960000009	240209090016
+deadline	3005
+call	receive	1010	1790960000010	002200000334ebe1
+event	spansettings	4036000000000000 4041000000000000 0000000000000000 4089a00000000000
+event	initialised	Span, firmware 2.1.0, channel 22, group 0x0022, address 0x0000, window 820 ticks (25.024 ms)
+event	state	READY
+deadline	none
+call	span	1011	1790960000011
+span	7	11	2	1	0	22	34	0	820
+deadline	none
+call	connect	1012	1790960000012
+event	discarded	connect() not sent; called in state Ready
+deadline	none

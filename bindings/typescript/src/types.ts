@@ -113,6 +113,22 @@ export const EventType = {
   /** The audio recorder's status, from the reply to `LogAndStreamProtocol.readAudioStatus`; see
    * `audioStatus`, and `message` for a summary. */
   AUDIO_STATUS: 34,
+  /** A NeuroLynQ Span's radio settings, from `SpanProtocol.connect`, `readSettings` and
+   * `writeSettings`; see `settings`. */
+  SPAN_SETTINGS: 43,
+  /** The energy a Span measured on each MHz from 2400 (`SpanProtocol.spectrumScan`); see
+   * `spectrum`. */
+  SPECTRUM: 44,
+  /** A node's reading (RSP_DATA), as the Span received it; see `frame` and `nodeData`. */
+  NODE_DATA: 45,
+  /** A node's status (RSP_STATUS), as the Span received it; see `frame` and `nodeStatus`. */
+  NODE_STATUS: 46,
+  /** Any other radio frame addressed to the Span; see `frame`. */
+  RADIO_FRAME: 47,
+  /** The Span restarted, and holds the settings it stored. */
+  POWER_ON_RESET: 48,
+  /** How a `SpanProtocol` request ended; see `span`. */
+  SPAN_RESULT: 49,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -227,6 +243,139 @@ export interface ActiveSlot {
 /** From ACTIVE_SLOT's two values: null for none (0 and -1). */
 export function activeSlotFrom(v: ArrayLike<number>): ActiveSlot | null {
   return v[0] ? { slot: v[0], access: v[1] as SlotAccess } : null;
+}
+
+/** What a `SpanProtocol` call asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_). */
+export const SpanRequest = {
+  READ_SETTINGS: 0,
+  WRITE_SETTINGS: 1,
+  SPECTRUM_SCAN: 2,
+  SEND: 3,
+  REQUEST_DATA: 4,
+  REQUEST_STATUS: 5,
+  START_RECORDING: 6,
+  STOP_RECORDING: 7,
+  STOP_ALL: 8,
+  TEST_COMMAND: 9,
+  SYNC: 10,
+} as const;
+export type SpanRequest = (typeof SpanRequest)[keyof typeof SpanRequest];
+
+/** How it ended, by the C ABI's fixed codes (SHIMMER_SPAN_). */
+export const SpanOutcome = {
+  COMPLETE: 0,
+  /** The Span answered BAD_CMD to the last try. */
+  BAD_COMMAND: 1,
+  /** The Span answered BAD_ARG to the last try. */
+  BAD_ARGUMENT: 2,
+  /** The Span answered BAD_CRC to the last try. */
+  BAD_CRC: 3,
+  /** No reply to the last try within 2000 ms, or no answer from the node within 2000 ms. */
+  UNANSWERED: 4,
+  /** Not used: a damaged frame ends no request. */
+  DAMAGED_REPLY: 5,
+  /** A reply that does not hold what its property holds. */
+  MALFORMED_REPLY: 6,
+  /** The link was lost, or the protocol failed, first. */
+  UNFINISHED: 7,
+  /** Called before READY, or with an argument the Span or the nodes do not take: nothing was sent. */
+  NOT_SENT: 8,
+  /** A settings write the Span acknowledged and read back otherwise. */
+  NOT_APPLIED: 9,
+} as const;
+export type SpanOutcome = (typeof SpanOutcome)[keyof typeof SpanOutcome];
+
+/** A radio command's destination for every node at once. */
+export const SPAN_BROADCAST = 0xffff;
+
+/** How a `SpanProtocol` request ended: every call but `connect` ends with exactly one, in the order
+ * the calls were made. */
+export interface SpanResult {
+  readonly request: SpanRequest;
+  readonly outcome: SpanOutcome;
+  readonly complete: boolean;
+  /** What was done, or why not. */
+  readonly message: string;
+}
+
+/** From SPAN_RESULT's two values, in the C ABI's order. */
+export function spanResultFrom(v: ArrayLike<number>, message: string): SpanResult {
+  const outcome = v[1] as SpanOutcome;
+  return { request: v[0] as SpanRequest, outcome, complete: outcome === SpanOutcome.COMPLETE, message };
+}
+
+/** A Span's radio settings: its 802.15.4 channel (11 to 26), its group (PAN identifier), its own
+ * address (0 for a Span), and the window each node's slot lasts, in ticks of 32768 Hz. */
+export interface SpanSettings {
+  readonly channel: number;
+  readonly group: number;
+  readonly address: number;
+  readonly windowTicks: number;
+}
+
+/** From SPAN_SETTINGS's four values, in the C ABI's order. */
+export function spanSettingsFrom(v: ArrayLike<number>): SpanSettings {
+  return { channel: v[0]!, group: v[1]!, address: v[2]!, windowTicks: v[3]! };
+}
+
+/** A radio frame addressed to the Span, as it received it. */
+export interface RadioFrame {
+  readonly destination: number;
+  readonly source: number;
+  /** The radio payload's first byte: what it is (GET_DATA 0x9A to UART_COMMAND 0xA1). */
+  readonly am: number;
+  /** The received signal strength as the Span's radio gives it, signed. */
+  readonly rssiRaw: number;
+  /** The same in dBm: the raw value less 45, as the NeuroLynQ application reads it. */
+  readonly rssiDbm: number;
+  /** When the read that ended the frame was passed in, on each clock. */
+  readonly monotonicMs: number;
+  readonly wallMs: number;
+  /** The radio payload after its AM id. */
+  readonly payload: Uint8Array<ArrayBuffer>;
+}
+
+/** From a radio event's first seven values and its bytes. */
+export function radioFrameFrom(v: ArrayLike<number>, payload: Uint8Array<ArrayBuffer>): RadioFrame {
+  return {
+    destination: v[0]!,
+    source: v[1]!,
+    am: v[2]!,
+    rssiRaw: v[3]!,
+    rssiDbm: v[4]!,
+    monotonicMs: v[5]!,
+    wallMs: v[6]!,
+    payload,
+  };
+}
+
+/** A node's reading (RSP_DATA): its GSR range (0 to 3) and ADC value, and its heart rate in beats
+ * a minute, or null if it has none. */
+export interface NodeData {
+  readonly gsrRange: number;
+  readonly gsrAdc: number;
+  readonly heartRate: number | null;
+}
+
+/** From NODE_DATA's values after the frame's seven. */
+export function nodeDataFrom(v: ArrayLike<number>): NodeData {
+  const hr = v[9]!;
+  return { gsrRange: v[7]!, gsrAdc: v[8]!, heartRate: hr < 0 ? null : hr };
+}
+
+/** A node's status (RSP_STATUS): its status bits, its battery as the ADC reads it, its charger, and
+ * the free space on its card in kB, or null if it sent none. */
+export interface NodeStatus {
+  readonly status: number;
+  readonly batteryAdc: number;
+  readonly charger: number;
+  readonly freeKb: number | null;
+}
+
+/** From NODE_STATUS's values after the frame's seven. */
+export function nodeStatusFrom(v: ArrayLike<number>): NodeStatus {
+  const free = v[10]!;
+  return { status: v[7]!, batteryAdc: v[8]!, charger: v[9]!, freeKb: free < 0 ? null : free };
 }
 
 /** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */
@@ -908,6 +1057,49 @@ export type Event =
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
       readonly base: BaseResult;
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.SPAN_SETTINGS;
+      /** The channel, group, address and window in ticks, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly settings: SpanSettings;
+    }
+  | {
+      readonly type: typeof EventType.SPECTRUM;
+      /** 86 values in dBm, NaN for a point not measured, as the C ABI gives them. */
+      readonly values: Float64Array;
+      /** The energy on each MHz from 2400, in dBm; null for a point the Span could not measure. */
+      readonly spectrum: (number | null)[];
+    }
+  | {
+      readonly type: typeof EventType.NODE_DATA;
+      /** The frame's seven values, then the reading's three, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly frame: RadioFrame;
+      readonly nodeData: NodeData;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STATUS;
+      /** The frame's seven values, then the status's four, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly frame: RadioFrame;
+      readonly nodeStatus: NodeStatus;
+    }
+  | {
+      readonly type: typeof EventType.RADIO_FRAME;
+      /** The frame's seven values, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly frame: RadioFrame;
+    }
+  | {
+      readonly type: typeof EventType.POWER_ON_RESET;
+    }
+  | {
+      readonly type: typeof EventType.SPAN_RESULT;
+      /** The request and the outcome, as the C ABI gives them. */
+      readonly values: Float64Array;
+      readonly span: SpanResult;
       readonly message: string;
     }
   | {

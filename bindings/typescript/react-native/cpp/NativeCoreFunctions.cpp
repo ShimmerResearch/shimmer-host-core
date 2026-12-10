@@ -3962,6 +3962,212 @@ jsi::Value recordedActionStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_host_core_recorded_action_status(sensor_));
 }
 
+// ShimmerSpan *shimmer_host_core_span_new(void)
+jsi::Value spanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanNew", a, n, 0);
+  return h.own(Kind::Span, shimmer_host_core_span_new());
+}
+
+// void shimmer_host_core_span_free(ShimmerSpan *span)
+jsi::Value spanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanFree", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  shimmer_host_core_span_free(span_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_span_connect(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanConnect", a, n, 3);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_connect(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_span_receive(ShimmerSpan *span, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanReceive", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_span_receive(span_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_tick(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanTick", a, n, 3);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_tick(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_span_link_lost(ShimmerSpan *span, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanLinkLost", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  std::string reason_ = args.text(1);
+  return number(shimmer_host_core_span_link_lost(span_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_read_settings(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanReadSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanReadSettings", a, n, 3);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_read_settings(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_span_write_settings(ShimmerSpan *span, uint32_t channel, uint32_t group, uint32_t address, uint32_t window_ticks, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanWriteSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanWriteSettings", a, n, 7);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_write_settings(span_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_span_spectrum_scan(ShimmerSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanSpectrumScan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanSpectrumScan", a, n, 3);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_spectrum_scan(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_span_send(ShimmerSpan *span, uint32_t destination, const uint8_t *payload, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanSend(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanSend", a, n, 5);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  Bytes payload_(args, 2);
+  return number(shimmer_host_core_span_send(span_, args.u32(1), payload_.data(), payload_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_span_request_data(ShimmerSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanRequestData(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanRequestData", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_request_data(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_request_status(ShimmerSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanRequestStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanRequestStatus", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_request_status(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_start_recording(ShimmerSpan *span, uint32_t destination, uint32_t session, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanStartRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanStartRecording", a, n, 5);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_start_recording(span_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_span_stop_recording(ShimmerSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanStopRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanStopRecording", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_stop_recording(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_stop_all(ShimmerSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanStopAll(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanStopAll", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_stop_all(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_test_command(ShimmerSpan *span, uint32_t destination, uint32_t sub, uint32_t led, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanTestCommand(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanTestCommand", a, n, 6);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_test_command(span_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
+// int32_t shimmer_host_core_span_sync(ShimmerSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value spanSync(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanSync", a, n, 4);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_sync(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_span_set_sweep(ShimmerSpan *span, uint32_t window_ticks, uint32_t highest_address)
+jsi::Value spanSetSweep(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanSetSweep", a, n, 3);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_set_sweep(span_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_span_state(ShimmerSpan *span)
+jsi::Value spanState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanState", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_state(span_));
+}
+
+// int64_t shimmer_host_core_span_next_deadline(ShimmerSpan *span)
+jsi::Value spanNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanNextDeadline", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_next_deadline(span_));
+}
+
+// int32_t shimmer_host_core_span_version(ShimmerSpan *span, int32_t item)
+jsi::Value spanVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanVersion", a, n, 2);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_version(span_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_span_settings(ShimmerSpan *span, int32_t item)
+jsi::Value spanSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanSettings", a, n, 2);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_settings(span_, args.i32(1)));
+}
+
+// const uint8_t *shimmer_host_core_span_next_write(ShimmerSpan *span, uint32_t *len)
+jsi::Value spanNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanNextWrite", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_span_next_write(span_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_span_next_event(ShimmerSpan *span)
+jsi::Value spanNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanNextEvent", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_next_event(span_));
+}
+
+// int32_t shimmer_host_core_span_event_state(ShimmerSpan *span)
+jsi::Value spanEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanEventState", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_span_event_state(span_));
+}
+
+// const char *shimmer_host_core_span_event_text(ShimmerSpan *span)
+jsi::Value spanEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanEventText", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  return text(rt, shimmer_host_core_span_event_text(span_));
+}
+
+// const double *shimmer_host_core_span_event_values(ShimmerSpan *span, uint32_t *count)
+jsi::Value spanEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanEventValues", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_span_event_values(span_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_span_event_bytes(ShimmerSpan *span, uint32_t *len)
+jsi::Value spanEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "spanEventBytes", a, n, 1);
+  auto* span_ = static_cast<ShimmerSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_span_event_bytes(span_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -4497,9 +4703,37 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionBytes", 1, recordedActionBytes},
     {"recordedActionText", 1, recordedActionText},
     {"recordedActionStatus", 1, recordedActionStatus},
+    {"spanNew", 0, spanNew},
+    {"spanFree", 1, spanFree},
+    {"spanConnect", 3, spanConnect},
+    {"spanReceive", 4, spanReceive},
+    {"spanTick", 3, spanTick},
+    {"spanLinkLost", 4, spanLinkLost},
+    {"spanReadSettings", 3, spanReadSettings},
+    {"spanWriteSettings", 7, spanWriteSettings},
+    {"spanSpectrumScan", 3, spanSpectrumScan},
+    {"spanSend", 5, spanSend},
+    {"spanRequestData", 4, spanRequestData},
+    {"spanRequestStatus", 4, spanRequestStatus},
+    {"spanStartRecording", 5, spanStartRecording},
+    {"spanStopRecording", 4, spanStopRecording},
+    {"spanStopAll", 4, spanStopAll},
+    {"spanTestCommand", 6, spanTestCommand},
+    {"spanSync", 4, spanSync},
+    {"spanSetSweep", 3, spanSetSweep},
+    {"spanState", 1, spanState},
+    {"spanNextDeadline", 1, spanNextDeadline},
+    {"spanVersion", 2, spanVersion},
+    {"spanSettings", 2, spanSettings},
+    {"spanNextWrite", 1, spanNextWrite},
+    {"spanNextEvent", 1, spanNextEvent},
+    {"spanEventState", 1, spanEventState},
+    {"spanEventText", 1, spanEventText},
+    {"spanEventValues", 1, spanEventValues},
+    {"spanEventBytes", 1, spanEventBytes},
 };
 
-const size_t kCoreFunctionCount = 532;
+const size_t kCoreFunctionCount = 560;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4564,6 +4798,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Reconnector:
       shimmer_host_core_reconnector_free(static_cast<ShimmerReconnector*>(ptr));
+      return;
+    case Kind::Span:
+      shimmer_host_core_span_free(static_cast<ShimmerSpan*>(ptr));
       return;
   }
 }

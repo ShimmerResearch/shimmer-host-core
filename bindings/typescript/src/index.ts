@@ -33,6 +33,10 @@
  * port of its own: `SmartDockProtocol` (`LogAndStream.smartDock()`, run by `SmartDockSession`)
  * selects a slot, whose Shimmer is then a `DockSession`'s on the base's other port.
  *
+ * NeuroLynQ's Span, the USB dongle that polls its nodes over an 802.15.4 radio, speaks the dock
+ * protocol's frames on its own port: `SpanProtocol` (`LogAndStream.span()`) reads and writes its
+ * radio settings, scans the band, and sends the nodes their commands, reading their answers.
+ *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
  * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
@@ -50,6 +54,14 @@ export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_REC
 export { DockSession, type DockSessionHandlers } from "./dockSession.ts";
 export { SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SmartDockProtocol } from "./smartDock.ts";
 export { SmartDockSession, type SmartDockSessionHandlers } from "./smartDockSession.ts";
+export {
+  SPAN_DEFAULT_HIGHEST_ADDRESS,
+  SPAN_DEFAULT_WINDOW_TICKS,
+  SPAN_REPLY_TIMEOUT_MS,
+  SPAN_RETRIES,
+  SpanProtocol,
+  SpanTest,
+} from "./span.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {
@@ -201,6 +213,9 @@ export {
   NameField,
   SdCommand,
   SlotAccess,
+  SPAN_BROADCAST,
+  SpanOutcome,
+  SpanRequest,
   State,
   TimelineSource,
   monotonicMs,
@@ -234,6 +249,11 @@ export {
   type FactoryTestResult,
   type NameRecord,
   type Names,
+  type NodeData,
+  type NodeStatus,
+  type RadioFrame,
+  type SpanResult,
+  type SpanSettings,
   type NamesResult,
   type Output,
   type SdCompanionKind,

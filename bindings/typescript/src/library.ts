@@ -5,6 +5,7 @@ import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, ERROR_REFUSED, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
+import { SpanProtocol } from "./span.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
 import {
@@ -100,6 +101,12 @@ export class LogAndStream {
    * selects is then a `dock()`'s, on the base's other port. Close it when done. */
   smartDock(): SmartDockProtocol {
     return new SmartDockProtocol(this.core);
+  }
+
+  /** The NeuroLynQ Span, for its port: the USB dongle that polls NeuroLynQ's nodes over an
+   * 802.15.4 radio. Close it when done. */
+  span(): SpanProtocol {
+    return new SpanProtocol(this.core);
   }
 
   /** A reader for one SD data file. Close it when done. */

@@ -52,6 +52,9 @@
 //! (`config_apply_firmware_rules`), and the paths of the files written beside a data file
 //! (`sd_companion_*`).
 //!
+//! And one for the NeuroLynQ Span (ABI 40), the 802.15.4 dongle that polls its nodes: fed and
+//! drained as a protocol is (`span_*`, in `ffi::span`).
+//!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
 //! Pointers returned to the host stay valid until the next call that replaces them (the next
@@ -109,6 +112,8 @@ pub mod reconnect;
 pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
+pub mod span;
+pub use span::*;
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
@@ -204,7 +209,9 @@ pub use recorded::*;
 /// 39: the streaming keep-alive, a write to the device every 2 s while streaming, off by default
 /// (set_stream_keep_alive, stream_keep_alive): DUMMY_COMMAND where the firmware takes it
 /// unanswered, otherwise GET_STATUS.
-pub const ABI_VERSION: u32 = 39;
+/// 40: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
+/// NODE_STATUS, RADIO_FRAME, POWER_ON_RESET, SPAN_RESULT).
+pub const ABI_VERSION: u32 = 40;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

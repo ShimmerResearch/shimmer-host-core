@@ -184,7 +184,7 @@ after that file, so the functions find the core without naming it. C ABI 25's re
 and C ABI 34's functions were written into it by hand on Windows, as `tool/ffigen.dart` would write them, and
 `RecordedSensor` and `TraceSensor` over them have not yet been compiled or run.
 
-The binding is at C ABI 39 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 40 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -358,3 +358,7 @@ C ABI 39 is too: `streamKeepAlive` on `LogAndStreamProtocol`, true to have the l
 device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a
 status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff
 mode once the phone has written nothing for 5 s.
+
+C ABI 40 added the NeuroLynQ Span (`shimmer_host_core_span_*`), which this binding does not carry
+yet: `native.dart` has its version constant, set by hand, and none of its functions, which
+`tool/ffigen.dart` would add, and the binding does not replay `conformance/staged-traces/`.

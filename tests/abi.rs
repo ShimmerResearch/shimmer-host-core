@@ -13,8 +13,8 @@ use std::fs;
 use common::{
     bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
     FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER,
-    SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER,
-    VERISENSE_SESSION_TRACE_HEADER,
+    SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, SPAN_TRACE_HEADER, TRACE_HEADER,
+    VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
 use shimmer_host_core::configure::Configuration;
 use shimmer_host_core::ffi::*;
@@ -1261,7 +1261,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 39);
+    assert_eq!(shimmer_host_core_abi_version(), 40);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -7550,4 +7550,258 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
     assert_eq!(status(p), (vec![0x24, 0x00], 1));
     assert_eq!(shimmer_host_core_next_event(p), SHIMMER_EVENT_NONE);
     unsafe { shimmer_host_core_free(p) };
+}
+
+// --- The NeuroLynQ Span (ABI 40) ---------------------------------------------------------------
+
+unsafe fn span_values(s: *mut ShimmerSpan) -> Vec<f64> {
+    let mut count = 0;
+    let values = shimmer_host_core_span_event_values(s, &mut count);
+    if values.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(values, count as usize).to_vec()
+}
+
+unsafe fn span_bytes(s: *mut ShimmerSpan) -> String {
+    let mut len = 0;
+    let data = shimmer_host_core_span_event_bytes(s, &mut len);
+    if data.is_null() {
+        return String::new();
+    }
+    hex(std::slice::from_raw_parts(data, len as usize))
+}
+
+/// Everything one Span call produced, in the trace's form: writes, events, the next deadline.
+fn span_drain(s: *mut ShimmerSpan) -> Vec<String> {
+    let mut lines = Vec::new();
+    unsafe {
+        loop {
+            let mut len = 0;
+            let w = shimmer_host_core_span_next_write(s, &mut len);
+            if w.is_null() {
+                break;
+            }
+            lines.push(format!(
+                "write\t{}",
+                hex(std::slice::from_raw_parts(w, len as usize))
+            ));
+        }
+        loop {
+            let kind = shimmer_host_core_span_next_event(s);
+            let event_text = || text(shimmer_host_core_span_event_text(s));
+            lines.push(match kind {
+                SHIMMER_EVENT_NONE => break,
+                SHIMMER_EVENT_STATE_CHANGED => {
+                    let state = shimmer_host_core_span_event_state(s);
+                    format!("event\tstate\t{}", STATES[state as usize])
+                }
+                SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
+                SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
+                SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
+                SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
+                SHIMMER_EVENT_SPAN_SETTINGS => {
+                    format!("event\tspansettings\t{}", bits(&span_values(s)))
+                }
+                SHIMMER_EVENT_SPECTRUM => format!("event\tspectrum\t{}", bits(&span_values(s))),
+                SHIMMER_EVENT_NODE_DATA => {
+                    format!(
+                        "event\tnodedata\t{}\t{}",
+                        bits(&span_values(s)),
+                        span_bytes(s)
+                    )
+                }
+                SHIMMER_EVENT_NODE_STATUS => {
+                    format!(
+                        "event\tnodestatus\t{}\t{}",
+                        bits(&span_values(s)),
+                        span_bytes(s)
+                    )
+                }
+                SHIMMER_EVENT_RADIO_FRAME => {
+                    format!(
+                        "event\tradioframe\t{}\t{}",
+                        bits(&span_values(s)),
+                        span_bytes(s)
+                    )
+                }
+                SHIMMER_EVENT_POWER_ON_RESET => "event\tpoweronreset".to_string(),
+                SHIMMER_EVENT_SPAN_RESULT => format!(
+                    "event\tspanresult\t{}\t{}",
+                    bits(&span_values(s)),
+                    event_text()
+                ),
+                other => panic!("a Span has no event kind {}", other),
+            });
+        }
+        lines.push(match shimmer_host_core_span_next_deadline(s) {
+            -1 => "deadline\tnone".to_string(),
+            t => format!("deadline\t{}", t),
+        });
+    }
+    lines
+}
+
+/// Makes one Span call through the ABI; a query makes none.
+unsafe fn span_call(s: *mut ShimmerSpan, call: &[&str]) -> i32 {
+    let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
+    let n = |i: usize| -> u32 { call[i].parse().unwrap() };
+    match call[1] {
+        "connect" => shimmer_host_core_span_connect(s, mono, wall),
+        "receive" => {
+            let data = unhex(call[4]);
+            shimmer_host_core_span_receive(s, data.as_ptr(), data.len() as u32, mono, wall)
+        }
+        "tick" => shimmer_host_core_span_tick(s, mono, wall),
+        "linklost" => {
+            let reason = CString::new(call[4]).unwrap();
+            shimmer_host_core_span_link_lost(s, reason.as_ptr(), mono, wall)
+        }
+        "readsettings" => shimmer_host_core_span_read_settings(s, mono, wall),
+        "writesettings" => {
+            shimmer_host_core_span_write_settings(s, n(4), n(5), n(6), n(7), mono, wall)
+        }
+        "spectrumscan" => shimmer_host_core_span_spectrum_scan(s, mono, wall),
+        "send" => {
+            let payload = unhex(call[5]);
+            let len = payload.len() as u32;
+            shimmer_host_core_span_send(s, n(4), payload.as_ptr(), len, mono, wall)
+        }
+        "requestdata" => shimmer_host_core_span_request_data(s, n(4), mono, wall),
+        "requeststatus" => shimmer_host_core_span_request_status(s, n(4), mono, wall),
+        "startrecording" => shimmer_host_core_span_start_recording(s, n(4), n(5), mono, wall),
+        "stoprecording" => shimmer_host_core_span_stop_recording(s, n(4), mono, wall),
+        "stopall" => shimmer_host_core_span_stop_all(s, n(4), mono, wall),
+        "testcommand" => shimmer_host_core_span_test_command(s, n(4), n(5), n(6), mono, wall),
+        "sync" => shimmer_host_core_span_sync(s, n(4), mono, wall),
+        "sweep" => shimmer_host_core_span_set_sweep(s, n(4), n(5)),
+        "span" => SHIMMER_OK,
+        other => panic!("unknown Span call {}", other),
+    }
+}
+
+/// Replays one Span trace through a Span handle.
+fn span_replay(name: &str, trace: &str) {
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], SPAN_TRACE_HEADER, "{}", name);
+    let s = shimmer_host_core_span_new();
+    let mut i = 1;
+    while i < lines.len() {
+        let call: Vec<&str> = lines[i].split('\t').collect();
+        assert_eq!(call[0], "call", "{} line {}", name, i + 1);
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("call\t"))
+            .unwrap_or(lines.len());
+        let got = unsafe {
+            let rc = span_call(s, &call);
+            assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
+            let mut got = Vec::new();
+            if call[1] == "span" {
+                let version: Vec<String> = (1..=5)
+                    .map(|item| shimmer_host_core_span_version(s, item).to_string())
+                    .collect();
+                let version = if version[0] == "-1" {
+                    "none".to_string()
+                } else {
+                    version.join("\t")
+                };
+                let settings: Vec<String> = (0..4)
+                    .map(|item| shimmer_host_core_span_settings(s, item).to_string())
+                    .collect();
+                let settings = if settings[0] == "-1" {
+                    "none".to_string()
+                } else {
+                    settings.join("\t")
+                };
+                got.push(format!("span\t{}\t{}", version, settings));
+            }
+            got.extend(span_drain(s));
+            got
+        };
+        let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
+        assert_eq!(
+            got,
+            expected,
+            "{}: the output of the call on line {}",
+            name,
+            i + 1
+        );
+        i = end;
+    }
+    unsafe { shimmer_host_core_span_free(s) };
+}
+
+/// The staged traces (conformance/README.md, "Staged traces"): calls the C ABI carries that not
+/// every binding has yet.
+#[test]
+fn every_staged_trace_replays_identically_through_the_c_abi() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/staged-traces");
+    let mut spans = 0;
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "trace") {
+            let trace = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+            let name = path.file_name().unwrap().to_str().unwrap();
+            assert!(
+                trace.starts_with(SPAN_TRACE_HEADER),
+                "{}: an unknown header",
+                name
+            );
+            span_replay(name, &trace);
+            spans += 1;
+        }
+    }
+    assert!(spans >= 8, "{} Span traces", spans);
+}
+
+#[test]
+fn the_span_refuses_values_that_do_not_fit() {
+    let null: *mut ShimmerSpan = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_host_core_span_connect(null, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_host_core_span_state(null), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_host_core_span_next_deadline(null), -1);
+    assert_eq!(shimmer_host_core_span_version(null, 1), -1);
+    assert_eq!(shimmer_host_core_span_next_event(null), SHIMMER_EVENT_NONE);
+    let s = shimmer_host_core_span_new();
+    assert_eq!(shimmer_host_core_span_state(s), 0);
+    assert_eq!(
+        shimmer_host_core_span_write_settings(s, 256, 0, 0, 0, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_span_write_settings(s, 20, 0x10000, 0, 0, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_span_request_data(s, 0x10000, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_span_start_recording(s, 1, 0x10000, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_span_test_command(s, 1, 256, 0, 0, 0),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_span_set_sweep(s, 0x10000, 1),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { shimmer_host_core_span_send(s, 1, std::ptr::null(), 2, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { shimmer_host_core_span_receive(s, std::ptr::null(), 1, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    // None of them produced anything.
+    assert_eq!(span_drain(s), ["deadline\tnone"]);
+    assert_eq!(shimmer_host_core_span_settings(s, 0), -1);
+    unsafe { shimmer_host_core_span_free(s) };
+    unsafe { shimmer_host_core_span_free(std::ptr::null_mut()) };
 }
