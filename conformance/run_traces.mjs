@@ -1299,7 +1299,10 @@ const codeOf = (names, name) => {
   if (i < 0) throw new Error(`unknown name ${name}`);
   return i + 1;
 };
+// A NaN is written as the core's quiet NaN, `f64::NAN`: JavaScript does not keep a NaN's bits, and
+// setFloat64 writes whichever NaN the engine chooses (ECMAScript, NumericToRawBytes).
 const doubleBits = (value) => {
+  if (Number.isNaN(value)) return "7ff8000000000000";
   const bits = new DataView(new ArrayBuffer(8));
   bits.setFloat64(0, value);
   return bits.getBigUint64(0).toString(16).padStart(16, "0");
