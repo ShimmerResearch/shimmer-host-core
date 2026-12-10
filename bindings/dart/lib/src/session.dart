@@ -98,11 +98,17 @@ final class ShimmerSession {
       this.onEnded,
       bool autoClock = true,
       int handshakeCrcMode = 1,
-      bool? keepAlive}) {
+      bool? keepAlive,
+      bool? firstStreamQuiet}) {
     if (!autoClock) protocol.autoClock = false;
     if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
     final Object l = link;
     protocol.keepAlive = keepAlive ?? (l is KeepAliveLink ? l.keepAlive : true);
+    // A Shimmer3R's first stream waits for the link's quiet spell where the link says so: a BLE
+    // link on macOS (C ABI 40).
+    if (firstStreamQuiet ?? (l is FirstStreamQuietLink && l.firstStreamQuiet)) {
+      protocol.firstStreamQuiet = true;
+    }
   }
 
   final Link link;

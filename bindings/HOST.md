@@ -170,7 +170,27 @@ after connecting. A Shimmer3R streaming at 256 Hz on macOS's 30 ms connection in
 answers that read, and the host then holds every write behind it: the stop never leaves the Mac,
 the unit streams on, and macOS drops the link 30 s after the read. Seen on about one link in four
 through the Swift link and one in two through the Python one (LogAndStream v1.01.031); a stream
-started once the link is 8 to 10 s old was not affected. No link here waits before its first stream.
+started once the link is 8 to 10 s old was not affected.
+
+So a BLE link on a Mac has the protocol hold a Shimmer3R's first stream until the host has written
+nothing to it for 2.5 s (`set_first_stream_quiet`, C ABI 40; the README has the rule). macOS sends
+its read within about 2 s of the app's last write, so by then it has come and been answered. A
+start made 2.5 s or more after the handshake is not held, nor is any stream after a link's first,
+nor a Shimmer3. Each binding's BLE link says whether it is on a Mac, and its session, or the host
+that drives the protocol itself, turns the wait on from that:
+
+| Binding | Where the link says so | On for |
+|---|---|---|
+| Swift | `BleLink.firstStreamQuiet` | macOS, and an iOS app run on a Mac |
+| Python | `BleLink.first_stream_quiet`, taken by `Session` | macOS (`sys.platform`) |
+| Dart, Flutter | `BleLink.firstStreamQuiet` (`FirstStreamQuietLink`), taken by `ShimmerSession` | macOS, a browser on a Mac included |
+| TypeScript, in a browser | `GattLink.firstStreamQuiet`, taken by `ShimmerSession` | a browser on a Mac (`navigator.userAgentData.platform`, else `navigator.platform`) |
+| React Native | the same, from `blePlxGatt`'s `onMac` option | where the app says it runs on a Mac: React Native cannot tell a "Designed for iPad" app from one on an iPad |
+| Java | `Transport.firstStreamQuiet()`, taken by `LogAndStreamSession` | no transport here: there is no BLE link for Java on a Mac yet |
+| C# | `LogAndStreamProtocol.FirstStreamQuiet` | no link: its BLE link is Windows-only |
+
+It is off on iOS, Android, Windows and Linux. Windows does not send the read by itself, and its
+default connection interval is short; iOS and Android have not been measured.
 
 ### The USB link (the dock protocol)
 

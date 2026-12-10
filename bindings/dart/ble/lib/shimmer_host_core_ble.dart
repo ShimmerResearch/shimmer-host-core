@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:universal_ble/universal_ble.dart' as ble;
 
@@ -73,12 +74,19 @@ String _uuid(String uuid) => ble.BleUuidParser.string(uuid);
 /// A link to one Shimmer over BLE (bindings/HOST.md): bytes in from the serial service's
 /// notifications, in order; each write cut to the ATT payload of the MTU and written without
 /// response, one after another; `onLost` once, when the device disconnects without [close].
-final class BleLink implements Link, KeepAliveLink {
+final class BleLink implements Link, KeepAliveLink, FirstStreamQuietLink {
   BleLink(this.id, {String? name, this.attempts = 3, this.retry = const Duration(seconds: 2)}) : name = name ?? id;
 
   /// BLE does not slow when it is left quiet: a session runs it without the keep-alive.
   @override
   bool get keepAlive => false;
+
+  /// On macOS a Shimmer3R's first stream waits for the link's quiet spell: macOS reads the
+  /// device's name by itself shortly after the app's writes stop, and a Shimmer3R that is
+  /// streaming hard often never answers it, after which no write leaves the Mac. False elsewhere;
+  /// iOS has not been measured.
+  @override
+  bool get firstStreamQuiet => defaultTargetPlatform == TargetPlatform.macOS;
 
   final String id;
   @override

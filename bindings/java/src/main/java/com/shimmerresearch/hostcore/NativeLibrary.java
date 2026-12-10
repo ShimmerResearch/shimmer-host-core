@@ -152,6 +152,12 @@ interface NativeLibrary extends Library {
 	/** ABI 39. */
 	int shimmer_host_core_stream_keep_alive(Pointer protocol);
 
+	/** ABI 40. */
+	int shimmer_host_core_set_first_stream_quiet(Pointer protocol, int on);
+
+	/** ABI 40. */
+	int shimmer_host_core_first_stream_quiet(Pointer protocol);
+
 	// Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
 
 	int shimmer_host_core_set_sensor_clock_time(Pointer protocol, int on);
@@ -1238,8 +1244,8 @@ interface NativeLibrary extends Library {
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
-	// The streaming keep-alive (ABI 39).
-	int ABI_VERSION = 39;
+	// A Shimmer3R's first stream waits for the host's side of the link to be quiet (ABI 40).
+	int ABI_VERSION = 40;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

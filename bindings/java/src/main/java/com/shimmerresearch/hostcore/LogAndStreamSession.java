@@ -54,6 +54,16 @@ public final class LogAndStreamSession implements AutoCloseable {
 		default boolean streamKeepAlive() {
 			return false;
 		}
+
+		/**
+		 * Whether a Shimmer3R's first stream waits for the link's quiet spell
+		 * ({@link LogAndStreamProtocol#setFirstStreamQuiet}): true for a BLE link on macOS, which
+		 * reads the device's name by itself and gets no answer from a Shimmer3R that is streaming
+		 * hard; false for any other link.
+		 */
+		default boolean firstStreamQuiet() {
+			return false;
+		}
 	}
 
 	/** Receives the protocol's events, in order, on the host's event thread. */
@@ -102,6 +112,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		mWallMs = wallMs;
 		mProtocol.setKeepAlive(transport.keepAlive());
 		mProtocol.setStreamKeepAlive(transport.streamKeepAlive());
+		mProtocol.setFirstStreamQuiet(transport.firstStreamQuiet());
 		ThreadFactory protocolThreads = daemon("LogAndStreamSession-protocol");
 		mProtocolThread = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread t = protocolThreads.newThread(r);
@@ -220,6 +231,15 @@ public final class LogAndStreamSession implements AutoCloseable {
 	 */
 	public void setStreamKeepAlive(boolean on) {
 		post(() -> mProtocol.setStreamKeepAlive(on));
+	}
+
+	/**
+	 * See {@link LogAndStreamProtocol#setFirstStreamQuiet} (C ABI 40): whether a Shimmer3R's first
+	 * stream waits for the link's quiet spell. The transport's {@link Transport#firstStreamQuiet} to
+	 * begin with.
+	 */
+	public void setFirstStreamQuiet(boolean on) {
+		post(() -> mProtocol.setFirstStreamQuiet(on));
 	}
 
 	/**

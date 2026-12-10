@@ -868,6 +868,12 @@ external int shimmer_host_core_set_stream_keep_alive(ffi.Pointer<ShimmerHostCore
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
 external int shimmer_host_core_stream_keep_alive(ffi.Pointer<ShimmerHostCore> protocol);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
+external int shimmer_host_core_set_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
+external int shimmer_host_core_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_host_core_link_lost(
   ffi.Pointer<ShimmerHostCore> protocol,
@@ -2951,7 +2957,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 39;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 40;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

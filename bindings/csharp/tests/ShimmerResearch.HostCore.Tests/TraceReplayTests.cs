@@ -283,6 +283,10 @@ namespace ShimmerResearch.HostCore.Tests
                     p.KeepAlive = Arg(0) == "1";
                     Assert.Equal(Arg(0) == "1", p.KeepAlive);
                     return null!;
+                case "firststreamquiet":
+                    p.FirstStreamQuiet = Arg(0) == "1";
+                    Assert.Equal(Arg(0) == "1", p.FirstStreamQuiet);
+                    return null!;
                 case "streamkeepalive":
                     p.StreamKeepAlive = Arg(0) == "1";
                     Assert.Equal(Arg(0) == "1", p.StreamKeepAlive);

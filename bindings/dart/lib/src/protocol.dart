@@ -233,6 +233,20 @@ final class LogAndStreamProtocol implements Finalizable {
   set streamKeepAlive(bool on) =>
       check(shimmer_host_core_set_stream_keep_alive(_handle, on ? 1 : 0));
 
+  /// Whether a Shimmer3R's first stream of a link waits until the host has written nothing to the
+  /// device for 2.5 s (C ABI 40). False unless turned on; a host turns it on for a BLE link on
+  /// macOS. macOS reads a connected device's name by itself shortly after the app's writes stop,
+  /// and a Shimmer3R that is streaming hard often never answers it, after which no write leaves
+  /// the Mac: the stop is never sent. With it on, a stream's or a data-rate test's start on a
+  /// Shimmer3R goes to STARTING, or TESTING, at once, and its command is written after the quiet
+  /// spell, with no event to say so; [nextDeadline] is when it goes. Nothing waits once the link
+  /// has had such a spell, and a Shimmer3 is never held. Setting it sends nothing, and it can
+  /// change at any time.
+  bool get firstStreamQuiet => shimmer_host_core_first_stream_quiet(_handle) == 1;
+
+  set firstStreamQuiet(bool on) =>
+      check(shimmer_host_core_set_first_stream_quiet(_handle, on ? 1 : 0));
+
   /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
   /// device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels, as
   /// log-and-stream-common's docs/SHIMMER3_TIMEKEEPING.md §7.1 places a stream on an absolute

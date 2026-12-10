@@ -285,6 +285,12 @@ const CALLS: Record<string, Call> = {
     p.setAutoClock(on === "1");
     return { writes: [], events: [] };
   },
+  // The first stream's wait (C ABI 40): it sends nothing, and the setting must then read back as set.
+  firststreamquiet: (p, _m, _w, on) => {
+    p.setFirstStreamQuiet(on === "1");
+    if (p.firstStreamQuiet !== (on === "1")) throw new Error(`firstStreamQuiet reads ${p.firstStreamQuiet} after firststreamquiet ${on}`);
+    return { writes: [], events: [] };
+  },
   // The streaming keep-alive (C ABI 39): it sends nothing, and the setting must then read back as set.
   streamkeepalive: (p, _m, _w, on) => {
     p.setStreamKeepAlive(on === "1");

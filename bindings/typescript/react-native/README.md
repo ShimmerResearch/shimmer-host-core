@@ -149,6 +149,8 @@ calibrations, their warnings and the bytes its firmware rewrites (`dock_calibrat
 the host's, a 6th value of `timeline_values` (no new function or Kind): 528 functions; C ABI 38 the
 keep-alive turned on or off (`set_keep_alive`, `keep_alive`, no new Kind): 530 functions; C ABI 39 the
 streaming keep-alive turned on or off (`set_stream_keep_alive`, `stream_keep_alive`, no new Kind): 532
+functions; C ABI 40 a Shimmer3R's first stream held for the link's quiet spell
+(`set_first_stream_quiet`, `first_stream_quiet`, no new Kind): 534
 functions, regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made

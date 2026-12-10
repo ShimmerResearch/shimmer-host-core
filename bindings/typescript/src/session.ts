@@ -71,6 +71,10 @@ export interface SessionOptions extends SessionHandlers {
    * (`LogAndStreamProtocol.setKeepAlive`, C ABI 38). The link's own `keepAlive` if not given: off
    * for a BLE link, on for a byte stream. */
   keepAlive?: boolean;
+  /** Whether a Shimmer3R's first stream waits until nothing has been written to it for 2.5 s
+   * (`LogAndStreamProtocol.setFirstStreamQuiet`, C ABI 40). The link's own `firstStreamQuiet` if
+   * not given: on for a BLE link on macOS, off for any other. */
+  firstStreamQuiet?: boolean;
   /** The checksum mode the handshake turns on (`LogAndStreamProtocol.setHandshakeCrcMode`): 0 none,
    * 1 or 2 bytes. 1 if not given, as the Java driver. A host that wants its own mode gives it here
    * rather than calling `setCrcMode` after `start`, which sends SET_CRC a second time. */
@@ -202,6 +206,7 @@ export class ShimmerSession {
     this.protocol = lib.protocol();
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
     this.protocol.setKeepAlive(handlers.keepAlive ?? link.keepAlive ?? true);
+    this.protocol.setFirstStreamQuiet(handlers.firstStreamQuiet ?? link.firstStreamQuiet ?? false);
     if (handlers.handshakeCrcMode !== undefined) this.protocol.setHandshakeCrcMode(handlers.handshakeCrcMode);
     if (handlers.sensorClockTime !== undefined) this.protocol.setSensorClockTime(handlers.sensorClockTime);
   }

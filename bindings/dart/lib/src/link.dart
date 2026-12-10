@@ -17,6 +17,15 @@ abstract interface class KeepAliveLink {
   bool get keepAlive;
 }
 
+/// A link that says whether a session has a Shimmer3R's first stream wait for the link's quiet
+/// spell ([LogAndStreamProtocol.firstStreamQuiet]). A link that is not one does not wait. A BLE
+/// link on macOS says true: macOS reads the device's name by itself, and a Shimmer3R that is
+/// streaming hard often never answers it.
+abstract interface class FirstStreamQuietLink {
+  /// Whether a Shimmer3R's first stream on this link waits for the quiet spell.
+  bool get firstStreamQuiet;
+}
+
 abstract interface class Link {
   /// The device's name, for showing; its id if it gave none.
   String get name;

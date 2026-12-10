@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 39;
+export const ABI_VERSION = 40;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -141,6 +141,10 @@ export interface Core {
   setStreamKeepAlive(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   streamKeepAlive(p: Handle): number;
+  /** ABI 40: whether a Shimmer3R's first stream waits for the host's side of the link to be quiet. */
+  setFirstStreamQuiet(p: Handle, on: boolean): number;
+  /** 1 or 0; -1 for a null handle. */
+  firstStreamQuiet(p: Handle): number;
   /** ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock. */
   setSensorClockTime(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
