@@ -37,9 +37,11 @@
 //! (the Java Span driver does not end one either); the timeout and the retries do.
 //!
 //! **A call it cannot send** (before READY, after the protocol failed, or with an argument the
-//! Span or the nodes do not take) ends at once with its result, NOT_SENT, and sends nothing; the
-//! session goes on. That keeps a host's polling from failing the link over a race, as a refused
-//! call keeps a Bluetooth session (`protocol`). After `link_lost`, calls are ignored.
+//! Span or the nodes do not take) ends with its result, NOT_SENT, and sends nothing; the session
+//! goes on. That keeps a host's polling from failing the link over a race, as a refused call keeps
+//! a Bluetooth session (`protocol`). It ends at once if no call is under way, and otherwise in its
+//! turn, after the calls made before it, so that results stay in the order made. After
+//! `link_lost`, calls are ignored.
 //!
 //! The host owns the port and the clocks: it calls `connect` once the port is open, passes every
 //! chunk it receives to `receive`, calls `tick` when `next_deadline` is due, and writes each entry
@@ -650,16 +652,24 @@ impl SpanProtocol {
 
     // --- Calls and their frames ----------------------------------------------------------------
 
-    /// A call that ends at once, unsent.
+    /// A call not sent, which ends NOT_SENT: at once if no call is under way, and otherwise in
+    /// its turn, as a call with nothing to send, so that results stay in the order made.
     fn not_sent(&mut self, request: SpanRequest, why: String) -> SpanOutput {
         let mut out = SpanOutput::default();
         if self.link_lost {
             return out;
         }
+        let why = format!("not sent; {}", why);
+        if self.state == State::Ready && !self.calls.is_empty() {
+            let mut call = Call::new(Job::Request(request), Vec::new());
+            call.failure = Some((SpanOutcome::NotSent, why));
+            self.calls.push_back(call);
+            return out;
+        }
         out.events.push(SpanEvent::RequestResult {
             request,
             outcome: SpanOutcome::NotSent,
-            text: format!("{}: not sent; {}", request.what(), why),
+            text: format!("{}: {}", request.what(), why),
         });
         out
     }
@@ -1021,10 +1031,21 @@ impl SpanProtocol {
         self.deadline = None;
         for call in std::mem::take(&mut self.calls) {
             if let Job::Request(request) = call.job {
+                // A call not sent, waiting its turn, still ends NOT_SENT.
+                let (outcome, text) = match call.failure {
+                    Some((SpanOutcome::NotSent, not_sent)) => (
+                        SpanOutcome::NotSent,
+                        format!("{}: {}", request.what(), not_sent),
+                    ),
+                    _ => (
+                        SpanOutcome::Unfinished,
+                        format!("{}: not finished; {}", request.what(), why),
+                    ),
+                };
                 out.events.push(SpanEvent::RequestResult {
                     request,
-                    outcome: SpanOutcome::Unfinished,
-                    text: format!("{}: not finished; {}", request.what(), why),
+                    outcome,
+                    text,
                 });
             }
         }

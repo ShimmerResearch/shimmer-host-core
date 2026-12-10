@@ -912,8 +912,8 @@
  *     event_values are two doubles, the request (SHIMMER_SPAN_REQUEST_*) and the outcome
  *     (SHIMMER_SPAN_*), and its event_text says what was done, or why not. One request is in
  *     flight at a time; calls made meanwhile wait their turn. A call before READY, or with an
- *     argument the Span or the nodes do not take, ends at once NOT_SENT and sends nothing; the
- *     session goes on. A value that does not fit its parameter's field is SHIMMER_ERROR_ARGUMENT.
+ *     argument the Span or the nodes do not take, ends NOT_SENT and sends nothing, and the session
+ *     goes on: at once if no call is under way, otherwise in its turn, so the order holds. A value that does not fit its parameter's field is SHIMMER_ERROR_ARGUMENT.
  *       span_read_settings: READ SETTINGS; a SPAN_SETTINGS first.
  *       span_write_settings: WRITE SETTINGS, which the Span applies at once and stores, then READ
  *         SETTINGS; a SPAN_SETTINGS of what was read back first, and NOT_APPLIED if it differs

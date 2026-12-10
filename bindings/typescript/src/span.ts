@@ -55,7 +55,8 @@ export type SpanTest = (typeof SpanTest)[keyof typeof SpanTest];
  *
  * Every call but `connect` ends with one SPAN_RESULT (`span`), in the order made; calls made while
  * one is under way wait their turn. A call before READY, or with an argument the Span or the nodes
- * do not take, ends at once NOT_SENT and sends nothing. The nodes' answers, and every radio frame
+ * do not take, ends NOT_SENT and sends nothing: at once if no call is under way, otherwise in its
+ * turn. The nodes' answers, and every radio frame
  * the Span receives addressed to it, are events as they come: NODE_DATA, NODE_STATUS, RADIO_FRAME.
  *
  * A radio command goes to one node (its address) or to every node (`SPAN_BROADCAST`). To one node
