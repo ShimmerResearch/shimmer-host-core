@@ -54,8 +54,7 @@ are the Java driver's.
 | v1.00.017 | SET_FEATURE | [Logging to the SD card](SHIMMER3_BLUETOOTH_SESSION.md#logging-to-the-sd-card) |
 | v1.01.003 | The dock protocol, which takes no earlier release | [The dock protocol](SHIMMER3_DOCKS.md#the-dock-protocol) |
 | v1.01.004 | The names record, and rebooting on a disconnect to take new names | [The device's names](SHIMMER3_CONFIGURATION.md#the-devices-names) |
-
-No Shimmer3 release has the event channel yet.
+| v1.01.010 | The event channel | [The event channel](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel) |
 
 ## Shimmer3R
 

@@ -19,7 +19,8 @@
 //! `events_and_audio_view` is what the Capture apps do in their event markers and audio view, which
 //! their recorded sensor answers.
 //!
-//! Nothing here has run against a device: no release has the event channel yet.
+//! Nothing here has run against a device yet, though LogAndStream_Shimmer3R v1.01.026 and
+//! LogAndStream_Shimmer3 v1.01.010 carry the event channel.
 
 mod common;
 

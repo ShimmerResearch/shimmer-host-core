@@ -70,9 +70,9 @@ entry, as it is in the firmware's tables.
 
 ### Records over Bluetooth
 
-LogAndStream_Shimmer3R v1.01.026 is the first Shimmer3R release with the event channel, and no
-Shimmer3 release has it yet. The builds before a release report the version of the release before
-them, so a host asks the device. From READY:
+The first releases with the event channel are LogAndStream_Shimmer3R v1.01.026 and
+LogAndStream_Shimmer3 v1.01.010. The builds before a release report the version of the release
+before them, so a host asks the device. From READY:
 
 - **`probe_event_channel`** asks with an opt-out, which changes nothing. Firmware with the event
   channel ACKs it, and firmware without NACKs it. `event_channel` holds the answer.
