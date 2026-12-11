@@ -743,8 +743,7 @@ fn a_lost_link_ends_every_call() {
 // --- Conformance traces ------------------------------------------------------------------------
 //
 // The cases above through a traced Span (conformance/README.md, "Span traces"), written to
-// `conformance/staged-traces/`: the C ABI test and the TypeScript binding replay them, and the
-// other bindings will once they carry the Span.
+// `conformance/traces/`, which every binding replays.
 
 mod common;
 

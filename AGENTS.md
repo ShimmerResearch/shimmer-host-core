@@ -44,8 +44,9 @@ The core's Rust tests write `conformance/traces/` and the Verisense vectors. Eve
 them through its own API and must reproduce every line, on every OS.
 
 `conformance/staged-traces/` holds traces of calls the C ABI carries that not every binding has
-yet (the NeuroLynQ Span's, C ABI 40). `tests/abi.rs`, `conformance/run_traces.mjs` and each binding
-that has those calls replay them; a trace moves to `traces/` once every binding does.
+yet (a NeuroLynQ node's, C ABI 41, in `node/`). `tests/abi.rs`, `conformance/run_traces.mjs` and
+each binding that has those calls replay them; a trace moves to `traces/` once every binding does,
+as the NeuroLynQ Span's (C ABI 40) did.
 
 - **Regenerate traces only when the core's behaviour changes on purpose.** Run
   `SHIMMER_UPDATE_TRACES=1 cargo test --release`, then read the diff line by line. Every changed

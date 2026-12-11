@@ -4,8 +4,8 @@
 // dock's through a dock, a multi-slot dock's through a base (and a dock on its Shimmer's UART), the
 // factory test reports' through a report, the files written beside a data file through a file's
 // records, the button mode in two parts through its calls, a reconnect through a reconnector (and
-// what to send once back through plan_stream_resume), and a Verisense's sessions and firmware
-// updates through theirs; then the staged traces (a NeuroLynQ Span's, through a Span, and a node's,
+// what to send once back through plan_stream_resume), a Verisense's sessions and firmware updates
+// through theirs, and a NeuroLynQ Span's through a Span; then the staged traces (a NeuroLynQ node's,
 // through a node); then every
 // Verisense vector, through a Verisense's messages (and a host's
 // utilities on them), its operational configuration, a stream of its data, the files it logs and
@@ -2151,7 +2151,7 @@ function reconnectReplay(name, trace) {
   }
 }
 
-// --- The NeuroLynQ Span (C ABI 40), in staged-traces/ -------------------------------------------
+// --- The NeuroLynQ Span (C ABI 40) -------------------------------------------------------------
 
 const SPAN_EVENTS = {
   43: "spansettings",
@@ -2437,30 +2437,20 @@ for (const name of names) {
                         ? buttonModeReplay
                         : trace.startsWith(RECONNECT_HEADER)
                           ? reconnectReplay
-                          : replay;
+                          : trace.startsWith(SPAN_HEADER)
+                            ? spanReplay
+                            : replay;
     replayer(name, trace);
   } catch (e) {
     failed++;
     console.error(`FAIL ${e.message}`);
   }
 }
-// The staged traces: calls the C ABI carries that not every binding has yet (README.md).
-const stagedDir = new URL("staged-traces/", here);
-const stagedNames = (await readdir(stagedDir)).filter((n) => n.endsWith(".trace")).sort();
-let stagedFailed = 0;
-for (const name of stagedNames) {
-  try {
-    const trace = await readFile(new URL(name, stagedDir), "utf8");
-    if (!trace.startsWith(SPAN_HEADER)) throw new Error(`${name}: an unknown staged trace`);
-    spanReplay(name, trace);
-  } catch (e) {
-    stagedFailed++;
-    console.error(`FAIL ${e.message}`);
-  }
-}
-// A node's, in their own folder, which the bindings without the node yet do not list.
+// The staged traces: calls the C ABI carries that not every binding has yet (README.md), today a
+// NeuroLynQ node's, in their own folder.
 const nodeDir = new URL("staged-traces/node/", here);
 const nodeNames = (await readdir(nodeDir)).filter((n) => n.endsWith(".trace")).sort();
+let stagedFailed = 0;
 for (const name of nodeNames) {
   try {
     nodeReplay(`node/${name}`, await readFile(new URL(name, nodeDir), "utf8"));
@@ -2469,7 +2459,7 @@ for (const name of nodeNames) {
     console.error(`FAIL ${e.message}`);
   }
 }
-const stagedCount = stagedNames.length + nodeNames.length;
+const stagedCount = nodeNames.length;
 const verisenseDir = new URL("verisense/", here);
 const vectorNames = (await readdir(verisenseDir)).filter((n) => n.endsWith(".vectors")).sort();
 let vectorsFailed = 0;

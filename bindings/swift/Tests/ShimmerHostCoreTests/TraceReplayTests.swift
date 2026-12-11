@@ -5,9 +5,9 @@
 // SdSession, a factory report's through FactoryTestReport, a file records trace's through
 // FileRecords, a Verisense session's through VerisenseSession, a Verisense DFU's through
 // VerisenseDfu, a button mode trace's through Configuration's button mode calls, a reconnect
-// trace's through Reconnector and planStreamResume, and each staged Span trace
-// (conformance/staged-traces) through SpanProtocol, and what it produced written back in the
-// trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// trace's through Reconnector and planStreamResume, and a NeuroLynQ Span's through SpanProtocol,
+// and what it produced written back in the trace's form, must be the trace's lines exactly. Values
+// are compared as their IEEE bits.
 
 import Foundation
 import ShimmerHostCore
@@ -18,9 +18,6 @@ let repository = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
 let traces = repository.appendingPathComponent("conformance/traces")
-/// The staged traces (C ABI 40 and 41): the Span's, which this binding carries, at the top; the
-/// node's, which it does not, in node/.
-let stagedTraces = repository.appendingPathComponent("conformance/staged-traces")
 let header = "shimmer-host-core-trace\t1"
 let sdHeader = "shimmer-host-core-sd-trace\t1"
 let if820Header = "shimmer-host-core-if820-trace\t1"
@@ -41,26 +38,9 @@ func traceNames() -> [String] {
 }
 
 /// A trace's lines; the file ends with a newline.
-func lines(of trace: String, in folder: URL = traces) throws -> [String] {
-    try String(contentsOf: folder.appendingPathComponent(trace), encoding: .utf8)
+func lines(of trace: String) throws -> [String] {
+    try String(contentsOf: traces.appendingPathComponent(trace), encoding: .utf8)
         .split(separator: "\n").map(String.init)
-}
-
-/// The staged traces at the top of their folder: the Span's.
-func stagedTraceNames() -> [String] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: stagedTraces.path)) ?? []
-    return names.filter { $0.hasSuffix(".trace") }.sorted()
-}
-
-@Test func thereAreTheSpansStagedTraces() {
-    #expect(stagedTraceNames().filter { $0.hasPrefix("span_") }.count >= 8)
-}
-
-@Test(arguments: stagedTraceNames())
-func replaysStagedIdentically(_ trace: String) throws {
-    let lines = try lines(of: trace, in: stagedTraces)
-    try #require(lines[0] == spanHeader)
-    try replaySpan(lines)
 }
 
 @Test(arguments: traceNames())
@@ -108,6 +88,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == reconnectHeader {
         try replayReconnect(lines)
+        return
+    }
+    if lines[0] == spanHeader {
+        try replaySpan(lines)
         return
     }
     try #require(lines[0] == header)
@@ -262,6 +246,7 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 11)
     #expect(names.filter { $0.hasPrefix("event_channel_") }.count >= 14)
     #expect(names.filter { $0.hasPrefix("audio_") }.count >= 10)
+    #expect(names.filter { $0.hasPrefix("span_") }.count >= 8)
     #expect(names.filter { $0.hasPrefix("file_records_") }.count >= 3)
     #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 19)
     #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)

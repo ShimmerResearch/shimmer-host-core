@@ -329,8 +329,8 @@ public final class SpanProtocol {
     {
         try call(monotonicMs, wallMs) {
             shimmer_host_core_span_write_settings(
-                $0, SpanProtocol.unsigned(settings.channel), SpanProtocol.unsigned(settings.group), SpanProtocol.unsigned(settings.address),
-                SpanProtocol.unsigned(settings.windowTicks), $1, $2)
+                $0, SpanProtocol.unsigned(settings.channel), SpanProtocol.unsigned(settings.group),
+                SpanProtocol.unsigned(settings.address), SpanProtocol.unsigned(settings.windowTicks), $1, $2)
         }
     }
 

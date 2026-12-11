@@ -814,5 +814,5 @@ RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and the pa
 every node ends once the nodes' slots are over: `set_sweep(window_ticks, highest_address)` says how
 long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a `SpanRequest` and a
 `SpanOutcome`); one before READY, or with an argument not taken, ends NOT_SENT and sends nothing.
-The Span traces are in `conformance/staged-traces/`, which `tests/test_traces.py` replays;
+The Span traces are in `conformance/traces/`, which `tests/test_traces.py` replays;
 `tests/test_span.py` checks the typed events by name.

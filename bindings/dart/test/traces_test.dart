@@ -6,9 +6,8 @@
 // session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
 // VerisenseDfu and VerisenseDfuAttempts; a file records trace's through FileRecords; a button mode
 // trace's through Configuration's button mode calls; a reconnect trace's through Reconnector and
-// planStreamResume; and each staged Span trace (conformance/staged-traces) through SpanProtocol. What
-// it produced, written back in the trace's form, must be the trace's lines exactly. Values are
-// compared as their IEEE bits.
+// planStreamResume; and a NeuroLynQ Span's through SpanProtocol. What it produced, written back in
+// the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
 import 'dart:io';
@@ -20,10 +19,6 @@ import 'trace_format.dart';
 
 /// The checkout's traces; `dart test` runs from the package's root, bindings/dart.
 final traces = Directory('../../conformance/traces');
-
-/// The staged traces (C ABI 40 and 41): the Span's, which this binding carries, at the top; the
-/// node's, which it does not, in node/.
-final stagedTraces = Directory('../../conformance/staged-traces');
 const header = 'shimmer-host-core-trace\t1';
 const sdHeader = 'shimmer-host-core-sd-trace\t1';
 const if820Header = 'shimmer-host-core-if820-trace\t1';
@@ -46,6 +41,7 @@ void main() {
     expect(names.length, greaterThanOrEqualTo(20));
     expect(names.where((n) => n.startsWith('sd_')).length, greaterThanOrEqualTo(7));
     expect(names.where((n) => n.startsWith('verisense_session_')).length, greaterThanOrEqualTo(19));
+    expect(names.where((n) => n.startsWith('span_')).length, greaterThanOrEqualTo(8));
     for (final prefix in [
       'dock_',
       'smart_dock_',
@@ -71,29 +67,6 @@ void main() {
   for (final name in names) {
     test(name, () => replay(File('${traces.path}/$name').readAsLinesSync()));
   }
-
-  group('staged', () {
-    final staged =
-        stagedTraces
-            .listSync()
-            .whereType<File>()
-            .map((f) => f.uri.pathSegments.last)
-            .where((n) => n.endsWith('.trace'))
-            .toList()
-          ..sort();
-
-    test("there are the Span's staged traces", () {
-      expect(staged.where((n) => n.startsWith('span_')).length, greaterThanOrEqualTo(8));
-    });
-
-    for (final name in staged) {
-      test(name, () {
-        final lines = File('${stagedTraces.path}/$name').readAsLinesSync();
-        expect(lines.first, spanHeader);
-        replay(lines);
-      });
-    }
-  });
 }
 
 void replay(List<String> lines) {

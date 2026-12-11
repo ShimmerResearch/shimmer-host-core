@@ -9,7 +9,9 @@ passed in, and the events each produced; a module update trace, of a Shimmer3R's
 update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
 dock protocol over a USB port: every call and query, and everything each produced; a smart dock
 trace, of a multi-slot dock's own protocol on its command port, and of the dock protocol on its
-Shimmer's UART: every call into either, and everything each produced; an SD session trace, of an
+Shimmer's UART: every call into either, and everything each produced; a Span trace, of the
+NeuroLynQ Span over its USB port: every call and query, and everything each produced; an SD
+session trace, of an
 SD session's reader: the files chosen, each file started and its bytes passed in, and the events
 each produced; a factory report trace, of the factory test report readers: each report's text,
 and every record and failed test read from it; a file records trace, of the readers of the files
@@ -41,7 +43,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/older_firmware_configuration.rs`, `tests/event_channel.rs`, `tests/audio.rs`,
 `tests/sound_level.rs`, `tests/verisense_session_operations.rs`,
 `tests/verisense_factory_test_run.rs`, `tests/expansion_board.rs`,
-`tests/inquiry_and_status_bytes.rs`),
+`tests/inquiry_and_status_bytes.rs`, `tests/neurolynq_span.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -120,14 +122,11 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `timeline_shimmer3r_exact`, `timeline_shimmer3_estimated`, `timeline_shimmer3_estimated_first_packets_late`, `timeline_host_with_a_missed_wrap` | Each sample's time on the device's clock (`tests/timeline.rs`, C ABI 32), the `RealTime` channel turned on before `connect` (`sensorclocktime 1`), after the recorded handshakes: a clock read on the Shimmer3R, then its stream placed to the tick; a clock read on the Shimmer3, then its stream placed from the read's midpoint against the packet with the least delay in its first 500 ms of arrivals, its samples held until then (once as recorded, once with its first data notification 60 ms late); and no read on the Shimmer3R, its stream placed on the first arrival, with 600 s of host time before the 20th notification and one wrap of the counter added back. `timeline` before a stream and after each |
 | `calibration_warning_stale_ln_accel_default`, `calibration_warning_none`, `sd_calibration_warning_stale_ln_accel_default` | What to tell a person about the device's calibrations (`tests/calibration_warnings.rs`, C ABI 30): `calibrationwarnings` before the recorded Shimmer3's handshake (none), then after it (the pre-2025 low-noise accel default its calibration dump holds); after the recorded Shimmer3R's (none); and the recorded Shimmer3's SD file, before its header (none) and after it (the same record in the header) |
 
-`staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
-the formats below. The C ABI's own replay (`tests/abi.rs`), the WebAssembly's (`run_traces.mjs`)
-and the TypeScript (`test/traces.test.ts`), Java (`TraceReplayTest.Staged`, and Android's
-`AndroidTraceReplayTest`), Python (`tests/test_traces.py`) and C# (`TraceReplayTests`) bindings'
-replay them; the Swift and Dart bindings do not, and the recorded sensor does not answer from them. They move to `traces/` once every binding carries their
-calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`):
+The NeuroLynQ Span's traces (C ABI 40, `tests/neurolynq_span.rs`), from bytes captured from a Span and its
+nodes, were staged (below) until every binding carried the Span. The recorded sensor does not
+answer from them:
 
-| Staged trace | What it covers |
+| Span trace | What it covers |
 |---|---|
 | `span_connect` | The Span identified (READ VER) and its settings read, the reply split across two reads; its version and settings as a host reads them before and after; connect again, discarded |
 | `span_connect_not_a_span` | A version naming another device: an ERROR and FAILED, and a call after it not sent |
@@ -138,11 +137,13 @@ calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`)
 | `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its used space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
 | `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
 
-`staged-traces/node/` holds a NeuroLynQ node's over its own link (C ABI 41, `tests/neurolynq_node.rs`
-and `tests/neurolynq_node_storage.rs`),
-in their own folder because fewer bindings replay them yet: the C ABI's replay, the WebAssembly's
-and the TypeScript binding's do; the Java, Python, C# and Android replays read only the files at
-the top of `staged-traces/`, so they skip it. The bytes are a ShimmerGQ's, captured in its dock,
+`staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
+the formats below. They move to `traces/` once every binding carries their calls, as the Span's
+did, and the recorded sensor does not answer from them. Today they are a NeuroLynQ node's over its
+own link, in `staged-traces/node/` (C ABI 41, `tests/neurolynq_node.rs` and
+`tests/neurolynq_node_storage.rs`): the C ABI's own replay (`tests/abi.rs`), the WebAssembly's
+(`run_traces.mjs`) and the TypeScript binding's (`test/traces.test.ts`) replay them; the other
+bindings do not carry the node yet. The bytes are a ShimmerGQ's, captured in its dock,
 apart from a Verisense node's identity, built from the node firmware's dock protocol, and its
 storage's, built from the storage spec (verisense-firmware `docs/VERISENSE_NEUROLYNQ_STORAGE.md`
 §7) by the test's simulation of the node, with its files laid out as the spec's §3 says.
@@ -178,7 +179,7 @@ storage's, built from the storage spec (verisense-firmware `docs/VERISENSE_NEURO
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/hostcore/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.HostCore.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
-| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts`, and the Span's through `SpanProtocol` | `verisense_vectors_test.dart`, beside it |
 
 The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*` and `file_records_*`), and the eleven
 values of every trace's status lines, are replayed by every binding above, each at C ABI 22. The
@@ -206,8 +207,10 @@ binding above at C ABI 39. The handshake's log-start NACK opt-in came later with
 ABI: it added three lines to every handshake trace (the SET_FEATURE write, the NACK of firmware
 without the feature, and its COMMAND_RESULT) and five traces (`log_start_nack_*`), all replayed at
 C ABI 39. Turning the opt-in off (`set_log_start_nack(false)`) is a Rust call only, with no `op`, so
-no trace has it; `tests/log_start_nack.rs` covers it. The Swift and Dart
-replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
+no trace has it; `tests/log_start_nack.rs` covers it. The eight Span traces (`span_*`), C ABI 40's,
+were staged until the Swift and Dart bindings carried the Span, and are replayed by every binding
+above at C ABI 41. The Swift
+replays were written without their toolchain and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
@@ -530,7 +533,7 @@ The same, for the NeuroLynQ Span (ABI 40): the 802.15.4 dongle that polls NeuroL
 its USB port. The first line is `shimmer-host-core-span-trace<TAB>1`, and the file name starts with
 `span_`. One Span handle (`shimmer_host_core_span_new`) serves the whole trace. They are written
 by `tests/neurolynq_span.rs`, from bytes captured from a Span and its nodes, and are in
-`staged-traces/` (above).
+`traces/` (above).
 
 **Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a protocol trace's, the
 arguments decimal unless said otherwise:

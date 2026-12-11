@@ -5,8 +5,8 @@
 // session trace through SdSession, for a factory report trace through FactoryTestReport, for a file
 // records trace through FileRecords, for a button mode trace through Configuration's button mode
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, for a
-// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, for a Span trace (in
-// conformance/staged-traces too) through SpanProtocol, or for a reconnect trace
+// Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, for a Span trace through
+// SpanProtocol, or for a reconnect trace
 // through Reconnector (its policy a ReconnectPolicy) and PlanStreamResume (a calibrationwarnings query
 // through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
 // ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
@@ -45,9 +45,6 @@ namespace ShimmerResearch.HostCore.Tests
 
         private static string Traces => Path.Combine(Root, "conformance", "traces");
 
-        /// <summary>The staged traces (conformance/README.md): calls the C ABI carries that not every binding has yet.</summary>
-        private static string StagedTraces => Path.Combine(Root, "conformance", "staged-traces");
-
         private static string FindRoot()
         {
             var dir = AppContext.BaseDirectory;
@@ -55,13 +52,8 @@ namespace ShimmerResearch.HostCore.Tests
             return dir ?? throw new DirectoryNotFoundException("the repository's root (Cargo.toml) above " + AppContext.BaseDirectory);
         }
 
-        public static IEnumerable<object[]> AllTraces() => TracesIn(Traces);
-
-        /// <summary>The staged traces this binding carries the calls of: today every one, the Span's.</summary>
-        public static IEnumerable<object[]> AllStagedTraces() => TracesIn(StagedTraces);
-
-        private static IEnumerable<object[]> TracesIn(string folder) =>
-            Directory.GetFiles(folder, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
+        public static IEnumerable<object[]> AllTraces() =>
+            Directory.GetFiles(Traces, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
                 .Select(p => new object[] { Path.GetFileNameWithoutExtension(p) });
 
         /// <summary>A trace's lines, without the empty one after its last LF.</summary>
@@ -93,6 +85,7 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.True(names.Count(n => n.StartsWith("sd_calibration_warning_", StringComparison.Ordinal)) >= 1);
             Assert.True(names.Count(n => n.StartsWith("timeline_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("reconnect_", StringComparison.Ordinal)) >= 5);
+            Assert.True(names.Count(n => n.StartsWith("span_", StringComparison.Ordinal)) >= 8);
         }
 
         [Theory]
@@ -116,23 +109,6 @@ namespace ShimmerResearch.HostCore.Tests
                 case SpanHeader: ReplaySpan(lines); return;
                 default: Assert.Equal(Header, lines[0]); ReplayProtocol(lines); return;
             }
-        }
-
-        [Fact]
-        public void ThereAreStagedTraces()
-        {
-            var names = AllStagedTraces().Select(a => (string)a[0]).ToList();
-            Assert.True(names.Count(n => n.StartsWith("span_", StringComparison.Ordinal)) >= 8);
-        }
-
-        /// <summary>Each staged trace, every line of it reproduced exactly, as the C ABI's own replay and the TypeScript binding's do.</summary>
-        [Theory]
-        [MemberData(nameof(AllStagedTraces))]
-        public void ReplaysStagedTracesIdentically(string trace)
-        {
-            var lines = TraceLines(Path.Combine(StagedTraces, trace + ".trace"));
-            Assert.Equal(SpanHeader, lines[0]);
-            ReplaySpan(lines);
         }
 
         // --- The trace's forms -----------------------------------------------------------------

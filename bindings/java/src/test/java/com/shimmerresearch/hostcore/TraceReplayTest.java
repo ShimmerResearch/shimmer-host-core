@@ -26,14 +26,11 @@ import org.junit.runners.Parameterized.Parameters;
  * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a file records trace's
  * through {@link FileRecords}, a Verisense session's
  * through {@link VerisenseSession}, a Verisense DFU's through {@link VerisenseDfu}, a button mode
- * trace's through {@link Configuration}'s button mode calls and a reconnect trace's through
- * {@link Reconnector}, and what it
+ * trace's through {@link Configuration}'s button mode calls, a reconnect trace's through
+ * {@link Reconnector} and a NeuroLynQ Span's through {@link SpanProtocol}, and what it
  * produced
  * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
- * <p>
- * {@link Staged} replays the staged traces (conformance/staged-traces, beside conformance/traces)
- * the same way: a NeuroLynQ Span's through {@link SpanProtocol}.
  */
 @RunWith(Parameterized.class)
 public class TraceReplayTest {
@@ -50,7 +47,7 @@ public class TraceReplayTest {
 	static final String VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1";
 	static final String BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1";
 	static final String RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
-	/** A NeuroLynQ Span's (C ABI 40), in conformance/staged-traces. */
+	/** A NeuroLynQ Span's (C ABI 40). */
 	static final String SPAN_HEADER = "shimmer-host-core-span-trace\t1";
 
 	/** conformance/traces: where the shimmer.traces property says, else the checkout's. */
@@ -65,9 +62,12 @@ public class TraceReplayTest {
 		assertTrue("no traces in " + dir.getAbsolutePath(), files != null && files.length > 0);
 		Arrays.sort(files);
 		List<Object[]> traces = new ArrayList<Object[]>();
+		int spans = 0;
 		for (File f : files) {
 			traces.add(new Object[] { f.getName(), f });
+			spans += f.getName().startsWith("span_") ? 1 : 0;
 		}
+		assertTrue(spans + " Span traces in " + dir.getAbsolutePath() + "; at least 8 expected", spans >= 8);
 		return traces;
 	}
 
@@ -85,48 +85,8 @@ public class TraceReplayTest {
 	}
 
 	/**
-	 * The staged traces (conformance/README.md): calls the C ABI carries that not every binding has
-	 * yet, which this binding does. Their folder is the traces folder's sibling, staged-traces, so it
-	 * follows the shimmer.traces property; the replay of conformance/traces never reads it.
-	 */
-	@RunWith(Parameterized.class)
-	public static class Staged {
-
-		@Parameters(name = "{0}")
-		public static Collection<Object[]> traces() {
-			File dir = new File(tracesDir().getAbsoluteFile().getParentFile(), "staged-traces");
-			File[] files = dir.listFiles((d, name) -> name.endsWith(".trace"));
-			assertTrue("no staged traces in " + dir.getAbsolutePath(), files != null);
-			Arrays.sort(files);
-			List<Object[]> traces = new ArrayList<Object[]>();
-			int spans = 0;
-			for (File f : files) {
-				traces.add(new Object[] { f.getName(), f });
-				spans += f.getName().startsWith("span_") ? 1 : 0;
-			}
-			assertTrue(spans + " Span traces in " + dir.getAbsolutePath() + "; at least 8 expected", spans >= 8);
-			return traces;
-		}
-
-		private final String mName;
-		private final File mFile;
-
-		public Staged(String name, File file) {
-			mName = name;
-			mFile = file;
-		}
-
-		@Test
-		public void replaysIdentically() throws IOException {
-			List<String> lines = Files.readAllLines(mFile.toPath(), StandardCharsets.UTF_8);
-			assertEquals(mName + ": a staged trace's header", SPAN_HEADER, lines.get(0));
-			replay(mName, lines);
-		}
-	}
-
-	/**
 	 * Replays one trace's lines: each call made through {@link LogAndStreamProtocol}, or through the
-	 * API its header names (the class's comment; a staged Span trace's through {@link SpanProtocol}),
+	 * API its header names (the class's comment),
 	 * and what it produced must be the trace's lines exactly. Shared with the Android binding's test,
 	 * which reads the same traces from its assets.
 	 */

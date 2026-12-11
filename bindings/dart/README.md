@@ -360,7 +360,24 @@ device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unan
 status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff
 mode once the phone has written nothing for 5 s.
 
-C ABI 40 added the NeuroLynQ Span (`shimmer_host_core_span_*`), and C ABI 41 a NeuroLynQ node over
-its own link and its files, a trial's plan and a serial port's probe. `native.dart` has their
-functions, generated with the rest, but the binding has no classes over them yet, and it does not
-replay `conformance/staged-traces/`.
+**The NeuroLynQ Span** (C ABI 40): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
+over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),
+driven as `DockProtocol` is, and freed with `dispose()`. `connect()` identifies the Span and reads
+its radio settings (`spanVersion`, `settings`: a SPAN_SETTINGS event, `Event.spanSettings`);
+`readSettings()`, `writeSettings(SpanSettings(channel: …, group: …, address: …, windowTicks: …))`
+and `spectrumScan()` (a SPECTRUM event, `Event.spectrum` in dBm from 2400 MHz, null where
+unmeasured) go to the Span itself. `requestData`, `requestStatus`, `startRecording`,
+`stopRecording`, `stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its
+address or to every node (`SpanProtocol.broadcast`); a node's answer is a NODE_DATA
+(`Event.nodeData`) or NODE_STATUS (`Event.nodeStatus`) event, any other frame a RADIO_FRAME, each
+with its `Event.frame` (addresses, AM id, RSSI, the times and the payload). A command to every node
+ends once the nodes' slots are over: `setSweep(windowTicks, highestAddress)` says how long. Every
+call but `connect()` ends with one SPAN_RESULT (`Event.span`: a `SpanRequest` and a `SpanOutcome`);
+one before READY, or with an argument not taken, ends NOT_SENT and sends nothing, and a value that
+does not fit its field throws `RefusedCall`. The Span traces are in `conformance/traces/`, which
+`test/traces_test.dart` replays; `test/span_test.dart` checks the typed events by name. There is no
+Span session or Capture support.
+
+C ABI 41 added a NeuroLynQ node over its own link and its files, a trial's plan and a serial port's
+probe. `native.dart` has their functions, generated with the rest, but the binding has no classes
+over them yet, and it does not replay `conformance/staged-traces/node/`.

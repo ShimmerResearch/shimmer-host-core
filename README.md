@@ -780,9 +780,9 @@ a command to every node ends once the nodes' reply slots are over (a window per 
 handle of its own (`shimmer_host_core_span_*`), with seven events of its own (its settings, the
 spectrum, a node's reading, a node's status, any other radio frame, its restart, and each request's
 SPAN_RESULT). `tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and
-writes eight Span traces into `conformance/staged-traces/`, which the C ABI's replay, the WebAssembly
-interpreter and the TypeScript (`SpanProtocol`, `LogAndStream.span()`), Java and Android, Python and
-C# bindings (`SpanProtocol`) replay; the Swift and Dart bindings do not carry the Span yet. The
+writes eight Span traces into `conformance/traces/`, which the C ABI's replay, the WebAssembly
+interpreter and every binding replay: TypeScript (`SpanProtocol`, `LogAndStream.span()`), and Java
+and Android, Python, C#, Swift and Dart (`SpanProtocol`). The
 TypeScript binding's `SpanSession` has been run on Spans through the library
 ([run](bindings/test-runs/2026-12-10-windows11-laptop-span-session.md)).
 
@@ -990,18 +990,15 @@ Android Classic link (the Java binding's `Transport.streamKeepAlive()`); a PC's 
 does not sniff a streaming link (Windows, by its HCI log), and BLE has no sniff mode.
 
 Bindings, each replaying every trace identically, and the nine Verisense vector files (below).
-At C ABI 41 there are 394 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
+At C ABI 41 there are 402 traces (263 of the protocol, 12 of SD data files, 3 of SD sessions, 14 of
 the Bluetooth module's update, 5 of reconnects, 31 of the dock, 22 of the multi-slot docks, 14 of factory test
-reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records and 1 of the
-button mode), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
+reports, 19 of Verisense sessions, 7 of Verisense firmware updates, 3 of file records, 1 of the
+button mode and 8 of the NeuroLynQ Span), which the C ABI's own replay (`tests/abi.rs`), the WebAssembly interpreter and each
 binding below replay, each at C ABI 41. Five more, of the Verisense session's queries, are in
 `conformance/library-traces/`: the library has those calls and the C ABI does not yet, so no binding
-replays them. Eight more, of the NeuroLynQ Span (C ABI 40), are in `conformance/staged-traces/`: the
-C ABI carries their calls and not every binding does yet, so the C ABI's replay, the WebAssembly
-interpreter and the TypeScript, Java (and Android), Python and C# bindings replay them, and the
-Swift and Dart bindings do not yet. Ten more, of a NeuroLynQ node over its own link (C ABI 41), are
-in `conformance/staged-traces/node/`, which the C ABI's replay, the WebAssembly interpreter and the
-TypeScript binding replay.
+replays them. Sixteen more, of a NeuroLynQ node over its own link (C ABI 41), are in
+`conformance/staged-traces/node/`: the C ABI carries their calls and not every binding does yet,
+so the C ABI's replay, the WebAssembly interpreter and the TypeScript binding replay them.
 
 **CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. The table
 says where CI ran each binding while it was on. Since then every run is local and recorded in

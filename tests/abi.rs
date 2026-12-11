@@ -1165,6 +1165,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let (mut files, mut events, mut audio) = (0, 0, 0);
     let mut button_modes = 0;
     let mut reconnects = 0;
+    let mut spans = 0;
     for entry in fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "trace") {
@@ -1203,6 +1204,9 @@ fn every_trace_replays_identically_through_the_c_abi() {
             } else if trace.starts_with(BUTTON_MODE_TRACE_HEADER) {
                 button_mode_replay(name, &trace);
                 button_modes += 1;
+            } else if trace.starts_with(SPAN_TRACE_HEADER) {
+                span_replay(name, &trace);
+                spans += 1;
             } else {
                 replay(name, &trace);
                 protocol += 1;
@@ -1223,6 +1227,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     assert!(files >= 3, "only {} file records traces", files);
     assert_eq!(button_modes, 1, "button mode traces");
     assert!(reconnects >= 5, "only {} reconnect traces", reconnects);
+    assert!(spans >= 8, "only {} Span traces", spans);
     assert!(events >= 12, "only {} event channel traces", events);
     assert!(audio >= 9, "only {} audio traces", audio);
 }
@@ -7729,29 +7734,6 @@ fn span_replay(name: &str, trace: &str) {
         i = end;
     }
     unsafe { shimmer_host_core_span_free(s) };
-}
-
-/// The staged traces (conformance/README.md, "Staged traces"): calls the C ABI carries that not
-/// every binding has yet.
-#[test]
-fn every_staged_trace_replays_identically_through_the_c_abi() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/staged-traces");
-    let mut spans = 0;
-    for entry in fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "trace") {
-            let trace = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-            let name = path.file_name().unwrap().to_str().unwrap();
-            assert!(
-                trace.starts_with(SPAN_TRACE_HEADER),
-                "{}: an unknown header",
-                name
-            );
-            span_replay(name, &trace);
-            spans += 1;
-        }
-    }
-    assert!(spans >= 8, "{} Span traces", spans);
 }
 
 #[test]

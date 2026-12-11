@@ -5,10 +5,10 @@ SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's th
 a factory report's through FactoryTestReport and a file records trace's through FileRecords, a
 Verisense session's through VerisenseSession (its operations among it) and
 VerisenseConnectRetry, a Verisense DFU's through VerisenseDfu and VerisenseDfuAttempts, a
-button mode trace's through split_button_mode and its kin, and a reconnect trace's through
-Reconnector and plan_stream_resume, and what it produced written back in the trace's form, must be
-the trace's lines exactly. So must each staged trace's (conformance/staged-traces), a NeuroLynQ
-Span's through SpanProtocol. Values are compared as their IEEE bits."""
+button mode trace's through split_button_mode and its kin, a reconnect trace's through
+Reconnector and plan_stream_resume, and a NeuroLynQ Span's through SpanProtocol, and what it
+produced written back in the trace's form, must be the trace's lines exactly. Values are compared
+as their IEEE bits."""
 
 from __future__ import annotations
 
@@ -79,8 +79,7 @@ VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1"
 VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1"
 BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1"
 RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1"
-# Traces of calls not every binding has yet (conformance/README.md): a NeuroLynQ Span's (C ABI 40).
-STAGED = TRACES.parent / "staged-traces"
+# A NeuroLynQ Span's (C ABI 40).
 SPAN_HEADER = "shimmer-host-core-span-trace\t1"
 
 
@@ -419,6 +418,9 @@ def test_replays_identically(trace: Path) -> None:
         return
     if lines[0] == RECONNECT_HEADER:
         replay_reconnect(lines)
+        return
+    if lines[0] == SPAN_HEADER:
+        replay_span(lines)
         return
     assert lines[0] == HEADER
     with LogAndStreamProtocol() as p:
@@ -1032,7 +1034,7 @@ def replay_reconnect(lines: list[str]) -> None:
 
 def test_there_are_traces() -> None:
     traces = list(TRACES.glob("*.trace"))
-    assert len(traces) >= 373
+    assert len(traces) >= 381
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
     assert len([t for t in traces if t.name.startswith("dock_")]) >= 20
@@ -1044,6 +1046,7 @@ def test_there_are_traces() -> None:
     assert len([t for t in traces if t.name.startswith("button_mode_")]) >= 1
     assert len([t for t in traces if t.name.startswith("reconnect_")]) >= 5
     assert len([t for t in traces if t.name.startswith("timeline_")]) >= 3
+    assert len([t for t in traces if t.name.startswith("span_")]) >= 8
 
 DOCK_CALLS = {
     "connect": lambda d, m, w, args: d.connect(m, w),
@@ -1304,16 +1307,3 @@ def replay_span(lines: list) -> None:
                 end += 1
             assert got == lines[i + 1 : end], f"the output of the call on line {i + 1}"
             i = end
-
-
-@pytest.mark.parametrize("trace", sorted(STAGED.glob("*.trace")), ids=lambda t: t.stem)
-def test_staged_trace_replays_identically(trace: Path) -> None:
-    lines = trace.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == SPAN_HEADER, f"{trace.name} is not a Span trace"
-    replay_span(lines)
-
-
-def test_there_are_staged_traces() -> None:
-    traces = list(STAGED.glob("*.trace"))
-    assert len(traces) >= 8
-    assert all(t.name.startswith("span_") for t in traces)

@@ -592,7 +592,7 @@ the payload). A command to every node ends once the nodes' slots are over: `setS
 highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
 `SpanRequest` and a `SpanOutcome`), in the order the calls were made; one before READY, or with an
 argument not taken, ends NOT_SENT and sends nothing, in its turn if another call is under way. The
-Span traces are in `conformance/staged-traces/`, which this binding replays (`test/traces.test.ts`);
+Span traces are in `conformance/traces/`, which this binding replays (`test/traces.test.ts`);
 `test/span.test.ts` checks the typed events by name.
 
 `SpanSession` runs a `SpanProtocol` over a `Link`, as `SmartDockSession` runs a base: `start()`

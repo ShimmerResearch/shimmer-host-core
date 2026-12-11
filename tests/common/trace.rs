@@ -3136,7 +3136,7 @@ use shimmer_host_core::neurolynq::radio::RadioSettings;
 use shimmer_host_core::neurolynq::span::{Received, SpanEvent, SpanOutput, SpanProtocol};
 
 /// A Span, recording every call and its output (conformance/README.md, "Span traces"); checks the
-/// trace in `conformance/staged-traces/` when dropped (unless the test already failed). Times are
+/// trace in `conformance/traces/` when dropped (unless the test already failed). Times are
 /// wall-clock milliseconds, as in the tests; see `time`.
 pub struct TracedSpan {
     p: SpanProtocol,
@@ -3421,7 +3421,7 @@ impl Deref for TracedSpan {
 impl Drop for TracedSpan {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path_in("staged-traces", &self.name);
+            let path = trace_path(&self.name);
             check_file(&path, SPAN_TRACE_HEADER, &self.lines);
         }
     }

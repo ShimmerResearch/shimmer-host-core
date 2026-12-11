@@ -49,6 +49,7 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("timeline_")).length >= 3);
   assert.ok(names.includes("button_mode_parts.trace"));
   assert.ok(names.filter((n) => n.startsWith("reconnect_")).length >= 5);
+  assert.ok(names.filter((n) => n.startsWith("span_")).length >= 8);
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {
@@ -65,22 +66,8 @@ for (const name of names) {
 }
 
 // The staged traces (conformance/README.md): calls the C ABI carries that not every binding has
-// yet, which this binding does.
-const STAGED = new URL("conformance/staged-traces/", root);
-const staged = (await readdir(STAGED)).filter((n) => n.endsWith(".trace")).sort();
-
-test("there are staged traces", () => {
-  assert.ok(staged.filter((n) => n.startsWith("span_")).length >= 8);
-});
-
-for (const name of staged) {
-  test(`staged ${name.replace(/\.trace$/, "")}`, async () => {
-    replayTrace(lib, await readFile(new URL(name, STAGED), "utf8"), equal);
-  });
-}
-
-// A NeuroLynQ node's, in their own folder.
-const NODE_STAGED = new URL("node/", STAGED);
+// yet, which this binding does. Today a NeuroLynQ node's, in their own folder.
+const NODE_STAGED = new URL("conformance/staged-traces/node/", root);
 const nodeStaged = (await readdir(NODE_STAGED)).filter((n) => n.endsWith(".trace")).sort();
 
 test("there are node traces", () => {
