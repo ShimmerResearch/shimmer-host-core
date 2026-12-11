@@ -1,17 +1,20 @@
 # shimmer-host-core
 
-The `shimmer-host-core` library: one implementation of the Shimmer LogAndStream protocol and
-device model, written in Rust. It sits behind one C ABI and has a binding for each language. It is
-meant to replace the hand-written host APIs over time. Until an API has moved onto it, that API is
-still its own implementation.
+The `shimmer-host-core` library: one implementation of the Shimmer device protocols and device
+models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream), Verisense and
+NeuroLynQ. It sits behind one C ABI and has a binding for each language. It is meant
+to replace the hand-written host APIs over time. Until an API has moved onto it, that API is still
+its own implementation.
 
-**Start with the README.** It has the design, the layout, the status of every protocol and binding,
-and the build commands for each. These files go deeper, and this one does not repeat them:
+**Start with the README, then `docs/README.md`.** The README says what the library covers, in
+which languages. `docs/` has the architecture, a page per device family with the status of every
+feature, the firmware releases supported, and the build commands for each binding. These files go
+deeper, and this one does not repeat them:
 
 - `conformance/README.md`: the trace format, and which test replays the traces in each binding.
 - `tests/data/README.md`: where every reference file came from, and the driver commit behind it.
 - `bindings/HOST.md` and `bindings/CAPTURE.md`, and each binding's own README.
-- `hil/README.md` and `docs/`, and `docs/RELEASING.md` for how a binding is tested and released.
+- `hil/README.md`, and `docs/RELEASING.md` for how a binding is tested and released.
 
 ## The Java driver is the reference, to the last bit
 
@@ -33,8 +36,9 @@ The core's tests require it to reproduce the Java driver's results
 - **Where the driver has no such feature, or is wrong, the firmware is the reference.** For
   Shimmer3 and Shimmer3R that is `log-and-stream-common`'s `docs/` and source; for Verisense it is
   `verisense-firmware`; for the NeuroLynQ Span and its nodes it is `shimmerGQ-firmware`'s
-  `SR9_SPAN` and `SR56_GQ_802154`, and their nRF52840 ports in `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
-  to the Java value, as the Verisense tests do.
+  `SR9_SPAN` and `SR56_GQ_802154`, and their nRF52840 ports in `verisense-firmware`. Say so in
+  the doc comment, and keep the test asserting the departure next to the Java value, as the
+  Verisense tests do.
 - **State the rule itself, and cite the firmware or the Java driver where they agree.** Never cite
   another host API's port as the reference: the library is meant to replace those ports.
 
@@ -66,8 +70,8 @@ as the NeuroLynQ Span's (C ABI 40) did.
 - **Dart's `lib/src/native.dart` is generated from the header** by `bindings/dart/tool/ffigen.dart`,
   and CI fails if the two differ.
 
-So a header change touches every binding. Do them in the same PR, or say which are left. The
-README's Design section gives the ABI's rules: no callbacks, no shared structs, no panic across it,
+So a header change touches every binding. Do them in the same PR, or say which are left.
+`docs/ARCHITECTURE.md` gives the ABI's rules: no callbacks, no shared structs, no panic across it,
 `uint32_t` lengths.
 
 ## Toolchain and dependencies
@@ -85,8 +89,7 @@ README's Design section gives the ABI's rules: no callbacks, no shared structs, 
 
 `cargo test --release` covers the core, the traces and the C ABI, and is the check most changes
 need. Each binding has its own toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and
-cargo-ndk, Xcode, .NET, or Dart and Flutter. The README's "Build and test" section has their
-commands.
+cargo-ndk, Xcode, .NET, or Dart and Flutter. `docs/BUILDING.md` has their commands.
 
 CI (`.github/workflows/ci.yml`) runs every binding on every PR when it is on. Swift and the iOS
 builds run only on macOS, and Android only on an emulator, so most changes to them are checked only
@@ -129,8 +132,35 @@ applies to them too. Check them, and say in the PR which need it, "none" include
 
 ## Keep the docs in step
 
-The README's status tables, `conformance/README.md`, `tests/data/README.md` and the binding READMEs
-are believed over the code. Change behaviour, and update the doc that describes it in the same PR.
+The pages in `docs/`, `conformance/README.md`, `tests/data/README.md` and the binding READMEs are
+believed over the code. Change behaviour, and update the doc that describes it in the same PR. A
+feature's status goes in its device family's page in `docs/` (`docs/README.md` lists them), not in
+the README, which stays a summary.
+
+### How the pages are written
+
+The pages are read by people using the library from every language, not by the reviewer of one
+PR. They began as one README that each change added a clause to, until it could no longer be read.
+These rules keep that from happening again.
+
+- **Rewrite the section; don't splice into it.** Fold a change into the section it belongs to,
+  then re-read that section whole. If the change made it harder to read, rewrite the section.
+  Never add a section for a change ("What C ABI 40 adds").
+- **Say what the library does**, not what changed. What changed goes in the PR description.
+- **Open each section with what the feature is and why a host cares**, then how to use it, then
+  the edge cases and refusals.
+- **Short sentences, one idea each.** Use a list or a table for version-by-version rules, refusals
+  and events, not a chain of semicolons and brackets.
+- **Headings name the subject** ("The checksum mode"), and one subject has one heading.
+- **The evidence goes in one closing line per section**, in italics: the C ABI version, the ticket,
+  the tests and traces, and whether it has run on a device. For example:
+  ``*Added in C ABI 28 (DEV-1134), in every binding. Tests: `tests/crc_mode.rs`. Not yet run on a device.*``
+- **Keep every name** (functions, commands, states, files, firmware versions), and explain a term
+  the first time a page uses it.
+
+Run `python tools/check_docs.py` before pushing a change to any Markdown file. It fails on a
+broken link or heading anchor, and warns on a sentence over 40 words, a heading that names a
+change, and change-log phrasing. Leave no new warning behind.
 
 Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, `DEV-1381`
 covers Verisense, and `DEV-1726` the NeuroLynQ Span and its nodes. PRs are squash-merged.

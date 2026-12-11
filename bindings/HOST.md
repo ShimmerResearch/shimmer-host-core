@@ -366,7 +366,7 @@ the empty ones included. Nothing in the library erases on its own.
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
-BLE connection as the serial service (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). A BLE link offers its
+BLE connection as the serial service ([the module's update](../docs/SHIMMER3_BLUETOOTH_SESSION.md#the-bluetooth-modules-update-shimmer3r)). A BLE link offers its
 **update channel** (`moduleUpdate()`); a Classic link has none. The library decides what is written
 when (`shimmer_host_core_if820_update_*`); the channel only reaches the service.
 

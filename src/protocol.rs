@@ -3462,8 +3462,9 @@ impl LogAndStreamProtocol {
     /// acknowledges it, and firmware with SET_FEATURE but not the event channel NACKs it.
     /// Firmware older than SET_FEATURE itself would run its bytes as commands and acknowledge
     /// them, so it is not asked: it has no event channel
-    /// (`event_channel::set_feature_unsupported`). No release has the event channel yet, and the
-    /// builds that do report the version of the release before them, so the version alone cannot
+    /// (`event_channel::set_feature_unsupported`). The first releases with the event channel are
+    /// LogAndStream_Shimmer3R v1.01.026 and LogAndStream_Shimmer3 v1.01.010, but a build cut
+    /// before a release reports the version of the release before it, so the version alone cannot
     /// say (log-and-stream-common docs/SHIMMER3_BT_COMMUNICATION_PROTOCOL.md §7.15). It ends with
     /// an `EventStreamResult`, and `event_channel` holds the answer.
     pub fn probe_event_channel(&mut self, now: Time) -> Output {

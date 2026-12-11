@@ -11,7 +11,8 @@
 //! What it does: identifies the node and reads its stored radio settings (`connect`); reads its
 //! battery and clocks and sets its clock; reads and writes its InfoMem, the configuration image;
 //! reads its radio settings, stored or live, and writes them; holds or releases its LED; and puts
-//! a node (not a GQ) into its bootloader. A node's session storage (component 0x0C) is not here.
+//! a node (not a GQ) into its bootloader. A Verisense node's session storage (component 0x0C) is
+//! read through the calls in `storage_job`, over the bytes in `neurolynq::storage`; a GQ has none.
 //!
 //! **Where a GQ and a node differ:**
 //!

@@ -13,8 +13,9 @@
 //!   (`Test/host/test_event_record.c`) pin its encoder to those documents' worked examples, which
 //!   this module's tests decode.
 //!
-//! No firmware release has the event channel yet, and the builds that do report the version of
-//! the release before them, so a host asks the device
+//! The first releases with the event channel are LogAndStream_Shimmer3R v1.01.026 and
+//! LogAndStream_Shimmer3 v1.01.010. A build cut before a release reports the version of the
+//! release before it, so the version alone cannot say, and a host asks the device
 //! (`LogAndStreamProtocol::probe_event_channel`). Nothing here has been run against a device yet.
 
 use crate::crc::crc;

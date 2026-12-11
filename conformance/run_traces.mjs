@@ -2446,7 +2446,7 @@ for (const name of names) {
     console.error(`FAIL ${e.message}`);
   }
 }
-// The staged traces: calls the C ABI carries that not every binding has yet (README.md), today a
+// The staged traces: calls the C ABI carries that not every binding has yet (docs/TESTING.md), today a
 // NeuroLynQ node's, in their own folder.
 const nodeDir = new URL("staged-traces/node/", here);
 const nodeNames = (await readdir(nodeDir)).filter((n) => n.endsWith(".trace")).sort();
