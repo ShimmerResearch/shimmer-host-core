@@ -130,5 +130,30 @@ believed over the code. Change behaviour, and update the doc that describes it i
 feature's status goes in its device family's page in `docs/` (`docs/README.md` lists them), not in
 the README, which stays a summary.
 
+### How the pages are written
+
+The pages are read by people using the library from every language, not by the reviewer of one
+PR. They began as one README that each change added a clause to, until it could no longer be read.
+These rules keep that from happening again.
+
+- **Rewrite the section; don't splice into it.** Fold a change into the section it belongs to,
+  then re-read that section whole. If the change made it harder to read, rewrite the section.
+  Never add a section for a change ("What C ABI 40 adds").
+- **Say what the library does**, not what changed. What changed goes in the PR description.
+- **Open each section with what the feature is and why a host cares**, then how to use it, then
+  the edge cases and refusals.
+- **Short sentences, one idea each.** Use a list or a table for version-by-version rules, refusals
+  and events, not a chain of semicolons and brackets.
+- **Headings name the subject** ("The checksum mode"), and one subject has one heading.
+- **The evidence goes in one closing line per section**, in italics: the C ABI version, the ticket,
+  the tests and traces, and whether it has run on a device. For example:
+  ``*Added in C ABI 28 (DEV-1134), in every binding. Tests: `tests/crc_mode.rs`. Not yet run on a device.*``
+- **Keep every name** (functions, commands, states, files, firmware versions), and explain a term
+  the first time a page uses it.
+
+Run `python tools/check_docs.py` before pushing a change to any Markdown file. It fails on a
+broken link or heading anchor, and warns on a sentence over 40 words, a heading that names a
+change, and change-log phrasing. Leave no new warning behind.
+
 Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
 covers Verisense. PRs are squash-merged.

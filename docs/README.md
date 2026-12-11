@@ -127,6 +127,10 @@ What a host sees, and where the page that explains it is.
 
 - **Change behaviour, change the page in the same PR.** A new feature goes in its device family's
   page, not in the top-level README, which stays a summary.
+- **Write for the reader, not for the PR.** Fold a change into its section and re-read the section
+  whole: say what the library does, in short sentences, with the evidence (C ABI, ticket, tests)
+  in one closing line. [AGENTS.md](../AGENTS.md#how-the-pages-are-written) has the rules, and
+  `python tools/check_docs.py` checks the links and flags long sentences.
 - **State the rule, and cite the firmware or the Java driver where they agree.** Never cite another
   host API's port as the reference: the library is meant to replace those ports.
 - **Link to the firmware's documents for byte layouts** rather than copying them here.
