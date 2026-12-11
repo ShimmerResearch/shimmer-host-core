@@ -93,10 +93,13 @@ def check_links(path, lines, errors):
 
 
 def sentences(paragraph):
-    # a code span counts as one word
+    # a code span counts as one word, and keeps its dots from ending a sentence
     text = re.sub(r"`([^`]*)`", lambda m: "`" + m.group(1).replace(" ", "_") + "`", paragraph)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)   # a link counts as its text
-    return re.split(r"(?<=[.!?])\s+(?=[A-Z(*`\[])", text)
+    # a sentence ends at . ! or ? before a capital, a digit, a bracket, emphasis, code or a link
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9(*`\[])", text):
+        out.append(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s))  # a link counts as its text
+    return out
 
 
 def check_prose(path, lines, warnings):

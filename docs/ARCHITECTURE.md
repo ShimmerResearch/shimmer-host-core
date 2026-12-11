@@ -1,7 +1,7 @@
 # Architecture
 
 How shimmer-host-core is put together: the protocol objects, how a host drives them, the C ABI
-every language binds, and where each part lives. Read this first; the device pages in this folder
+every language binds, and where each part lives. Read this first. The device pages in this folder
 assume it.
 
 ## In one paragraph
@@ -16,30 +16,30 @@ of them, so all of them behave alike.
 
 ## Design
 
-- **I/O-free state machine.** The host calls `connect`, `receive` (with every chunk of bytes),
-  `tick` (when `next_deadline` is due), `start`/`stop_streaming` and `start_data_rate_test`; each
-  call returns the bytes to write and the events to deliver. Nothing blocks or calls back into the
-  host.
-- **One protocol, as the firmware has it.** Streaming and the data-rate test are modes of the one
-  LogAndStream session, as they are in the firmware's command handler (`log-and-stream-common`,
-  `Comms/shimmer_bt_uart.c`): the opcodes are listed together in `protocol.rs`, and only the way
-  each mode's bytes are cut into packets lives apart, in `framing.rs`.
+- **An I/O-free state machine.** The host calls `connect`, `receive` with every chunk of bytes,
+  `tick` when `next_deadline` is due, and `start_streaming`, `stop_streaming` and
+  `start_data_rate_test`. Each call returns the bytes to write and the events to deliver. Nothing
+  blocks or calls back into the host.
+- **One protocol, as the firmware has it.** Streaming and the data-rate test are two modes of the
+  one LogAndStream session, as they are in the firmware's command handler
+  (`Comms/shimmer_bt_uart.c` in log-and-stream-common). So `protocol.rs` lists their opcodes
+  together. Only the way each mode's bytes are cut into packets is kept apart, in `framing.rs`.
 - **Two clocks.** Every call takes a monotonic time, which the timeouts use, and the wall-clock
-  time, which sets the device's clock and stamps each sample, so that a change to the PC's clock
-  cannot fire or stall a timeout.
-- **Samples are numbers.** When the handshake completes, the core declares the channels (the Java
-  driver's names, units and order, each calibrated and then raw). Each sample is then one double
-  per channel, the same in every language.
-- **One C ABI** (`include/shimmer_host_core.h`) for every language. Writes and events are drained by
-  polling, so there are no callbacks and no shared structs; panics never cross it; lengths are
-  `uint32_t` everywhere; the ABI has a version.
-- **Conformance traces** (`conformance/`): recorded runs of the core, every call and everything it
-  produced. Every binding replays the same traces, on every OS, and must reproduce them exactly.
+  time, which sets the device's clock and stamps each sample. So a change to the PC's clock cannot
+  fire or stall a timeout.
+- **Samples are numbers.** When the handshake completes, the library declares the channels, with
+  the Java driver's names, units and order, each one calibrated and then raw. Each sample is then
+  one double per channel, the same in every language.
+- **One C ABI for every language,** `include/shimmer_host_core.h`. Writes and events are drained
+  by polling, so there are no callbacks and no shared structs. Panics never cross it, lengths are
+  `uint32_t` everywhere, and the ABI has a version ([below](#the-c-abi)).
+- **Conformance traces** (`conformance/`) are recorded runs of the core: every call, and everything
+  it produced. Every binding replays the same traces, on every OS, and must reproduce them exactly.
 
 ## The protocol objects
 
 Each object serves one link, or one file, and is driven the same way. A Rust host uses the type
-itself; every other language uses the C ABI's handle, which its binding wraps.
+itself. Every other language uses the C ABI's handle, which its binding wraps.
 
 | Object | Speaks to | Over | Code | C ABI handle |
 |---|---|---|---|---|
@@ -157,39 +157,39 @@ The library is checked against references, never against itself:
 
 | Path | What it is |
 |---|---|
-| `src/protocol.rs` | The state machine: handshake, commands, timeouts, a device left streaming, link loss, the data-rate test, the factory test |
-| `src/factory_test.rs` | The firmware's factory self-test: its suites, its report cut from the link, and the report's verdict and failure mask |
-| `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report read test by test (C ABI 19) |
-| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one: a Shimmer3R over its USB-C port, or a Shimmer3 in its dock; identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17) |
-| `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port: its version and slots, and a slot routed to the Shimmer's UART with or without its SD card, for a `DockProtocol` there (C ABI 18) |
-| `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration, decoding |
-| `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them |
-| `src/sd_session.rs` | A logging session's files, `000`, `001`, ..., read as one recording (C ABI 19) |
-| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the button's and the TTL input's records, the event file and the Bluetooth frame (DEV-971; C ABI 22) |
-| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22); and the sound-level channel 0x38 that byte 233's bit 4 turns on (DEV-1413) |
-| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once back (DEV-1484; in the C ABI from 33) |
-| `src/framing.rs`, `src/crc.rs` | The streams: data packets and the data-rate test's packets, checksums, resynchronising after corruption |
-| `src/verisense/` | Verisense: its BLE messages and their checksum, the payloads a host reads (status, production configuration, time, pending events, the debug reads) and each as named fields, the operational configuration as named settings, the sensors' data blocks decoded into samples, the binary files it logs read into them and calibrated with its calibration blob, its factory test report read line by line, its session on one link, and its firmware update, application-only packages only (C ABI 11, 12 and 20) |
-| `src/configure.rs`, `src/settings.rs`, `src/sensor_rules.rs`, `src/exg.rs` | A configuration under edit (`Configuration`): settings by name, sensors on and off with the Java driver's rules, and the ExG chips' registers |
-| `src/setting_commands.rs` | A configuration written one setting per command, to a Shimmer3 release without configuration memory |
-| `src/names.rs` | The device's names: the brand record in the expansion board's EEPROM |
-| `src/expansion_board.rs` | The board's identity (the SR number), and the page that programs it |
-| `src/sd_transfer.rs` | The SD card over Bluetooth: listing, downloading and deleting a Shimmer3R's files |
-| `src/if820_update.rs` | A Shimmer3R's Bluetooth module (IF820) updated over BLE |
-| `src/recorded.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware |
-| `src/ffi.rs`, `include/shimmer_host_core.h` | The C ABI |
-| `tests/` | Against the Java driver's output (`tests/data/`), and writing the traces |
-| `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter |
-| `bindings/java/` | The Java binding (JNA), Java 8 bytecode, with the native libraries in its jar; Java Shimmer Capture, a Swing app over it (`examples/capture/`) |
-| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform; a BLE link over bleak (`BleLink`) and a synchronous host (`Session`); a bleak example, and Shimmer Capture (BLE and Bluetooth Classic) |
-| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node; a host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on it alone (`examples/capture/`); on React Native, over the core as a native module (`react-native/`) |
-| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI; Shimmer Capture, an example app (`capture/`) |
-| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update; a host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, `RecordedSensor`); a BLE link on Windows (`ShimmerResearch.HostCore.Ble`, over WinRT); Shimmer Capture on Avalonia (`examples/Capture`); for Verisense, the session, its firmware update, its calibration and its utilities, not yet its messages, configuration, data or files classes |
-| `bindings/swift/` | The Swift binding, a Swift package over the core built as an XCFramework (`build-xcframework.sh`: iOS, the iOS Simulator, macOS), iOS 13 and macOS 11 on; a BLE link over CoreBluetooth (`ShimmerHostCoreBLE`); Shimmer Capture for macOS and iOS (`examples/Capture`) |
-| `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`; a build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`); a BLE link for Flutter (`ble/`, over universal_ble); Shimmer Capture in Flutter (`capture/`) |
-| `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each |
-| `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it |
-| `tools/ble-device-test/` | The core over BLE on Windows, with the Java driver's transport (development tool) |
-| `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`) |
-| `docs/` | These pages: [README.md](README.md) lists them |
-| `tools/java-reference/` | The exporters that make the Java driver's reference data in `tests/data/` |
+| `src/protocol.rs` | The state machine: the handshake, commands and timeouts, a device left streaming, link loss, the data-rate test and the factory test. |
+| `src/factory_test.rs` | The firmware's factory self-test: its suites, its report as cut from the link, and the report's verdict and failure mask. |
+| `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report, read test by test (C ABI 19). |
+| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one, for a Shimmer3R over its USB-C port or a Shimmer3 in its dock. Identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17). |
+| `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port. Its version and slots, and a slot routed to the Shimmer's UART, with or without its SD card, for a `DockProtocol` there (C ABI 18). |
+| `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration and decoding. |
+| `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them. |
+| `src/sd_session.rs` | A logging session's files (`000`, `001`, ...) read as one recording (C ABI 19). |
+| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the records of the button and the TTL input, the event file and the Bluetooth frame (DEV-971; C ABI 22). |
+| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22). Also the sound-level channel 0x38, which bit 4 of byte 233 turns on (DEV-1413). |
+| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once the link is back (DEV-1484; in the C ABI from 33). |
+| `src/framing.rs`, `src/crc.rs` | The streams: data packets, the data-rate test's packets, checksums, and resynchronising after corruption. |
+| `src/verisense/` | Verisense. Its BLE messages and their checksum. The payloads a host reads (status, production configuration, time, pending events, the debug reads), each as named fields. The operational configuration as named settings. The sensors' data blocks decoded into samples, and the binary files it logs read into samples and calibrated with its calibration blob. Its factory test report, read line by line. Its session on one link, and its firmware update, for application-only packages only (C ABI 11, 12 and 20). |
+| `src/configure.rs`, `src/settings.rs`, `src/sensor_rules.rs`, `src/exg.rs` | A configuration under edit (`Configuration`): settings by name, sensors turned on and off by the Java driver's rules, and the ExG chips' registers. |
+| `src/setting_commands.rs` | A configuration written one setting per command, for a Shimmer3 release without configuration memory. |
+| `src/names.rs` | The device's names: the brand record in the expansion board's EEPROM. |
+| `src/expansion_board.rs` | The board's identity (its SR number), and the page that programs it. |
+| `src/sd_transfer.rs` | The SD card over Bluetooth: listing, downloading and deleting a Shimmer3R's files. |
+| `src/if820_update.rs` | Updating a Shimmer3R's Bluetooth module (IF820) over BLE. |
+| `src/recorded.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware. |
+| `src/ffi.rs`, `include/shimmer_host_core.h` | The C ABI. |
+| `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. |
+| `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter that replays them (`run_traces.mjs`). |
+| `bindings/java/` | The Java binding (JNA), as Java 8 bytecode with the native libraries in its jar. Java Shimmer Capture, a Swing app over it (`examples/capture/`). |
+| `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform. A BLE link over bleak (`BleLink`), a synchronous host (`Session`), a bleak example, and Shimmer Capture (BLE and Bluetooth Classic). |
+| `bindings/typescript/` | The TypeScript binding, over the core built as WebAssembly, for browsers and Node. A host over Web Bluetooth (`ShimmerSession`), and Shimmer Capture on that alone (`examples/capture/`). On React Native, over the core as a native module (`react-native/`). |
+| `bindings/android/` | The Java binding as an Android library (AAR), Android 7.0 on, with the library for each ABI. Shimmer Capture, an example app (`capture/`). |
+| `bindings/csharp/` | The C# binding (P/Invoke), .NET Standard 2.0 and .NET 8: the protocol, the dock protocol, configuration editing, SD data files and the Bluetooth module's update. A host with async/await (`ShimmerSession`) over a link (`SerialLink` for Bluetooth Classic, or `RecordedSensor`). A BLE link on Windows (`ShimmerResearch.HostCore.Ble`, over WinRT). Shimmer Capture on Avalonia (`examples/Capture`). For Verisense: the session, its firmware update, its calibration and its utilities, but not yet its messages, configuration, data or files classes. |
+| `bindings/swift/` | The Swift binding: a Swift package over the core built as an XCFramework (`build-xcframework.sh`, for iOS, the iOS Simulator and macOS), iOS 13 and macOS 11 on. A BLE link over CoreBluetooth (`ShimmerHostCoreBLE`). Shimmer Capture for macOS and iOS (`examples/Capture`). |
+| `bindings/dart/` | The Dart binding, for Dart and Flutter, over the core through `dart:ffi`. A build hook builds the core with cargo for each app's platform. The link and session (`ShimmerSession`, `TraceSensor`), a BLE link for Flutter (`ble/`, over universal_ble), and Shimmer Capture in Flutter (`capture/`). |
+| `bindings/CAPTURE.md` | Shimmer Capture, the app every binding ships: what it does, the figures it shows and the files it writes, the same in each. |
+| `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it. |
+| `tools/ble-device-test/` | A development tool: the core over BLE on Windows, with the Java driver's transport. |
+| `tools/java-reference/` | The exporters that make the Java driver's reference data in `tests/data/`. |
+| `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units, over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`). |
+| `docs/` | These pages. [README.md](README.md) lists them. |

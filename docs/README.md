@@ -96,18 +96,18 @@ What a host sees, and where the page that explains it is.
 
 | Symptom | Look at |
 |---|---|
-| A damaged packet decodes as a good sample | The link's checksums are off, so nothing from the device is checked: [the checksum mode the handshake turns on](SHIMMER3_BLUETOOTH_SESSION.md#the-checksum-mode-the-handshake-turns-on) |
-| A device reached again over Web Bluetooth, or on iOS, answers in the last link's checksum mode | The firmware turns checksums off only at boot and on a disconnect it sees: [the checksum mode the handshake turns on](SHIMMER3_BLUETOOTH_SESSION.md#the-checksum-mode-the-handshake-turns-on) |
+| A damaged packet decodes as a good sample | The link's checksums are off, so nothing from the device is checked: [the checksum mode the handshake turns on](SHIMMER3_BLUETOOTH_SESSION.md#the-mode-the-handshake-turns-on) |
+| A device reached again over Web Bluetooth, or on iOS, answers in the last link's checksum mode | The firmware turns checksums off only at boot and on a disconnect it sees: [the checksum mode the handshake turns on](SHIMMER3_BLUETOOTH_SESSION.md#the-mode-the-handshake-turns-on) |
 | A Bluetooth Classic command times out after the link has been quiet | A Classic link quiet for 10-20 s answers its next command only after about 1.8 s: [keeping the link awake](SHIMMER3_BLUETOOTH_SESSION.md#keeping-the-link-awake) |
 | An Android phone loses a few per cent of a Shimmer3's Classic stream, in gaps about 6 s apart | Android puts the link into sniff mode, and an RN4678 holds its data: [keeping a stream awake on Android](SHIMMER3_BLUETOOTH_SESSION.md#keeping-a-stream-awake-on-android) |
 | A log start is acknowledged and nothing is logged | Released firmware acknowledges a start it cannot carry out, so the status says whether it logs: [logging to the SD card](SHIMMER3_BLUETOOTH_SESSION.md#logging-to-the-sd-card) |
-| Calibrated pressure and temperature are NaN | The firmware would not give the pressure sensor's coefficients: [the device model](SHIMMER3_DEVICE_MODEL.md#a-firmware-that-will-not-serve-the-pressure-sensors-coefficients) |
+| Calibrated pressure and temperature are NaN | The firmware would not give the pressure sensor's coefficients: [the device model](SHIMMER3_DEVICE_MODEL.md#pressure-coefficients-the-firmware-will-not-serve) |
 | A Shimmer3's low-noise accel reads about 17 % high | The device holds the pre-2025 default calibration record: [calibration warnings](SHIMMER3_DEVICE_MODEL.md#calibration-warnings) |
 | The SD card calls are refused on a Shimmer3R that has them | v1.01.009 and v1.01.010 corrupt every block, so they are refused there: [the SD card over Bluetooth](SHIMMER3_SD_CARD.md#the-sd-card-over-bluetooth) |
 | A build has a feature its version says it lacks | Builds before a release report the release before them, so the library asks the device: [the event channel](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel), [audio recording](SHIMMER3_EVENTS_AND_AUDIO.md#audio-recording) |
 | A status read and a status the firmware pushed are taken for each other | The firmware frames the two alike, so a push that crosses a read is taken for its reply: [the bytes the protocol last read](SHIMMER3_CONFIGURATION.md#the-bytes-the-protocol-last-read) |
 | The sound level reads NaN for its first quarter-second | `0x8000` means there is no level yet, and calibrates to NaN: [the sound level](SHIMMER3_EVENTS_AND_AUDIO.md#the-sound-level) |
-| A value matches the Java driver's even where the driver looks wrong | The driver's quirks are kept so values match to the bit: [what the Java driver does that is kept](SHIMMER3_DEVICE_MODEL.md#what-the-java-driver-does-that-is-kept-so-the-values-match) |
+| A value matches the Java driver's even where the driver looks wrong | The driver's quirks are kept so values match to the bit: [what the Java driver does that is kept](SHIMMER3_DEVICE_MODEL.md#java-driver-quirks-kept) |
 | A Pulse+ from revision 9 streams no PPG | The released firmware measures the PPG only while the hub's algorithm runs: [the algorithm hub](VERISENSE.md#the-algorithm-hub) |
 
 ## Conventions
