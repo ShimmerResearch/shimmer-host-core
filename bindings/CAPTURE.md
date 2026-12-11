@@ -822,7 +822,7 @@ were not touched.
   a Shimmer3's included. These apps name the platform as the device's identity gives it
   (`Shimmer3R_`, `Shimmer3_`), which is the same for a Shimmer3R. A script that reads
   `Shimmer3R_*.csv` will not find a Shimmer3's file here: match `Shimmer3*_*.csv`.
-- Decided 2026-11-03 (`docs/SD_NAMES_AND_DOCK.md`, the design of what is left): the recording is
+- Decided 2026-11-03 (the design note of #47, since folded into the pages in `docs/`): the recording is
   shimmer-capture-web's (its columns and their units, CRLF), in every app; where the Java driver has
   no such feature, the firmware's specification is the reference; multi-slot docks (Base6, Base15)
   were out of scope, and were brought back in on 2026-11-05 (`A multi-slot base`, above).
