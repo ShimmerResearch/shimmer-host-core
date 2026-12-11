@@ -63,6 +63,9 @@ The trace format, every kind of trace, and the test that replays them in each bi
 **CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. Since then
 every run is local and recorded in `bindings/test-runs/`, and `bindings/TESTED.md` holds each
 binding's latest, platform by platform. The table says where CI ran each binding while it was on.
+Once it is back on, a PR runs only what its change reaches, on Linux and Windows, with macOS only
+for Swift and Dart's generated bindings, and the whole table runs on main on weekday nights
+(`AGENTS.md` has the rules).
 
 | Binding | Where CI ran it, while on |
 |---|---|
