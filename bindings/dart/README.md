@@ -6,7 +6,7 @@ library. It is the same implementation every other language uses, called through
 (`include/shimmer_host_core.h`) with `dart:ffi`. It is a plain Dart package, so a Flutter app
 and a Dart command-line program use it the same way.
 
-Every call through C ABI 39 is here, and every conformance trace and Verisense vector file replays
+Every call through C ABI 40 is here, and every conformance trace and Verisense vector file replays
 identically: beside the protocol, the dock protocol (C ABI 17, `DockProtocol`), a multi-slot dock's
 own protocol (C ABI 18, `SmartDockProtocol`, the Base6 and the Base15), SD sessions (`SdSession`),
 the factory test report read test by test (`FactoryTestReport`) and streaming and logging together
@@ -26,7 +26,8 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 (`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`), and C ABI 34's (the
 configuration views, `readConfiguration`), and C ABI 36's (`DockProtocol.calibrations`,
 `calibrationWarnings` and `configRewrittenRanges`), C ABI 37's (`Timeline.skewMs`), C ABI 38's
-(`keepAlive`) and C ABI 39's (`streamKeepAlive`). It also
+(`keepAlive`), C ABI 39's (`streamKeepAlive`) and C ABI 40's (`SpanProtocol`, the NeuroLynQ
+Span). C ABI 41's functions are declared, with no classes over them yet ([The C ABI in Dart](#the-c-abi-in-dart)). It also
 has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
 sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -262,28 +263,23 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   `inquire()` and `readCalibrationDump()`, the inquiry and the calibration dump read again, each
   ending with one COMMAND_RESULT (0x01, 0x9A); and `EventType.factoryTestReportText`, the factory
   test's report as it comes. `ShimmerSession(link, autoClock: false)`, `setRealTimeClock([atMs])`,
-  `inquire()`, `readCalibrationDump()` and `factoryTest(suite, onText: ...)` have them. Written on
-  Windows without a Dart toolchain, `native.dart` by hand as `tool/ffigen.dart` would write it;
-  not yet analyzed or run;
+  `inquire()`, `readCalibrationDump()` and `factoryTest(suite, onText: ...)` have them;
 - the checksum mode the handshake turns on (C ABI 28): `handshakeCrcMode`, 0 none, 1 (the default)
   or 2 bytes, set before `connect` (`ShimmerSession(link, handshakeCrcMode: 2)`); a value outside
-  0 to 2 throws a `RangeError`. Written the same way, not yet analyzed or run;
+  0 to 2 throws a `RangeError`;
 - what to tell a person about a device's calibrations (C ABI 30): `calibrationWarnings` on
   `LogAndStreamProtocol` and `ShimmerSession` (empty before the handshake) and on `SdDataFile`
   (empty until the header is read), each a `CalibrationWarning` with a stable `key` and a `message`
   for the user. Today there is one, `stale_ln_accel_default`: a Shimmer3 whose own low-noise accel
   calibration is the pre-2025 default record (offset 2253, sensitivity 92, the Kionix alignment),
   which reads about 17 % high, as the Java driver warns of it. The record stays in force, so decoded
-  values are unchanged: show the warning once a connection. `SdSession` does not have it yet.
-  Written the same way, `native.dart` by hand as `tool/ffigen.dart` would write it; not yet
-  analyzed or run;
+  values are unchanged: show the warning once a connection. `SdSession` does not have it yet;
 - the device's clock with a configuration written over the dock (C ABI 31):
   `DockProtocol.writeConfiguration` sets the device's clock to the wall clock first (WRITE
   RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration, even when
   no chunk differs; a clock the device does not acknowledge ends the write with no chunk sent.
   `DockProtocol.clockWithConfiguration` (true by default) turns that off, and a write takes it as it
-  is when called; setting it sends nothing. Written by hand on Windows without a Dart toolchain,
-  `native.dart` as `tool/ffigen.dart` would write it; not compiled, analyzed or run;
+  is when called; setting it sends nothing;
 - each streamed sample's time on the device's clock (C ABI 32), as log-and-stream-common's
   `docs/SHIMMER3_TIMEKEEPING.md` §7.1 places a stream on an absolute timeline: `sensorClockTime` on
   `LogAndStreamProtocol` and `ShimmerSession` (false by default; set it before `connect` or
@@ -295,8 +291,7 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   null until a stream's first sample is placed, says how: a `Timeline` with its `TimelineSource`
   (`host`, `estimated`, `exact`), `firstSampleMs`, `uncertaintyMs`, `recoveredWraps`,
   `wrapMarginMs` and, from C ABI 37, `skewMs` (the device's clock minus the host's at the clock
-  read, NaN on the host's clock). Written by hand on Windows without a Dart toolchain, `native.dart` as
-  `tool/ffigen.dart` would write it; not compiled, analyzed or run;
+  read, NaN on the host's clock);
 - reconnecting after a lost link (C ABI 33): a `Reconnector`, made when the link is lost
   (`Reconnector(monotonicMs)` for the core's default policy: tries at 1 s, then 2, 4, 8 and every
   15 s after that, each allowed 30 s, until cancelled; or `Reconnector.withPolicy` with a
@@ -310,52 +305,24 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   back, `planStreamResume` says what to send (a `StreamResumeAction`): the firmware stops the stream
   on a lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and
   log only when the status read after the reconnect says the log ended too; with no status it never
-  starts a second log. Written by hand on Windows without a Dart toolchain, `native.dart` as
-  `tool/ffigen.dart` would write it; not compiled, analyzed or run;
+  starts a second log;
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
   read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes
   one in that form; `inquiryResponse`, the last inquiry reply's payload after its opcode, and
   `inquiryChannelIds`, its channel IDs in packet order; `statusBytes`, the last status's bytes as
   received, and `statusPushed`, whether the firmware pushed it unasked or it answered a GET_STATUS
-  the core sent. Each is null until read. Written on Windows, `native.dart` by hand as
-  `tool/ffigen.dart` would write it, and not yet compiled or run.
-There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
-of its own.
+  the core sent. Each is null until read.
 
-## Tests
-
-`test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
-case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
-the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `test/abi_20_and_21_test.dart`,
-`test/abi_22_test.dart`, `test/abi_23_test.dart`, `test/abi_26_test.dart` and `test/abi_34_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
-runs `ShimmerSession` against the recorded sensor, and `test/recorded_sensor_test.dart` its test hooks
-and the state it keeps across links. CI runs them on Windows, macOS and Linux.
-
-C ABI 34 was written into `native.dart` by hand on Windows, as `tool/ffigen.dart` would write it, and has not been compiled or run
-(no Dart SDK here): on `Configuration`,
-`sensorUnavailable`, `exgModes`/`exgMode`/`setExgMode`, `rateRows` and `settingGate`.
-
-C ABI 34 (`readConfiguration`, `configRewrittenRanges`, `sensorUnavailable`, `exgModes`, `rateRows`, `settingGate`) is in the same state: written by hand, not compiled.
-
-
-C ABI 35 (`writeRunningSettings` on `LogAndStreamProtocol`) is in the same state: written by hand, not compiled.
-
-C ABI 36 (`calibrations`, `calibrationWarnings` and `configRewrittenRanges` on `DockProtocol`, the docked device's as a
-connection gives them; `test/abi_36_test.dart`) is in the same state: written by hand, not compiled.
-
-C ABI 37 (`Timeline.skewMs`, the device's clock minus the host's at the clock read; the trace replay's
-six timeline values) is in the same state: written by hand, not compiled.
-
-C ABI 38 is too: a call made in a state that does not take it is refused unsent, a DISCARDED event
+**A call in the wrong state** (C ABI 38) is refused unsent, a DISCARDED event
 saying why, and the session goes on (it failed the protocol before; an argument a call does not take
-still does), the session's future failing at once with a `SessionException` carrying that reason;
-and `keepAlive` on `LogAndStreamProtocol`, false to turn off the status read that keeps a quiet READY
+still does), the session's future failing at once with a `SessionException` carrying that reason.
+**The keep-alive** (C ABI 38): `keepAlive` on `LogAndStreamProtocol`, false to turn off the status read that keeps a quiet READY
 link awake, which `ShimmerSession(link, keepAlive: ...)` takes from the link if not given
 (`KeepAliveLink`, true for a link that is not one; `BleLink` turns it off, since BLE does not slow
 when left quiet). None is read while the device logs to its SD card.
 
-C ABI 39 is too: `streamKeepAlive` on `LogAndStreamProtocol`, true to have the library write to the
+**The streaming keep-alive** (C ABI 39): `streamKeepAlive` on `LogAndStreamProtocol`, true to have the library write to the
 device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a
 status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff
 mode once the phone has written nothing for 5 s.
@@ -378,6 +345,24 @@ does not fit its field throws `RefusedCall`. The Span traces are in `conformance
 `test/traces_test.dart` replays; `test/span_test.dart` checks the typed events by name. There is no
 Span session or Capture support.
 
-C ABI 41 added a NeuroLynQ node over its own link and its files, a trial's plan and a serial port's
-probe. `native.dart` has their functions, generated with the rest, but the binding has no classes
-over them yet, and it does not replay `conformance/staged-traces/node/`.
+**A NeuroLynQ node, its files, a trial's plan and the port probe** (C ABI 41) are not here yet.
+`native.dart` declares their functions, generated with the rest, but the binding has no classes
+over them, and it does not replay `conformance/staged-traces/node/`.
+
+There is no USB link or dock session for Dart yet: a host drives `DockProtocol` over a serial port
+of its own.
+
+## Tests
+
+`test/traces_test.dart` replays every conformance trace (`conformance/`) through the binding, each a
+case of its own, and must reproduce every line. `test/verisense_vectors_test.dart` does the same for
+the Verisense vectors. `test/api_test.dart`, `test/abi_17_to_19_test.dart`, `test/abi_20_and_21_test.dart`,
+`test/abi_22_test.dart`, `test/abi_23_test.dart`, `test/abi_24_test.dart`, `test/abi_26_test.dart`,
+`test/abi_34_test.dart`, `test/abi_36_test.dart`, `test/shimmer_names_test.dart` and `test/span_test.dart` check what they do not, as the Swift and Python bindings' tests do. `test/session_test.dart`
+runs `ShimmerSession` against the recorded sensor, and `test/recorded_sensor_test.dart` its test hooks
+and the state it keeps across links. CI runs them on Windows, macOS and Linux.
+
+They last passed on Windows, at C ABI 41, against a GNU build of the core: 540 tests with Dart
+3.13.7, and `dart analyze --fatal-infos` clean, with `native.dart` generated as above
+([run](../test-runs/2026-12-11-windows11-laptop-span-dart-swift.md)). They have not run on a Mac or on
+Linux at C ABI 41. `bindings/TESTED.md` keeps the latest.
