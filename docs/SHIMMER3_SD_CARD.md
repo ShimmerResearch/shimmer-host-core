@@ -61,31 +61,40 @@ session goes on.
 ## The SD card over Bluetooth
 
 A host can list, read and delete a Shimmer3R's card without docking it, as log-and-stream-common's
-`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements. The Java driver has
+`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements
+(`Comms/shimmer_sd_file_transfer.c`). The Java driver has
 none. The code is `src/sd_transfer.rs`.
 
 Only a Shimmer3R on LogAndStream v1.01.011 or later has it. The library refuses the calls unsent on
-v1.01.009 and v1.01.010, which corrupt every block, on earlier releases, and on a Shimmer3.
+v1.01.009 and v1.01.010, which corrupt every block, on earlier releases, and on a Shimmer3, whose
+firmware compiles the commands out and ignores them. The device answers them only while it is idle:
+not sensing, not docked and not on USB.
 
 From READY, each ending with one SD_RESULT:
 
-- **`sd_free_space`**;
-- **`sd_list_directory`**, 16 entries at a time, read with `sd_entry_*`;
-- **`sd_file_info`**;
-- **`sd_delete`**, inside `data/`, `events/` on firmware with the event channel, and `audio/` on
+- **`sd_free_space`** (0xC8);
+- **`sd_list_directory`** (0xCC), 16 entries at a time, read with `sd_entry_*`;
+- **`sd_file_info`** (0xC2);
+- **`sd_delete`** (0xCA), inside `data/`, `events/` on firmware with the event channel, and `audio/` on
   firmware that records audio;
-- **`sd_download`**, from an offset.
+- **`sd_download`** (0xC4), from an offset: 0 for a new file, or the size of the file the host
+  already holds, to resume it.
 
 ### Downloading a file
 
-A download reads the file in windows of 128 KiB, and the state is TRANSFERRING meanwhile:
+A download reads the file in windows of 128 KiB, and the state is TRANSFERRING meanwhile. Other
+commands wait, as during the data-rate test. The device streams data frames (`8A C5`: a session, a
+sequence number, a length, the bytes and a CRC) and a status frame (`8A C6`: the next offset, or
+the end). Each carries its own CRC-16, whatever the link's checksum mode.
 
-- **Each frame's own CRC-16 and sequence** are checked. Each verified run of bytes is an SD_DATA.
+- **Each frame's own CRC-16 and sequence** are checked. Each verified run of bytes is an SD_DATA,
+  with its offset, for the host to write. The download then ends with one result: complete, the
+  size, or why not.
 - **A bad block, a gap, or a window quiet for 6 s** is asked for again from the last byte held,
   three times in a row at most.
 - **Late frames of an earlier window** are passed over by their session.
 
-`sd_abort` stops it, once the window's status frame and the abort's own ACK have both come, in
+`sd_abort` (0xC7) stops it, once the window's status frame and the abort's own ACK have both come, in
 either order. Failing that, it stops 2 s after the abort, or 2 s after the window's last data frame
 if one came since, while the device drains what it had queued. It never waits more than 20 s after
 the abort (`ABORT_WAIT_MS`, `ABORT_MAX_MS`; DEV-1714). A download keeps the link until every ACK owed to it has come, so that none is
@@ -94,7 +103,9 @@ does.
 
 ### Card names and host paths
 
-`sd_backup_path` gives the Consensys backup layout, `<import stamp>/<MAC>/<the card's path>`.
+`sd_backup_path` gives the Consensys backup layout, `<import stamp>/<MAC>/<the card's path>`. The
+MAC is twelve lower-case hex digits, never the device's name, which can be edited and is not unique.
+The layout is the library's, so every app files a card the same way.
 
 A card path that would leave the folder a host chose has no backup path: `..`, an empty name, a `\`
 or a `:` in one, and the like (`sd_transfer::local_path_problem`). A download or a delete of it is

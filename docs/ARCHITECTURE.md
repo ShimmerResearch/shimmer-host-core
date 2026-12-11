@@ -20,6 +20,13 @@ of them, so all of them behave alike.
   `tick` when `next_deadline` is due, and `start_streaming`, `stop_streaming` and
   `start_data_rate_test`. Each call returns the bytes to write and the events to deliver. Nothing
   blocks or calls back into the host.
+- **The host owns the files too.** The library never opens one. It gives the host the bytes and
+  where they go (this file, at this offset), and the host writes them. So the same code runs in a
+  browser (the File System Access API), in an iOS app's sandbox, through Android's storage access,
+  and on a desktop.
+- **Refusing is the library's job, not each app's.** A call the device's firmware cannot answer is
+  refused by the library, by firmware version and hardware, before anything is sent, and the result
+  says why ([FIRMWARE_SUPPORT.md](FIRMWARE_SUPPORT.md)).
 - **One protocol, as the firmware has it.** Streaming and the data-rate test are two modes of the
   one LogAndStream session, as they are in the firmware's command handler
   (`Comms/shimmer_bt_uart.c` in log-and-stream-common). So `protocol.rs` lists their opcodes

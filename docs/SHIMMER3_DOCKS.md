@@ -9,8 +9,7 @@ base (Base6, Base15) adds a third protocol, on the base's own command port, thro
 The dock protocol is the firmware's: log-and-stream-common's
 [dock protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md).
 The links themselves are in [bindings/HOST.md](../bindings/HOST.md), including the serial settings
-and how a host tells a base's ports apart. The design these were built to is in
-[SD_NAMES_AND_DOCK.md](SD_NAMES_AND_DOCK.md). The code is `src/dock.rs` and `src/smart_dock.rs`.
+and how a host tells a base's ports apart. The code is `src/dock.rs` and `src/smart_dock.rs`.
 
 ## The dock protocol
 
@@ -28,6 +27,11 @@ BAD_CRC.
 as the Java dock does: the MAC (sent twice if need be), the versions, the expansion board, then the
 configuration bytes. They go into the same device model, so `Configuration::of` edits the
 configuration as it edits a Bluetooth device's.
+
+The dock reaches the same configuration bytes, the same expansion board memory and the same clock as
+Bluetooth does. So the configuration editor, the device model, the name record and the clock work
+over the cable with no new device logic. The dock has no streaming, no calibration dump and no LED.
+Its test command runs the factory test, with the same report.
 
 ### The requests
 
@@ -96,32 +100,82 @@ Shimmer3R and a Shimmer3 docked and a Shimmer3R over its USB-C port
 ## Multi-slot docks
 
 `SmartDockProtocol`, a third protocol object built as the dock's is, drives the Base6 and the Base15
-as Consensys drives them (`SmartDockUart`, `SmartDockUartListener`, `SmartDock`). It reads the base's
-version and which slots hold a Shimmer, and routes one slot to the Shimmer's UART, with or without
-its SD card. A select ends once the slot has settled: 1.5 s, or 6 s with the SD card.
+as Consensys drives them (`SmartDockUart`, `SmartDockUartListener`, `SmartDock` and `AbstractDock`,
+in `com.shimmerresearch.managers.dockManager`). It reads the base's version and which slots hold a
+Shimmer, and routes one slot to the Shimmer's UART, with or without its SD card. The bases' own
+firmware is `smartdock-firmware` (`CBase6/main.c`, `CBase15/main.c`).
 
-Its commands are ASCII, each ending `$`, and the base answers each with one line, or `E` when it
-refuses:
+### Two ports, two protocols
 
-| Command | What it does |
-|---|---|
-| `SDV$` | Reads the base's version |
-| `SDQ$` | Reads which slots hold a Shimmer |
-| `SDP$` | Reads which slot is routed |
-| `SDP,NN$`, `SDC,NN$` | Routes slot NN, without or with its SD card |
-| `SDD$` | Routes no slot |
+A base is an FTDI FT4232 with four serial ports: the base's bootloader, the base's command port, a
+Shimmer's bootloader and the Shimmer's UART. `SmartDockProtocol` drives the command port. The
+Shimmer in the routed slot is on the Shimmer's UART, where a `DockProtocol` speaks to it as to a
+single dock's Shimmer. The two never share a port, so neither object drives the other, and `dock.rs`
+is unchanged. [bindings/HOST.md](../bindings/HOST.md) says how a host tells the ports apart.
 
-The Shimmer's UART is a port of its own, so a new `DockProtocol` there speaks to the routed slot's
-Shimmer, and `dock.rs` is unchanged (`docs/SD_NAMES_AND_DOCK.md`, "Multi-slot docks").
+### The base's commands
+
+The commands are ASCII, each ending `$`. The base answers each with one line ending CR LF, or `E`
+when it refuses:
+
+| Command | What it does | The answer |
+|---|---|---|
+| `SDV$` | Reads the base's version | `V,<hardware>,<identifier>,<major>,<minor>,<internal>`, hardware 1 for a Base15 and 2 for a Base6 |
+| `SDQ$` | Reads which slots hold a Shimmer | `Q,` and a `0` or `1` per slot |
+| `SDP$` | Reads which slot is routed | `P,NN` without its SD card, `C,NN` with it, `C` for none |
+| `SDP,NN$`, `SDC,NN$` | Routes slot NN, without or with its SD card | The slot routed |
+| `SDD$` | Routes no slot | `D` |
+
+`connect` reads the version and the slots. Then one command goes at a time, each ending with one
+result. A refused or unanswered command keeps the link, but a call out of turn, or a slot the base
+does not have, fails the protocol. A command waits 1 s for its answer, and a slot change 10 s.
+
+A prototype Base15 (firmware identifier 1, v0.0.0 to v0.0.5) numbers its slots otherwise on the
+wire. The library maps them as the Java code does.
+
+### Sending a command again
+
+A base can lose a command, so the library sends one that fails again: 2 s after each failed try, up
+to 15 tries in all (`RETRY_INTERVAL_MS`, `TRIES`; DEV-1548). A try fails on an `E`, on no answer in
+time, or, for a slot change, on an answer naming another slot. That answer may be a late one to an
+earlier command, so it is not taken. The call still ends with one result: complete, or the last
+try's failure.
+
+- **How a base loses a command.** Its firmware's UART interrupt keeps only the last byte received,
+  and its main loop decodes one byte per pass. So a byte that comes while the main loop is busy is
+  lost. A command short a byte is answered `E` at its `$`, and one that loses its `$` is not
+  answered at all. Why the main loop was busy on the bench is not known.
+- **How it was found.** On 24 Nov 2026 the bench Base6 began refusing most slot changes with an
+  instant `E`, leaving others unanswered and now and then refusing its queries. A power cycle did
+  not clear it. Sent again every 2 s, each command got through within 6 tries. The HIL harness
+  later saw a select refused 8 times in a row, so the limit went from 8 tries to 15.
+- **Why the library does it.** Only `SmartDockProtocol` sees each line and knows what was asked, so
+  the retry lives there rather than in each host, and every binding has it.
+- **What it costs** is time when the base will not answer. A query refused on every try ends after
+  28 s, and one unanswered after 43 s; a slot change unanswered ends after 178 s. A host that
+  bounds its own wait for a result must allow for that.
+- **Consensys** sends each command once (`SmartDockUart.waitForSmartDockResponse` throws on the
+  first `E` or timeout), so on such a base it fails the same calls.
+
+`src/smart_dock.rs`'s module comment traces each of these to the base's firmware.
+
+### Handing a slot over
+
+A select ends once the base has confirmed the slot and the slot has settled: 1.5 s without its SD
+card, and 6 s with it. The Java dock waits 5 s on Windows and 6 s elsewhere, and the library takes
+the longer. From then until the next slot change is sent, the Shimmer's UART is that slot's. The
+host connects a new `DockProtocol` on it, and ends it (`link_lost`) before it sends the next slot
+change. Neither object sees the other's port, so keeping a slot's dock requests between one select
+and the next is the host's job.
 
 ### Multi-slot docks in the C ABI
 
 Through C ABI 18 it is a handle of its own (`shimmer_host_core_smart_dock_*`), fed and drained as the
 dock's is. Every binding wraps it as `SmartDockProtocol`, beside its `DockProtocol`.
 
-- **Events**: the protocol's kinds where they are the same thing, and four of its own: the slots that
-  hold a Shimmer, the slot routed, the base's restart, and each request's BASE_RESULT, by
-  `BaseRequest`'s and `BaseOutcome`'s fixed codes.
+- **Events**: the protocol's kinds where they are the same thing, and four of its own: OCCUPANCY
+  (the slots that hold a Shimmer), ACTIVE_SLOT (the slot routed), BASE_RESTARTED, and each
+  request's BASE_RESULT, by `BaseRequest`'s and `BaseOutcome`'s fixed codes.
 - **Queries**: `smart_dock_base` and `smart_dock_slot_count` give its version and slots.
 
 `bindings/HOST.md` gives the base's link: two of its four ports, and how a host tells them apart. The
@@ -137,3 +191,12 @@ connected over the dock protocol. The library has run on a Base6 and a Base15 th
 (`bindings/test-runs/2026-11-25-windows11-laptop-hil-base6-15-tries.md`,
 `bindings/test-runs/2026-11-25-windows11-laptop-hil-base15-15-tries.md`). The TypeScript app's base
 view has not yet.*
+
+## Not yet supported
+
+- **What a base does besides routing a slot:** its LEDs, its bootloader masks, the Shimmers' reset
+  and GPIO lines, its soft reset, and its firmware update.
+- **The base's notifications** (`SDN`). The slots it would then send unasked are already reported.
+- **A settling time the host chooses.**
+- **A base view in every Capture app.** The Java app has none yet
+  ([bindings/CAPTURE.md](../bindings/CAPTURE.md#a-multi-slot-base) has the apps).

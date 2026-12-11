@@ -481,21 +481,68 @@ them.*
 
 ## The Bluetooth module's update (Shimmer3R)
 
-A Shimmer3R's IF820 module can be updated over BLE, through Infineon's OTA firmware upgrade
-service, which the Java driver does not have. `If820Update` (`src/if820_update.rs`) runs the update
-with no I/O, as `SdDownload` runs a download:
+A Shimmer3R's IF820 module (an Infineon CYW20820 running EZ-Serial) can be updated over BLE,
+through Infineon's OTA firmware upgrade service (`wiced_bt_ota_firmware_upgrade`). The service is
+two GATT characteristics beside the Shimmer byte stream: a control point, which takes commands and
+notifies one status byte, and a data characteristic. The Shimmer3R's MCU cannot reflash the module,
+since it reaches only the module's PUART, so the host does it, on the BLE link it is already
+connected on. The Java driver has none of it.
 
-- PREPARE_DOWNLOAD, DOWNLOAD with the size, the image in chunks (each written with response), then
-  VERIFY with its CRC-32.
-- A first write refused is tried smaller on the same link. One unanswered for 4 s is a stalled link:
-  it is dropped and reconnected (five tries) to go on at the next size (512, 63, 20).
-- Each answer is bounded (10 s, VERIFY 30 s). A refusal ends the update with the module's status,
-  and a timeout drops the link.
-- A cancel before VERIFY sends ABORT and the module keeps its firmware. After VERIFY the update runs
-  to its end.
+`If820Update` (`src/if820_update.rs`) runs one update with no I/O, as `SdDownload` runs a download.
+Calls come in (`opened`, `open_failed`, `written`, `status`, `link_lost`, `cancel`, `due`), and
+steps go out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic, `Progress`, `Status`,
+`Finished`).
 
-`unsupported` allows a Shimmer3R on LogAndStream v1.01.022 or later. `module_version` and
-`update_available` read the IF820's banner and offer an image only to an older one.
+### The sequence
+
+PREPARE_DOWNLOAD, then DOWNLOAD with the image's size (u32, little-endian). Then the image goes to
+the data characteristic in chunks, each written with response, and last comes VERIFY with the
+image's CRC-32/IEEE. Each command waits for one status, and any status but OK ends the update.
+CONTINUE and MORE_DATA are flow-control hints: they are taken mid-transfer, and never as a command's
+answer.
+
+### The chunk size
+
+How large a write the module takes depends on the radio packet the link agreed, which no host API
+reports: 512 bytes after a power-on, and 63 after a soft reset. A write too large is not refused but
+never answered, and the link stalls. So:
+
+- The update starts at 512.
+- A first write refused, on a link still up, is ABORTed, and the update starts again at 63 on the
+  same link.
+- A first write unanswered for 4 s, or lost with the link, means the link has stalled. The link is
+  dropped and reconnected, and the update goes on at the next size. Reconnecting has five tries,
+  each 2 s after the last and each bounded at 10 s. The tries are numbered, so one given up on that
+  ends late is not taken.
+- 20 bytes, which the default MTU takes, is the last size.
+
+### Time limits, cancelling and the end
+
+- **Time limits.** Opening the service, each write and each answer get 10 s, and VERIFY's answer
+  30 s. A write unanswered drops the link. An answer that does not come drops it too, after ABORT,
+  so that no late answer reaches a later update. A refusal is a whole answer, and the link is kept.
+- **Before VERIFY,** a failure or a cancel sends ABORT on a link that is up, and the module keeps
+  its firmware. An ABORT not taken within 500 ms means the link has stalled, and it is dropped. A
+  cancel with a write under way waits up to 500 ms for the write to settle, then sends ABORT, or
+  drops the link if the write does not settle.
+- **After VERIFY,** the module may already be switching images, which ABORT cannot undo. So a
+  cancel has no effect, and the update runs to its end. A failure without a status means the module
+  may have taken the image: read its version back.
+- **The end.** A good VERIFY resets the module, which drops the link. From v1.01.022 the MCU then
+  reboots and reads the module's new version.
+- **Beside a stream.** The session refuses to start streaming while an update runs, and refuses the
+  update while a stream start awaits its ACK.
+
+### Which sensor, and which module
+
+- **`unsupported`** allows a Shimmer3R on LogAndStream v1.01.022 or later. That is the first release
+  that recovers by itself once the module restarts on a new image, and the first to repair the SPP
+  MTU that an update to v1.4.18.x leaves broken. A sensor whose versions are not known is refused.
+- **`module_version`** reads the IF820's banner, as GET_BT_VERSION_STR returns it
+  (`CYW20820 app=v01.04.18.18, …`).
+- **`update_available`** offers an image only to an older IF820, never to another module.
+
+### The update in the C ABI
 
 Through the C ABI it is a handle of its own (`shimmer_host_core_if820_update_*`), fed what a link's
 update channel reports and drained of its steps, with `if820_unsupported`, `if820_module_version`
@@ -505,6 +552,13 @@ TypeScript and Swift Capture apps have an update view.
 
 *Added in C ABI 16 (DEV-1134). Tests: `tests/if820_update.rs` drives it against a module scripted
 after the service; 17 traces carry it to every binding. Not yet run on a device.*
+
+### Not yet supported
+
+- **No module image is bundled** anywhere: an app takes one from a file the user picks.
+- **The image is not checked** beyond its size, because the module checks it at VERIFY.
+- **Signed images** (the secure service) are sent the same way. Nothing is known yet of the checks
+  they carry.
 
 ## On real units
 

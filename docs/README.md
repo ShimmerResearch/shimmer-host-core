@@ -52,12 +52,6 @@ specified in the firmware repositories' documents, which these pages link to rat
 | [RELEASING.md](RELEASING.md) | How a binding is released, one at a time, behind its hardware test |
 | [ROADMAP.md](ROADMAP.md) | What is next |
 
-## Design records
-
-| Page | What it records |
-|---|---|
-| [SD_NAMES_AND_DOCK.md](SD_NAMES_AND_DOCK.md) | The design decided on 2026-11-03 for the SD card over Bluetooth, the device's names, the dock, the multi-slot bases, the module's update and the recording. It is kept as the record of what was decided and why; what was built is in the device pages |
-
 ## The firmware's documents
 
 Each part of the library follows a firmware document. log-and-stream-common's documents are public;

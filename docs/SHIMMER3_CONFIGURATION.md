@@ -281,25 +281,41 @@ command to its bytes. Not yet run on a device.*
 ## The device's names
 
 A Shimmer3 or Shimmer3R takes the names it advertises over Bluetooth Classic and BLE, and presents
-over USB, from the brand record in its expansion board's EEPROM: 80 bytes at host offset 1936, as
-log-and-stream-common's `docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5 specifies. The Java driver has none
-of it. The code is `src/names.rs`.
+over USB, from the brand record in its expansion board's EEPROM, as log-and-stream-common's
+`docs/SHIMMER3_EEPROM_MEMORY_MAP.md` §5 specifies and the firmware keeps (`EEPROM/shimmer_eeprom.h`).
+The record is 80 bytes with a CRC, at absolute
+byte 1952. That is host offset 1936, because the memory commands skip the 16-byte identity page. It
+holds four fields: the Classic name, the BLE name, the USB product and the USB manufacturer. The
+firmware seeds the record with its defaults when it is blank or invalid, and takes its names at its
+next Bluetooth start. The Java driver has none of it. The code is `src/names.rs`.
 
 From READY:
 
-- **`read_names`** reads the record (GET_DAUGHTER_CARD_MEM).
-- **`write_names`** writes it (SET_DAUGHTER_CARD_MEM), then reads it back and compares.
+- **`read_names`** reads the record (GET_DAUGHTER_CARD_MEM, 0x69).
+- **`write_names`** writes it (SET_DAUGHTER_CARD_MEM, 0x67), then reads it back and compares. The
+  firmware NACKs the write while sensing.
 - **`restore_stock_names`** writes the hardware's stock names.
 
 Each ends with one NAMES_RESULT, and the record is then `names`. `set_reboot_on_disconnect`
-(SET_FEATURE) has the device reboot when the link drops, so that it takes new names at its next
-Bluetooth start; it ends with a COMMAND_RESULT.
+(SET_FEATURE, FEATURE_REBOOT_ON_DISCONNECT) has the device reboot when the link drops, so that it takes new names at its next
+Bluetooth start; it ends with a COMMAND_RESULT. The reboot is armed rather than done, since the
+firmware cannot reboot while the link is up. It is one-shot, and skipped if the device is sensing
+when the link drops.
 
 Apart from the device, `name_limit`, `name_problem`, `name_preview` and `stock_name` hold a name to
-what the hardware carries, and show the name it makes.
+what the hardware carries, and show the name it makes. A Shimmer3 cuts its BLE prefix to 8
+characters, and so does the library where the hardware is not known. With ABCD the last four hex
+digits of the MAC (`XXXX` if it is not known), the names a prefix makes are:
+
+- **On a Shimmer3R:** `<Classic>-ABCD-BT` and `<BLE>-ABCD-BLE`.
+- **On a Shimmer3:** `<Classic>-ABCD` and `<BLE>-ABCD`.
+- **Over USB:** `<product> ABCD`.
+
+The library does not derive the BLE and USB names from the Classic one: the record holds each of
+them.
 
 Only a Shimmer3R on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the
-record. The library refuses the calls unsent on others.
+record (DEV-949). The library refuses the calls unsent on others.
 
 *Added in C ABI 15 (DEV-1134). Tests: `tests/names.rs` drives it against an EEPROM scripted after
 the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every binding.

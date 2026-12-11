@@ -9,8 +9,7 @@ Errors (exit status 1):
   - a relative link to a file that does not exist
   - a link to a heading anchor that the target page does not have
 
-Warnings, for README.md and the pages in docs/ other than the design records (exit status 1
-with --strict):
+Warnings, for README.md and the pages in docs/ (exit status 1 with --strict):
   - a sentence over 40 words
   - a heading that names a change rather than a subject ("What C ABI 40 adds")
   - change-log phrasing in the prose ("until now")
@@ -24,8 +23,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LONG_SENTENCE = 40
-# Design records keep the words a decision was made in, so their prose is not checked (links are).
-RECORDS = {"docs/SD_NAMES_AND_DOCK.md"}
 CHANGE_LOG_HEADING = re.compile(r"^(what\b.*\badds?|.*\bc abi \d+ adds)\b", re.I)
 CHANGE_LOG_PHRASE = re.compile(r"\buntil now\b", re.I)
 
@@ -154,7 +151,7 @@ def main(argv):
         lines = strip_code(path.read_text(encoding="utf-8"))
         check_links(path, lines, errors)
         r = rel(path)
-        if r == "README.md" or (r.startswith("docs/") and r.count("/") == 1 and r not in RECORDS):
+        if r == "README.md" or (r.startswith("docs/") and r.count("/") == 1):
             check_prose(path, lines, warnings)
     for e in errors:
         print("error:", e)
