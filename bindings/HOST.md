@@ -173,7 +173,8 @@ through the Swift link and one in two through the Python one (LogAndStream v1.01
 started once the link is 8 to 10 s old was not affected.
 
 So a BLE link on a Mac has the protocol hold a Shimmer3R's first stream until the host has written
-nothing to it for 2.5 s (`set_first_stream_quiet`, C ABI 40; the README has the rule). macOS sends
+nothing to it for 2.5 s (`set_first_stream_quiet`, C ABI 40;
+[the rule](../docs/SHIMMER3_BLUETOOTH_SESSION.md#a-shimmer3rs-first-stream-on-a-mac)). macOS sends
 its read within about 2 s of the app's last write, so by then it has come and been answered. A
 start made 2.5 s or more after the handshake is not held, nor is any stream after a link's first,
 nor a Shimmer3. Each binding's BLE link says whether it is on a Mac, and its session, or the host
@@ -274,7 +275,7 @@ slot changes is the host's to keep.
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
-BLE connection as the serial service (`docs/SD_NAMES_AND_DOCK.md`, Phase 9). A BLE link offers its
+BLE connection as the serial service ([the module's update](../docs/SHIMMER3_BLUETOOTH_SESSION.md#the-bluetooth-modules-update-shimmer3r)). A BLE link offers its
 **update channel** (`moduleUpdate()`); a Classic link has none. The library decides what is written
 when (`shimmer_host_core_if820_update_*`); the channel only reaches the service.
 

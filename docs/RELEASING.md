@@ -1,7 +1,7 @@
 # Testing and releasing
 
 How shimmer-host-core and its bindings are tested and released while they are a **Pre-Alpha
-release** (the README's opening paragraph, and section 4 of Shimmer's Support Policy).
+release** (the top of the README, and section 4 of Shimmer's Support Policy).
 
 The bindings cannot all be tested on hardware at once: they need different machines (Windows, a
 Mac), different links (BLE, Bluetooth Classic, USB, a multi-slot base) and, for some, a phone. So
@@ -27,7 +27,7 @@ in waves.
 A binding is released only from a commit where all of these hold, **at that same commit**:
 
 1. **The core:** `cargo test --release` passes, and clippy with `-D warnings` is clean.
-2. **The binding:** its own tests pass, trace replays included (the README's "Build and test").
+2. **The binding:** its own tests pass, trace replays included ([BUILDING.md](BUILDING.md)).
 3. **Its HIL runner:** the runner's quick group passes against real units, over each link the
    binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. At least one
    Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with the firmware recorded.
