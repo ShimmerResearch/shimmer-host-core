@@ -16,6 +16,7 @@ export 'src/sd_data_file.dart';
 export 'src/sd_session.dart';
 export 'src/session.dart';
 export 'src/smart_dock.dart';
+export 'src/span.dart';
 export 'src/link.dart';
 export 'src/trace_sensor.dart';
 export 'src/types.dart';

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'dock.dart' show DockResult;
 import 'smart_dock.dart' show ActiveSlot, BaseResult, SlotAccess;
+import 'span.dart' show NodeData, NodeStatus, RadioFrame, SpanProtocol, SpanResult, SpanSettings;
 import 'verisense_session.dart'
     show
         VerisenseCalibrationRead,
@@ -181,7 +182,28 @@ enum EventType {
   verisenseFactoryTestReport(40),
 
   /// How a [VerisenseSession] operation ended; see [Event.verisenseOperationResult].
-  verisenseOperationResult(41);
+  verisenseOperationResult(41),
+
+  /// A Span's radio settings, as it read them (C ABI 40); see [Event.spanSettings].
+  spanSettings(43),
+
+  /// A Span's spectrum scan; see [Event.spectrum].
+  spectrum(44),
+
+  /// A node's reading; see [Event.nodeData] and [Event.frame].
+  nodeData(45),
+
+  /// A node's status; see [Event.nodeStatus] and [Event.frame].
+  nodeStatus(46),
+
+  /// Any other radio frame addressed to the Span; see [Event.frame].
+  radioFrame(47),
+
+  /// The Span restarted, and said so.
+  powerOnReset(48),
+
+  /// How a [SpanProtocol] request ended; see [Event.span].
+  spanResult(49);
 
   const EventType(this.code);
   final int code;
@@ -1019,8 +1041,7 @@ final class Event {
 
   /// VERISENSE_FACTORY_TEST_REPORT_TEXT's (C ABI 23): the report's next part, each byte the device
   /// sent a character (its degree sign 0xB0 included), control bytes but TAB, CR and LF left out.
-  String? get verisenseFactoryTestReportText =>
-      type == EventType.verisenseFactoryTestReportText ? message ?? '' : null;
+  String? get verisenseFactoryTestReportText => type == EventType.verisenseFactoryTestReportText ? message ?? '' : null;
 
   /// VERISENSE_FACTORY_TEST_REPORT's (C ABI 23): the outcome and the whole report.
   VerisenseFactoryTestReport? get verisenseFactoryTestReport =>
@@ -1039,6 +1060,26 @@ final class Event {
     final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
     return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
   }
+
+  /// SPAN_SETTINGS's (C ABI 40).
+  SpanSettings? get spanSettings => type == EventType.spanSettings ? SpanSettings.fromValues(values) : null;
+
+  /// SPECTRUM's: one point a MHz from 2400 MHz, in dBm, null where the Span measured none.
+  List<double?>? get spectrum => type == EventType.spectrum ? [for (final v in values) v.isNaN ? null : v] : null;
+
+  /// The radio frame of a NODE_DATA, NODE_STATUS or RADIO_FRAME, as the Span received it.
+  RadioFrame? get frame => type == EventType.nodeData || type == EventType.nodeStatus || type == EventType.radioFrame
+      ? RadioFrame.fromValues(values, packet)
+      : null;
+
+  /// NODE_DATA's reading.
+  NodeData? get nodeData => type == EventType.nodeData ? NodeData.fromValues(values) : null;
+
+  /// NODE_STATUS's status.
+  NodeStatus? get nodeStatus => type == EventType.nodeStatus ? NodeStatus.fromValues(values) : null;
+
+  /// SPAN_RESULT's; null for codes this binding does not know.
+  SpanResult? get span => type == EventType.spanResult ? SpanResult.fromValues(values, message ?? '') : null;
 
   /// A [VerisenseSession]'s ERROR's cause.
   VerisenseCause? get verisenseCause =>
