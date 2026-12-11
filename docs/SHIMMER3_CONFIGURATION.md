@@ -118,7 +118,7 @@ LogAndStream v0.6.7, which has no dump.
 from READY only, as a write does: while streaming it is refused unsent.
 
 It ends with one COMMAND_RESULT, for 0x8E (GET_INFOMEM), saying how many bytes differ from what was
-held. On a Shimmer3 before LogAndStream v0.5.4 it is refused unsent, with its COMMAND_RESULT.
+held, then an INITIALISED and READY. On a Shimmer3 before LogAndStream v0.5.4 it is refused unsent, with its COMMAND_RESULT.
 `read_calibration_dump` (C ABI 27) reads the calibration dump again.
 
 *Added in C ABI 34, in every binding. Tests: `tests/session_calibration_writes.rs`; trace

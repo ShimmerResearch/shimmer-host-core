@@ -118,7 +118,7 @@ C ABI 22 gives every binding:
   `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
 *Added in C ABI 22 (DEV-971), in every binding, and the button mode in two parts in C ABI 23.
-Tests: `tests/event_channel.rs` (69 tests) holds byte 232 to the firmware's rules for every value.
+Tests: `tests/event_channel.rs` (70 tests) holds byte 232 to the firmware's rules for every value.
 It decodes the documents' worked event file and frame byte for byte, CRC included, and drives the
 protocol against a device scripted after the recorded Shimmer3R. Traces: 14 conformance traces
 (`event_channel_*`), and a file records trace of event files (`file_records_event_files`). A

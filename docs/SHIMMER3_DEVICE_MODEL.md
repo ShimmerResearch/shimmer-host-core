@@ -49,7 +49,7 @@ carry them, at their default calibrations.
 
 Checked against the Java driver, every value to the last bit:
 
-- **The 15 Java protocol tests**, ported.
+- **The 16 Java protocol tests**, ported (`tests/javapc_*.rs`).
 - **Two recorded sessions**, a Shimmer3R and a Shimmer3 whose stream has gaps, replayed through
   the whole state machine, also split one byte at a time, or corrupted. The channel list is the
   Java export's, column for column, and every value of every sample equals the Java decoder's (493

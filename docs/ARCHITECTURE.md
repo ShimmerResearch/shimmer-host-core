@@ -191,5 +191,5 @@ The library is checked against references, never against itself:
 | `bindings/HOST.md` | The link and the session every binding offers: the contract a transport and a host meet in each, and where each binding stands against it. |
 | `tools/ble-device-test/` | A development tool: the core over BLE on Windows, with the Java driver's transport. |
 | `tools/java-reference/` | The exporters that make the Java driver's reference data in `tests/data/`. |
-| `hil/` | Hardware-in-the-loop tests: the Python binding on real Shimmer3 and Shimmer3R units, over BLE and Bluetooth Classic, with a report per run (DEV-1259; see `hil/README.md`). |
+| `hil/` | Hardware-in-the-loop tests on real Shimmer3 and Shimmer3R units, over BLE, Bluetooth Classic and USB, with a report per run (DEV-1259): a pytest suite over the Python binding, runners for the C#, Swift and Android bindings (`csharp`, `csharp-usb`, `swift-ble`, `swift-classic`, `swift-usb`, `android`), and `base_hil.py` for the multi-slot bases. `hil/SPEC.md` is their contract, and `hil/README.md` says how to run them. |
 | `docs/` | These pages. [README.md](README.md) lists them. |

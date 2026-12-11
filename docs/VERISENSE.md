@@ -225,8 +225,17 @@ wrote it:
 
 | Firmware | Layout | Each value |
 |---|---|---|
-| from v2.02.000 | a sample count, then that many samples of the green, IR and red channels the configuration has on (GEN_CFG_1, or a payload header's byte 17; blue ignored), 3, 6 or 9 bytes each | signed: 24 bits, its sign in bit 23, -524288 to full scale's 524287 |
+| from v2.02.000 | a sample count, then that many samples of the green, IR and red channels the configuration has on (GEN_CFG_1, or a payload header's byte 17; blue ignored), 3, 6 or 9 bytes each, or twice that with both photodiodes (below) | signed: 24 bits, its sign in bit 23, -524288 to full scale's 524287 |
 | before it | three channels, no count | unsigned, as the firmware wrote it |
+
+**Both photodiodes.** The MAX86176 measures each LED on two photodiodes: green on PD1 and PD3, IR
+and red on PD2 and PD1. A block holds each colour's first, the one the exposure control holds in
+range. From firmware v2.02.000 on a Pulse+ from revision 9, the setting `ppg_both_pds` adds each
+colour's second, which nothing regulates and which can read full scale. Each of green, IR and red
+that is on is then followed by PPG_Green_PD3, PPG_IR_PD1 or PPG_Red_PD1, whoever runs the PPG and at
+either rate (`ppg_both_pds_active`, `hub_ppg_channels`; `tests/verisense_algorithm_hub.rs`). The
+setting is PPG_BOTH_PDS, GEN_CFG_3's bit 6, which a payload header's byte 29 copies. Earlier
+firmware ignores the bit, which was PPG_VIA_HUB.
 
 It runs at 25 Hz, or from v2.02.000 at 200 Hz where PPG_SR is 2 or above (`hub_ppg_counted`; the
 firmware's storage format doc, §4.4), or where the firmware runs it itself at PPG_SR over SMP_AVE
@@ -631,9 +640,9 @@ replays.*
 
 ## Not yet supported
 
-- **Through the session:** the other reads (status, time, pending events), and a host's own stop of
-  a report under way.
-- **Through the C ABI:** the debug commands' request builders, the PPG LED test's and the
+- **Through the session:** reading the pending events, and a host's own stop of a report under way.
+- **Through the C ABI:** the session's queries ([above](#the-queries)), the debug commands' request
+  builders, the PPG LED test's and the
   calibration blob's requests, and the operational configuration's interlock and guard as functions
   of the bytes (the session sends them).
 - **At all:** the algorithm hub's blocks, the MAX86150, payload designs before v8, a file's header

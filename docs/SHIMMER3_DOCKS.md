@@ -89,8 +89,9 @@ dock cannot do.
 *Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/dock.rs` holds every frame to the
 bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests included.
 It runs them against a device scripted after the firmware's handlers (`Comms/shimmer_dock_usart.c`),
-with the recorded units' identity and configuration. 24 dock traces carry it to every binding. Not yet run on
-a device.*
+with the recorded units' identity and configuration. 31 dock traces carry it to every binding. Run on units through the TypeScript binding over USB, a
+Shimmer3R and a Shimmer3 docked and a Shimmer3R over its USB-C port
+([bindings/TESTED.md](../bindings/TESTED.md) has the runs).*
 
 ## Multi-slot docks
 

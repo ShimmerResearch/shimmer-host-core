@@ -86,7 +86,9 @@ A download reads the file in windows of 128 KiB, and the state is TRANSFERRING m
 - **Late frames of an earlier window** are passed over by their session.
 
 `sd_abort` stops it, once the window's status frame and the abort's own ACK have both come, in
-either order, or after 2 s. A download keeps the link until every ACK owed to it has come, so that none is
+either order. Failing that, it stops 2 s after the abort, or 2 s after the window's last data frame
+if one came since, while the device drains what it had queued. It never waits more than 20 s after
+the abort (`ABORT_WAIT_MS`, `ABORT_MAX_MS`; DEV-1714). A download keeps the link until every ACK owed to it has come, so that none is
 taken for the next command's reply. The first read waits for a command in flight, as any command
 does.
 

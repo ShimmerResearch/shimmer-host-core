@@ -577,9 +577,9 @@ the smaller share.
 ### The handshake's first command, sent twice
 
 In that same Capture setup, once in two runs, the Shimmer3R's first command over BLE
-(GET_SHIMMER_VERSION) went unanswered for its 2 s, and the connection failed. So the handshake sends
-that command once more before it fails, as the Java driver also asks again (with the older
-GET_SHIMMER_VERSION) rather than give up.
+(GET_SHIMMER_VERSION_COMMAND_NEW, 0x3F) went unanswered for its 2 s, and the connection failed. So
+the handshake sends that command once more before it fails, as the Java driver also asks again
+(with the deprecated GET_SHIMMER_VERSION) rather than give up.
 
 It does so whenever the reply has not come, even after an ACK, which may be a late one to the
 optional SET_CRC_OFF before it (sent when the handshake found the device still streaming). If the
