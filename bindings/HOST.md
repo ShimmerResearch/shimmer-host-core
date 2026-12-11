@@ -1,6 +1,6 @@
 # Hosting the library, the same in every binding
 
-The core has no I/O, no threads and no clock (README, Design). Something has to move the bytes and
+The core has no I/O, no threads and no clock ([docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#design)). Something has to move the bytes and
 keep the time, and every binding offers the same two pieces for it: a **link**, which moves bytes
 between one device and one host, and a **session**, which runs the protocol over a link so that an
 application does not have to.
@@ -63,7 +63,7 @@ handshake, and the session does it for the link that asks:
 
 Nothing else turns it on: BLE has no sniff mode, a PC's Bluetooth stack does not sniff a streaming
 link, and USB and the recorded sensor are not radios. The library then writes to the device every
-2 s while it streams (README, **Keeping a stream awake on Android**). A new Classic link on Android
+2 s while it streams ([keeping a stream awake on Android](../docs/SHIMMER3_BLUETOOTH_SESSION.md#keeping-a-stream-awake-on-android)). A new Classic link on Android
 is not done until a Shimmer3 RN4678 streams through it at 256 Hz for 30 s with nothing lost.
 
 **The recorded sensor.** It is the core's: a `ShimmerRecordedSensor` (C ABI 25) answers each write,
