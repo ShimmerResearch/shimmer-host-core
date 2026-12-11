@@ -1,4 +1,4 @@
-# A Verisense NeuroLynQ node's storage on two units, a session logged and downloaded, and the port probe on every kind of port
+# A Verisense NeuroLynQ node's storage on two units, two sessions logged and downloaded, and the port probe on every kind of port
 
 - **When:** 2026-12-11
 - **Commit:** `70b8e7a0`, with no change to the library: this run records what it did on hardware
@@ -86,8 +86,33 @@ The file's header carries session 7 at bytes 249-250, as STARTSTOP sent it, and 
 its trial folder's name. That folder, `<trialName>_<configTime>`, came from a trial configured on the unit long
 before this run, which is what the storage spec says a node names it from.
 
-**Still tested only against the spec:** a READ resumed from the middle of a file after a lost frame (no frame was
-lost), a file split at the hour, and a session large enough to need more than one READ window.
+**A second session, larger than one READ window,** the same way. With the node's USB power off, the SR9 started
+session 8 and stopped it 355 s later. In between:
+
+| Call | Result |
+|---|---|
+| `request_data`, twice, 20 s and 25 s in | answered with RSP_DATA each time: GSR range 3, ADC 683, no heart rate |
+| `request_status`, every 30 s | answered each time, recording (status 10, or 26 just after the GET_DATA); battery ADC 2669 before, 2563 at the end |
+
+Then, back on USB:
+
+| Call | Result |
+|---|---|
+| `listStorage` | one session (handle 6) of one file, 822,784 B |
+| `downloadStorage` | COMPLETE in about 4 s at about 200 kB/s: two READ windows, the second starting at 512 KiB; 89,760 records checked |
+| `downloadStorage`, then `eraseStorage(ONE)` | the same file byte for byte; ERASE COMPLETE; the store then listed empty |
+
+The file's header carries session 8.
+
+**The status's last four bytes are the used space.** RSP_STATUS's last field climbed while session 8 recorded: 255,
+510, 765 and 1020 at the stop, the KiB the store held, counted in whole erase blocks (INFO said 1020 KiB used). The
+GQ's firmware names the field free space but fills it with its card's total sectors less the free ones, in KiB
+(`GetFreeKB`, SR56_GQ_802154 main.c:1188-1238), which the Java host stores as the used space. So the library now
+calls it the used space (`NodeStatus.used_kib` and its counterparts in each binding), where it had kept the
+firmware's name, `free_kb`.
+
+**Still tested only against the spec:** a READ resumed after a lost frame (none was lost), and a file split at the
+hour.
 
 ## The port probe
 
