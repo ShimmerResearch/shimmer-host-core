@@ -1,0 +1,78 @@
+# Shimmer3 and Shimmer3R: the SD card
+
+The files a Shimmer3 or Shimmer3R logs to its SD card. The library reads them from bytes the host
+passes in, whether from a card reader, a dock or USB-C port that gives the PC the card, or a
+download. It reads one file, or a session's files as one recording. On a Shimmer3R it also lists,
+downloads and deletes the card's files over Bluetooth.
+
+Starting and stopping a log is a Bluetooth command:
+[Logging to the SD card](SHIMMER3_BLUETOOTH_SESSION.md#logging-to-the-sd-card). The files the
+firmware writes beside a data file, the event file and the audio files, are in
+[SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md). The formats are the firmware's:
+log-and-stream-common's [SD card format](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_SD_CARD_FORMAT.md) and
+[SD file transfer](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3R_SD_FILE_TRANSFER.md). The code is `src/sd_data_file.rs`,
+`src/sd_session.rs` and `src/sd_transfer.rs`.
+
+## SD data files
+
+**SD data files** (`SdDataFile`): the files the firmware logs to its SD card, read as Consensys
+imports them (the Java `ShimmerSDLog`), from the same firmware: the header configures the device,
+then each record decodes to the same channels as a streamed packet, with the SD clocks (real time
+from the RTC offset) in place of the Bluetooth-only channels, and the gyro's on-the-fly offset
+calibration runs as it does when streaming. Each file starts at its first record's own counter time
+(DEV-1095). The host passes the bytes in, in any chunks. A file logged with SD sync (nodes
+synchronised while logging) is refused: SD sync is not supported, and Consensys imports those files.
+Through the C ABI (version 3) and in every binding: `SdDataFile` in Java and Python, where a file it
+does not read is thrown as `SdDataFileException` (Java) or raised as `SdDataFileError` (Python).
+Files from every Shimmer3 LogAndStream release are read: before v0.5.4 with 2-byte timestamps, whose
+first record keeps the header's time, and before v0.6.13 with no board in the header. The 30 GSR
+sessions the Java Advance API logged on LogAndStream v0.11.0 read as Consensys exported them, every
+record to the last bit.
+
+## A session's files, read as one
+
+A session's files (`000`, `001`, ...) are read as one recording by `SdSession` (`sd_session`; C ABI
+19, and every binding, an ERROR there an event rather than thrown, since the session goes
+on), as Consensys imports a session (the Java `UtilDock` and
+`ParserLoggedDataToDatabase`): `session_files` chooses them from the names in the session's
+directory, in the order of their numbers, leaving out a name with a dot and refusing any other name
+that is not a number, a number given twice, or no data file at all; each file is then read by an
+`SdDataFile` of its own, with INITIALISED once. A file whose header is not the first's (the MAC
+address, the sampling rate, the enabled sensors, the trial ID, and so the channels) is refused with
+an ERROR that names it and says why, and the session goes on; a file holding only its header adds
+nothing, and a session with no sample in any file ends with an ERROR. Each file keeps its own
+header's clocks, which run on across the files, and the gyro's on-the-fly calibration starts afresh
+in each, as the Java's CSV export has it; the records counted and dropped are the session's
+(`tests/sd_session.rs`).
+
+## The SD card over Bluetooth
+
+**The SD card over Bluetooth** (DEV-1134, C ABI 14; `src/sd_transfer.rs`): a Shimmer3R's card
+listed, read and deleted without docking it, as log-and-stream-common's
+`docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements (the Java driver has
+none). From READY, each ending with one SD_RESULT: `sd_free_space`, `sd_list_directory`
+(16 entries at a time, read with `sd_entry_*`), `sd_file_info`, `sd_delete` (inside `data/`,
+`events/` on firmware with the event channel, and `audio/` on firmware that records audio),
+and `sd_download` from an offset: TRANSFERRING, the file in windows of 128 KiB, each frame's own
+CRC-16 and sequence checked, each verified run of bytes an SD_DATA, a bad block, a gap or a window
+quiet for 6 s asked for again from the last byte held (three times in a row at most), late frames
+of an earlier window passed over by their session; `sd_abort` stops it, once the window's status
+frame and the abort's own ACK have both come, in either order (or 2 s). A download keeps the link
+until every ACK owed to it has come, so that none is taken for the next command's reply. The first
+read waits for a command in flight, as any command does. Only a Shimmer3R on LogAndStream v1.01.011 or later: the
+library refuses the calls unsent on v1.01.009 and v1.01.010, which corrupt every block, on earlier
+releases, and on a Shimmer3. `sd_backup_path` gives the Consensys backup layout,
+`<import stamp>/<MAC>/<the card's path>`. A card path that would leave the folder a host chose
+(`..`, an empty name, a `\` or a `:` in one, and the like: `sd_transfer::local_path_problem`) has
+no backup path, and a download or a delete of it is not sent; a listing keeps an entry with a name
+no host file can have, so that it pages as the card does, but flags it as one that cannot be
+opened by its name, as it does a name the card cut at 64 characters. A FAT card holds no such
+name: only a device that is not what it says sends one. `tests/sd_transfer.rs`
+drives it against a card scripted after the firmware's builders (`000`/`001` real logged files in
+one session), and holds the codec to known answers (the firmware's CRC vectors, the read command, a
+listing, its dates, the layout); 26 traces carry it to every binding.
+A download and its abort have run on Shimmer3R-10E0, over BLE and Bluetooth Classic, and on
+Shimmer3R-2F31, both on v1.01.029, on 2026-11-29 and 30
+(`bindings/test-runs/2026-11-29-windows11-laptop-hil-sd-abort-10e0.md`,
+`bindings/test-runs/2026-11-30-windows11-laptop-hil-sd-abort-2f31.md`); the listing, the file details
+and deleting not yet.

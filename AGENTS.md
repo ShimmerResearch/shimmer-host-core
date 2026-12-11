@@ -1,17 +1,20 @@
 # shimmer-host-core
 
-The `shimmer-host-core` library: one implementation of the Shimmer LogAndStream protocol and
-device model, written in Rust. It sits behind one C ABI and has a binding for each language. It is
-meant to replace the hand-written host APIs over time. Until an API has moved onto it, that API is
-still its own implementation.
+The `shimmer-host-core` library: one implementation of the Shimmer device protocols and device
+models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream) and Verisense, with
+NeuroLynQ in development. It sits behind one C ABI and has a binding for each language. It is meant
+to replace the hand-written host APIs over time. Until an API has moved onto it, that API is still
+its own implementation.
 
-**Start with the README.** It has the design, the layout, the status of every protocol and binding,
-and the build commands for each. These files go deeper, and this one does not repeat them:
+**Start with the README, then `docs/README.md`.** The README says what the library covers, in
+which languages. `docs/` has the architecture, a page per device family with the status of every
+feature, the firmware releases supported, and the build commands for each binding. These files go
+deeper, and this one does not repeat them:
 
 - `conformance/README.md`: the trace format, and which test replays the traces in each binding.
 - `tests/data/README.md`: where every reference file came from, and the driver commit behind it.
 - `bindings/HOST.md` and `bindings/CAPTURE.md`, and each binding's own README.
-- `hil/README.md` and `docs/`, and `docs/RELEASING.md` for how a binding is tested and released.
+- `hil/README.md`, and `docs/RELEASING.md` for how a binding is tested and released.
 
 ## The Java driver is the reference, to the last bit
 
@@ -60,8 +63,8 @@ them through its own API and must reproduce every line, on every OS.
 - **Dart's `lib/src/native.dart` is generated from the header** by `bindings/dart/tool/ffigen.dart`,
   and CI fails if the two differ.
 
-So a header change touches every binding. Do them in the same PR, or say which are left. The
-README's Design section gives the ABI's rules: no callbacks, no shared structs, no panic across it,
+So a header change touches every binding. Do them in the same PR, or say which are left.
+`docs/ARCHITECTURE.md` gives the ABI's rules: no callbacks, no shared structs, no panic across it,
 `uint32_t` lengths.
 
 ## Toolchain and dependencies
@@ -79,8 +82,7 @@ README's Design section gives the ABI's rules: no callbacks, no shared structs, 
 
 `cargo test --release` covers the core, the traces and the C ABI, and is the check most changes
 need. Each binding has its own toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and
-cargo-ndk, Xcode, .NET, or Dart and Flutter. The README's "Build and test" section has their
-commands.
+cargo-ndk, Xcode, .NET, or Dart and Flutter. `docs/BUILDING.md` has their commands.
 
 CI (`.github/workflows/ci.yml`) runs every binding on every PR when it is on. Swift and the iOS
 builds run only on macOS, and Android only on an emulator, so most changes to them are checked only
@@ -123,8 +125,10 @@ applies to them too. Check them, and say in the PR which need it, "none" include
 
 ## Keep the docs in step
 
-The README's status tables, `conformance/README.md`, `tests/data/README.md` and the binding READMEs
-are believed over the code. Change behaviour, and update the doc that describes it in the same PR.
+The pages in `docs/`, `conformance/README.md`, `tests/data/README.md` and the binding READMEs are
+believed over the code. Change behaviour, and update the doc that describes it in the same PR. A
+feature's status goes in its device family's page in `docs/` (`docs/README.md` lists them), not in
+the README, which stays a summary.
 
 Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
 covers Verisense. PRs are squash-merged.
