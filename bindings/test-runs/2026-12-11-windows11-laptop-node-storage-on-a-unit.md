@@ -42,7 +42,7 @@ node was still CHECKING after 120 s". That is what INFO said. The firmware's own
 - a format of a store in NAND_ERROR is refused without touching the NAND, after its ACK.
 
 After a reboot, the claim ran by itself: READY, generation 1, 4 bad blocks. That is a firmware matter, reported
-against the node firmware; the library reported each state as the node gave it.
+against the node firmware as DEV-1732; the library reported each state as the node gave it.
 
 **Not run:** a session logged and then listed, read and downloaded. A node logs only off USB, and this unit has no
 working cell: with its USB power switched off, the node went silent within 3 s and came back with its clock reset,
