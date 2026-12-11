@@ -1,4 +1,4 @@
-# A Verisense NeuroLynQ node's storage on a unit, and the port probe on every kind of port
+# A Verisense NeuroLynQ node's storage on two units, a session logged and downloaded, and the port probe on every kind of port
 
 - **When:** 2026-12-11
 - **Commit:** `70b8e7a0`, with no change to the library: this run records what it did on hardware
@@ -8,7 +8,9 @@
 - **Hardware:**
   - an SR68 rev 9 Verisense with the version 2 bootloader (Bluetooth DFU only) and a TC58 NAND, moved from stock
     firmware 2.01.002 to ASM_NeuroLynQ 2.01.001 (verisense-firmware's CI build of main, with one SDK change) for
-    this run;
+    this run. It turned out to have no working cell;
+  - a second SR68 rev 9, with the version 3 bootloader (USB DFU) and a cell, moved from stock firmware 2.01.006 to the
+    same node firmware by USB DFU (22 s). Its store had been a node's before (generation 11);
   - an SR9 Span (firmware 2.1.0) and an nRF52840 Span (3.0.0);
   - a ShimmerGQ (hardware 57, firmware 1.1.1) in its dock;
   - a stock Verisense.
@@ -16,7 +18,7 @@
 The node was driven by the TypeScript binding's `NodeSession` over its USB serial port, and the Spans by the
 Python binding's `SpanProtocol` over pyserial.
 
-## The node
+## The first node
 
 | Call | Result |
 |---|---|
@@ -44,11 +46,48 @@ node was still CHECKING after 120 s". That is what INFO said. The firmware's own
 After a reboot, the claim ran by itself: READY, generation 1, 4 bad blocks. That is a firmware matter, reported
 against the node firmware as DEV-1732; the library reported each state as the node gave it.
 
-**Not run:** a session logged and then listed, read and downloaded. A node logs only off USB, and this unit has no
-working cell: with its USB power switched off, the node went silent within 3 s and came back with its clock reset,
-and over 25 minutes docked its battery reading swung between about 3.1 and 4.2 V with no trend. ERASE, a READ
-window and a file read whole are therefore still tested only against the spec, through the simulated node and its
-traces.
+This unit could not log: a node logs only off USB, and it has no working cell. With its USB power switched off it
+went silent within 3 s and came back with its clock reset, and over 25 minutes docked its battery reading swung
+between about 3.1 and 4.2 V with no trend.
+
+## The second node: a session logged, downloaded and erased
+
+**Its first boot did the same** (DEV-1732): CHECKING with one NAND error from 12 s to 4 minutes after boot. A
+`formatStorage(QUICK)` was ACKed and ended UNANSWERED after 120 s, still CHECKING. `enterBootloader(0)` put it in
+its version 3 bootloader, which enumerated over USB within 3 s and went back to the application by itself about
+120 s later. The claim then ran: READY, generation 12, 8 bad blocks, no NAND errors.
+
+Then, with the node docked:
+
+| Call | Result |
+|---|---|
+| `writeRadioSettings` (channel 19 and the SR9's group, address 4, window 131) | COMPLETE, stored and applied |
+| `setRealTimeClock` | COMPLETE |
+
+Then over the air, through the SR9 and `SpanProtocol`, with the node's USB power switched off:
+
+| Call | Result |
+|---|---|
+| `request_status` | answered at -36 dBm: undocked, on its cell (charger 3) |
+| `start_recording(node, 7)` | COMPLETE: recording (status 2, then 10) |
+| `request_status`, every 10 s for 60 s | answered each time, still recording; battery ADC 2513 on load |
+| `stop_recording` | COMPLETE; the status after it was 0 |
+
+USB power back on, then `NodeSession` again:
+
+| Call | Result |
+|---|---|
+| `listStorage` | COMPLETE: READY, one session of one file, 130,288 B. Its handle is 5, its session number 7 |
+| `downloadStorage` | COMPLETE in under 2 s, about 190 kB/s: the file read whole in one READ window, 14,190 records checked, published |
+| `downloadStorage`, then `eraseStorage(ONE)` for each session listed | the same file again, byte for byte; ERASE of handle 5 COMPLETE |
+| `listStorage` | COMPLETE: READY, no sessions, 0 KiB used |
+
+The file's header carries session 7 at bytes 249-250, as STARTSTOP sent it, and the configuration time that ends
+its trial folder's name. That folder, `<trialName>_<configTime>`, came from a trial configured on the unit long
+before this run, which is what the storage spec says a node names it from.
+
+**Still tested only against the spec:** a READ resumed from the middle of a file after a lost frame (no frame was
+lost), a file split at the hour, and a session large enough to need more than one READ window.
 
 ## The port probe
 
