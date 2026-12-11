@@ -404,12 +404,13 @@ class NodeData:
 @dataclass(frozen=True)
 class NodeStatus:
     """A node's status (RSP_STATUS): its status bits, its battery as the ADC reads it, its charger,
-    and the free space on its card in kB, or None if it sent none."""
+    and the KiB its sessions hold, or None if it sent none. The firmware's name for that field is
+    free space, but both firmwares send the used space."""
 
     status: int
     battery_adc: int
     charger: int
-    free_kb: Optional[int]
+    used_kib: Optional[int]
 
     @staticmethod
     def from_values(v: Sequence[float]) -> "NodeStatus":

@@ -462,16 +462,19 @@ pub mod status {
 }
 
 /// A node's status (RSP_STATUS): the status bits, the battery's ADC count (little-endian), the
-/// charger's byte, and four more bytes, little-endian (main.c:3128-3143). The firmware fills them
-/// with `GetFreeKB(0)`, the card's free space in KB; the Java host stores them as the used space
-/// (ShimmerGQ_802154.parseStatusResponse, `setDriveUsedSpaceKB`). Both cannot be right, so they are passed on under the
-/// firmware's name, as the count it sends. A node's oldest firmware sends no such bytes: None.
+/// charger's byte, and four more bytes, little-endian (main.c:3128-3143): the KiB the node's
+/// sessions hold. The GQ fills them with `GetFreeKB(0)`, which is free space by name only: it
+/// returns the card's total sectors less its free ones, in KiB (main.c:1188-1238), and the Java
+/// host stores it as the used space (ShimmerGQ_802154.parseStatusResponse, `setDriveUsedSpaceKB`).
+/// The GQ sends its FatFs error code here instead when its card is bad. A Verisense NeuroLynQ node
+/// sends its store's used KiB, counted in whole erase blocks, so it climbs in steps while it logs.
+/// A node's oldest firmware sends no such bytes: None.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeStatus {
     pub status: u8,
     pub battery_adc: u16,
     pub charger: u8,
-    pub free_kb: Option<u32>,
+    pub used_kib: Option<u32>,
 }
 
 impl NodeStatus {
@@ -483,7 +486,7 @@ impl NodeStatus {
             status: b[0],
             battery_adc: u16::from_le_bytes([b[1], b[2]]),
             charger: b[3],
-            free_kb: data
+            used_kib: data
                 .get(4..8)
                 .map(|k| u32::from_le_bytes([k[0], k[1], k[2], k[3]])),
         })

@@ -3206,7 +3206,7 @@ pub fn span_output_lines(out: &SpanOutput, p: &SpanProtocol) -> Vec<String> {
                     f64::from(status.status),
                     f64::from(status.battery_adc),
                     f64::from(status.charger),
-                    status.free_kb.map_or(-1.0, f64::from),
+                    status.used_kib.map_or(-1.0, f64::from),
                 ]);
                 format!(
                     "event\tnodestatus\t{}\t{}",

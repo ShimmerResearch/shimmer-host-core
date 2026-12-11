@@ -629,18 +629,19 @@ export function nodeDataFrom(v: ArrayLike<number>): NodeData {
 }
 
 /** A node's status (RSP_STATUS): its status bits, its battery as the ADC reads it, its charger, and
- * the free space on its card in kB, or null if it sent none. */
+ * the KiB its sessions hold, or null if it sent none. The firmware's name for that field is free
+ * space, but both firmwares send the used space. */
 export interface NodeStatus {
   readonly status: number;
   readonly batteryAdc: number;
   readonly charger: number;
-  readonly freeKb: number | null;
+  readonly usedKib: number | null;
 }
 
 /** From NODE_STATUS's values after the frame's seven. */
 export function nodeStatusFrom(v: ArrayLike<number>): NodeStatus {
-  const free = v[10]!;
-  return { status: v[7]!, batteryAdc: v[8]!, charger: v[9]!, freeKb: free < 0 ? null : free };
+  const used = v[10]!;
+  return { status: v[7]!, batteryAdc: v[8]!, charger: v[9]!, usedKib: used < 0 ? null : used };
 }
 
 /** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */

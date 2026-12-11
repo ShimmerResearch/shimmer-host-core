@@ -946,7 +946,7 @@
  *   Each one's event_values start [destination, source, am, rssi_raw, rssi_dbm, monotonic_ms,
  *   wall_ms], the RSSI in dBm the raw byte less 45 and the times those span_receive was given with
  *   the frame's last byte; NODE_DATA's go on [gsr_range, gsr_adc, heart_rate] (-1: no heart rate),
- *   NODE_STATUS's [status, battery_adc, charger, free_kb] (-1: the node sent no card space).
+ *   NODE_STATUS's [status, battery_adc, charger, used_kib] (-1: the node sent no used space).
  *   span_event_bytes gives the radio payload after its AM id. A frame addressed to another node is
  *   a DISCARDED, as the Java driver drops it. A frame whose CRC fails is dropped and counted in a
  *   DISCARDED, and does not end the request in flight: its reply may yet come. After
@@ -3345,7 +3345,7 @@ typedef struct ShimmerSpan ShimmerSpan;
 #define SHIMMER_EVENT_SPAN_SETTINGS 43   /* event_values [channel, group, address, window_ticks] */
 #define SHIMMER_EVENT_SPECTRUM 44        /* event_values 86 dBm, NaN: not measured */
 #define SHIMMER_EVENT_NODE_DATA 45       /* event_values the frame's, [gsr_range, gsr_adc, heart_rate] */
-#define SHIMMER_EVENT_NODE_STATUS 46     /* the frame's, [status, battery_adc, charger, free_kb] */
+#define SHIMMER_EVENT_NODE_STATUS 46     /* the frame's, [status, battery_adc, charger, used_kib] */
 #define SHIMMER_EVENT_RADIO_FRAME 47     /* [destination, source, am, rssi_raw, rssi_dbm,
                                             monotonic_ms, wall_ms]; span_event_bytes */
 #define SHIMMER_EVENT_POWER_ON_RESET 48  /* no values */

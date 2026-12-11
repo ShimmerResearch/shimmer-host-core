@@ -82,7 +82,7 @@ def test_a_node_s_status_and_reading_arrive_as_typed_events_each_with_its_frame(
         sent = span.request_status(SPAN_BROADCAST, 1100, T + 100)
         assert sent.writes[0].hex(" ") == "24 01 06 09 05 ff ff 9c 00 15 cd"
         status = only(span.receive(RX_STATUS_NODE_1, 1105, T + 105), EventType.NODE_STATUS)
-        assert status.node_status == NodeStatus(status=0, battery_adc=0x09FB, charger=0xC0, free_kb=2240)
+        assert status.node_status == NodeStatus(status=0, battery_adc=0x09FB, charger=0xC0, used_kib=2240)
         frame = status.frame
         assert (frame.source, frame.destination, frame.am) == (1, 0, 0x9D)
         assert (frame.rssi_raw, frame.rssi_dbm) == (-23, -68)

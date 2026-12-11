@@ -95,7 +95,7 @@ test("a node's status and reading arrive as typed events, each with its frame", 
   const sent = span.requestStatus(SPAN_BROADCAST, 1100, T + 100);
   assert.equal(hex(sent.writes[0]!), "24 01 06 09 05 ff ff 9c 00 15 cd");
   const status = only(span.receive(RX_STATUS_NODE_1, 1105, T + 105), EventType.NODE_STATUS);
-  assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, freeKb: 2240 });
+  assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
   assert.equal(status.frame.source, 1);
   assert.equal(status.frame.destination, 0);
   assert.equal(status.frame.am, 0x9d);

@@ -1258,7 +1258,7 @@ def span_event_lines(events) -> list:
                 st.status,
                 st.battery_adc,
                 st.charger,
-                -1 if st.free_kb is None else st.free_kb,
+                -1 if st.used_kib is None else st.used_kib,
             ]
             lines.append(f"event\tnodestatus\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
         elif e.type is EventType.RADIO_FRAME:

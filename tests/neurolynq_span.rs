@@ -207,7 +207,7 @@ fn radio_frames_read_as_captured() {
             status: 0,
             battery_adc: 0x09FB,
             charger: 0xC0,
-            free_kb: Some(2240)
+            used_kib: Some(2240)
         }
     );
 

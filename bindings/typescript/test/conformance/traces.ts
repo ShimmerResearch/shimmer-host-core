@@ -260,7 +260,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       }
       case EventType.NODE_STATUS: {
         const st = e.nodeStatus;
-        const values = [...frameValues(e.frame), st.status, st.batteryAdc, st.charger, st.freeKb ?? -1];
+        const values = [...frameValues(e.frame), st.status, st.batteryAdc, st.charger, st.usedKib ?? -1];
         lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
         break;
       }

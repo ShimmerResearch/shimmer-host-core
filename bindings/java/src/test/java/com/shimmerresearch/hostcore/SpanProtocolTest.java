@@ -114,7 +114,7 @@ public class SpanProtocolTest {
 			assertEquals(0, st.status);
 			assertEquals(0x09FB, st.batteryAdc);
 			assertEquals(0xC0, st.charger);
-			assertEquals(Long.valueOf(2240), st.freeKb);
+			assertEquals(Long.valueOf(2240), st.usedKib);
 			RadioFrame frame = status.frame;
 			assertEquals(1, frame.source);
 			assertEquals(0, frame.destination);

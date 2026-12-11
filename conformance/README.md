@@ -135,7 +135,7 @@ calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`)
 | `span_settings` | A channel written and read back as captured; a write read back otherwise (NOT_APPLIED); a channel outside 11 to 26 not sent; a read answered BAD_CRC and asked again; a read unanswered four times |
 | `span_spectrum_scan` | A spectrum scan as captured (86 points, from 2400 MHz); one refused BAD_CMD on every try; a reply too short on every try (MALFORMED_REPLY) |
 | `span_broadcast_poll` | GET_STATUS to every node, two nodes answering in one read; the sweep set to 2 nodes; GET_DATA to every node with a SYNC queued behind it and stamped when sent; replies split across reads, and two in one read |
-| `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its card space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
+| `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its used space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
 | `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
 
 `staged-traces/node/` holds a NeuroLynQ node's over its own link (C ABI 41, `tests/neurolynq_node.rs`
@@ -560,7 +560,7 @@ own, their values written as a sample's are:
 | SPAN_SETTINGS | `event  spansettings  <values>`: the channel, group, address and window in ticks |
 | SPECTRUM | `event  spectrum  <values>`: 86 values in dBm, NaN for a point not measured |
 | NODE_DATA | `event  nodedata  <values>  <bytes>`: the frame's seven values (destination, source, AM id, raw RSSI, RSSI in dBm, and the monotonic and wall times of the read that ended the frame), then the GSR range, the GSR ADC value and the heart rate (-1: none); then `span_event_bytes`, hex |
-| NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the free card space in kB (-1: not sent); then the bytes |
+| NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the used space in KiB (-1: not sent); then the bytes |
 | RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
 | POWER_ON_RESET | `event  poweronreset` |
 | SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_SPAN_REQUEST_*` and `SHIMMER_SPAN_*`, then the text |

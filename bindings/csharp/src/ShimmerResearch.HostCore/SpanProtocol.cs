@@ -123,8 +123,9 @@ namespace ShimmerResearch.HostCore
     /// <param name="Status">Its status bits.</param>
     /// <param name="BatteryAdc">Its battery as the node's ADC reads it.</param>
     /// <param name="Charger">Its charger's status.</param>
-    /// <param name="FreeKb">The free space on its card, in kB; null if the node sent none.</param>
-    public sealed record NodeStatus(int Status, int BatteryAdc, int Charger, long? FreeKb)
+    /// <param name="UsedKib">The KiB its sessions hold; null if the node sent none. The firmware's name
+    /// for the field is free space, but both firmwares send the used space.</param>
+    public sealed record NodeStatus(int Status, int BatteryAdc, int Charger, long? UsedKib)
     {
         /// <summary>From NODE_STATUS's values after the frame's seven.</summary>
         internal static NodeStatus FromValues(double[] v) =>

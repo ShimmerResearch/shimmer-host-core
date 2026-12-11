@@ -1184,7 +1184,7 @@ namespace ShimmerResearch.HostCore.Tests
                     case EventType.NodeStatus:
                     {
                         var st = e.NodeStatus!;
-                        var values = FrameValues(e.Frame!).Concat(new double[] { st.Status, st.BatteryAdc, st.Charger, st.FreeKb ?? -1 });
+                        var values = FrameValues(e.Frame!).Concat(new double[] { st.Status, st.BatteryAdc, st.Charger, st.UsedKib ?? -1 });
                         lines.Add($"event\tnodestatus\t{Bits(values)}\t{Hex(e.Frame!.Payload)}");
                         break;
                     }

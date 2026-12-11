@@ -29,8 +29,8 @@ pub const SHIMMER_EVENT_SPECTRUM: i32 = 44;
 /// A node's reading: the radio frame's values, then `[gsr_range, gsr_adc, heart_rate]`, the heart
 /// rate -1 for none.
 pub const SHIMMER_EVENT_NODE_DATA: i32 = 45;
-/// A node's status: the radio frame's values, then `[status, battery_adc, charger, free_kb]`,
-/// free_kb -1 when the node sent none.
+/// A node's status: the radio frame's values, then `[status, battery_adc, charger, used_kib]`,
+/// used_kib -1 when the node sent none.
 pub const SHIMMER_EVENT_NODE_STATUS: i32 = 46;
 /// Any other radio frame addressed to the Span: values `[destination, source, am, rssi_raw,
 /// rssi_dbm, monotonic_ms, wall_ms]`, the times when its last byte was passed to `span_receive`.
@@ -148,7 +148,7 @@ impl ShimmerSpan {
                 v.push(f64::from(status.status));
                 v.push(f64::from(status.battery_adc));
                 v.push(f64::from(status.charger));
-                v.push(status.free_kb.map_or(-1.0, f64::from));
+                v.push(status.used_kib.map_or(-1.0, f64::from));
                 v
             }
             Some(SpanEvent::RadioFrame(received)) => frame_values(received),

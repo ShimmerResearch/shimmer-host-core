@@ -146,7 +146,7 @@ test("a broadcast resolves after its sweep, with the node's answer and when it w
     const [status] = reply.frames;
     assert.ok(status?.type === EventType.NODE_STATUS);
     assert.equal(status.frame.source, 1);
-    assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, freeKb: 2240 });
+    assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
     assert.ok(reply.sentMs !== null && status.frame.monotonicMs >= reply.sentMs, "the slot is measured from the send");
   } finally {
     await span.close();

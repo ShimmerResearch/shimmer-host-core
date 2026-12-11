@@ -278,7 +278,7 @@ namespace ShimmerResearch.HostCore.Interop
         public const int EventSpectrum = 44;
         /// <summary>The frame's seven values, then [gsr_range, gsr_adc, heart_rate]; span_event_bytes</summary>
         public const int EventNodeData = 45;
-        /// <summary>The frame's seven values, then [status, battery_adc, charger, free_kb]; span_event_bytes</summary>
+        /// <summary>The frame's seven values, then [status, battery_adc, charger, used_kib]; span_event_bytes</summary>
         public const int EventNodeStatus = 46;
         /// <summary>[destination, source, am, rssi_raw, rssi_dbm, monotonic_ms, wall_ms]; span_event_bytes</summary>
         public const int EventRadioFrame = 47;
