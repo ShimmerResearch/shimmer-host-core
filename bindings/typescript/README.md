@@ -661,6 +661,37 @@ await node.close();
 `test/nodeSession.test.ts` runs a session over a scripted GQ answering with captured bytes, and
 checks the port's settings and the Verisense check.
 
+**A Verisense node's storage** (C ABI 41) is read over the same link. `NodeProtocol`'s
+`readStorageInfo()`, `readStorageSession(index)`, `readStorageFiles(handle)` and `listStorage()`
+say what it holds (NODE_STORAGE_INFO, NODE_STORAGE_SESSION, NODE_STORAGE_FILES);
+`readStorageWindow(handle, file, offset, length)` is one READ burst (NODE_STORAGE_WINDOW, losses
+kept, not failed) and `readStorageFile(handle, file, size)` a file whole (NODE_STORAGE_PROGRESS,
+then NODE_STORAGE_DATA; READ_FAILED if it cannot be). `downloadStorage(stamp)` reads every session
+into NeuroLynQ's Backup tree and checks each file before handing it over (NODE_STORAGE_PLAN, then a
+NODE_STORAGE_FILE for each, with its `path` below the Backup root); REFUSED says why a download
+cannot run or a file is not to be published. `eraseStorage(NodeStorageErase.*, handle)` and
+`formatStorage(NodeStorageFormat.*)` change it. A ShimmerGQ has none of this on its dock link: its
+sessions are on its SD card, and every storage call to one is NOT_SENT.
+
+`NodeSession` has the same commands, and its `NodeReply` gathers what they read: `storage`,
+`sessions` (each with its `files`), `files`, `window`, `data`, `plan` and `downloaded`. Publish a
+download's files only when it ends COMPLETE, then erase each session it listed:
+
+```ts
+import { NodeStorageErase } from "@shimmerresearch/host-core";
+
+const download = await node.downloadStorage("2026-12-10_14.05.00");
+if (download.result.complete) {
+  for (const f of download.downloaded) await publish(f.path, f.bytes);
+  for (const { session } of download.sessions) {
+    await node.eraseStorage(NodeStorageErase.ONE, session.handle);
+  }
+}
+```
+
+A host that would rather stage each file as it comes takes the NODE_STORAGE_FILE events from the
+session's `onEvent`.
+
 **A NeuroLynQ node's files** (C ABI 41). A Verisense NeuroLynQ node logs each session as the files a
 ShimmerGQ writes to its SD card, and a host downloads them into NeuroLynQ's Backup tree,
 `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, from which NeuroLynQ

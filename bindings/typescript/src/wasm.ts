@@ -553,6 +553,20 @@ export interface Exports {
   ): number;
   shimmer_host_core_node_set_led(n: Handle, state: number, monotonicMs: bigint, wallMs: bigint): number;
   shimmer_host_core_node_enter_bootloader(n: Handle, seconds: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_storage_info(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_storage_session(n: Handle, index: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_storage_files(n: Handle, handle: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_list_storage(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_read_storage_window(
+    n: Handle, handle: number, file: number, offset: number, length: number,
+    monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_node_read_storage_file(
+    n: Handle, handle: number, file: number, size: number, monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_node_download_storage(n: Handle, stamp: Ptr, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_erase_storage(n: Handle, scope: number, handle: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_node_format_storage(n: Handle, mode: number, monotonicMs: bigint, wallMs: bigint): number;
   shimmer_host_core_node_state(n: Handle): number;
   shimmer_host_core_node_next_deadline(n: Handle): bigint;
   shimmer_host_core_node_kind(n: Handle): number;
@@ -2893,6 +2907,60 @@ export class WasmCore implements Core {
 
   nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_host_core_node_enter_bootloader(n, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_storage_info(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_storage_session(n, index, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_storage_files(n, handle, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeListStorage(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_list_storage(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeReadStorageWindow(
+    n: Handle,
+    handle: number,
+    file: number,
+    offset: number,
+    length: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_node_read_storage_window(
+      n,
+      handle,
+      file,
+      offset,
+      length,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  nodeReadStorageFile(n: Handle, handle: number, file: number, size: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_read_storage_file(n, handle, file, size, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeDownloadStorage(n: Handle, stamp: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(stamp, (s) =>
+      this.x.shimmer_host_core_node_download_storage(n, s, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  nodeEraseStorage(n: Handle, scope: number, handle: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_erase_storage(n, scope, handle, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  nodeFormatStorage(n: Handle, mode: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_node_format_storage(n, mode, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   nodeState(n: Handle): number {

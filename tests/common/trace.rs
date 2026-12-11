@@ -3477,6 +3477,139 @@ pub fn node_output_lines(out: &NodeOutput, p: &NodeProtocol) -> Vec<String> {
                 bits(&[*request as i32 as f64, *outcome as i32 as f64]),
                 text
             ),
+            NodeEvent::StorageInfo(i) => format!(
+                "event\tnodestorageinfo\t{}",
+                bits(&[
+                    f64::from(i.layout_version),
+                    f64::from(i.state),
+                    f64::from(i.flags),
+                    f64::from(i.part),
+                    f64::from(i.page_bytes),
+                    f64::from(i.pages_per_block),
+                    f64::from(i.blocks),
+                    f64::from(i.bad_blocks),
+                    f64::from(i.capacity_kib),
+                    f64::from(i.used_kib),
+                    f64::from(i.sessions),
+                    f64::from(i.max_sessions),
+                    f64::from(i.generation),
+                    f64::from(i.format_percent),
+                    f64::from(i.read_frame_max),
+                    f64::from(i.read_max),
+                    f64::from(i.dropped_records),
+                    f64::from(i.nand_errors),
+                ])
+            ),
+            NodeEvent::StorageSession(x) => format!(
+                "event\tnodestoragesession\t{}\t{}/{}",
+                bits(&[
+                    f64::from(x.total),
+                    f64::from(x.index),
+                    f64::from(x.handle),
+                    f64::from(x.state),
+                    f64::from(x.flags),
+                    f64::from(x.db_session),
+                    f64::from(x.folder),
+                    f64::from(x.file_count),
+                    f64::from(x.total_bytes),
+                ]),
+                x.trial_folder,
+                x.session_folder
+            ),
+            NodeEvent::StorageFiles { handle, files } => {
+                let mut v = vec![f64::from(*handle)];
+                for f in files {
+                    v.push(f64::from(f.file));
+                    v.push(f64::from(f.size));
+                }
+                format!("event\tnodestoragefiles\t{}", bits(&v))
+            }
+            NodeEvent::StorageWindow {
+                handle,
+                file,
+                offset,
+                data,
+                end,
+                complete,
+                crc_mismatch,
+                duplicates,
+                past_gap,
+                bad_frames,
+            } => {
+                let flag = |b: bool| if b { 1.0 } else { 0.0 };
+                let mut v = vec![
+                    f64::from(*handle),
+                    f64::from(*file),
+                    f64::from(*offset),
+                    flag(*complete),
+                    flag(*crc_mismatch),
+                    f64::from(*duplicates),
+                    f64::from(*past_gap),
+                    f64::from(*bad_frames),
+                ];
+                match end {
+                    Some(e) => v.extend([
+                        1.0,
+                        f64::from(e.bytes_sent),
+                        f64::from(e.file_size),
+                        f64::from(e.crc32),
+                        f64::from(e.status),
+                    ]),
+                    None => v.extend([0.0, -1.0, -1.0, -1.0, -1.0]),
+                }
+                format!("event\tnodestoragewindow\t{}\t{}", bits(&v), hex(data))
+            }
+            NodeEvent::StorageProgress {
+                handle,
+                file,
+                file_bytes,
+                file_size,
+                bytes,
+                total,
+            } => format!(
+                "event\tnodestorageprogress\t{}",
+                bits(&[
+                    f64::from(*handle),
+                    f64::from(*file),
+                    f64::from(*file_bytes),
+                    f64::from(*file_size),
+                    *bytes as f64,
+                    *total as f64,
+                ])
+            ),
+            NodeEvent::StoragePlan {
+                stamp,
+                mac,
+                files,
+                bytes,
+            } => format!(
+                "event\tnodestorageplan\t{}\t{}/{}",
+                bits(&[*files as f64, *bytes as f64]),
+                stamp,
+                mac
+            ),
+            NodeEvent::StorageData { handle, file, data } => format!(
+                "event\tnodestoragedata\t{}\t{}",
+                bits(&[f64::from(*handle), f64::from(*file)]),
+                hex(data)
+            ),
+            NodeEvent::StorageFile {
+                index,
+                handle,
+                file,
+                path,
+                data,
+            } => format!(
+                "event\tnodestoragefile\t{}\t{}\t{}",
+                bits(&[
+                    *index as f64,
+                    f64::from(*handle),
+                    f64::from(*file),
+                    data.len() as f64,
+                ]),
+                path,
+                hex(data)
+            ),
         });
     }
     lines.push(match p.next_deadline() {
@@ -3533,6 +3666,97 @@ impl TracedNode {
 
     pub fn tick(&mut self, t: u64) {
         self.plain("tick", t, |p, now| p.tick(now));
+    }
+
+    /// `receive`, giving back what it produced.
+    pub fn receive_out(&mut self, data: &[u8], t: u64) -> NodeOutput {
+        let out = self.p.receive(data, time(t));
+        let call = format!("{}\t{}", Self::call_line("receive", t), hex(data));
+        self.record(call, out)
+    }
+
+    /// `tick`, giving back what it produced.
+    pub fn tick_out(&mut self, t: u64) -> NodeOutput {
+        let out = self.p.tick(time(t));
+        self.record(Self::call_line("tick", t), out)
+    }
+
+    /// A call with its arguments after the op, giving back what it produced.
+    fn with_args(
+        &mut self,
+        op: &str,
+        args: &[String],
+        t: u64,
+        f: impl FnOnce(&mut NodeProtocol, Time) -> NodeOutput,
+    ) -> NodeOutput {
+        let out = f(&mut self.p, time(t));
+        let mut call = Self::call_line(op, t);
+        for a in args {
+            call.push('\t');
+            call.push_str(a);
+        }
+        self.record(call, out)
+    }
+
+    pub fn read_storage_info(&mut self, t: u64) -> NodeOutput {
+        self.with_args("readstorageinfo", &[], t, |p, now| p.read_storage_info(now))
+    }
+
+    pub fn read_storage_session(&mut self, index: u16, t: u64) -> NodeOutput {
+        self.with_args("readstoragesession", &[index.to_string()], t, |p, now| {
+            p.read_storage_session(index, now)
+        })
+    }
+
+    pub fn read_storage_files(&mut self, handle: u16, t: u64) -> NodeOutput {
+        self.with_args("readstoragefiles", &[handle.to_string()], t, |p, now| {
+            p.read_storage_files(handle, now)
+        })
+    }
+
+    pub fn list_storage(&mut self, t: u64) -> NodeOutput {
+        self.with_args("liststorage", &[], t, |p, now| p.list_storage(now))
+    }
+
+    pub fn read_storage_window(
+        &mut self,
+        handle: u16,
+        file: u16,
+        offset: u32,
+        length: u32,
+        t: u64,
+    ) -> NodeOutput {
+        let args = [handle, file].map(|v| v.to_string());
+        let args = [args[0].clone(), args[1].clone(), offset.to_string(), length.to_string()];
+        self.with_args("readstoragewindow", &args, t, |p, now| {
+            p.read_storage_window(handle, file, offset, length, now)
+        })
+    }
+
+    pub fn read_storage_file(&mut self, handle: u16, file: u16, size: u32, t: u64) -> NodeOutput {
+        let args = [handle.to_string(), file.to_string(), size.to_string()];
+        self.with_args("readstoragefile", &args, t, |p, now| {
+            p.read_storage_file(handle, file, size, now)
+        })
+    }
+
+    pub fn download_storage(&mut self, stamp: &str, t: u64) -> NodeOutput {
+        self.with_args("downloadstorage", &[stamp.to_string()], t, |p, now| {
+            p.download_storage(stamp, now)
+        })
+    }
+
+    pub fn erase_storage(&mut self, scope: u8, handle: u16, t: u64) -> NodeOutput {
+        let args = [scope.to_string(), handle.to_string()];
+        self.with_args("erasestorage", &args, t, |p, now| {
+            p.erase_storage(scope, handle, now)
+        })
+    }
+
+    pub fn format_storage(&mut self, mode: u8, t: u64) -> NodeOutput {
+        self.with_args("formatstorage", &[mode.to_string()], t, |p, now| {
+            p.format_storage(mode, now)
+        })
     }
 
     pub fn link_lost(&mut self, reason: &str, t: u64) {

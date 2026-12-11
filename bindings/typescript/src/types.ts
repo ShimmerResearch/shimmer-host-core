@@ -136,6 +136,23 @@ export const EventType = {
   NODE_RADIO_SETTINGS: 51,
   /** How a `NodeProtocol` request ended; see `node`. */
   NODE_RESULT: 52,
+  /** A Verisense node's storage INFO; see `storage`. */
+  NODE_STORAGE_INFO: 53,
+  /** A session of a node's directory; see `session`. */
+  NODE_STORAGE_SESSION: 54,
+  /** A session's files and their sizes; see `handle` and `files`. */
+  NODE_STORAGE_FILES: 55,
+  /** One READ window: the bytes that came in order, and what the window counted; see `window` and
+   * `bytes`. */
+  NODE_STORAGE_WINDOW: 56,
+  /** After each window of a file read whole; see `progress`. */
+  NODE_STORAGE_PROGRESS: 57,
+  /** A download's plan; see `files`, `bytes` and `message` (`<stamp>/<mac folder>`). */
+  NODE_STORAGE_PLAN: 58,
+  /** A file read whole on its own (`readStorageFile`); see `handle`, `file` and `bytes`. */
+  NODE_STORAGE_DATA: 59,
+  /** A download's file, read whole and checked; see `index`, `path` and `bytes`. */
+  NODE_STORAGE_FILE: 60,
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -333,6 +350,15 @@ export const NodeRequest = {
   WRITE_RADIO_SETTINGS: 8,
   SET_LED: 9,
   ENTER_BOOTLOADER: 10,
+  READ_STORAGE_INFO: 11,
+  READ_STORAGE_SESSION: 12,
+  READ_STORAGE_FILES: 13,
+  LIST_STORAGE: 14,
+  READ_STORAGE_WINDOW: 15,
+  READ_STORAGE_FILE: 16,
+  DOWNLOAD_STORAGE: 17,
+  ERASE_STORAGE: 18,
+  FORMAT_STORAGE: 19,
 } as const;
 export type NodeRequest = (typeof NodeRequest)[keyof typeof NodeRequest];
 
@@ -357,6 +383,12 @@ export const NodeOutcome = {
   NOT_SENT: 8,
   /** A write the node acknowledged and read back otherwise. */
   NOT_STORED: 9,
+  /** A download that may not run, or a file it read that is not to be published (the storage's
+   * state, a folder name the node gave, a file that fails its check); the message says which. */
+  REFUSED: 10,
+  /** A file that could not be read whole: the node sizes it otherwise, cannot read a page, or sent
+   * nothing usable six windows running. */
+  READ_FAILED: 11,
 } as const;
 export type NodeOutcome = (typeof NodeOutcome)[keyof typeof NodeOutcome];
 
@@ -377,6 +409,158 @@ export interface NodeResult {
   readonly complete: boolean;
   /** What was done, or why not. */
   readonly message: string;
+}
+
+/** `NodeProtocol.eraseStorage`'s scopes: session `handle`, every session up to and including it,
+ * or every one. */
+export const NodeStorageErase = { ONE: 0, UP_TO: 1, ALL: 2 } as const;
+export type NodeStorageErase = (typeof NodeStorageErase)[keyof typeof NodeStorageErase];
+
+/** `NodeProtocol.formatStorage`'s modes: QUICK retires every session at once, FULL erases every
+ * good block as well. */
+export const NodeStorageFormat = { QUICK: 0, FULL: 1 } as const;
+export type NodeStorageFormat = (typeof NodeStorageFormat)[keyof typeof NodeStorageFormat];
+
+/** A Verisense node's storage, as INFO gives it: NODE_STORAGE_INFO's 18 values, in order. */
+export interface NodeStorageInfo {
+  readonly layoutVersion: number;
+  /** 0 unformatted, 1 stock Verisense data, 2 ready, 3 logging, 4 formatting, 5 NAND error,
+   * 6 checking. */
+  readonly state: number;
+  /** Bit 0 a session open, 1 directory full, 2 storage full, 3 logging refused, 4 orphaned. */
+  readonly flags: number;
+  /** 0 unknown, 1 TC58, 2 W25N. */
+  readonly part: number;
+  readonly pageBytes: number;
+  readonly pagesPerBlock: number;
+  readonly blocks: number;
+  readonly badBlocks: number;
+  readonly capacityKib: number;
+  readonly usedKib: number;
+  readonly sessions: number;
+  readonly maxSessions: number;
+  readonly generation: number;
+  /** A full format's progress, 0 to 100. */
+  readonly formatPercent: number;
+  /** Data bytes in one READ frame. */
+  readonly readFrameMax: number;
+  /** The most one READ may ask for. */
+  readonly readMax: number;
+  readonly droppedRecords: number;
+  readonly nandErrors: number;
+}
+
+export function nodeStorageInfoFrom(v: ArrayLike<number>): NodeStorageInfo {
+  const n = (i: number) => v[i]!;
+  return {
+    layoutVersion: n(0),
+    state: n(1),
+    flags: n(2),
+    part: n(3),
+    pageBytes: n(4),
+    pagesPerBlock: n(5),
+    blocks: n(6),
+    badBlocks: n(7),
+    capacityKib: n(8),
+    usedKib: n(9),
+    sessions: n(10),
+    maxSessions: n(11),
+    generation: n(12),
+    formatPercent: n(13),
+    readFrameMax: n(14),
+    readMax: n(15),
+    droppedRecords: n(16),
+    nandErrors: n(17),
+  };
+}
+
+/** A session of a node's directory: NODE_STORAGE_SESSION's values and text. */
+export interface NodeStorageSession {
+  /** The sessions the node holds. */
+  readonly total: number;
+  /** This one's index among them, oldest first. */
+  readonly index: number;
+  /** Stable across reboots: what the files, a READ and an erase take. */
+  readonly handle: number;
+  readonly state: number;
+  readonly flags: number;
+  /** The session number the host started it with, which each file's header holds. */
+  readonly dbSession: number;
+  /** The session folder's NNN. */
+  readonly folder: number;
+  readonly fileCount: number;
+  readonly totalBytes: number;
+  /** `<trialName>_<configTime>`. */
+  readonly trialFolder: string;
+  /** `<shimmerName>-<NNN>`. */
+  readonly sessionFolder: string;
+}
+
+export function nodeStorageSessionFrom(v: ArrayLike<number>, text: string): NodeStorageSession {
+  const slash = text.indexOf("/");
+  return {
+    total: v[0]!,
+    index: v[1]!,
+    handle: v[2]!,
+    state: v[3]!,
+    flags: v[4]!,
+    dbSession: v[5]!,
+    folder: v[6]!,
+    fileCount: v[7]!,
+    totalBytes: v[8]!,
+    trialFolder: text.slice(0, slash),
+    sessionFolder: text.slice(slash + 1),
+  };
+}
+
+/** One file of a session. */
+export interface NodeStorageFile {
+  /** Its number, the NNN of its name. */
+  readonly file: number;
+  readonly size: number;
+}
+
+/** What one READ window came to: NODE_STORAGE_WINDOW's values. */
+export interface NodeStorageWindow {
+  readonly handle: number;
+  readonly file: number;
+  readonly offset: number;
+  /** Every byte asked for came, the END counted them and its CRC-32 agrees. */
+  readonly complete: boolean;
+  /** The END's CRC-32 is not the bytes': none of them is to be kept. */
+  readonly crcMismatch: boolean;
+  readonly duplicates: number;
+  /** Frames past a gap, not kept. */
+  readonly pastGap: number;
+  /** Frames whose `$` CRC failed. */
+  readonly badFrames: number;
+  /** The END, if it came. */
+  readonly end: { bytesSent: number; fileSize: number; crc32: number; status: number } | null;
+}
+
+export function nodeStorageWindowFrom(v: ArrayLike<number>): NodeStorageWindow {
+  return {
+    handle: v[0]!,
+    file: v[1]!,
+    offset: v[2]!,
+    complete: v[3] === 1,
+    crcMismatch: v[4] === 1,
+    duplicates: v[5]!,
+    pastGap: v[6]!,
+    badFrames: v[7]!,
+    end: v[8] === 1 ? { bytesSent: v[9]!, fileSize: v[10]!, crc32: v[11]!, status: v[12]! } : null,
+  };
+}
+
+/** After each window of a file read whole: the file's bytes so far, and the download's. */
+export interface NodeStorageProgress {
+  readonly handle: number;
+  readonly file: number;
+  readonly fileBytes: number;
+  readonly fileSize: number;
+  /** For a download, all its files' bytes so far; the file's, read on its own. */
+  readonly bytes: number;
+  readonly total: number;
 }
 
 /** From NODE_RESULT's two values, in the C ABI's order. */
@@ -1204,6 +1388,65 @@ export type Event =
       readonly values: Float64Array;
       readonly node: NodeResult;
       readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_INFO;
+      readonly values: Float64Array;
+      readonly storage: NodeStorageInfo;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_SESSION;
+      readonly values: Float64Array;
+      readonly session: NodeStorageSession;
+      /** `<trial folder>/<session folder>`. */
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_FILES;
+      /** The handle, then each file's number and size. */
+      readonly values: Float64Array;
+      readonly handle: number;
+      readonly files: readonly NodeStorageFile[];
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_WINDOW;
+      readonly values: Float64Array;
+      readonly window: NodeStorageWindow;
+      /** The bytes that came in order from `window.offset`. */
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_PROGRESS;
+      readonly values: Float64Array;
+      readonly progress: NodeStorageProgress;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_PLAN;
+      /** The files and the bytes. */
+      readonly values: Float64Array;
+      readonly files: number;
+      readonly bytes: number;
+      /** `<stamp>/<mac folder>`, below the Backup root. */
+      readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_DATA;
+      /** The handle and the file. */
+      readonly values: Float64Array;
+      readonly handle: number;
+      readonly file: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | {
+      readonly type: typeof EventType.NODE_STORAGE_FILE;
+      /** Its place in the plan, the handle, the file and its size. */
+      readonly values: Float64Array;
+      readonly index: number;
+      readonly handle: number;
+      readonly file: number;
+      /** Its path below the Backup root: `<stamp>/<mac>/data/<trial>/<session>/<NNN>`. */
+      readonly path: string;
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.FACTORY_TEST_RESULT;

@@ -997,6 +997,35 @@
  *         bytes CA B0 (the CRC of an empty reply, with no '$'), which is its reply here.
  *       node_enter_bootloader: a Verisense node restarts into its bootloader, and the link goes
  *         with it. A ShimmerGQ has no such command: NOT_SENT.
+ *   A Verisense node's storage (component 0x0C; verisense-firmware
+ *   docs/VERISENSE_NEUROLYNQ_STORAGE.md section 7). A ShimmerGQ keeps its sessions on its SD card
+ *   and its dock has no storage component, so every one of these is NOT_SENT to a GQ:
+ *       node_read_storage_info: INFO, a NODE_STORAGE_INFO (its 18 values, SHIMMER_NODE_STORAGE_
+ *         INFO_ in order).
+ *       node_read_storage_session: SESSION of one index, oldest first, a NODE_STORAGE_SESSION;
+ *         BAD_ARGUMENT past the last. node_read_storage_files: FILES of one session, asked for 40 at
+ *         a time, a NODE_STORAGE_FILES. node_list_storage: INFO, then SESSION and FILES for each.
+ *       node_read_storage_window: one READ, answered by a burst of data frames and an END. The
+ *         library listens until the END, a gap of 1000 ms between frames, or the window's budget
+ *         (5000 ms plus 1 ms for every 100 bytes), and keeps the bytes that came in order however
+ *         the burst ended (NODE_STORAGE_WINDOW): a lost frame, END or stall does not fail it, a
+ *         refusal does. A length of 0 or past 16 MiB is not sent.
+ *       node_read_storage_file: a file whole, in windows of up to 512 KiB, each from the first byte
+ *         not yet held; a NODE_STORAGE_PROGRESS after each, then a NODE_STORAGE_DATA. READ_FAILED
+ *         if the END gives another size, or six windows running bring nothing usable (no data, a
+ *         CRC-32 the bytes contradict, a page the node cannot read); the text says which.
+ *       node_download_storage: every session into the Backup tree (below) under the host's stamp.
+ *         INFO, REFUSED in a state node_storage_refusal names; the listing; the plan
+ *         (node_backup_plan_*, a NODE_STORAGE_PLAN), REFUSED for a folder name it cannot lay out;
+ *         then each file read whole and checked (node_backup_plan_verify) before its
+ *         NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes; REFUSED
+ *         for a file that fails. Publish the files on COMPLETE only. Erasing is the host's, after
+ *         the publish: node_erase_storage (ONE) for each session listed, the empty ones included.
+ *       node_erase_storage: ERASE (SHIMMER_NODE_STORAGE_ERASE_ONE, _UP_TO, _ALL); the node may take
+ *         2000 ms, and refuses (BAD_ARGUMENT) a session open for logging.
+ *       node_format_storage: FORMAT (SHIMMER_NODE_STORAGE_FORMAT_QUICK, _FULL), then INFO every
+ *         250 ms, a NODE_STORAGE_INFO each, until past FORMATTING and CHECKING; UNANSWERED after
+ *         120 s. On a node holding stock Verisense data no host has fetched, this destroys it.
  *   After node_link_lost the handle is DISCONNECTED for good.
  *
  * A NeuroLynQ node's files (ABI 41). A Verisense NeuroLynQ node logs each session into its own
@@ -3424,6 +3453,22 @@ typedef struct ShimmerNode ShimmerNode;
 #define SHIMMER_EVENT_NODE_INFOMEM 50         /* event_values [offset]; node_event_bytes */
 #define SHIMMER_EVENT_NODE_RADIO_SETTINGS 51  /* [channel, group, address, window_ticks, stored] */
 #define SHIMMER_EVENT_NODE_RESULT 52          /* event_values [request, outcome], event_text */
+/* A Verisense node's storage */
+#define SHIMMER_EVENT_NODE_STORAGE_INFO 53     /* event_values the SHIMMER_NODE_STORAGE_INFO_ items */
+/* [total, index, handle, state, flags, db_session, folder, file_count, total_bytes];
+   event_text "<trial folder>/<session folder>" */
+#define SHIMMER_EVENT_NODE_STORAGE_SESSION 54
+#define SHIMMER_EVENT_NODE_STORAGE_FILES 55    /* [handle, file, size, file, size, ...] */
+/* [handle, file, offset, complete, crc_mismatch, duplicates, past_gap, bad_frames, end,
+   bytes_sent, file_size, crc32, status], end 1 if the END came and its four values -1 if not;
+   node_event_bytes the bytes kept */
+#define SHIMMER_EVENT_NODE_STORAGE_WINDOW 56
+/* [handle, file, file_bytes, file_size, bytes, total], the last two the download's */
+#define SHIMMER_EVENT_NODE_STORAGE_PROGRESS 57
+#define SHIMMER_EVENT_NODE_STORAGE_PLAN 58     /* [files, bytes]; event_text "<stamp>/<mac>" */
+#define SHIMMER_EVENT_NODE_STORAGE_DATA 59     /* [handle, file]; node_event_bytes the file */
+/* [index, handle, file, size]; event_text its path below the Backup root; node_event_bytes */
+#define SHIMMER_EVENT_NODE_STORAGE_FILE 60
 
 /* node_kind */
 #define SHIMMER_NODE_KIND_SHIMMER_GQ 1
@@ -3440,6 +3485,15 @@ typedef struct ShimmerNode ShimmerNode;
 #define SHIMMER_NODE_REQUEST_WRITE_RADIO_SETTINGS 8
 #define SHIMMER_NODE_REQUEST_SET_LED 9
 #define SHIMMER_NODE_REQUEST_ENTER_BOOTLOADER 10
+#define SHIMMER_NODE_REQUEST_READ_STORAGE_INFO 11
+#define SHIMMER_NODE_REQUEST_READ_STORAGE_SESSION 12
+#define SHIMMER_NODE_REQUEST_READ_STORAGE_FILES 13
+#define SHIMMER_NODE_REQUEST_LIST_STORAGE 14
+#define SHIMMER_NODE_REQUEST_READ_STORAGE_WINDOW 15
+#define SHIMMER_NODE_REQUEST_READ_STORAGE_FILE 16
+#define SHIMMER_NODE_REQUEST_DOWNLOAD_STORAGE 17
+#define SHIMMER_NODE_REQUEST_ERASE_STORAGE 18
+#define SHIMMER_NODE_REQUEST_FORMAT_STORAGE 19
 /* Its outcome, the second; 0 to 8 as a SPAN_RESULT's */
 #define SHIMMER_NODE_COMPLETE 0
 #define SHIMMER_NODE_BAD_COMMAND 1
@@ -3451,6 +3505,33 @@ typedef struct ShimmerNode ShimmerNode;
 #define SHIMMER_NODE_UNFINISHED 7
 #define SHIMMER_NODE_NOT_SENT 8
 #define SHIMMER_NODE_NOT_STORED 9      /* a write acknowledged, read back otherwise */
+#define SHIMMER_NODE_REFUSED 10        /* a download that may not run, or a file not to publish */
+#define SHIMMER_NODE_READ_FAILED 11    /* a file that could not be read whole */
+/* node_erase_storage's scopes and node_format_storage's modes */
+#define SHIMMER_NODE_STORAGE_ERASE_ONE 0
+#define SHIMMER_NODE_STORAGE_ERASE_UP_TO 1
+#define SHIMMER_NODE_STORAGE_ERASE_ALL 2
+#define SHIMMER_NODE_STORAGE_FORMAT_QUICK 0
+#define SHIMMER_NODE_STORAGE_FORMAT_FULL 1
+/* NODE_STORAGE_INFO's values, in order */
+#define SHIMMER_NODE_STORAGE_INFO_LAYOUT_VERSION 0
+#define SHIMMER_NODE_STORAGE_INFO_STATE 1
+#define SHIMMER_NODE_STORAGE_INFO_FLAGS 2
+#define SHIMMER_NODE_STORAGE_INFO_PART 3
+#define SHIMMER_NODE_STORAGE_INFO_PAGE_BYTES 4
+#define SHIMMER_NODE_STORAGE_INFO_PAGES_PER_BLOCK 5
+#define SHIMMER_NODE_STORAGE_INFO_BLOCKS 6
+#define SHIMMER_NODE_STORAGE_INFO_BAD_BLOCKS 7
+#define SHIMMER_NODE_STORAGE_INFO_CAPACITY_KIB 8
+#define SHIMMER_NODE_STORAGE_INFO_USED_KIB 9
+#define SHIMMER_NODE_STORAGE_INFO_SESSIONS 10
+#define SHIMMER_NODE_STORAGE_INFO_MAX_SESSIONS 11
+#define SHIMMER_NODE_STORAGE_INFO_GENERATION 12
+#define SHIMMER_NODE_STORAGE_INFO_FORMAT_PERCENT 13
+#define SHIMMER_NODE_STORAGE_INFO_READ_FRAME_MAX 14
+#define SHIMMER_NODE_STORAGE_INFO_READ_MAX 15
+#define SHIMMER_NODE_STORAGE_INFO_DROPPED_RECORDS 16
+#define SHIMMER_NODE_STORAGE_INFO_NAND_ERRORS 17
 /* node_set_led's states: bit 1 the host holds the LED, bit 0 its state */
 #define SHIMMER_NODE_LED_RELEASE 0
 #define SHIMMER_NODE_LED_HOLD_OFF 2
@@ -3499,6 +3580,29 @@ int32_t shimmer_host_core_node_set_led(ShimmerNode *node, uint32_t state, uint64
 /* seconds 0 to 255 (SHIMMER_ERROR_ARGUMENT past 255) */
 int32_t shimmer_host_core_node_enter_bootloader(ShimmerNode *node, uint32_t seconds,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+/* A Verisense node's storage. An index, handle or file past 65535, or a scope or mode past 255, is
+   SHIMMER_ERROR_ARGUMENT; one up to 255 that is not a SHIMMER_NODE_STORAGE_ value ends NOT_SENT */
+int32_t shimmer_host_core_node_read_storage_info(ShimmerNode *node, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_storage_session(ShimmerNode *node, uint32_t index,
+                                                    uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_storage_files(ShimmerNode *node, uint32_t handle,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_list_storage(ShimmerNode *node, uint64_t monotonic_ms,
+                                            uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_storage_window(ShimmerNode *node, uint32_t handle,
+                                                   uint32_t file, uint32_t offset, uint32_t length,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_read_storage_file(ShimmerNode *node, uint32_t handle, uint32_t file,
+                                                 uint32_t size, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+/* stamp: yyyy-MM-dd_HH.mm.ss, UTF-8, NUL-terminated; NULL is SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_node_download_storage(ShimmerNode *node, const char *stamp,
+                                                uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_erase_storage(ShimmerNode *node, uint32_t scope, uint32_t handle,
+                                             uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_node_format_storage(ShimmerNode *node, uint32_t mode,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
 /* Queries */
 int32_t shimmer_host_core_node_state(ShimmerNode *node);
 /* Monotonic ms, or -1: none */
@@ -3525,7 +3629,8 @@ int32_t shimmer_host_core_node_event_state(ShimmerNode *node);
 const char *shimmer_host_core_node_event_text(ShimmerNode *node);
 /* NULL: no values */
 const double *shimmer_host_core_node_event_values(ShimmerNode *node, uint32_t *count);
-/* NODE_INFOMEM's bytes; NULL for other events */
+/* NODE_INFOMEM's, NODE_STORAGE_WINDOW's, NODE_STORAGE_DATA's and NODE_STORAGE_FILE's bytes; NULL
+   for none, and for other events */
 const uint8_t *shimmer_host_core_node_event_bytes(ShimmerNode *node, uint32_t *len);
 
 /* A NeuroLynQ node's files (ABI 41, above) */

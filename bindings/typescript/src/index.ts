@@ -85,7 +85,13 @@ export {
   NodeProtocol,
   type NodeBoard,
 } from "./node.ts";
-export { NodeSession, type NodeReply, type NodeSessionHandlers } from "./nodeSession.ts";
+export {
+  NodeSession,
+  type NodeDownloadedFile,
+  type NodeListedSession,
+  type NodeReply,
+  type NodeSessionHandlers,
+} from "./nodeSession.ts";
 export {
   ChannelMetric,
   NeuroLynqPlanner,
@@ -295,6 +301,8 @@ export {
   NodeLed,
   NodeOutcome,
   NodeRequest,
+  NodeStorageErase,
+  NodeStorageFormat,
   nodeResultFrom,
   State,
   TimelineSource,
@@ -334,6 +342,11 @@ export {
   type RadioFrame,
   type SpanResult,
   type NodeResult,
+  type NodeStorageFile,
+  type NodeStorageInfo,
+  type NodeStorageProgress,
+  type NodeStorageSession,
+  type NodeStorageWindow,
   type SpanSettings,
   type NamesResult,
   type Output,

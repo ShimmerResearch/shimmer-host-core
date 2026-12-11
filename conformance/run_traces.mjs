@@ -2267,7 +2267,19 @@ function spanReplay(name, trace) {
 
 // --- A NeuroLynQ node over its own link (C ABI 41), in staged-traces/node/ ----------------------
 
-const NODE_EVENTS = { 50: "nodeinfomem", 51: "noderadiosettings", 52: "noderesult" };
+const NODE_EVENTS = {
+  50: "nodeinfomem",
+  51: "noderadiosettings",
+  52: "noderesult",
+  53: "nodestorageinfo",
+  54: "nodestoragesession",
+  55: "nodestoragefiles",
+  56: "nodestoragewindow",
+  57: "nodestorageprogress",
+  58: "nodestorageplan",
+  59: "nodestoragedata",
+  60: "nodestoragefile",
+};
 
 /** Everything one node call produced, in the trace's form: writes, events, the next deadline. */
 function nodeDrain(n) {
@@ -2289,6 +2301,10 @@ function nodeDrain(n) {
     else if (kind === 50) lines.push(`event\tnodeinfomem\t${bits()}\t${bytes()}`);
     else if (kind === 51) lines.push(`event\tnoderadiosettings\t${bits()}`);
     else if (kind === 52) lines.push(`event\tnoderesult\t${bits()}\t${eventText()}`);
+    else if (kind === 53 || kind === 55 || kind === 57) lines.push(`event\t${NODE_EVENTS[kind]}\t${bits()}`);
+    else if (kind === 54 || kind === 58) lines.push(`event\t${NODE_EVENTS[kind]}\t${bits()}\t${eventText()}`);
+    else if (kind === 56 || kind === 59) lines.push(`event\t${NODE_EVENTS[kind]}\t${bits()}\t${bytes()}`);
+    else if (kind === 60) lines.push(`event\tnodestoragefile\t${bits()}\t${eventText()}\t${bytes()}`);
     else if (kind === POWER_ON_RESET) lines.push("event\tpoweronreset");
     else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a node has no event kind ${kind}`);
@@ -2332,6 +2348,24 @@ function nodeCall(n, op, mono, wall, args) {
       return x.shimmer_host_core_node_set_led(n, u(0), mono, wall);
     case "enterbootloader":
       return x.shimmer_host_core_node_enter_bootloader(n, u(0), mono, wall);
+    case "readstorageinfo":
+      return x.shimmer_host_core_node_read_storage_info(n, mono, wall);
+    case "readstoragesession":
+      return x.shimmer_host_core_node_read_storage_session(n, u(0), mono, wall);
+    case "readstoragefiles":
+      return x.shimmer_host_core_node_read_storage_files(n, u(0), mono, wall);
+    case "liststorage":
+      return x.shimmer_host_core_node_list_storage(n, mono, wall);
+    case "readstoragewindow":
+      return x.shimmer_host_core_node_read_storage_window(n, u(0), u(1), u(2), u(3), mono, wall);
+    case "readstoragefile":
+      return x.shimmer_host_core_node_read_storage_file(n, u(0), u(1), u(2), mono, wall);
+    case "downloadstorage":
+      return withText(args[0] ?? "", (stamp) => x.shimmer_host_core_node_download_storage(n, stamp, mono, wall));
+    case "erasestorage":
+      return x.shimmer_host_core_node_erase_storage(n, u(0), u(1), mono, wall);
+    case "formatstorage":
+      return x.shimmer_host_core_node_format_storage(n, u(0), mono, wall);
     case "node":
       return 0;
     default:

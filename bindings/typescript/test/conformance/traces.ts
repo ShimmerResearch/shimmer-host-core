@@ -41,6 +41,8 @@ import {
   type SmartDockProtocol,
   type NodeLed,
   type NodeProtocol,
+  type NodeStorageErase,
+  type NodeStorageFormat,
   type SpanProtocol,
   type SpanTest,
   type StreamResume,
@@ -279,6 +281,32 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.NODE_RESULT:
         lines.push(`event\tnoderesult\t${bits(e.node.request)} ${bits(e.node.outcome)}\t${e.node.message}`);
+        break;
+      case EventType.NODE_STORAGE_INFO:
+        lines.push(`event\tnodestorageinfo\t${allBits(e.values)}`);
+        break;
+      case EventType.NODE_STORAGE_SESSION:
+        lines.push(`event\tnodestoragesession\t${allBits(e.values)}\t${e.session.trialFolder}/${e.session.sessionFolder}`);
+        break;
+      case EventType.NODE_STORAGE_FILES:
+        lines.push(`event\tnodestoragefiles\t${[e.handle, ...e.files.flatMap((f) => [f.file, f.size])].map(bits).join(" ")}`);
+        break;
+      case EventType.NODE_STORAGE_WINDOW:
+        lines.push(`event\tnodestoragewindow\t${allBits(e.values)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.NODE_STORAGE_PROGRESS: {
+        const p = e.progress;
+        lines.push(`event\tnodestorageprogress\t${[p.handle, p.file, p.fileBytes, p.fileSize, p.bytes, p.total].map(bits).join(" ")}`);
+        break;
+      }
+      case EventType.NODE_STORAGE_PLAN:
+        lines.push(`event\tnodestorageplan\t${bits(e.files)} ${bits(e.bytes)}\t${e.message}`);
+        break;
+      case EventType.NODE_STORAGE_DATA:
+        lines.push(`event\tnodestoragedata\t${bits(e.handle)} ${bits(e.file)}\t${hex(e.bytes)}`);
+        break;
+      case EventType.NODE_STORAGE_FILE:
+        lines.push(`event\tnodestoragefile\t${[e.index, e.handle, e.file, e.bytes.length].map(bits).join(" ")}\t${e.path}\t${hex(e.bytes)}`);
         break;
       case EventType.ERROR:
         lines.push(`event\terror\t${e.message}`);
@@ -925,6 +953,15 @@ const NODE_CALLS: Record<string, NodeCall> = {
     p.writeRadioSettings({ channel: n(a, 0), group: n(a, 1), address: n(a, 2), windowTicks: n(a, 3) }, m, w),
   setled: (p, m, w, a) => p.setLed(n(a, 0) as NodeLed, m, w),
   enterbootloader: (p, m, w, a) => p.enterBootloader(n(a, 0), m, w),
+  readstorageinfo: (p, m, w) => p.readStorageInfo(m, w),
+  readstoragesession: (p, m, w, a) => p.readStorageSession(n(a, 0), m, w),
+  readstoragefiles: (p, m, w, a) => p.readStorageFiles(n(a, 0), m, w),
+  liststorage: (p, m, w) => p.listStorage(m, w),
+  readstoragewindow: (p, m, w, a) => p.readStorageWindow(n(a, 0), n(a, 1), n(a, 2), n(a, 3), m, w),
+  readstoragefile: (p, m, w, a) => p.readStorageFile(n(a, 0), n(a, 1), n(a, 2), m, w),
+  downloadstorage: (p, m, w, a) => p.downloadStorage(a[0] ?? "", m, w),
+  erasestorage: (p, m, w, a) => p.eraseStorage(n(a, 0) as NodeStorageErase, n(a, 1), m, w),
+  formatstorage: (p, m, w, a) => p.formatStorage(n(a, 0) as NodeStorageFormat, m, w),
 };
 
 /** A node's query's answer, the trace's lines before the deadline. */

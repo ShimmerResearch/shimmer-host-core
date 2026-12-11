@@ -7,6 +7,7 @@
  *     await node.start();                         // its version, MAC, board and stored settings
  *     const { battery } = await node.readBattery();
  *     const image = (await node.readInfoMem(0, 384)).infoMem;
+ *     const { downloaded, result } = await node.downloadStorage("2026-12-10_14.05.00");
  *
  * A ShimmerGQ is reached in its dock (the dock's second port); a Verisense node over its USB port.
  */
@@ -25,9 +26,31 @@ import {
   type NodeKind,
   type NodeLed,
   type NodeResult,
+  type NodeStorageErase,
+  type NodeStorageFile,
+  type NodeStorageFormat,
+  type NodeStorageInfo,
+  type NodeStorageSession,
+  type NodeStorageWindow,
   type Output,
   type SpanSettings,
 } from "./types.ts";
+
+/** A session a listing found, and its files. */
+export interface NodeListedSession {
+  readonly session: NodeStorageSession;
+  readonly files: readonly NodeStorageFile[];
+}
+
+/** A download's file, read whole and checked: where it goes below the Backup root, and its bytes. */
+export interface NodeDownloadedFile {
+  readonly index: number;
+  readonly handle: number;
+  readonly file: number;
+  /** `<stamp>/<mac>/data/<trial>/<session>/<NNN>`. */
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
 
 /** How a command to the node ended, and what it read. */
 export interface NodeReply {
@@ -42,6 +65,21 @@ export interface NodeReply {
   /** A radio settings read's or write's settings: InfoMem's (stored) or the radio's own. */
   readonly settings: SpanSettings | null;
   readonly stored: boolean | null;
+  /** A storage call's last INFO (a format's, once it is done). */
+  readonly storage: NodeStorageInfo | null;
+  /** The sessions a listing or a download found, each with its files; a session read's, alone. */
+  readonly sessions: readonly NodeListedSession[];
+  /** A files read's files. */
+  readonly files: readonly NodeStorageFile[] | null;
+  /** A window read's window, and the bytes that came in order. */
+  readonly window: { readonly window: NodeStorageWindow; readonly bytes: Uint8Array } | null;
+  /** A file read's bytes. */
+  readonly data: Uint8Array | null;
+  /** A download's plan: its files, its bytes, and `<stamp>/<mac>` below the Backup root. */
+  readonly plan: { readonly files: number; readonly bytes: number; readonly root: string } | null;
+  /** A download's files, in order. Publish them only if `result.complete`. A host that would
+   * rather stage each as it comes takes NODE_STORAGE_FILE events from `onEvent`. */
+  readonly downloaded: readonly NodeDownloadedFile[];
 }
 
 export interface NodeSessionHandlers {
@@ -76,6 +114,13 @@ interface Pending {
   infoMem: Uint8Array | null;
   settings: SpanSettings | null;
   stored: boolean | null;
+  storage: NodeStorageInfo | null;
+  sessions: NodeListedSession[];
+  files: NodeStorageFile[] | null;
+  window: { window: NodeStorageWindow; bytes: Uint8Array } | null;
+  data: Uint8Array | null;
+  plan: { files: number; bytes: number; root: string } | null;
+  downloaded: NodeDownloadedFile[];
 }
 
 /** A node on its port, through its own protocol (`LogAndStream.node()`). */
@@ -214,6 +259,55 @@ export class NodeSession {
     return this.request(() => this.protocol.enterBootloader(seconds));
   }
 
+  // A Verisense node's storage. A ShimmerGQ keeps its sessions on its SD card: NOT_SENT to one.
+
+  /** The store's state, geometry and contents, into `storage`. */
+  readStorageInfo(): Promise<NodeReply> {
+    return this.request(() => this.protocol.readStorageInfo());
+  }
+
+  /** Session `index`, oldest first, into `sessions` (its files not read). */
+  readStorageSession(index: number): Promise<NodeReply> {
+    return this.request(() => this.protocol.readStorageSession(index));
+  }
+
+  /** Session `handle`'s files, into `files`. */
+  readStorageFiles(handle: number): Promise<NodeReply> {
+    return this.request(() => this.protocol.readStorageFiles(handle));
+  }
+
+  /** INFO, then every session and its files, into `storage` and `sessions`. */
+  listStorage(): Promise<NodeReply> {
+    return this.request(() => this.protocol.listStorage());
+  }
+
+  /** One READ window, into `window`: what a burst can lose does not fail it. */
+  readStorageWindow(handle: number, file: number, offset: number, length: number): Promise<NodeReply> {
+    return this.request(() => this.protocol.readStorageWindow(handle, file, offset, length));
+  }
+
+  /** A session's file of `size` bytes, whole, into `data`; READ_FAILED if it cannot be. */
+  readStorageFile(handle: number, file: number, size: number): Promise<NodeReply> {
+    return this.request(() => this.protocol.readStorageFile(handle, file, size));
+  }
+
+  /** Every session, read whole and checked, laid out in NeuroLynQ's Backup tree under `stamp` (this
+   * computer's local time, `yyyy-MM-dd_HH.mm.ss`), into `plan` and `downloaded`. Publish only on
+   * COMPLETE; then erase each session in `sessions` (`eraseStorage`, ONE). */
+  downloadStorage(stamp: string): Promise<NodeReply> {
+    return this.request(() => this.protocol.downloadStorage(stamp));
+  }
+
+  /** Removes sessions from the node's directory. */
+  eraseStorage(scope: NodeStorageErase, handle: number): Promise<NodeReply> {
+    return this.request(() => this.protocol.eraseStorage(scope, handle));
+  }
+
+  /** Formats the store and waits, up to 120 s, until it is done, into `storage`. */
+  formatStorage(mode: NodeStorageFormat): Promise<NodeReply> {
+    return this.request(() => this.protocol.formatStorage(mode));
+  }
+
   /** Ends the session and the port, once the writes already made have gone (for up to 2 s). */
   async close(): Promise<void> {
     if (this.closed) return;
@@ -232,7 +326,22 @@ export class NodeSession {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
     const reply = new Promise<NodeReply>((resolve, reject) =>
-      this.pending.push({ resolve, reject, battery: null, realTimeClockMs: null, infoMem: null, settings: null, stored: null }),
+      this.pending.push({
+        resolve,
+        reject,
+        battery: null,
+        realTimeClockMs: null,
+        infoMem: null,
+        settings: null,
+        stored: null,
+        storage: null,
+        sessions: [],
+        files: null,
+        window: null,
+        data: null,
+        plan: null,
+        downloaded: [],
+      }),
     );
     this.apply(call());
     return reply;
@@ -273,6 +382,33 @@ export class NodeSession {
       case EventType.NODE_RADIO_SETTINGS:
         if (p) (p.settings = e.settings), (p.stored = e.stored);
         break;
+      case EventType.NODE_STORAGE_INFO:
+        if (p) p.storage = e.storage;
+        break;
+      case EventType.NODE_STORAGE_SESSION:
+        if (p) p.sessions.push({ session: e.session, files: [] });
+        break;
+      case EventType.NODE_STORAGE_FILES:
+        if (p) {
+          const last = p.sessions[p.sessions.length - 1];
+          if (last && last.session.handle === e.handle && last.files.length === 0) {
+            p.sessions[p.sessions.length - 1] = { session: last.session, files: e.files };
+          }
+          p.files = [...e.files];
+        }
+        break;
+      case EventType.NODE_STORAGE_WINDOW:
+        if (p) p.window = { window: e.window, bytes: e.bytes };
+        break;
+      case EventType.NODE_STORAGE_PLAN:
+        if (p) p.plan = { files: e.files, bytes: e.bytes, root: e.message };
+        break;
+      case EventType.NODE_STORAGE_DATA:
+        if (p) p.data = e.bytes;
+        break;
+      case EventType.NODE_STORAGE_FILE:
+        if (p) p.downloaded.push({ index: e.index, handle: e.handle, file: e.file, path: e.path, bytes: e.bytes });
+        break;
     }
     this.handlers.onEvent?.(e, this);
     switch (e.type) {
@@ -285,6 +421,13 @@ export class NodeSession {
           infoMem: done.infoMem,
           settings: done.settings,
           stored: done.stored,
+          storage: done.storage,
+          sessions: done.sessions,
+          files: done.files,
+          window: done.window,
+          data: done.data,
+          plan: done.plan,
+          downloaded: done.downloaded,
         });
         break;
       }

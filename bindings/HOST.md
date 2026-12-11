@@ -341,6 +341,27 @@ hiding it:
 - A GQ has no bootloader entry over its dock (it answers BAD_CMD), so the library does not send one.
 - InfoMem is 512 bytes, read and written in requests of up to 128. The node keeps its own MAC
   (offsets 224 to 229) whatever is written there.
+- A GQ keeps its sessions on its SD card, which NeuroLynQ imports from the card; its dock has no
+  storage component, so the library sends it no storage call (NOT_SENT).
+
+**A Verisense node's storage** (component 0x0C, verisense-firmware
+`docs/VERISENSE_NEUROLYNQ_STORAGE.md` §7) is read over the same link, with calls of its own:
+
+| Call | What it does |
+|---|---|
+| `node_read_storage_info` | INFO: the store's state, geometry and contents (NODE_STORAGE_INFO) |
+| `node_read_storage_session`, `node_read_storage_files` | One session by its index; a session's files, asked for 40 at a time |
+| `node_list_storage` | INFO, then every session and its files |
+| `node_read_storage_window` | One READ: a burst of data frames, then an END. The library listens until the END, a gap of 1 s between frames, or the window's budget (5 s plus 1 ms for every 100 bytes), and keeps what came in order however it ended (NODE_STORAGE_WINDOW). Losses do not fail it; a refusal does |
+| `node_read_storage_file` | A file whole: windows of up to 512 KiB, each from the first byte not yet held, until every byte has come. It fails (READ_FAILED) if the node gives another size, or if six windows running bring nothing usable: no data, a CRC-32 the bytes contradict, or a page the node cannot read |
+| `node_download_storage` | Every session into NeuroLynQ's Backup tree under a stamp the host gives (`yyyy-MM-dd_HH.mm.ss`, its local time): INFO, refused (REFUSED) in a state a download may not run in; the listing; the plan (NODE_STORAGE_PLAN), refused for a folder name it cannot lay out; then each file read whole and checked against the plan before its NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes |
+| `node_erase_storage` | ERASE: one session, every session up to one, or all; the node may take 2 s |
+| `node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s. On a node holding stock Verisense data no host has fetched, this destroys it |
+
+A host stages each NODE_STORAGE_FILE and publishes them only when the download ends COMPLETE; on
+any other result it discards what it staged, and the node still holds everything. Erasing is the
+host's, once it has published: one `node_erase_storage` (ONE) for each session the download listed,
+the empty ones included. Nothing in the library erases on its own.
 
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 

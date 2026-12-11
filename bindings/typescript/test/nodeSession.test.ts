@@ -1,8 +1,10 @@
 /**
  * NodeSession over a scripted ShimmerGQ in its dock, answering with bytes captured from one: the
  * node identified, the battery and InfoMem read, a LED write answered CA B0, a radio settings write
- * stored but not applied, a device that is not a node, and the port lost. And NodeSerialLink: how it
- * opens a dock's port, and a stock Verisense's refused after its native status read is answered.
+ * stored but not applied, a device that is not a node, and the port lost. A Verisense node's storage
+ * downloaded, answered from the C ABI's own trace of one, and a GQ's storage calls not sent. And
+ * NodeSerialLink: how it opens a dock's port, and a stock Verisense's refused after its native status
+ * read is answered.
  */
 
 import assert from "node:assert/strict";
@@ -10,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
+  EventType,
   NodeKind,
   NodeLed,
   NodeOutcome,
@@ -95,6 +98,26 @@ function capturedGq(): ScriptedNode {
   });
 }
 
+/** A Verisense node answering as in `node_storage_download.trace`: each write the core made there,
+ * answered with the frames the trace received after it, up to the end of its first download. */
+async function tracedVerisense(): Promise<ScriptedNode> {
+  const trace = await readFile(new URL("conformance/staged-traces/node/node_storage_download.trace", root), "utf8");
+  const spaced = (compact: string) => compact.match(/../g)!.join(" ");
+  const answers = new Map<string, string[]>();
+  let last: string | null = null;
+  for (const line of trace.split("\n")) {
+    const f = line.replace(/\r$/, "").split("\t");
+    if (f[0] === "event" && f[1] === "noderesult") break;
+    if (f[0] === "write") {
+      last = spaced(f[1]!);
+      answers.set(last, []);
+    } else if (f[0] === "call" && f[1] === "receive" && last !== null) {
+      answers.get(last)!.push(spaced(f[4]!));
+    }
+  }
+  return new ScriptedNode((w) => answers.get(w));
+}
+
 test("a docked ShimmerGQ is identified, read and written", async () => {
   const link = capturedGq();
   const node = new NodeSession(lib, link);
@@ -126,6 +149,62 @@ test("a docked ShimmerGQ is identified, read and written", async () => {
   assert.equal(image.result.outcome, NodeOutcome.DAMAGED_REPLY);
   await node.close();
   assert.equal(link.closed, true);
+});
+
+test("a Verisense node's sessions are downloaded into the Backup tree", async () => {
+  const progress: number[] = [];
+  const node = new NodeSession(lib, await tracedVerisense(), {
+    onEvent: (e) => {
+      if (e.type === EventType.NODE_STORAGE_PROGRESS) progress.push(e.progress.bytes);
+    },
+  });
+  await node.start();
+  assert.equal(node.kind, NodeKind.VERISENSE);
+
+  const download = await node.downloadStorage("2026-12-10_14.05.00");
+  assert.equal(download.result.request, NodeRequest.DOWNLOAD_STORAGE);
+  assert.equal(download.result.outcome, NodeOutcome.COMPLETE, download.result.message);
+  assert.equal(download.storage!.state, 2);
+  // Three sessions, the second empty: three files.
+  assert.deepEqual(
+    download.sessions.map((s) => [s.session.handle, s.files.length]),
+    [[3, 2], [4, 0], [5, 1]],
+  );
+  assert.deepEqual(download.plan, { files: 3, bytes: 3804, root: "2026-12-10_14.05.00/c17e24100102" });
+  const root = "2026-12-10_14.05.00/c17e24100102/data/trial1_1727000000";
+  assert.deepEqual(
+    download.downloaded.map((f) => [f.index, f.handle, f.file, f.path]),
+    [
+      [0, 3, 0, `${root}/Shimmer_ABCD-003/000`],
+      [1, 3, 1, `${root}/Shimmer_ABCD-003/001`],
+      [2, 5, 0, `${root}/Shimmer_ABCD-005/000`],
+    ],
+  );
+  // Each file whole: its size as listed, and a GQ file's header first (the node's MAC at 24).
+  const listed = new Map(download.sessions.flatMap((s) => s.files.map((f) => [`${s.session.handle}/${f.file}`, f.size])));
+  for (const f of download.downloaded) {
+    assert.equal(f.bytes.length, listed.get(`${f.handle}/${f.file}`));
+    assert.equal(hex(f.bytes.subarray(24, 30)), "c1 7e 24 10 01 02");
+  }
+  assert.equal(download.downloaded.reduce((n, f) => n + f.bytes.length, 0), 3804);
+  assert.equal(progress.at(-1), 3804);
+  await node.close();
+});
+
+test("a ShimmerGQ's storage calls are not sent: its sessions are on its SD card", async () => {
+  const link = capturedGq();
+  const node = new NodeSession(lib, link);
+  await node.start();
+  const before = link.written.length;
+  const info = await node.readStorageInfo();
+  assert.equal(info.result.request, NodeRequest.READ_STORAGE_INFO);
+  assert.equal(info.result.outcome, NodeOutcome.NOT_SENT);
+  assert.match(info.result.message, /SD card/);
+  const download = await node.downloadStorage("2026-12-10_14.05.00");
+  assert.equal(download.result.outcome, NodeOutcome.NOT_SENT);
+  assert.deepEqual(download.downloaded, []);
+  assert.equal(link.written.length, before);
+  await node.close();
 });
 
 test("a radio settings write NOT_SENT resolves at once without writing", async () => {

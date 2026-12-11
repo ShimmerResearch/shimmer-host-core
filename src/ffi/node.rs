@@ -4,14 +4,15 @@
 //! REAL_TIME_CLOCK) and the Span's power-on notice (POWER_ON_RESET), with the same values and
 //! text, and add three: InfoMem read (NODE_INFOMEM), radio settings stored or live
 //! (NODE_RADIO_SETTINGS), and how each request ended (NODE_RESULT), whose request and outcome are
-//! `NodeRequest`'s and `NodeOutcome`'s fixed codes.
+//! `NodeRequest`'s and `NodeOutcome`'s fixed codes. A Verisense node's storage adds eight more
+//! (NODE_STORAGE_INFO to NODE_STORAGE_FILE), for its listing, its reads and a download.
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
 use super::{
-    bytes, c_string, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
+    bytes, c_string, host_str, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
     SHIMMER_DEVICE_FIRMWARE_INTERNAL, SHIMMER_DEVICE_FIRMWARE_MAJOR, SHIMMER_DEVICE_FIRMWARE_MINOR,
     SHIMMER_DEVICE_HARDWARE_VERSION, SHIMMER_ERROR_ARGUMENT, SHIMMER_ERROR_INTERNAL,
     SHIMMER_EVENT_BATTERY, SHIMMER_EVENT_DISCARDED, SHIMMER_EVENT_ERROR, SHIMMER_EVENT_INITIALISED,
@@ -24,6 +25,7 @@ use crate::neurolynq::node::{
     NodeEvent, NodeKind, NodeOutcome, NodeOutput, NodeProtocol, NodeRequest,
 };
 use crate::neurolynq::radio::RadioSettings;
+use crate::neurolynq::storage::{StorageInfo, StorageSession};
 use crate::protocol::Time;
 
 /// InfoMem `read_infomem` read: event_values `[offset]`, node_event_bytes the bytes.
@@ -33,6 +35,28 @@ pub const SHIMMER_EVENT_NODE_INFOMEM: i32 = 50;
 pub const SHIMMER_EVENT_NODE_RADIO_SETTINGS: i32 = 51;
 /// How a request ended: event_values `[request, outcome]`, event_text.
 pub const SHIMMER_EVENT_NODE_RESULT: i32 = 52;
+/// A Verisense node's storage INFO: event_values the `SHIMMER_NODE_STORAGE_INFO_*` items, 18 of
+/// them, in that order.
+pub const SHIMMER_EVENT_NODE_STORAGE_INFO: i32 = 53;
+/// A session of the node's directory: event_values `[total, index, handle, state, flags,
+/// db_session, folder, file_count, total_bytes]`; event_text `<trial folder>/<session folder>`.
+pub const SHIMMER_EVENT_NODE_STORAGE_SESSION: i32 = 54;
+/// A session's files: event_values `[handle, file, size, file, size, ...]`.
+pub const SHIMMER_EVENT_NODE_STORAGE_FILES: i32 = 55;
+/// One READ window: event_values `[handle, file, offset, complete, crc_mismatch, duplicates,
+/// past_gap, bad_frames, end, bytes_sent, file_size, crc32, status]`, `end` 1 if the END came and
+/// its four values -1 if not; node_event_bytes the bytes that came in order.
+pub const SHIMMER_EVENT_NODE_STORAGE_WINDOW: i32 = 56;
+/// After each window of a file read whole: event_values `[handle, file, file_bytes, file_size,
+/// bytes, total]`, the last two the download's (the file's, read on its own).
+pub const SHIMMER_EVENT_NODE_STORAGE_PROGRESS: i32 = 57;
+/// A download's plan: event_values `[files, bytes]`; event_text `<stamp>/<mac folder>`.
+pub const SHIMMER_EVENT_NODE_STORAGE_PLAN: i32 = 58;
+/// A file read whole on its own: event_values `[handle, file]`; node_event_bytes the file.
+pub const SHIMMER_EVENT_NODE_STORAGE_DATA: i32 = 59;
+/// A download's file, read whole and checked: event_values `[index, handle, file, size]`;
+/// event_text its path in the Backup tree; node_event_bytes the file.
+pub const SHIMMER_EVENT_NODE_STORAGE_FILE: i32 = 60;
 
 pub const SHIMMER_NODE_KIND_SHIMMER_GQ: i32 = NodeKind::ShimmerGq as i32;
 pub const SHIMMER_NODE_KIND_VERISENSE: i32 = NodeKind::VerisenseNode as i32;
@@ -49,6 +73,15 @@ pub const SHIMMER_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS: i32 =
 pub const SHIMMER_NODE_REQUEST_WRITE_RADIO_SETTINGS: i32 = NodeRequest::WriteRadioSettings as i32;
 pub const SHIMMER_NODE_REQUEST_SET_LED: i32 = NodeRequest::SetLed as i32;
 pub const SHIMMER_NODE_REQUEST_ENTER_BOOTLOADER: i32 = NodeRequest::EnterBootloader as i32;
+pub const SHIMMER_NODE_REQUEST_READ_STORAGE_INFO: i32 = NodeRequest::ReadStorageInfo as i32;
+pub const SHIMMER_NODE_REQUEST_READ_STORAGE_SESSION: i32 = NodeRequest::ReadStorageSession as i32;
+pub const SHIMMER_NODE_REQUEST_READ_STORAGE_FILES: i32 = NodeRequest::ReadStorageFiles as i32;
+pub const SHIMMER_NODE_REQUEST_LIST_STORAGE: i32 = NodeRequest::ListStorage as i32;
+pub const SHIMMER_NODE_REQUEST_READ_STORAGE_WINDOW: i32 = NodeRequest::ReadStorageWindow as i32;
+pub const SHIMMER_NODE_REQUEST_READ_STORAGE_FILE: i32 = NodeRequest::ReadStorageFile as i32;
+pub const SHIMMER_NODE_REQUEST_DOWNLOAD_STORAGE: i32 = NodeRequest::DownloadStorage as i32;
+pub const SHIMMER_NODE_REQUEST_ERASE_STORAGE: i32 = NodeRequest::EraseStorage as i32;
+pub const SHIMMER_NODE_REQUEST_FORMAT_STORAGE: i32 = NodeRequest::FormatStorage as i32;
 
 pub const SHIMMER_NODE_COMPLETE: i32 = NodeOutcome::Complete as i32;
 pub const SHIMMER_NODE_BAD_COMMAND: i32 = NodeOutcome::BadCommand as i32;
@@ -60,6 +93,35 @@ pub const SHIMMER_NODE_MALFORMED_REPLY: i32 = NodeOutcome::MalformedReply as i32
 pub const SHIMMER_NODE_UNFINISHED: i32 = NodeOutcome::Unfinished as i32;
 pub const SHIMMER_NODE_NOT_SENT: i32 = NodeOutcome::NotSent as i32;
 pub const SHIMMER_NODE_NOT_STORED: i32 = NodeOutcome::NotStored as i32;
+pub const SHIMMER_NODE_REFUSED: i32 = NodeOutcome::Refused as i32;
+pub const SHIMMER_NODE_READ_FAILED: i32 = NodeOutcome::ReadFailed as i32;
+
+/// node_erase_storage's scopes, and node_format_storage's modes.
+pub const SHIMMER_NODE_STORAGE_ERASE_ONE: i32 = crate::neurolynq::storage::ERASE_ONE as i32;
+pub const SHIMMER_NODE_STORAGE_ERASE_UP_TO: i32 = crate::neurolynq::storage::ERASE_UP_TO as i32;
+pub const SHIMMER_NODE_STORAGE_ERASE_ALL: i32 = crate::neurolynq::storage::ERASE_ALL as i32;
+pub const SHIMMER_NODE_STORAGE_FORMAT_QUICK: i32 = crate::neurolynq::storage::FORMAT_QUICK as i32;
+pub const SHIMMER_NODE_STORAGE_FORMAT_FULL: i32 = crate::neurolynq::storage::FORMAT_FULL as i32;
+
+/// NODE_STORAGE_INFO's values, in order.
+pub const SHIMMER_NODE_STORAGE_INFO_LAYOUT_VERSION: i32 = 0;
+pub const SHIMMER_NODE_STORAGE_INFO_STATE: i32 = 1;
+pub const SHIMMER_NODE_STORAGE_INFO_FLAGS: i32 = 2;
+pub const SHIMMER_NODE_STORAGE_INFO_PART: i32 = 3;
+pub const SHIMMER_NODE_STORAGE_INFO_PAGE_BYTES: i32 = 4;
+pub const SHIMMER_NODE_STORAGE_INFO_PAGES_PER_BLOCK: i32 = 5;
+pub const SHIMMER_NODE_STORAGE_INFO_BLOCKS: i32 = 6;
+pub const SHIMMER_NODE_STORAGE_INFO_BAD_BLOCKS: i32 = 7;
+pub const SHIMMER_NODE_STORAGE_INFO_CAPACITY_KIB: i32 = 8;
+pub const SHIMMER_NODE_STORAGE_INFO_USED_KIB: i32 = 9;
+pub const SHIMMER_NODE_STORAGE_INFO_SESSIONS: i32 = 10;
+pub const SHIMMER_NODE_STORAGE_INFO_MAX_SESSIONS: i32 = 11;
+pub const SHIMMER_NODE_STORAGE_INFO_GENERATION: i32 = 12;
+pub const SHIMMER_NODE_STORAGE_INFO_FORMAT_PERCENT: i32 = 13;
+pub const SHIMMER_NODE_STORAGE_INFO_READ_FRAME_MAX: i32 = 14;
+pub const SHIMMER_NODE_STORAGE_INFO_READ_MAX: i32 = 15;
+pub const SHIMMER_NODE_STORAGE_INFO_DROPPED_RECORDS: i32 = 16;
+pub const SHIMMER_NODE_STORAGE_INFO_NAND_ERRORS: i32 = 17;
 
 /// node_set_led's states: bit 1 the host holds the LED, bit 0 its state.
 pub const SHIMMER_NODE_LED_RELEASE: i32 = crate::neurolynq::node::LED_RELEASE as i32;
@@ -100,6 +162,45 @@ fn settings_values(s: &RadioSettings, stored: bool) -> Vec<f64> {
     ]
 }
 
+/// NODE_STORAGE_INFO's values.
+fn storage_info_values(i: &StorageInfo) -> Vec<f64> {
+    vec![
+        f64::from(i.layout_version),
+        f64::from(i.state),
+        f64::from(i.flags),
+        f64::from(i.part),
+        f64::from(i.page_bytes),
+        f64::from(i.pages_per_block),
+        f64::from(i.blocks),
+        f64::from(i.bad_blocks),
+        f64::from(i.capacity_kib),
+        f64::from(i.used_kib),
+        f64::from(i.sessions),
+        f64::from(i.max_sessions),
+        f64::from(i.generation),
+        f64::from(i.format_percent),
+        f64::from(i.read_frame_max),
+        f64::from(i.read_max),
+        f64::from(i.dropped_records),
+        f64::from(i.nand_errors),
+    ]
+}
+
+/// NODE_STORAGE_SESSION's values.
+fn storage_session_values(s: &StorageSession) -> Vec<f64> {
+    vec![
+        f64::from(s.total),
+        f64::from(s.index),
+        f64::from(s.handle),
+        f64::from(s.state),
+        f64::from(s.flags),
+        f64::from(s.db_session),
+        f64::from(s.folder),
+        f64::from(s.file_count),
+        f64::from(s.total_bytes),
+    ]
+}
+
 impl ShimmerNode {
     fn queue(&mut self, out: NodeOutput) {
         self.writes.extend(out.writes);
@@ -118,6 +219,14 @@ impl ShimmerNode {
                 | NodeEvent::RequestResult { text: t, .. },
             ) => Some(c_string(t)),
             Some(NodeEvent::Battery(b)) => Some(c_string(&b.summary())),
+            Some(NodeEvent::StorageSession(s)) => Some(c_string(&format!(
+                "{}/{}",
+                s.trial_folder, s.session_folder
+            ))),
+            Some(NodeEvent::StoragePlan { stamp, mac, .. }) => {
+                Some(c_string(&format!("{}/{}", stamp, mac)))
+            }
+            Some(NodeEvent::StorageFile { path, .. }) => Some(c_string(path)),
             _ => None,
         };
         self.current_values = match &self.current {
@@ -130,6 +239,84 @@ impl ShimmerNode {
             Some(NodeEvent::RequestResult {
                 request, outcome, ..
             }) => vec![*request as i32 as f64, *outcome as i32 as f64],
+            Some(NodeEvent::StorageInfo(i)) => storage_info_values(i),
+            Some(NodeEvent::StorageSession(s)) => storage_session_values(s),
+            Some(NodeEvent::StorageFiles { handle, files }) => {
+                let mut v = vec![f64::from(*handle)];
+                for f in files {
+                    v.push(f64::from(f.file));
+                    v.push(f64::from(f.size));
+                }
+                v
+            }
+            Some(NodeEvent::StorageWindow {
+                handle,
+                file,
+                offset,
+                end,
+                complete,
+                crc_mismatch,
+                duplicates,
+                past_gap,
+                bad_frames,
+                ..
+            }) => {
+                let flag = |b: bool| if b { 1.0 } else { 0.0 };
+                let mut v = vec![
+                    f64::from(*handle),
+                    f64::from(*file),
+                    f64::from(*offset),
+                    flag(*complete),
+                    flag(*crc_mismatch),
+                    f64::from(*duplicates),
+                    f64::from(*past_gap),
+                    f64::from(*bad_frames),
+                ];
+                match end {
+                    Some(e) => v.extend([
+                        1.0,
+                        f64::from(e.bytes_sent),
+                        f64::from(e.file_size),
+                        f64::from(e.crc32),
+                        f64::from(e.status),
+                    ]),
+                    None => v.extend([0.0, -1.0, -1.0, -1.0, -1.0]),
+                }
+                v
+            }
+            Some(NodeEvent::StorageProgress {
+                handle,
+                file,
+                file_bytes,
+                file_size,
+                bytes,
+                total,
+            }) => vec![
+                f64::from(*handle),
+                f64::from(*file),
+                f64::from(*file_bytes),
+                f64::from(*file_size),
+                *bytes as f64,
+                *total as f64,
+            ],
+            Some(NodeEvent::StoragePlan { files, bytes, .. }) => {
+                vec![*files as f64, *bytes as f64]
+            }
+            Some(NodeEvent::StorageData { handle, file, .. }) => {
+                vec![f64::from(*handle), f64::from(*file)]
+            }
+            Some(NodeEvent::StorageFile {
+                index,
+                handle,
+                file,
+                data,
+                ..
+            }) => vec![
+                *index as f64,
+                f64::from(*handle),
+                f64::from(*file),
+                data.len() as f64,
+            ],
             _ => Vec::new(),
         };
         match &self.current {
@@ -145,6 +332,14 @@ impl ShimmerNode {
             Some(NodeEvent::RadioSettings { .. }) => SHIMMER_EVENT_NODE_RADIO_SETTINGS,
             Some(NodeEvent::PowerOnReset) => SHIMMER_EVENT_POWER_ON_RESET,
             Some(NodeEvent::RequestResult { .. }) => SHIMMER_EVENT_NODE_RESULT,
+            Some(NodeEvent::StorageInfo(_)) => SHIMMER_EVENT_NODE_STORAGE_INFO,
+            Some(NodeEvent::StorageSession(_)) => SHIMMER_EVENT_NODE_STORAGE_SESSION,
+            Some(NodeEvent::StorageFiles { .. }) => SHIMMER_EVENT_NODE_STORAGE_FILES,
+            Some(NodeEvent::StorageWindow { .. }) => SHIMMER_EVENT_NODE_STORAGE_WINDOW,
+            Some(NodeEvent::StorageProgress { .. }) => SHIMMER_EVENT_NODE_STORAGE_PROGRESS,
+            Some(NodeEvent::StoragePlan { .. }) => SHIMMER_EVENT_NODE_STORAGE_PLAN,
+            Some(NodeEvent::StorageData { .. }) => SHIMMER_EVENT_NODE_STORAGE_DATA,
+            Some(NodeEvent::StorageFile { .. }) => SHIMMER_EVENT_NODE_STORAGE_FILE,
         }
     }
 }
@@ -436,6 +631,147 @@ pub extern "C" fn shimmer_host_core_node_enter_bootloader(
     })
 }
 
+/// A Verisense node's storage INFO: a NODE_STORAGE_INFO, then a NODE_RESULT. NOT_SENT to a
+/// ShimmerGQ, as is every storage call: a GQ's sessions are on its SD card.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_read_storage_info(
+    n: *mut ShimmerNode,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    node_input(n, |p| p.read_storage_info(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// Session `index`, oldest first: a NODE_STORAGE_SESSION, then a NODE_RESULT. Past 65535 is
+/// SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_read_storage_session(
+    n: *mut ShimmerNode,
+    index: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    node_input_with(n, index, |p, i: u16| {
+        p.read_storage_session(i, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Session `handle`'s files, 40 a request: a NODE_STORAGE_FILES, then a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_read_storage_files(
+    n: *mut ShimmerNode,
+    handle: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    node_input_with(n, handle, |p, h: u16| {
+        p.read_storage_files(h, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// INFO, then each session and its files: a NODE_STORAGE_INFO, a NODE_STORAGE_SESSION and a
+/// NODE_STORAGE_FILES for each session, then a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_list_storage(
+    n: *mut ShimmerNode,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    node_input(n, |p| p.list_storage(Time::new(monotonic_ms, wall_ms)))
+}
+
+/// One READ: `length` bytes of the session's file from `offset`, as far as they come in order: a
+/// NODE_STORAGE_WINDOW, then a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_read_storage_window(
+    n: *mut ShimmerNode,
+    handle: u32,
+    file: u32,
+    offset: u32,
+    length: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Ok(handle), Ok(file)) = (u16::try_from(handle), u16::try_from(file)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    node_input(n, |p| {
+        p.read_storage_window(handle, file, offset, length, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// The session's file of `size` bytes, whole: a NODE_STORAGE_PROGRESS after each window, then a
+/// NODE_STORAGE_DATA and a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_read_storage_file(
+    n: *mut ShimmerNode,
+    handle: u32,
+    file: u32,
+    size: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Ok(handle), Ok(file)) = (u16::try_from(handle), u16::try_from(file)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    node_input(n, |p| {
+        p.read_storage_file(handle, file, size, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Every session, read whole, checked and laid out in the Backup tree under `stamp`
+/// (`yyyy-MM-dd_HH.mm.ss`, the host's local time): the listing's events, a NODE_STORAGE_PLAN, then
+/// for each file NODE_STORAGE_PROGRESS events and its NODE_STORAGE_FILE, then a NODE_RESULT.
+/// Publish the files on COMPLETE only.
+///
+/// # Safety
+/// `stamp` must be a NUL-terminated UTF-8 string; null is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_node_download_storage(
+    n: *mut ShimmerNode,
+    stamp: *const c_char,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let Some(stamp) = host_str(stamp) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    node_input(n, |p| {
+        p.download_storage(stamp, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Removes sessions from the node's directory (`SHIMMER_NODE_STORAGE_ERASE_*`): a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_erase_storage(
+    n: *mut ShimmerNode,
+    scope: u32,
+    handle: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    let (Ok(scope), Ok(handle)) = (u8::try_from(scope), u16::try_from(handle)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    node_input(n, |p| {
+        p.erase_storage(scope, handle, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// Formats the store (`SHIMMER_NODE_STORAGE_FORMAT_*`), then polls INFO every 250 ms until it is
+/// done, a NODE_STORAGE_INFO each time: a NODE_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_node_format_storage(
+    n: *mut ShimmerNode,
+    mode: u32,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    node_input_with(n, mode, |p, m: u8| {
+        p.format_storage(m, Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_node_state(n: *mut ShimmerNode) -> i32 {
@@ -606,7 +942,12 @@ pub unsafe extern "C" fn shimmer_host_core_node_event_bytes(
     };
     *len = 0;
     with(n, ptr::null(), |n| match &n.current {
-        Some(NodeEvent::InfoMem { bytes, .. }) if !bytes.is_empty() => {
+        Some(
+            NodeEvent::InfoMem { bytes, .. }
+            | NodeEvent::StorageWindow { data: bytes, .. }
+            | NodeEvent::StorageData { data: bytes, .. }
+            | NodeEvent::StorageFile { data: bytes, .. },
+        ) if !bytes.is_empty() => {
             *len = bytes.len() as u32;
             bytes.as_ptr()
         }

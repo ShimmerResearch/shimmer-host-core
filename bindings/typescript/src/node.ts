@@ -7,12 +7,18 @@ import {
   batteryFrom,
   monotonicMs,
   nodeResultFrom,
+  nodeStorageInfoFrom,
+  nodeStorageSessionFrom,
+  nodeStorageWindowFrom,
   spanSettingsFrom,
   wallMs,
   type BaseVersion,
   type Event,
   type NodeKind,
   type NodeLed,
+  type NodeStorageErase,
+  type NodeStorageFile,
+  type NodeStorageFormat,
   type Output,
   type SpanSettings,
   type State,
@@ -162,6 +168,64 @@ export class NodeProtocol {
     return this.call((n, m, w) => this.core.nodeEnterBootloader(n, seconds, m, w), t);
   }
 
+  // --- A Verisense node's storage: NOT_SENT to a ShimmerGQ, whose sessions are on its SD card ---
+
+  /** The store's state, geometry and contents: a NODE_STORAGE_INFO, then its result. */
+  readStorageInfo(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadStorageInfo(n, m, w), t);
+  }
+
+  /** Session `index`, oldest first: a NODE_STORAGE_SESSION, then its result; BAD_ARGUMENT past the
+   * last. */
+  readStorageSession(index: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadStorageSession(n, index, m, w), t);
+  }
+
+  /** Session `handle`'s files, asked for 40 at a time: a NODE_STORAGE_FILES, then its result. */
+  readStorageFiles(handle: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadStorageFiles(n, handle, m, w), t);
+  }
+
+  /** INFO, then every session and its files: a NODE_STORAGE_INFO, a NODE_STORAGE_SESSION and a
+   * NODE_STORAGE_FILES for each session, then its result. */
+  listStorage(...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeListStorage(n, m, w), t);
+  }
+
+  /** One READ: `length` bytes of a session's file from `offset`, as far as they come in order: a
+   * NODE_STORAGE_WINDOW, then its result. What a burst can lose does not fail it; a refusal does. */
+  readStorageWindow(handle: number, file: number, offset: number, length: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadStorageWindow(n, handle, file, offset, length, m, w), t);
+  }
+
+  /** A session's file of `size` bytes, whole: a NODE_STORAGE_PROGRESS after each window, then a
+   * NODE_STORAGE_DATA and its result; READ_FAILED if it cannot be read whole. */
+  readStorageFile(handle: number, file: number, size: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeReadStorageFile(n, handle, file, size, m, w), t);
+  }
+
+  /** Every session the node holds, read whole, checked and laid out in NeuroLynQ's Backup tree under
+   * `stamp` (the host's local time, `yyyy-MM-dd_HH.mm.ss`): the listing's events, a
+   * NODE_STORAGE_PLAN, then a NODE_STORAGE_PROGRESS after each window and a NODE_STORAGE_FILE for
+   * each file, then its result. Stage each file and publish them all on COMPLETE alone; REFUSED
+   * says why not. Erasing is the host's, after it has published. */
+  downloadStorage(stamp: string, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeDownloadStorage(n, stamp, m, w), t);
+  }
+
+  /** Removes sessions from the node's directory (`NodeStorageErase`): its result. The node refuses
+   * (BAD_ARGUMENT) a session open for logging. */
+  eraseStorage(scope: NodeStorageErase, handle: number, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeEraseStorage(n, scope, handle, m, w), t);
+  }
+
+  /** Formats the store (`NodeStorageFormat`), then polls INFO every 250 ms until it is done, a
+   * NODE_STORAGE_INFO each time, for up to 120 s: its result. On a node holding stock Verisense data
+   * no host has fetched, this destroys that data. */
+  formatStorage(mode: NodeStorageFormat, ...t: Times): Output {
+    return this.call((n, m, w) => this.core.nodeFormatStorage(n, mode, m, w), t);
+  }
+
   // --- Queries -------------------------------------------------------------------------------
 
   /** DISCONNECTED, CONNECTING, READY or FAILED. */
@@ -257,6 +321,10 @@ export class NodeProtocol {
     return { writes, events };
   }
 
+  private bytes(n: Handle): Uint8Array<ArrayBuffer> {
+    return this.core.nodeEventBytes(n) ?? new Uint8Array(0);
+  }
+
   private event(n: Handle, kind: number): Event {
     const message = this.core.nodeEventText(n) ?? "";
     const values = this.core.nodeEventValues(n);
@@ -275,6 +343,39 @@ export class NodeProtocol {
         return { type: kind };
       case EventType.NODE_RESULT:
         return { type: kind, values, node: nodeResultFrom(values, message), message };
+      case EventType.NODE_STORAGE_INFO:
+        return { type: kind, values, storage: nodeStorageInfoFrom(values) };
+      case EventType.NODE_STORAGE_SESSION:
+        return { type: kind, values, session: nodeStorageSessionFrom(values, message), message };
+      case EventType.NODE_STORAGE_FILES: {
+        const files: NodeStorageFile[] = [];
+        for (let i = 1; i + 1 < values.length; i += 2) files.push({ file: values[i]!, size: values[i + 1]! });
+        return { type: kind, values, handle: values[0]!, files };
+      }
+      case EventType.NODE_STORAGE_WINDOW:
+        return { type: kind, values, window: nodeStorageWindowFrom(values), bytes: this.bytes(n) };
+      case EventType.NODE_STORAGE_PROGRESS: {
+        const [handle, file, fileBytes, fileSize, bytes, total] = Array.from(values);
+        return {
+          type: kind,
+          values,
+          progress: { handle: handle!, file: file!, fileBytes: fileBytes!, fileSize: fileSize!, bytes: bytes!, total: total! },
+        };
+      }
+      case EventType.NODE_STORAGE_PLAN:
+        return { type: kind, values, files: values[0]!, bytes: values[1]!, message };
+      case EventType.NODE_STORAGE_DATA:
+        return { type: kind, values, handle: values[0]!, file: values[1]!, bytes: this.bytes(n) };
+      case EventType.NODE_STORAGE_FILE:
+        return {
+          type: kind,
+          values,
+          index: values[0]!,
+          handle: values[1]!,
+          file: values[2]!,
+          path: message,
+          bytes: this.bytes(n),
+        };
       case EventType.INITIALISED:
       case EventType.ERROR:
       case EventType.DISCARDED:

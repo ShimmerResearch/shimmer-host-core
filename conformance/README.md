@@ -138,11 +138,14 @@ calls. Today they are the NeuroLynQ Span's (C ABI 40, `tests/neurolynq_span.rs`)
 | `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its card space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
 | `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
 
-`staged-traces/node/` holds a NeuroLynQ node's over its own link (C ABI 41, `tests/neurolynq_node.rs`),
+`staged-traces/node/` holds a NeuroLynQ node's over its own link (C ABI 41, `tests/neurolynq_node.rs`
+and `tests/neurolynq_node_storage.rs`),
 in their own folder because fewer bindings replay them yet: the C ABI's replay, the WebAssembly's
 and the TypeScript binding's do; the Java, Python, C# and Android replays read only the files at
 the top of `staged-traces/`, so they skip it. The bytes are a ShimmerGQ's, captured in its dock,
-apart from a Verisense node's identity, built from the node firmware's dock protocol.
+apart from a Verisense node's identity, built from the node firmware's dock protocol, and its
+storage's, built from the storage spec (verisense-firmware `docs/VERISENSE_NEUROLYNQ_STORAGE.md`
+§7) by the test's simulation of the node, with its files laid out as the spec's §3 says.
 
 | Node trace | What it covers |
 |---|---|
@@ -156,6 +159,12 @@ apart from a Verisense node's identity, built from the node firmware's dock prot
 | `node_led` | A LED held on, answered `CA B0` and read back; released, the `CA B0` split across reads; held off, read back otherwise (NOT_STORED); LED state 4 and a GQ's bootloader entry not sent; `CA B0` with no LED write under way |
 | `node_infomem` | 200 bytes read in two requests; 150 written at 192 in two; a range past 512 and one of no bytes not sent; a read answered BAD_ARG |
 | `node_failures` | Four calls queued: BAD_CRC, a reply too short (MALFORMED_REPLY), one unanswered, and a damaged reply after junk and a power-on notice; a LED state not taken; the link lost, and a call after it |
+| `node_storage_list` | A Verisense node's storage INFO; a session read and one past the last (BAD_ARGUMENT); a session's files; the whole listing; files answered for another session (MALFORMED_REPLY) |
+| `node_storage_read` | READ windows: whole, with its END; a frame lost (the rest past the gap); the END lost (a stall); a damaged frame; an earlier READ's END first; a window of no bytes not sent; one refused (BAD_ARGUMENT). Files read whole: across a lost frame, with the END lost, and of no bytes |
+| `node_storage_read_failures` | A file read whole that fails (READ_FAILED): nothing six windows running, a CRC-32 that disagrees six times, a page the node cannot read, a size the node gives otherwise |
+| `node_storage_download` | A download of three sessions, one empty, into the Backup tree; refused (REFUSED) while the node logs, for a file off another device, and for a folder name that climbs out of the tree; the link lost part way |
+| `node_storage_erase_format` | Erases of one session and up to one, ACKed; a scope past ALL not sent; one refused (BAD_ARGUMENT) and one unanswered for 2 s; a quick format polled through FORMATTING and CHECKING; a mode past FULL not sent |
+| `node_storage_gq` | Every storage call to a ShimmerGQ not sent: its sessions are on its SD card |
 
 ## Replaying
 
@@ -561,7 +570,8 @@ own, their values written as a sample's are:
 The same, for a NeuroLynQ node over its own link (ABI 41): a ShimmerGQ in its dock, or a Verisense
 running NeuroLynQ's node firmware over USB. The first line is `shimmer-host-core-node-trace<TAB>1`,
 and the file name starts with `node_`. One node handle (`shimmer_host_core_node_new`) serves the
-whole trace. They are written by `tests/neurolynq_node.rs` and are in `staged-traces/node/` (above).
+whole trace. They are written by `tests/neurolynq_node.rs` and, for a Verisense node's storage,
+`tests/neurolynq_node_storage.rs`, and are in `staged-traces/node/` (above).
 
 **Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a Span trace's:
 
@@ -575,6 +585,14 @@ whole trace. They are written by `tests/neurolynq_node.rs` and are in `staged-tr
 | `writeinfomem` | `node_write_infomem` | two fields: the offset, and the bytes, hex; no bytes is an empty last field |
 | `setled` | `node_set_led` | the LED state, `SHIMMER_NODE_LED_*` |
 | `enterbootloader` | `node_enter_bootloader` | the delay in seconds |
+| `readstorageinfo`, `liststorage` | `node_read_storage_info`, `node_list_storage` | |
+| `readstoragesession` | `node_read_storage_session` | the index |
+| `readstoragefiles` | `node_read_storage_files` | the session's handle |
+| `readstoragewindow` | `node_read_storage_window` | four fields: the handle, the file, the offset and the length |
+| `readstoragefile` | `node_read_storage_file` | three fields: the handle, the file and its size |
+| `downloadstorage` | `node_download_storage` | the stamp |
+| `erasestorage` | `node_erase_storage` | two fields: the scope, `SHIMMER_NODE_STORAGE_ERASE_*`, and the handle |
+| `formatstorage` | `node_format_storage` | the mode, `SHIMMER_NODE_STORAGE_FORMAT_*` |
 | `node` | a query: `node_kind`, each `node_version` item, `node_mac`, each `node_board` item, each `node_stored_settings` item and `node_clock_set_time` | |
 
 **What a call produced.** A query's answer first, `node  <kind>  <the five SHIMMER_DEVICE_ items>
@@ -582,13 +600,21 @@ whole trace. They are written by `tests/neurolynq_node.rs` and are in `staged-tr
 clock's set time>`, each part `none` while unknown (one `none` for each part, not one for each item);
 then each write, each event, and the deadline (`node_next_deadline`), as a Span trace's. The events
 are a protocol trace's where they are the same kind (`state`, `initialised`, `error`, `discarded`,
-`linklost`, `battery`, `clock`, `poweronreset`), and three of the node's own:
+`linklost`, `battery`, `clock`, `poweronreset`), and the node's own:
 
 | Event | Line |
 |---|---|
 | NODE_INFOMEM | `event  nodeinfomem  <values>  <bytes>`: the offset; then `node_event_bytes`, hex |
 | NODE_RADIO_SETTINGS | `event  noderadiosettings  <values>`: the channel, group, address and window in ticks, then 1 for InfoMem's (stored) or 0 for the radio's own |
 | NODE_RESULT | `event  noderesult  <values>  <text>`: the request and the outcome, `SHIMMER_NODE_REQUEST_*` and `SHIMMER_NODE_*`, then the text |
+| NODE_STORAGE_INFO | `event  nodestorageinfo  <values>`: INFO's 18 values, `SHIMMER_NODE_STORAGE_INFO_*` in order |
+| NODE_STORAGE_SESSION | `event  nodestoragesession  <values>  <text>`: the total, index, handle, state, flags, session number, folder number, file count and bytes; then `<trial folder>/<session folder>` |
+| NODE_STORAGE_FILES | `event  nodestoragefiles  <values>`: the handle, then each file's number and size |
+| NODE_STORAGE_WINDOW | `event  nodestoragewindow  <values>  <bytes>`: the handle, file, offset, complete, CRC-32 mismatch, duplicates, frames past a gap, damaged frames, 1 if the END came (else 0), and the END's bytes sent, file size, CRC-32 and status (each -1 without an END); then the bytes kept, hex |
+| NODE_STORAGE_PROGRESS | `event  nodestorageprogress  <values>`: the handle, file, the file's bytes so far, its size, the download's bytes so far and its total |
+| NODE_STORAGE_PLAN | `event  nodestorageplan  <values>  <text>`: the files and bytes; then `<stamp>/<mac folder>` |
+| NODE_STORAGE_DATA | `event  nodestoragedata  <values>  <bytes>`: the handle and file; then the file, hex |
+| NODE_STORAGE_FILE | `event  nodestoragefile  <values>  <path>  <bytes>`: its place in the plan, the handle, file and size; then its path below the Backup root, and the file, hex |
 
 ## SD session traces, version 1
 

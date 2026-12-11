@@ -4291,6 +4291,70 @@ jsi::Value nodeEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   return number(shimmer_host_core_node_enter_bootloader(node_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
+// int32_t shimmer_host_core_node_read_storage_info(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadStorageInfo(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadStorageInfo", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_storage_info(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_storage_session(ShimmerNode *node, uint32_t index, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadStorageSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadStorageSession", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_storage_session(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_read_storage_files(ShimmerNode *node, uint32_t handle, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadStorageFiles(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadStorageFiles", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_storage_files(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_list_storage(ShimmerNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeListStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeListStorage", a, n, 3);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_list_storage(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_node_read_storage_window(ShimmerNode *node, uint32_t handle, uint32_t file, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadStorageWindow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadStorageWindow", a, n, 7);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_storage_window(node_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_node_read_storage_file(ShimmerNode *node, uint32_t handle, uint32_t file, uint32_t size, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeReadStorageFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeReadStorageFile", a, n, 6);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_read_storage_file(node_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
+// int32_t shimmer_host_core_node_download_storage(ShimmerNode *node, const char *stamp, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeDownloadStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeDownloadStorage", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  std::string stamp_ = args.text(1);
+  return number(shimmer_host_core_node_download_storage(node_, stamp_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_node_erase_storage(ShimmerNode *node, uint32_t scope, uint32_t handle, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeEraseStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeEraseStorage", a, n, 5);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_erase_storage(node_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_node_format_storage(ShimmerNode *node, uint32_t mode, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value nodeFormatStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "nodeFormatStorage", a, n, 4);
+  auto* node_ = static_cast<ShimmerNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_node_format_storage(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
 // int32_t shimmer_host_core_node_state(ShimmerNode *node)
 jsi::Value nodeState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nodeState", a, n, 1);
@@ -5510,6 +5574,15 @@ const CoreFunction kCoreFunctions[] = {
     {"nodeWriteRadioSettings", 7, nodeWriteRadioSettings},
     {"nodeSetLed", 4, nodeSetLed},
     {"nodeEnterBootloader", 4, nodeEnterBootloader},
+    {"nodeReadStorageInfo", 3, nodeReadStorageInfo},
+    {"nodeReadStorageSession", 4, nodeReadStorageSession},
+    {"nodeReadStorageFiles", 4, nodeReadStorageFiles},
+    {"nodeListStorage", 3, nodeListStorage},
+    {"nodeReadStorageWindow", 7, nodeReadStorageWindow},
+    {"nodeReadStorageFile", 6, nodeReadStorageFile},
+    {"nodeDownloadStorage", 4, nodeDownloadStorage},
+    {"nodeEraseStorage", 5, nodeEraseStorage},
+    {"nodeFormatStorage", 4, nodeFormatStorage},
     {"nodeState", 1, nodeState},
     {"nodeNextDeadline", 1, nodeNextDeadline},
     {"nodeKind", 1, nodeKind},
@@ -5598,7 +5671,7 @@ const CoreFunction kCoreFunctions[] = {
     {"portProbeStepText", 3, portProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 663;
+const size_t kCoreFunctionCount = 672;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

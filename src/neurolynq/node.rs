@@ -64,7 +64,14 @@ use crate::neurolynq::radio::{
     self, RadioSettings, SpanVersion, BROADCAST, COMPONENT_RADIO_802154, PROPERTY_POR,
     PROPERTY_SETTINGS, SETTINGS_LENGTH, SPAN_ADDRESS,
 };
+use crate::neurolynq::storage::{
+    self, StorageFileEntry, StorageInfo, StorageReadEnd, StorageSession,
+};
 use crate::protocol::{rtc_bytes, State, Time};
+
+mod storage_job;
+use storage_job::StorageRun;
+pub use storage_job::{window_budget_ms, FORMAT_POLL_MS, FORMAT_TIMEOUT_MS, STORAGE_MAX_STALLS};
 
 /// How long a request waits for its reply: the dock protocol's (`dock::REPLY_TIMEOUT_MS`, the
 /// Java driver's SERIAL_PORT_TIMEOUT).
@@ -159,6 +166,20 @@ pub enum NodeRequest {
     WriteRadioSettings = 8,
     SetLed = 9,
     EnterBootloader = 10,
+    /// A Verisense node's storage (component 0x0C; `storage_job`): INFO.
+    ReadStorageInfo = 11,
+    ReadStorageSession = 12,
+    ReadStorageFiles = 13,
+    /// INFO, then every session and its files.
+    ListStorage = 14,
+    /// One READ window.
+    ReadStorageWindow = 15,
+    /// One file, whole.
+    ReadStorageFile = 16,
+    /// Every session, read whole, checked and laid out in the Backup tree.
+    DownloadStorage = 17,
+    EraseStorage = 18,
+    FormatStorage = 19,
 }
 
 impl NodeRequest {
@@ -176,6 +197,15 @@ impl NodeRequest {
             NodeRequest::WriteRadioSettings => "radio settings write",
             NodeRequest::SetLed => "LED",
             NodeRequest::EnterBootloader => "bootloader entry",
+            NodeRequest::ReadStorageInfo => "storage info read",
+            NodeRequest::ReadStorageSession => "storage session read",
+            NodeRequest::ReadStorageFiles => "storage files read",
+            NodeRequest::ListStorage => "storage listing",
+            NodeRequest::ReadStorageWindow => "storage read",
+            NodeRequest::ReadStorageFile => "storage file read",
+            NodeRequest::DownloadStorage => "storage download",
+            NodeRequest::EraseStorage => "storage erase",
+            NodeRequest::FormatStorage => "storage format",
         }
     }
 }
@@ -206,6 +236,13 @@ pub enum NodeOutcome {
     /// The node acknowledged a write, but reads back something else: the radio settings InfoMem
     /// holds, or the LED's state.
     NotStored = 9,
+    /// A download that may not run, or a file it read that is not to be published: the storage's
+    /// state, a folder name the node gave, or a file that fails its check (`backup`). The text
+    /// says which.
+    Refused = 10,
+    /// A file that could not be read whole: the node sizes it otherwise, cannot read a page, or
+    /// sent nothing usable six windows running.
+    ReadFailed = 11,
 }
 
 impl NodeOutcome {
@@ -265,6 +302,61 @@ pub enum NodeEvent {
     },
     /// The node started, or its port was opened (the power-on notice).
     PowerOnReset,
+    /// A Verisense node's storage: INFO.
+    StorageInfo(StorageInfo),
+    /// A session of the node's directory.
+    StorageSession(StorageSession),
+    /// A session's files and their sizes.
+    StorageFiles {
+        handle: u16,
+        files: Vec<StorageFileEntry>,
+    },
+    /// One READ window: the bytes that came in order from `offset`, the END if it came, and what
+    /// the window counted.
+    StorageWindow {
+        handle: u16,
+        file: u16,
+        offset: u32,
+        data: Vec<u8>,
+        end: Option<StorageReadEnd>,
+        complete: bool,
+        crc_mismatch: bool,
+        duplicates: u32,
+        past_gap: u32,
+        bad_frames: u32,
+    },
+    /// After each window of a file read whole: the file's bytes so far, and for a download, the
+    /// plan's.
+    StorageProgress {
+        handle: u16,
+        file: u16,
+        file_bytes: u32,
+        file_size: u32,
+        bytes: u64,
+        total: u64,
+    },
+    /// A download's plan: its stamp, the MAC folder, and how many files and bytes.
+    StoragePlan {
+        stamp: String,
+        mac: String,
+        files: usize,
+        bytes: u64,
+    },
+    /// A file read whole on its own.
+    StorageData {
+        handle: u16,
+        file: u16,
+        data: Vec<u8>,
+    },
+    /// A download's file, read whole and checked: its place in the plan, and its path in the
+    /// Backup tree (`<stamp>/<mac>/data/<trial>/<session>/<NNN>`).
+    StorageFile {
+        index: usize,
+        handle: u16,
+        file: u16,
+        path: String,
+        data: Vec<u8>,
+    },
     /// How a call ended; every call but `connect` ends with exactly one, in the order they were
     /// made. The text says what was done, or why not.
     RequestResult {
@@ -296,6 +388,11 @@ struct Exchange {
     payload: Vec<u8>,
     /// A clock write, stamped with the wall clock when sent rather than when queued.
     stamp_clock: bool,
+    /// How long its reply may take: `REPLY_TIMEOUT_MS`, or a storage erase's longer wait. A READ
+    /// of the storage is a burst, timed by `storage_job` instead.
+    timeout_ms: u64,
+    /// Not sent before this monotonic time (a format's next poll); 0 for at once.
+    not_before: u64,
 }
 
 impl Exchange {
@@ -306,6 +403,8 @@ impl Exchange {
             property,
             payload,
             stamp_clock: false,
+            timeout_ms: REPLY_TIMEOUT_MS,
+            not_before: 0,
         }
     }
 
@@ -402,6 +501,8 @@ struct Call {
     failure: Option<(NodeOutcome, String)>,
     /// What a complete call reports.
     text: String,
+    /// A storage call's run (`storage_job`): its frames are decided as its replies come.
+    storage: Option<Box<StorageRun>>,
 }
 
 impl Call {
@@ -415,6 +516,7 @@ impl Call {
             led: None,
             failure: None,
             text: String::new(),
+            storage: None,
         }
     }
 }
@@ -430,6 +532,8 @@ pub struct NodeProtocol {
     calls: VecDeque<Call>,
     /// When the frame in flight times out; None while none is.
     deadline: Option<u64>,
+    /// When a frame waiting for its `not_before` is to be sent; None while none waits.
+    wake: Option<u64>,
     /// How many frames have been written, so that a damaged frame ends only the request it came
     /// during.
     sent: u64,
@@ -456,6 +560,7 @@ impl NodeProtocol {
             clock_set_time: None,
             calls: VecDeque::new(),
             deadline: None,
+            wake: None,
             sent: 0,
             rx: Vec::new(),
             dropped: 0,
@@ -506,7 +611,10 @@ impl NodeProtocol {
     /// When the host should next call `tick`, on the monotonic clock, or None if nothing is
     /// pending.
     pub fn next_deadline(&self) -> Option<u64> {
-        self.deadline
+        match (self.deadline, self.wake) {
+            (Some(d), Some(w)) => Some(d.min(w)),
+            (d, w) => d.or(w),
+        }
     }
 
     // --- Calls from the host -------------------------------------------------------------------
@@ -759,7 +867,7 @@ impl NodeProtocol {
                     Some(_) => {}
                 }
             }
-            match dock::front(rest) {
+            match dock::front_up_to(rest, u8::MAX) {
                 Front::Partial => break,
                 Front::Junk => {
                     at += 1;
@@ -768,7 +876,9 @@ impl NodeProtocol {
                 Front::Damaged => {
                     at += 1;
                     self.dropped += 1;
-                    if self.deadline.is_some() && damaged_during.is_none() {
+                    if self.in_flight().is_some_and(Exchange::is_storage_read) {
+                        self.storage_burst_damaged();
+                    } else if self.deadline.is_some() && damaged_during.is_none() {
                         damaged_during = Some(self.sent);
                     }
                 }
@@ -797,10 +907,22 @@ impl NodeProtocol {
         if self.link_lost || self.state == State::Failed {
             return out;
         }
+        if self.wake.is_some_and(|w| now.monotonic_ms >= w) {
+            self.wake = None;
+            self.send_next(now, &mut out);
+        }
         if self.deadline.is_some_and(|d| now.monotonic_ms >= d) {
-            let name = self.in_flight().map(Exchange::name).unwrap_or_default();
-            let why = format!("no reply to {} within {} ms", name, REPLY_TIMEOUT_MS);
-            self.fail_exchange(NodeOutcome::Unanswered, why, now, &mut out);
+            if self.in_flight().is_some_and(Exchange::is_storage_read) {
+                self.deadline = None;
+                self.storage_window_over(now, &mut out);
+            } else {
+                let (name, ms) = self
+                    .in_flight()
+                    .map(|e| (e.name(), e.timeout_ms))
+                    .unwrap_or((String::new(), REPLY_TIMEOUT_MS));
+                let why = format!("no reply to {} within {} ms", name, ms);
+                self.fail_exchange(NodeOutcome::Unanswered, why, now, &mut out);
+            }
         }
         out
     }
@@ -880,6 +1002,11 @@ impl NodeProtocol {
                 self.finish(call, out);
                 continue;
             };
+            if exchange.not_before > now.monotonic_ms {
+                self.wake = Some(exchange.not_before);
+                return;
+            }
+            self.wake = None;
             if exchange.stamp_clock {
                 exchange.payload = rtc_bytes(now.wall_ms).to_vec();
             }
@@ -890,7 +1017,12 @@ impl NodeProtocol {
                 &exchange.payload,
             ));
             self.sent += 1;
-            self.deadline = Some(now.monotonic_ms + REPLY_TIMEOUT_MS);
+            let exchange = exchange.clone();
+            if exchange.is_storage_read() {
+                self.storage_window_sent(&exchange, now);
+            } else {
+                self.deadline = Some(now.monotonic_ms + exchange.timeout_ms);
+            }
             return;
         }
     }
@@ -913,6 +1045,9 @@ impl NodeProtocol {
             self.fail_exchange(outcome, why, now, out);
             return true;
         }
+        if exchange.is_storage_read() {
+            return self.storage_burst_frame(&frame, now, out);
+        }
         let answers = match exchange.command {
             WRITE => frame.command == ACK_RESPONSE,
             _ => {
@@ -930,6 +1065,10 @@ impl NodeProtocol {
     /// The node's reply to the frame in flight: taken in, and the next frame sent.
     fn reply(&mut self, payload: &[u8], now: Time, out: &mut NodeOutput) {
         let exchange = self.in_flight().cloned().expect("a frame in flight");
+        if exchange.component == storage::COMPONENT_STORAGE {
+            self.storage_reply(&exchange, payload, now, out);
+            return;
+        }
         let short = |n: usize| -> Result<(), String> {
             if payload.len() < n {
                 Err(format!("{} byte(s), not {}", payload.len(), n))
@@ -1162,6 +1301,10 @@ impl NodeProtocol {
         out: &mut NodeOutput,
     ) -> (NodeOutcome, String) {
         let what = request.what();
+        if let Some(run) = call.storage.as_deref() {
+            let text = Self::storage_complete(run, out);
+            return (NodeOutcome::Complete, format!("{}: {}", what, text));
+        }
         match request {
             NodeRequest::ReadInfoMem => {
                 out.events.push(NodeEvent::InfoMem {
@@ -1232,6 +1375,7 @@ impl NodeProtocol {
 
     fn end_all(&mut self, why: &str, out: &mut NodeOutput) {
         self.deadline = None;
+        self.wake = None;
         for call in std::mem::take(&mut self.calls) {
             if let Job::Request(request) = call.job {
                 // A call not sent, waiting its turn, still ends NOT_SENT.

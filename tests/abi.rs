@@ -7876,6 +7876,41 @@ fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
                     bits(&node_values(n)),
                     event_text()
                 ),
+                SHIMMER_EVENT_NODE_STORAGE_INFO => {
+                    format!("event\tnodestorageinfo\t{}", bits(&node_values(n)))
+                }
+                SHIMMER_EVENT_NODE_STORAGE_SESSION => format!(
+                    "event\tnodestoragesession\t{}\t{}",
+                    bits(&node_values(n)),
+                    event_text()
+                ),
+                SHIMMER_EVENT_NODE_STORAGE_FILES => {
+                    format!("event\tnodestoragefiles\t{}", bits(&node_values(n)))
+                }
+                SHIMMER_EVENT_NODE_STORAGE_WINDOW => format!(
+                    "event\tnodestoragewindow\t{}\t{}",
+                    bits(&node_values(n)),
+                    node_bytes(n)
+                ),
+                SHIMMER_EVENT_NODE_STORAGE_PROGRESS => {
+                    format!("event\tnodestorageprogress\t{}", bits(&node_values(n)))
+                }
+                SHIMMER_EVENT_NODE_STORAGE_PLAN => format!(
+                    "event\tnodestorageplan\t{}\t{}",
+                    bits(&node_values(n)),
+                    event_text()
+                ),
+                SHIMMER_EVENT_NODE_STORAGE_DATA => format!(
+                    "event\tnodestoragedata\t{}\t{}",
+                    bits(&node_values(n)),
+                    node_bytes(n)
+                ),
+                SHIMMER_EVENT_NODE_STORAGE_FILE => format!(
+                    "event\tnodestoragefile\t{}\t{}\t{}",
+                    bits(&node_values(n)),
+                    event_text(),
+                    node_bytes(n)
+                ),
                 other => panic!("a node has no event kind {}", other),
             });
         }
@@ -7919,6 +7954,22 @@ unsafe fn node_call(n: *mut ShimmerNode, call: &[&str]) -> i32 {
         }
         "setled" => shimmer_host_core_node_set_led(n, u(4), mono, wall),
         "enterbootloader" => shimmer_host_core_node_enter_bootloader(n, u(4), mono, wall),
+        "readstorageinfo" => shimmer_host_core_node_read_storage_info(n, mono, wall),
+        "readstoragesession" => shimmer_host_core_node_read_storage_session(n, u(4), mono, wall),
+        "readstoragefiles" => shimmer_host_core_node_read_storage_files(n, u(4), mono, wall),
+        "liststorage" => shimmer_host_core_node_list_storage(n, mono, wall),
+        "readstoragewindow" => {
+            shimmer_host_core_node_read_storage_window(n, u(4), u(5), u(6), u(7), mono, wall)
+        }
+        "readstoragefile" => {
+            shimmer_host_core_node_read_storage_file(n, u(4), u(5), u(6), mono, wall)
+        }
+        "downloadstorage" => {
+            let stamp = CString::new(call[4]).unwrap();
+            shimmer_host_core_node_download_storage(n, stamp.as_ptr(), mono, wall)
+        }
+        "erasestorage" => shimmer_host_core_node_erase_storage(n, u(4), u(5), mono, wall),
+        "formatstorage" => shimmer_host_core_node_format_storage(n, u(4), mono, wall),
         "node" => SHIMMER_OK,
         other => panic!("unknown node call {}", other),
     }

@@ -729,6 +729,24 @@ export interface Core {
   ): number;
   nodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number;
   nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
+  /** A Verisense node's storage (ABI 41): NOT_SENT to a ShimmerGQ. */
+  nodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number;
+  nodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number;
+  nodeListStorage(n: Handle, monotonicMs: number, wallMs: number): number;
+  nodeReadStorageWindow(
+    n: Handle,
+    handle: number,
+    file: number,
+    offset: number,
+    length: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number;
+  nodeReadStorageFile(n: Handle, handle: number, file: number, size: number, monotonicMs: number, wallMs: number): number;
+  nodeDownloadStorage(n: Handle, stamp: string, monotonicMs: number, wallMs: number): number;
+  nodeEraseStorage(n: Handle, scope: number, handle: number, monotonicMs: number, wallMs: number): number;
+  nodeFormatStorage(n: Handle, mode: number, monotonicMs: number, wallMs: number): number;
   nodeState(n: Handle): number;
   /** Monotonic ms, or -1: none. */
   nodeNextDeadline(n: Handle): number;
