@@ -171,26 +171,26 @@ namespace ShimmerResearch.HostCore.Tests
                 EventType.SpanSettings, EventType.Spectrum, EventType.NodeData, EventType.NodeStatus, EventType.RadioFrame,
                 EventType.PowerOnReset, EventType.SpanResult,
             };
-            foreach (var e in events) Assert.Equal(Defined($"SHIMMER_EVENT_{Snake(e.ToString())}"), (int)e);
+            foreach (var e in events) Assert.Equal(Defined($"SHIMMER_EVENT_NEUROLYNQ_{Snake(e.ToString())}"), (int)e);
             var requests = Enum.GetValues(typeof(SpanRequest)).Cast<SpanRequest>().ToList();
             Assert.Equal(11, requests.Count);
-            foreach (var r in requests) Assert.Equal(Defined($"SHIMMER_SPAN_REQUEST_{Snake(r.ToString())}"), (int)r);
+            foreach (var r in requests) Assert.Equal(Defined($"SHIMMER_NEUROLYNQ_SPAN_REQUEST_{Snake(r.ToString())}"), (int)r);
             var outcomes = Enum.GetValues(typeof(SpanOutcome)).Cast<SpanOutcome>().ToList();
             Assert.Equal(10, outcomes.Count);
-            foreach (var o in outcomes) Assert.Equal(Defined($"SHIMMER_SPAN_{Snake(o.ToString())}"), (int)o);
-            Assert.Equal(Abi.SpanSettingChannel, Defined("SHIMMER_SPAN_SETTING_CHANNEL"));
-            Assert.Equal(Abi.SpanSettingGroup, Defined("SHIMMER_SPAN_SETTING_GROUP"));
-            Assert.Equal(Abi.SpanSettingAddress, Defined("SHIMMER_SPAN_SETTING_ADDRESS"));
-            Assert.Equal(Abi.SpanSettingWindowTicks, Defined("SHIMMER_SPAN_SETTING_WINDOW_TICKS"));
+            foreach (var o in outcomes) Assert.Equal(Defined($"SHIMMER_NEUROLYNQ_SPAN_{Snake(o.ToString())}"), (int)o);
+            Assert.Equal(Abi.SpanSettingChannel, Defined("SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL"));
+            Assert.Equal(Abi.SpanSettingGroup, Defined("SHIMMER_NEUROLYNQ_SPAN_SETTING_GROUP"));
+            Assert.Equal(Abi.SpanSettingAddress, Defined("SHIMMER_NEUROLYNQ_SPAN_SETTING_ADDRESS"));
+            Assert.Equal(Abi.SpanSettingWindowTicks, Defined("SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS"));
         }
 
         [Fact]
         public void EachOfTheHeadersSpanFunctionsIsDeclared()
         {
-            var inHeader = Regex.Matches(Header(), @"\b(shimmer_host_core_span_\w+)\(").Cast<Match>()
+            var inHeader = Regex.Matches(Header(), @"\b(shimmer_host_core_neurolynq_span_\w+)\(").Cast<Match>()
                 .Select(m => m.Groups[1].Value).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
             var declared = typeof(Native).GetMethods().Select(m => m.Name)
-                .Where(n => n.StartsWith("shimmer_host_core_span_", StringComparison.Ordinal)).OrderBy(n => n, StringComparer.Ordinal).ToList();
+                .Where(n => n.StartsWith("shimmer_host_core_neurolynq_span_", StringComparison.Ordinal)).OrderBy(n => n, StringComparer.Ordinal).ToList();
             Assert.Equal(28, inHeader.Count);
             Assert.Equal(inHeader, declared);
         }

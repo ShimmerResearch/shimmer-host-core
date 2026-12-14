@@ -199,23 +199,23 @@ void main() {
       EventType.spanResult,
     ];
     for (final e in events) {
-      expect(e.code, defined('SHIMMER_EVENT_${snake(e.name)}'), reason: e.name);
+      expect(e.code, defined('SHIMMER_EVENT_NEUROLYNQ_${snake(e.name)}'), reason: e.name);
     }
     expect(SpanRequest.values, hasLength(11));
     for (final r in SpanRequest.values) {
-      expect(r.code, defined('SHIMMER_SPAN_REQUEST_${snake(r.name)}'), reason: r.name);
+      expect(r.code, defined('SHIMMER_NEUROLYNQ_SPAN_REQUEST_${snake(r.name)}'), reason: r.name);
     }
     expect(SpanOutcome.values, hasLength(10));
     for (final o in SpanOutcome.values) {
-      expect(o.code, defined('SHIMMER_SPAN_${snake(o.name)}'), reason: o.name);
+      expect(o.code, defined('SHIMMER_NEUROLYNQ_SPAN_${snake(o.name)}'), reason: o.name);
     }
   });
 
   test("each of the header's Span functions is called by the binding", () {
-    final inHeader = RegExp(r'\b(shimmer_host_core_span_\w+)\(').allMatches(header).map((m) => m[1]!).toSet();
+    final inHeader = RegExp(r'\b(shimmer_host_core_neurolynq_span_\w+)\(').allMatches(header).map((m) => m[1]!).toSet();
     expect(inHeader, hasLength(28));
     final source = File('lib/src/span.dart').readAsStringSync();
-    final called = RegExp(r'\b(shimmer_host_core_span_\w+)\b').allMatches(source).map((m) => m[1]!).toSet();
+    final called = RegExp(r'\b(shimmer_host_core_neurolynq_span_\w+)\b').allMatches(source).map((m) => m[1]!).toSet();
     expect(called, inHeader);
   });
 }

@@ -3155,7 +3155,8 @@ pub struct TracedSpan {
     lines: Vec<String>,
 }
 
-/// A radio event's values, as `span_event_values` gives them: the frame's seven, then its own.
+/// A radio event's values, as `neurolynq_span_event_values` gives them: the frame's seven, then its
+/// own.
 fn span_frame_values(r: &Received) -> Vec<f64> {
     let f = &r.frame;
     vec![
@@ -3391,7 +3392,8 @@ impl TracedSpan {
         self.record(call, SpanOutput::default());
     }
 
-    /// What a host reads of the Span, as the C ABI's span_version and span_settings give it:
+    /// What a host reads of the Span, as the C ABI's neurolynq_span_version and
+    /// neurolynq_span_settings give it:
     /// `span  <the five SHIMMER_DEVICE_ items, or none>  <the four settings, or none>`.
     pub fn query(&mut self, t: u64) {
         let version = match self.p.version() {

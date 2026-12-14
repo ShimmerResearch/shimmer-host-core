@@ -64,7 +64,7 @@ then its settings: the channel, group, address and window. Then, from READY:
   its address, or to every node (0xFFFF). The Span's own address, 0x0000, is not sent.
 
 One request is in flight at a time. Calls made meanwhile wait their turn, and each call ends with
-exactly one SPAN_RESULT, in the order made. What ends a request:
+exactly one NEUROLYNQ_SPAN_RESULT, in the order made. What ends a request:
 
 - **A request to the Span:** its reply, or 2000 ms without one, after which it is sent again up to
   three times, as the Java driver does.
@@ -79,12 +79,12 @@ exactly one SPAN_RESULT, in the order made. What ends a request:
   the 32768 Hz slot clock. By default that is 50 slots of 131 ticks, 200 ms; `set_sweep` sets the
   window the nodes hold and the highest address. The result counts the nodes that answered.
 
-The nodes' answers are events as they come. NODE_DATA is a reading: the GSR range and ADC value,
-and the heart rate. NODE_STATUS is a status, with the node's battery and the space its storage uses
-(`used_kib`). RADIO_FRAME is any other frame. Each carries the frame's addresses, its RSSI and
+The nodes' answers are events as they come. NEUROLYNQ_NODE_DATA is a reading: the GSR range and ADC value,
+and the heart rate. NEUROLYNQ_NODE_STATUS is a status, with the node's battery and the space its storage uses
+(`used_kib`). NEUROLYNQ_RADIO_FRAME is any other frame. Each carries the frame's addresses, its RSSI and
 when it arrived, on both clocks. A frame addressed to another node is DISCARDED, as the Java driver
 drops it. A frame whose CRC fails is dropped and counted, and does not end the request in flight,
-since its reply may yet come. POWER_ON_RESET says the Span restarted, holding the settings it
+since its reply may yet come. NEUROLYNQ_POWER_ON_RESET says the Span restarted, holding the settings it
 stored.
 
 A call before READY, or with an argument the Span or the nodes do not take, ends NOT_SENT and sends
@@ -129,7 +129,7 @@ page, and the radio settings stored in InfoMem at 0x0100. From READY:
 
 Each request waits 500 ms for its reply and is never sent again, as the dock protocol's. A frame
 whose CRC fails while a reply is awaited ends the request DAMAGED_REPLY. Every call but `connect`
-ends with one NODE_RESULT, in the order made, with the Span's rules for NOT_SENT.
+ends with one NEUROLYNQ_NODE_RESULT, in the order made, with the Span's rules for NOT_SENT.
 
 **Where a ShimmerGQ differs from a Verisense node:**
 
@@ -141,7 +141,7 @@ ends with one NODE_RESULT, in the order made, with the Span's rules for NOT_SENT
   empty reply, with no `$`), which is taken as its reply.
 - **The bootloader:** a GQ has no command for it over its dock, so the call is NOT_SENT.
 - **The power-on notice** comes from a GQ as it starts, if it is docked then, and from a node once
-  as its port is opened. Either is a POWER_ON_RESET whenever it comes.
+  as its port is opened. Either is a NEUROLYNQ_POWER_ON_RESET whenever it comes.
 
 *Added in C ABI 42 (DEV-1726), in TypeScript (`NodeProtocol`, `LogAndStream.node()`,
 `NodeSession`). Tests: `tests/neurolynq_node.rs` holds it to bytes captured from a docked ShimmerGQ.
@@ -209,7 +209,7 @@ node's MAC. So a download lands where NeuroLynQ's importer already looks.
 A download runs in four steps, so that a failure anywhere before the last leaves nothing in the
 Backup tree and erases nothing on the node:
 
-1. **Refuse a state** the store cannot be downloaded in (`node_storage_refusal`): stock Verisense
+1. **Refuse a state** the store cannot be downloaded in (`neurolynq_node_storage_refusal`): stock Verisense
    data, logging, formatting or checking, the orphaned flag, or any state but READY and
    UNFORMATTED. Then list every session and plan where each file goes (`NodeBackupPlan`). The
    listing is checked first: FILES numbers each entry from the first asked for, and a closed

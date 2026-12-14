@@ -53,23 +53,25 @@
 //! (`sd_companion_*`).
 //!
 //! And one for the NeuroLynQ Span (ABI 41), the 802.15.4 dongle that polls its nodes: fed and
-//! drained as a protocol is (`span_*`, in `ffi::span`).
+//! drained as a protocol is (`neurolynq_span_*`, in `ffi::neurolynq::span`).
 //!
 //! And one for a NeuroLynQ node over its own link (ABI 42), a ShimmerGQ in its dock or a Verisense
-//! running NeuroLynQ's node firmware over USB: fed and drained as the Span is (`node_*`, in
-//! `ffi::node`).
+//! running NeuroLynQ's node firmware over USB: fed and drained as the Span is (`neurolynq_node_*`,
+//! in `ffi::neurolynq::node`).
 //!
-//! And two for a NeuroLynQ node's files (ABI 42, in `ffi::neurolynq_files`): a GQ-format file,
+//! And two for a NeuroLynQ node's files (ABI 42, in `ffi::neurolynq::files`): a GQ-format file,
 //! checked once from its bytes, its header and check read as named fields and a node's records in
-//! columns (`gq_file_*`); and the plan of a node's download into NeuroLynQ's Backup tree, built from
-//! what the node listed, with each downloaded file checked against it (`node_backup_plan_*`). With
-//! them, why a node's storage cannot be downloaded in the state it is in (`node_storage_refusal`).
+//! columns (`neurolynq_gq_file_*`); and the plan of a node's download into NeuroLynQ's Backup tree,
+//! built from what the node listed, with each downloaded file checked against it
+//! (`neurolynq_node_backup_plan_*`). With them, why a node's storage cannot be downloaded in the
+//! state it is in (`neurolynq_node_storage_refusal`).
 //!
-//! And a NeuroLynQ trial's plan (ABI 42, in `ffi::neurolynq_plan`), as the desktop application
-//! makes it when a trial starts: the slot arithmetic (`neurolynq_*`), the window fitted from
-//! replies (`slot_fit_*`), a channel survey (`spectrum_survey_*`) and the channels it ranks, and
-//! the nodes dealt across the Spans (`trial_plan_*`). With it, what is at the other end of a serial
-//! port, found before anything else speaks to it (`port_probe_*`, in `ffi::port_probe`).
+//! And a NeuroLynQ trial's plan (ABI 42, in `ffi::neurolynq::plan`), as the desktop application
+//! makes it when a trial starts: the slot arithmetic (`neurolynq_slot_index`, `neurolynq_window_ms`
+//! and the like), the window fitted from replies (`neurolynq_slot_fit_*`), a channel survey
+//! (`neurolynq_spectrum_survey_*`) and the channels it ranks, and the nodes dealt across the Spans
+//! (`neurolynq_trial_plan_*`). With it, what is at the other end of a serial port, found before
+//! anything else speaks to it (`neurolynq_port_probe_*`, in `ffi::neurolynq::port_probe`).
 //!
 //! Lengths, counts and indices are u32 (uint32_t), the same width on every platform.
 //!
@@ -128,16 +130,8 @@ pub mod reconnect;
 pub use reconnect::*;
 pub mod recorded;
 pub use recorded::*;
-pub mod node;
-pub use node::*;
-pub mod neurolynq_files;
-pub use neurolynq_files::*;
-pub mod neurolynq_plan;
-pub use neurolynq_plan::*;
-pub mod port_probe;
-pub use port_probe::*;
-pub mod span;
-pub use span::*;
+pub mod neurolynq;
+pub use neurolynq::*;
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
 /// 3: SD data files. 4: configuration writes (set_sampling_rate, CONFIGURING, CONFIGURATION_RESULT),
@@ -236,13 +230,16 @@ pub use span::*;
 /// 40: a Shimmer3R's first stream held until the host has written nothing for 2.5 s, off by
 /// default (set_first_stream_quiet, first_stream_quiet): for a BLE link on macOS, which reads the
 /// device's name by itself and gets no answer from a Shimmer3R that is streaming hard.
-/// 41: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
-/// NODE_STATUS, RADIO_FRAME, POWER_ON_RESET, SPAN_RESULT).
+/// 41: the NeuroLynQ Span, a handle of its own (neurolynq_span_*, NEUROLYNQ_SPAN_SETTINGS,
+/// NEUROLYNQ_SPECTRUM, NEUROLYNQ_NODE_DATA, NEUROLYNQ_NODE_STATUS, NEUROLYNQ_RADIO_FRAME,
+/// NEUROLYNQ_POWER_ON_RESET, NEUROLYNQ_SPAN_RESULT).
 /// 42: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
-/// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT); and a node's files, a
-/// GQ-format file checked (gq_file_*), the plan of a node's download (node_backup_plan_*) and why its
-/// storage cannot be downloaded (node_storage_refusal); and a trial's plan (neurolynq_*, slot_fit_*,
-/// spectrum_survey_*, trial_plan_*) and the port probe (usb_port_kind, port_probe_*).
+/// handle of its own (neurolynq_node_*, NEUROLYNQ_NODE_INFOMEM, NEUROLYNQ_NODE_RADIO_SETTINGS,
+/// NEUROLYNQ_NODE_RESULT); and a node's files, a GQ-format file checked (neurolynq_gq_file_*), the
+/// plan of a node's download (neurolynq_node_backup_plan_*) and why its storage cannot be
+/// downloaded (neurolynq_node_storage_refusal); and a trial's plan (the slot arithmetic,
+/// neurolynq_slot_fit_*, neurolynq_spectrum_survey_*, neurolynq_trial_plan_*) and the port probe
+/// (neurolynq_usb_port_kind, neurolynq_port_probe_*).
 pub const ABI_VERSION: u32 = 42;
 
 pub const SHIMMER_OK: i32 = 0;

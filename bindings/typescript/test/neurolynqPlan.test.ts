@@ -399,14 +399,14 @@ test("each code is the header's", () => {
     assert.ok(m, `the header defines ${name}`);
     return Number(m[1]);
   };
-  assert.equal(defined("SHIMMER_CHANNEL_METRIC_OCCUPIED"), ChannelMetric.OCCUPIED);
-  assert.equal(defined("SHIMMER_CHANNEL_METRIC_CENTRE"), ChannelMetric.CENTRE);
-  for (const [name, code] of Object.entries(UnpairedReason)) assert.equal(defined(`SHIMMER_UNPAIRED_${name}`), code);
-  assert.equal(defined("SHIMMER_SURVEY_SAMPLES_TO_GET"), SPECTRUM_SURVEY_DEFAULTS.SAMPLES_TO_GET);
-  assert.equal(defined("SHIMMER_SURVEY_PERCENTILE"), SPECTRUM_SURVEY_DEFAULTS.PERCENTILE);
-  assert.equal(defined("SHIMMER_CHANNELS_ALL"), 0x07fff800);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED"), ChannelMetric.OCCUPIED);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE"), ChannelMetric.CENTRE);
+  for (const [name, code] of Object.entries(UnpairedReason)) assert.equal(defined(`SHIMMER_NEUROLYNQ_UNPAIRED_${name}`), code);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET"), SPECTRUM_SURVEY_DEFAULTS.SAMPLES_TO_GET);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE"), SPECTRUM_SURVEY_DEFAULTS.PERCENTILE);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_CHANNELS_ALL"), 0x07fff800);
   const items = { FREQUENCY_MHZ: 0, SCAN_INDEX: 1, RSSI_DBM: 2, RSSI_RAW: 3, OCCUPIED_DBM: 4, NEIGHBOURHOOD_DBM: 5 };
-  for (const [name, code] of Object.entries(items)) assert.equal(defined(`SHIMMER_CHANNEL_${name}`), code);
+  for (const [name, code] of Object.entries(items)) assert.equal(defined(`SHIMMER_NEUROLYNQ_CHANNEL_${name}`), code);
   const trial = {
     WINDOW_TICKS: 0,
     SAMPLING_HZ: 1,
@@ -423,5 +423,5 @@ test("each code is the header's", () => {
     NODE_SLOT_OFFSET_MS: 4,
     NODE_UNPAIRED_REASON: 5,
   };
-  for (const [name, code] of Object.entries(trial)) assert.equal(defined(`SHIMMER_TRIAL_${name}`), code);
+  for (const [name, code] of Object.entries(trial)) assert.equal(defined(`SHIMMER_NEUROLYNQ_TRIAL_${name}`), code);
 });

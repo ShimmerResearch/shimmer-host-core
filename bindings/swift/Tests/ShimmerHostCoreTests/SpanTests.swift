@@ -184,24 +184,24 @@ private func snake(_ name: String) -> String {
             (.spanResult, "spanResult"),
         ]
         for (e, name) in events {
-            #expect(Int(e.rawValue) == defined("SHIMMER_EVENT_\(snake(name))"), "\(name)")
+            #expect(Int(e.rawValue) == defined("SHIMMER_EVENT_NEUROLYNQ_\(snake(name))"), "\(name)")
         }
         #expect(SpanRequest.allCases.count == 11)
         for r in SpanRequest.allCases {
-            #expect(Int(r.rawValue) == defined("SHIMMER_SPAN_REQUEST_\(snake(String(describing: r)))"), "\(r)")
+            #expect(Int(r.rawValue) == defined("SHIMMER_NEUROLYNQ_SPAN_REQUEST_\(snake(String(describing: r)))"), "\(r)")
         }
         #expect(SpanOutcome.allCases.count == 10)
         for o in SpanOutcome.allCases {
-            #expect(Int(o.rawValue) == defined("SHIMMER_SPAN_\(snake(String(describing: o)))"), "\(o)")
+            #expect(Int(o.rawValue) == defined("SHIMMER_NEUROLYNQ_SPAN_\(snake(String(describing: o)))"), "\(o)")
         }
     }
 
     @Test func eachOfTheHeadersSpanFunctionsIsCalledByTheBinding() throws {
-        let inHeader = matches("\\b(shimmer_host_core_span_\\w+)\\(", in: cHeader)
+        let inHeader = matches("\\b(shimmer_host_core_neurolynq_span_\\w+)\\(", in: cHeader)
         #expect(inHeader.count == 28)
         let source = try String(
             contentsOf: repository.appendingPathComponent("bindings/swift/Sources/ShimmerHostCore/Span.swift"),
             encoding: .utf8)
-        #expect(matches("\\b(shimmer_host_core_span_\\w+)\\b", in: source) == inHeader)
+        #expect(matches("\\b(shimmer_host_core_neurolynq_span_\\w+)\\b", in: source) == inHeader)
     }
 }

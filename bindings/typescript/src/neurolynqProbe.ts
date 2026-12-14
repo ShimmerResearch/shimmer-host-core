@@ -22,7 +22,7 @@ export type ProbeRole =
   /** Nothing answered either protocol. */
   | "silent";
 
-/** The roles as the C ABI numbers them (SHIMMER_PROBE_). */
+/** The roles as the C ABI numbers them (SHIMMER_NEUROLYNQ_PROBE_). */
 export const PortProbeRole = {
   SPAN: 0,
   GQ: 1,
@@ -34,7 +34,7 @@ export const PortProbeRole = {
 } as const;
 export type PortProbeRole = (typeof PortProbeRole)[keyof typeof PortProbeRole];
 
-/** What a port's USB ids alone say about it, as the C ABI numbers them (SHIMMER_USB_PORT_). */
+/** What a port's USB ids alone say about it, as the C ABI numbers them (SHIMMER_NEUROLYNQ_USB_PORT_). */
 export const UsbPortKind = {
   UNKNOWN: 0,
   /** An FTDI bridge: 0403:6010, a Span's or a dock's; 0403:6011, a base's. */
@@ -47,7 +47,7 @@ export const UsbPortKind = {
 } as const;
 export type UsbPortKind = (typeof UsbPortKind)[keyof typeof UsbPortKind];
 
-/** How long a probe waits for each answer by default (SHIMMER_PROBE_TIMEOUT_MS). */
+/** How long a probe waits for each answer by default (SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS). */
 export const PROBE_TIMEOUT_MS = 600;
 
 const ROLES: readonly ProbeRole[] = [
@@ -59,7 +59,7 @@ const ROLES: readonly ProbeRole[] = [
   "verisense-dfu",
   "silent",
 ];
-/** `portProbeStepText`'s items (SHIMMER_PROBE_STEP_). */
+/** `neurolynqPortProbeStepText`'s items (SHIMMER_NEUROLYNQ_PROBE_STEP_). */
 const Step = { SENT: 0, RECEIVED: 1, NOTE: 2 };
 
 /** A port's USB ids, as Web Serial's `getInfo()` gives them. */
@@ -108,7 +108,7 @@ export function usbHintOf(port: { getInfo?(): { usbVendorId?: number; usbProduct
 
 /** What a port's USB ids alone say about it. */
 export function usbPortKind(lib: LogAndStream, usb: UsbHint | undefined): UsbPortKind {
-  return lib.core.usbPortKind(usb?.vendorId ?? 0, usb?.productId ?? 0) as UsbPortKind;
+  return lib.core.neurolynqUsbPortKind(usb?.vendorId ?? 0, usb?.productId ?? 0) as UsbPortKind;
 }
 
 /** Whether the ids are a Verisense's bootloader's, which is sent nothing. */
@@ -165,7 +165,7 @@ export function startProbe(
   const core = lib.core;
   const usb = options.usb ?? null;
   const nativeFirst = options.nativeFirst === undefined ? -1 : options.nativeFirst ? 1 : 0;
-  const p = core.portProbeNew(usb?.vendorId ?? 0, usb?.productId ?? 0, options.timeoutMs ?? 0, nativeFirst);
+  const p = core.neurolynqPortProbeNew(usb?.vendorId ?? 0, usb?.productId ?? 0, options.timeoutMs ?? 0, nativeFirst);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
   let writes: Promise<void> = Promise.resolve();
@@ -189,7 +189,7 @@ export function startProbe(
     if (done) return;
     try {
       check(input(monotonicMs()), "port probe");
-      for (let w = core.portProbeNextWrite(p); w !== null; w = core.portProbeNextWrite(p)) {
+      for (let w = core.neurolynqPortProbeNextWrite(p); w !== null; w = core.neurolynqPortProbeNextWrite(p)) {
         const bytes = w;
         writes = writes.then(() =>
           within(write(bytes), PROBE_WRITE_MS, `the port did not take a write within ${PROBE_WRITE_MS / 1000} s`),
@@ -197,14 +197,14 @@ export function startProbe(
         writes.catch(fail);
       }
       clearTimeout(timer);
-      const r = core.portProbeRole(p);
+      const r = core.neurolynqPortProbeRole(p);
       if (r >= 0) {
         decide(r);
         return;
       }
-      const deadline = core.portProbeNextDeadline(p);
+      const deadline = core.neurolynqPortProbeNextDeadline(p);
       if (deadline >= 0) {
-        timer = setTimeout(() => step((now) => core.portProbeTick(p, now)), Math.max(0, deadline - monotonicMs()));
+        timer = setTimeout(() => step((now) => core.neurolynqPortProbeTick(p, now)), Math.max(0, deadline - monotonicMs()));
       }
     } catch (e) {
       fail(e);
@@ -212,11 +212,11 @@ export function startProbe(
   };
   const result = decided
     .then((role) => {
-      const version = [1, 2, 3, 4, 5].map((item) => core.portProbeVersion(p, item));
+      const version = [1, 2, 3, 4, 5].map((item) => core.neurolynqPortProbeVersion(p, item));
       const [hardware, firmwareIdentifier, major, minor, internal] = version;
       const steps: ProbeStep[] = [];
-      for (let i = 0; i < core.portProbeStepCount(p); i++) {
-        const text = (item: number) => core.portProbeStepText(p, i, item) ?? "";
+      for (let i = 0; i < core.neurolynqPortProbeStepCount(p); i++) {
+        const text = (item: number) => core.neurolynqPortProbeStepText(p, i, item) ?? "";
         steps.push({ sent: text(Step.SENT), received: text(Step.RECEIVED), note: text(Step.NOTE) });
       }
       const read = version.every((v) => v >= 0);
@@ -232,11 +232,11 @@ export function startProbe(
     })
     .finally(() => {
       clearTimeout(timer);
-      core.portProbeFree(p);
+      core.neurolynqPortProbeFree(p);
     });
-  step((now) => core.portProbeStart(p, now));
+  step((now) => core.neurolynqPortProbeStart(p, now));
   return {
-    receive: (bytes) => step((now) => core.portProbeReceive(p, bytes, now)),
+    receive: (bytes) => step((now) => core.neurolynqPortProbeReceive(p, bytes, now)),
     lost: (reason) => fail(new Error(`the port went during the probe: ${reason}`)),
     result,
   };

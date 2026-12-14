@@ -269,7 +269,7 @@ export function activeSlotFrom(v: ArrayLike<number>): ActiveSlot | null {
   return v[0] ? { slot: v[0], access: v[1] as SlotAccess } : null;
 }
 
-/** What a `SpanProtocol` call asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_). */
+/** What a `SpanProtocol` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_). */
 export const SpanRequest = {
   READ_SETTINGS: 0,
   WRITE_SETTINGS: 1,
@@ -285,7 +285,7 @@ export const SpanRequest = {
 } as const;
 export type SpanRequest = (typeof SpanRequest)[keyof typeof SpanRequest];
 
-/** How it ended, by the C ABI's fixed codes (SHIMMER_SPAN_). */
+/** How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_). */
 export const SpanOutcome = {
   COMPLETE: 0,
   /** The Span answered BAD_CMD to the last try. */
@@ -328,7 +328,7 @@ export function spanResultFrom(v: ArrayLike<number>, message: string): SpanResul
   return { request: v[0] as SpanRequest, outcome, complete: outcome === SpanOutcome.COMPLETE, message };
 }
 
-/** Which kind of NeuroLynQ node answered, by the C ABI's fixed codes (SHIMMER_NODE_KIND_). */
+/** Which kind of NeuroLynQ node answered, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_NODE_KIND_). */
 export const NodeKind = {
   /** A ShimmerGQ (hardware 57, or 56 long range), in its dock. */
   SHIMMER_GQ: 1,
@@ -337,7 +337,7 @@ export const NodeKind = {
 } as const;
 export type NodeKind = (typeof NodeKind)[keyof typeof NodeKind];
 
-/** What a `NodeProtocol` call asked, by the C ABI's fixed codes (SHIMMER_NODE_REQUEST_). */
+/** What a `NodeProtocol` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_NODE_REQUEST_). */
 export const NodeRequest = {
   READ_BATTERY: 0,
   READ_REAL_TIME_CLOCK: 1,
@@ -362,7 +362,7 @@ export const NodeRequest = {
 } as const;
 export type NodeRequest = (typeof NodeRequest)[keyof typeof NodeRequest];
 
-/** How it ended, by the C ABI's fixed codes (SHIMMER_NODE_); 0 to 8 as a `SpanOutcome`. */
+/** How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_NODE_); 0 to 8 as a `SpanOutcome`. */
 export const NodeOutcome = {
   COMPLETE: 0,
   /** The node answered BAD_CMD: it does not take that component and property. */

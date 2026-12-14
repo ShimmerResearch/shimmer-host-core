@@ -7565,18 +7565,18 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
 
 // --- The NeuroLynQ Span (ABI 41) ---------------------------------------------------------------
 
-unsafe fn span_values(s: *mut ShimmerSpan) -> Vec<f64> {
+unsafe fn span_values(s: *mut ShimmerNeuroLynqSpan) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_host_core_span_event_values(s, &mut count);
+    let values = shimmer_host_core_neurolynq_span_event_values(s, &mut count);
     if values.is_null() {
         return Vec::new();
     }
     std::slice::from_raw_parts(values, count as usize).to_vec()
 }
 
-unsafe fn span_bytes(s: *mut ShimmerSpan) -> String {
+unsafe fn span_bytes(s: *mut ShimmerNeuroLynqSpan) -> String {
     let mut len = 0;
-    let data = shimmer_host_core_span_event_bytes(s, &mut len);
+    let data = shimmer_host_core_neurolynq_span_event_bytes(s, &mut len);
     if data.is_null() {
         return String::new();
     }
@@ -7584,12 +7584,12 @@ unsafe fn span_bytes(s: *mut ShimmerSpan) -> String {
 }
 
 /// Everything one Span call produced, in the trace's form: writes, events, the next deadline.
-fn span_drain(s: *mut ShimmerSpan) -> Vec<String> {
+fn span_drain(s: *mut ShimmerNeuroLynqSpan) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_host_core_span_next_write(s, &mut len);
+            let w = shimmer_host_core_neurolynq_span_next_write(s, &mut len);
             if w.is_null() {
                 break;
             }
@@ -7599,45 +7599,45 @@ fn span_drain(s: *mut ShimmerSpan) -> Vec<String> {
             ));
         }
         loop {
-            let kind = shimmer_host_core_span_next_event(s);
-            let event_text = || text(shimmer_host_core_span_event_text(s));
+            let kind = shimmer_host_core_neurolynq_span_next_event(s);
+            let event_text = || text(shimmer_host_core_neurolynq_span_event_text(s));
             lines.push(match kind {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_host_core_span_event_state(s);
+                    let state = shimmer_host_core_neurolynq_span_event_state(s);
                     format!("event\tstate\t{}", STATES[state as usize])
                 }
                 SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
                 SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
                 SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
                 SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
-                SHIMMER_EVENT_SPAN_SETTINGS => {
+                SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS => {
                     format!("event\tspansettings\t{}", bits(&span_values(s)))
                 }
-                SHIMMER_EVENT_SPECTRUM => format!("event\tspectrum\t{}", bits(&span_values(s))),
-                SHIMMER_EVENT_NODE_DATA => {
+                SHIMMER_EVENT_NEUROLYNQ_SPECTRUM => format!("event\tspectrum\t{}", bits(&span_values(s))),
+                SHIMMER_EVENT_NEUROLYNQ_NODE_DATA => {
                     format!(
                         "event\tnodedata\t{}\t{}",
                         bits(&span_values(s)),
                         span_bytes(s)
                     )
                 }
-                SHIMMER_EVENT_NODE_STATUS => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STATUS => {
                     format!(
                         "event\tnodestatus\t{}\t{}",
                         bits(&span_values(s)),
                         span_bytes(s)
                     )
                 }
-                SHIMMER_EVENT_RADIO_FRAME => {
+                SHIMMER_EVENT_NEUROLYNQ_RADIO_FRAME => {
                     format!(
                         "event\tradioframe\t{}\t{}",
                         bits(&span_values(s)),
                         span_bytes(s)
                     )
                 }
-                SHIMMER_EVENT_POWER_ON_RESET => "event\tpoweronreset".to_string(),
-                SHIMMER_EVENT_SPAN_RESULT => format!(
+                SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET => "event\tpoweronreset".to_string(),
+                SHIMMER_EVENT_NEUROLYNQ_SPAN_RESULT => format!(
                     "event\tspanresult\t{}\t{}",
                     bits(&span_values(s)),
                     event_text()
@@ -7645,7 +7645,7 @@ fn span_drain(s: *mut ShimmerSpan) -> Vec<String> {
                 other => panic!("a Span has no event kind {}", other),
             });
         }
-        lines.push(match shimmer_host_core_span_next_deadline(s) {
+        lines.push(match shimmer_host_core_neurolynq_span_next_deadline(s) {
             -1 => "deadline\tnone".to_string(),
             t => format!("deadline\t{}", t),
         });
@@ -7654,38 +7654,38 @@ fn span_drain(s: *mut ShimmerSpan) -> Vec<String> {
 }
 
 /// Makes one Span call through the ABI; a query makes none.
-unsafe fn span_call(s: *mut ShimmerSpan, call: &[&str]) -> i32 {
+unsafe fn span_call(s: *mut ShimmerNeuroLynqSpan, call: &[&str]) -> i32 {
     let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
     let n = |i: usize| -> u32 { call[i].parse().unwrap() };
     match call[1] {
-        "connect" => shimmer_host_core_span_connect(s, mono, wall),
+        "connect" => shimmer_host_core_neurolynq_span_connect(s, mono, wall),
         "receive" => {
             let data = unhex(call[4]);
-            shimmer_host_core_span_receive(s, data.as_ptr(), data.len() as u32, mono, wall)
+            shimmer_host_core_neurolynq_span_receive(s, data.as_ptr(), data.len() as u32, mono, wall)
         }
-        "tick" => shimmer_host_core_span_tick(s, mono, wall),
+        "tick" => shimmer_host_core_neurolynq_span_tick(s, mono, wall),
         "linklost" => {
             let reason = CString::new(call[4]).unwrap();
-            shimmer_host_core_span_link_lost(s, reason.as_ptr(), mono, wall)
+            shimmer_host_core_neurolynq_span_link_lost(s, reason.as_ptr(), mono, wall)
         }
-        "readsettings" => shimmer_host_core_span_read_settings(s, mono, wall),
+        "readsettings" => shimmer_host_core_neurolynq_span_read_settings(s, mono, wall),
         "writesettings" => {
-            shimmer_host_core_span_write_settings(s, n(4), n(5), n(6), n(7), mono, wall)
+            shimmer_host_core_neurolynq_span_write_settings(s, n(4), n(5), n(6), n(7), mono, wall)
         }
-        "spectrumscan" => shimmer_host_core_span_spectrum_scan(s, mono, wall),
+        "spectrumscan" => shimmer_host_core_neurolynq_span_spectrum_scan(s, mono, wall),
         "send" => {
             let payload = unhex(call[5]);
             let len = payload.len() as u32;
-            shimmer_host_core_span_send(s, n(4), payload.as_ptr(), len, mono, wall)
+            shimmer_host_core_neurolynq_span_send(s, n(4), payload.as_ptr(), len, mono, wall)
         }
-        "requestdata" => shimmer_host_core_span_request_data(s, n(4), mono, wall),
-        "requeststatus" => shimmer_host_core_span_request_status(s, n(4), mono, wall),
-        "startrecording" => shimmer_host_core_span_start_recording(s, n(4), n(5), mono, wall),
-        "stoprecording" => shimmer_host_core_span_stop_recording(s, n(4), mono, wall),
-        "stopall" => shimmer_host_core_span_stop_all(s, n(4), mono, wall),
-        "testcommand" => shimmer_host_core_span_test_command(s, n(4), n(5), n(6), mono, wall),
-        "sync" => shimmer_host_core_span_sync(s, n(4), mono, wall),
-        "sweep" => shimmer_host_core_span_set_sweep(s, n(4), n(5)),
+        "requestdata" => shimmer_host_core_neurolynq_span_request_data(s, n(4), mono, wall),
+        "requeststatus" => shimmer_host_core_neurolynq_span_request_status(s, n(4), mono, wall),
+        "startrecording" => shimmer_host_core_neurolynq_span_start_recording(s, n(4), n(5), mono, wall),
+        "stoprecording" => shimmer_host_core_neurolynq_span_stop_recording(s, n(4), mono, wall),
+        "stopall" => shimmer_host_core_neurolynq_span_stop_all(s, n(4), mono, wall),
+        "testcommand" => shimmer_host_core_neurolynq_span_test_command(s, n(4), n(5), n(6), mono, wall),
+        "sync" => shimmer_host_core_neurolynq_span_sync(s, n(4), mono, wall),
+        "sweep" => shimmer_host_core_neurolynq_span_set_sweep(s, n(4), n(5)),
         "span" => SHIMMER_OK,
         other => panic!("unknown Span call {}", other),
     }
@@ -7695,7 +7695,7 @@ unsafe fn span_call(s: *mut ShimmerSpan, call: &[&str]) -> i32 {
 fn span_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], SPAN_TRACE_HEADER, "{}", name);
-    let s = shimmer_host_core_span_new();
+    let s = shimmer_host_core_neurolynq_span_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -7709,7 +7709,7 @@ fn span_replay(name: &str, trace: &str) {
             let mut got = Vec::new();
             if call[1] == "span" {
                 let version: Vec<String> = (1..=5)
-                    .map(|item| shimmer_host_core_span_version(s, item).to_string())
+                    .map(|item| shimmer_host_core_neurolynq_span_version(s, item).to_string())
                     .collect();
                 let version = if version[0] == "-1" {
                     "none".to_string()
@@ -7717,7 +7717,7 @@ fn span_replay(name: &str, trace: &str) {
                     version.join("\t")
                 };
                 let settings: Vec<String> = (0..4)
-                    .map(|item| shimmer_host_core_span_settings(s, item).to_string())
+                    .map(|item| shimmer_host_core_neurolynq_span_settings(s, item).to_string())
                     .collect();
                 let settings = if settings[0] == "-1" {
                     "none".to_string()
@@ -7739,75 +7739,75 @@ fn span_replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_span_free(s) };
+    unsafe { shimmer_host_core_neurolynq_span_free(s) };
 }
 
 #[test]
 fn the_span_refuses_values_that_do_not_fit() {
-    let null: *mut ShimmerSpan = std::ptr::null_mut();
+    let null: *mut ShimmerNeuroLynqSpan = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_span_connect(null, 0, 0),
+        shimmer_host_core_neurolynq_span_connect(null, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_span_state(null), SHIMMER_ERROR_ARGUMENT);
-    assert_eq!(shimmer_host_core_span_next_deadline(null), -1);
-    assert_eq!(shimmer_host_core_span_version(null, 1), -1);
-    assert_eq!(shimmer_host_core_span_next_event(null), SHIMMER_EVENT_NONE);
-    let s = shimmer_host_core_span_new();
-    assert_eq!(shimmer_host_core_span_state(s), 0);
+    assert_eq!(shimmer_host_core_neurolynq_span_state(null), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_host_core_neurolynq_span_next_deadline(null), -1);
+    assert_eq!(shimmer_host_core_neurolynq_span_version(null, 1), -1);
+    assert_eq!(shimmer_host_core_neurolynq_span_next_event(null), SHIMMER_EVENT_NONE);
+    let s = shimmer_host_core_neurolynq_span_new();
+    assert_eq!(shimmer_host_core_neurolynq_span_state(s), 0);
     assert_eq!(
-        shimmer_host_core_span_write_settings(s, 256, 0, 0, 0, 0, 0),
-        SHIMMER_ERROR_ARGUMENT
-    );
-    assert_eq!(
-        shimmer_host_core_span_write_settings(s, 20, 0x10000, 0, 0, 0, 0),
+        shimmer_host_core_neurolynq_span_write_settings(s, 256, 0, 0, 0, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_span_request_data(s, 0x10000, 0, 0),
+        shimmer_host_core_neurolynq_span_write_settings(s, 20, 0x10000, 0, 0, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_span_start_recording(s, 1, 0x10000, 0, 0),
+        shimmer_host_core_neurolynq_span_request_data(s, 0x10000, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_span_test_command(s, 1, 256, 0, 0, 0),
+        shimmer_host_core_neurolynq_span_start_recording(s, 1, 0x10000, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_span_set_sweep(s, 0x10000, 1),
+        shimmer_host_core_neurolynq_span_test_command(s, 1, 256, 0, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        unsafe { shimmer_host_core_span_send(s, 1, std::ptr::null(), 2, 0, 0) },
+        shimmer_host_core_neurolynq_span_set_sweep(s, 0x10000, 1),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        unsafe { shimmer_host_core_span_receive(s, std::ptr::null(), 1, 0, 0) },
+        unsafe { shimmer_host_core_neurolynq_span_send(s, 1, std::ptr::null(), 2, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        unsafe { shimmer_host_core_neurolynq_span_receive(s, std::ptr::null(), 1, 0, 0) },
         SHIMMER_ERROR_ARGUMENT
     );
     // None of them produced anything.
     assert_eq!(span_drain(s), ["deadline\tnone"]);
-    assert_eq!(shimmer_host_core_span_settings(s, 0), -1);
-    unsafe { shimmer_host_core_span_free(s) };
-    unsafe { shimmer_host_core_span_free(std::ptr::null_mut()) };
+    assert_eq!(shimmer_host_core_neurolynq_span_settings(s, 0), -1);
+    unsafe { shimmer_host_core_neurolynq_span_free(s) };
+    unsafe { shimmer_host_core_neurolynq_span_free(std::ptr::null_mut()) };
 }
 
 // --- A NeuroLynQ node over its own link (ABI 42) ------------------------------------------------
 
-unsafe fn node_values(n: *mut ShimmerNode) -> Vec<f64> {
+unsafe fn node_values(n: *mut ShimmerNeuroLynqNode) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_host_core_node_event_values(n, &mut count);
+    let values = shimmer_host_core_neurolynq_node_event_values(n, &mut count);
     if values.is_null() {
         return Vec::new();
     }
     std::slice::from_raw_parts(values, count as usize).to_vec()
 }
 
-unsafe fn node_bytes(n: *mut ShimmerNode) -> String {
+unsafe fn node_bytes(n: *mut ShimmerNeuroLynqNode) -> String {
     let mut len = 0;
-    let data = shimmer_host_core_node_event_bytes(n, &mut len);
+    let data = shimmer_host_core_neurolynq_node_event_bytes(n, &mut len);
     if data.is_null() {
         return String::new();
     }
@@ -7815,12 +7815,12 @@ unsafe fn node_bytes(n: *mut ShimmerNode) -> String {
 }
 
 /// Everything one node call produced, in the trace's form: writes, events, the next deadline.
-fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
+fn node_drain(n: *mut ShimmerNeuroLynqNode) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_host_core_node_next_write(n, &mut len);
+            let w = shimmer_host_core_neurolynq_node_next_write(n, &mut len);
             if w.is_null() {
                 break;
             }
@@ -7830,12 +7830,12 @@ fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
             ));
         }
         loop {
-            let kind = shimmer_host_core_node_next_event(n);
-            let event_text = || text(shimmer_host_core_node_event_text(n));
+            let kind = shimmer_host_core_neurolynq_node_next_event(n);
+            let event_text = || text(shimmer_host_core_neurolynq_node_event_text(n));
             lines.push(match kind {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_host_core_node_event_state(n);
+                    let state = shimmer_host_core_neurolynq_node_event_state(n);
                     format!("event\tstate\t{}", STATES[state as usize])
                 }
                 SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
@@ -7850,50 +7850,50 @@ fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
                 SHIMMER_EVENT_REAL_TIME_CLOCK => {
                     format!("event\tclock\t{}", bits(&node_values(n)))
                 }
-                SHIMMER_EVENT_NODE_INFOMEM => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM => format!(
                     "event\tnodeinfomem\t{}\t{}",
                     bits(&node_values(n)),
                     node_bytes(n)
                 ),
-                SHIMMER_EVENT_NODE_RADIO_SETTINGS => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_RADIO_SETTINGS => {
                     format!("event\tnoderadiosettings\t{}", bits(&node_values(n)))
                 }
-                SHIMMER_EVENT_POWER_ON_RESET => "event\tpoweronreset".to_string(),
-                SHIMMER_EVENT_NODE_RESULT => format!(
+                SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET => "event\tpoweronreset".to_string(),
+                SHIMMER_EVENT_NEUROLYNQ_NODE_RESULT => format!(
                     "event\tnoderesult\t{}\t{}",
                     bits(&node_values(n)),
                     event_text()
                 ),
-                SHIMMER_EVENT_NODE_STORAGE_INFO => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_INFO => {
                     format!("event\tnodestorageinfo\t{}", bits(&node_values(n)))
                 }
-                SHIMMER_EVENT_NODE_STORAGE_SESSION => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_SESSION => format!(
                     "event\tnodestoragesession\t{}\t{}",
                     bits(&node_values(n)),
                     event_text()
                 ),
-                SHIMMER_EVENT_NODE_STORAGE_FILES => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILES => {
                     format!("event\tnodestoragefiles\t{}", bits(&node_values(n)))
                 }
-                SHIMMER_EVENT_NODE_STORAGE_WINDOW => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_WINDOW => format!(
                     "event\tnodestoragewindow\t{}\t{}",
                     bits(&node_values(n)),
                     node_bytes(n)
                 ),
-                SHIMMER_EVENT_NODE_STORAGE_PROGRESS => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PROGRESS => {
                     format!("event\tnodestorageprogress\t{}", bits(&node_values(n)))
                 }
-                SHIMMER_EVENT_NODE_STORAGE_PLAN => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PLAN => format!(
                     "event\tnodestorageplan\t{}\t{}",
                     bits(&node_values(n)),
                     event_text()
                 ),
-                SHIMMER_EVENT_NODE_STORAGE_DATA => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_DATA => format!(
                     "event\tnodestoragedata\t{}\t{}",
                     bits(&node_values(n)),
                     node_bytes(n)
                 ),
-                SHIMMER_EVENT_NODE_STORAGE_FILE => format!(
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILE => format!(
                     "event\tnodestoragefile\t{}\t{}\t{}",
                     bits(&node_values(n)),
                     event_text(),
@@ -7902,7 +7902,7 @@ fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
                 other => panic!("a node has no event kind {}", other),
             });
         }
-        lines.push(match shimmer_host_core_node_next_deadline(n) {
+        lines.push(match shimmer_host_core_neurolynq_node_next_deadline(n) {
             -1 => "deadline\tnone".to_string(),
             t => format!("deadline\t{}", t),
         });
@@ -7911,60 +7911,60 @@ fn node_drain(n: *mut ShimmerNode) -> Vec<String> {
 }
 
 /// Makes one node call through the ABI; a query makes none.
-unsafe fn node_call(n: *mut ShimmerNode, call: &[&str]) -> i32 {
+unsafe fn node_call(n: *mut ShimmerNeuroLynqNode, call: &[&str]) -> i32 {
     let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
     let u = |i: usize| -> u32 { call[i].parse().unwrap() };
     match call[1] {
-        "connect" => shimmer_host_core_node_connect(n, mono, wall),
+        "connect" => shimmer_host_core_neurolynq_node_connect(n, mono, wall),
         "receive" => {
             let data = unhex(call[4]);
-            shimmer_host_core_node_receive(n, data.as_ptr(), data.len() as u32, mono, wall)
+            shimmer_host_core_neurolynq_node_receive(n, data.as_ptr(), data.len() as u32, mono, wall)
         }
-        "tick" => shimmer_host_core_node_tick(n, mono, wall),
+        "tick" => shimmer_host_core_neurolynq_node_tick(n, mono, wall),
         "linklost" => {
             let reason = CString::new(call[4]).unwrap();
-            shimmer_host_core_node_link_lost(n, reason.as_ptr(), mono, wall)
+            shimmer_host_core_neurolynq_node_link_lost(n, reason.as_ptr(), mono, wall)
         }
-        "readbattery" => shimmer_host_core_node_read_battery(n, mono, wall),
-        "readclock" => shimmer_host_core_node_read_real_time_clock(n, mono, wall),
-        "setclock" => shimmer_host_core_node_set_real_time_clock(n, mono, wall),
-        "readclocksettime" => shimmer_host_core_node_read_clock_set_time(n, mono, wall),
-        "readinfomem" => shimmer_host_core_node_read_infomem(n, u(4), u(5), mono, wall),
+        "readbattery" => shimmer_host_core_neurolynq_node_read_battery(n, mono, wall),
+        "readclock" => shimmer_host_core_neurolynq_node_read_real_time_clock(n, mono, wall),
+        "setclock" => shimmer_host_core_neurolynq_node_set_real_time_clock(n, mono, wall),
+        "readclocksettime" => shimmer_host_core_neurolynq_node_read_clock_set_time(n, mono, wall),
+        "readinfomem" => shimmer_host_core_neurolynq_node_read_infomem(n, u(4), u(5), mono, wall),
         "writeinfomem" => {
             let data = unhex(call[5]);
             let len = data.len() as u32;
-            shimmer_host_core_node_write_infomem(n, u(4), data.as_ptr(), len, mono, wall)
+            shimmer_host_core_neurolynq_node_write_infomem(n, u(4), data.as_ptr(), len, mono, wall)
         }
-        "readradiosettings" => shimmer_host_core_node_read_radio_settings(n, mono, wall),
-        "readliveradiosettings" => shimmer_host_core_node_read_live_radio_settings(n, mono, wall),
+        "readradiosettings" => shimmer_host_core_neurolynq_node_read_radio_settings(n, mono, wall),
+        "readliveradiosettings" => shimmer_host_core_neurolynq_node_read_live_radio_settings(n, mono, wall),
         "writeradiosettings" => {
-            shimmer_host_core_node_write_radio_settings(n, u(4), u(5), u(6), u(7), mono, wall)
+            shimmer_host_core_neurolynq_node_write_radio_settings(n, u(4), u(5), u(6), u(7), mono, wall)
         }
-        "setled" => shimmer_host_core_node_set_led(n, u(4), mono, wall),
-        "enterbootloader" => shimmer_host_core_node_enter_bootloader(n, u(4), mono, wall),
-        "readstorageinfo" => shimmer_host_core_node_read_storage_info(n, mono, wall),
-        "readstoragesession" => shimmer_host_core_node_read_storage_session(n, u(4), mono, wall),
-        "readstoragefiles" => shimmer_host_core_node_read_storage_files(n, u(4), mono, wall),
-        "liststorage" => shimmer_host_core_node_list_storage(n, mono, wall),
+        "setled" => shimmer_host_core_neurolynq_node_set_led(n, u(4), mono, wall),
+        "enterbootloader" => shimmer_host_core_neurolynq_node_enter_bootloader(n, u(4), mono, wall),
+        "readstorageinfo" => shimmer_host_core_neurolynq_node_read_storage_info(n, mono, wall),
+        "readstoragesession" => shimmer_host_core_neurolynq_node_read_storage_session(n, u(4), mono, wall),
+        "readstoragefiles" => shimmer_host_core_neurolynq_node_read_storage_files(n, u(4), mono, wall),
+        "liststorage" => shimmer_host_core_neurolynq_node_list_storage(n, mono, wall),
         "readstoragewindow" => {
-            shimmer_host_core_node_read_storage_window(n, u(4), u(5), u(6), u(7), mono, wall)
+            shimmer_host_core_neurolynq_node_read_storage_window(n, u(4), u(5), u(6), u(7), mono, wall)
         }
         "readstoragefile" => {
-            shimmer_host_core_node_read_storage_file(n, u(4), u(5), u(6), mono, wall)
+            shimmer_host_core_neurolynq_node_read_storage_file(n, u(4), u(5), u(6), mono, wall)
         }
         "downloadstorage" => {
             let stamp = CString::new(call[4]).unwrap();
-            shimmer_host_core_node_download_storage(n, stamp.as_ptr(), mono, wall)
+            shimmer_host_core_neurolynq_node_download_storage(n, stamp.as_ptr(), mono, wall)
         }
-        "erasestorage" => shimmer_host_core_node_erase_storage(n, u(4), u(5), mono, wall),
-        "formatstorage" => shimmer_host_core_node_format_storage(n, u(4), mono, wall),
+        "erasestorage" => shimmer_host_core_neurolynq_node_erase_storage(n, u(4), u(5), mono, wall),
+        "formatstorage" => shimmer_host_core_neurolynq_node_format_storage(n, u(4), mono, wall),
         "node" => SHIMMER_OK,
         other => panic!("unknown node call {}", other),
     }
 }
 
 /// What a host reads of the node through its queries, as a trace's `node` line.
-unsafe fn node_query(n: *mut ShimmerNode) -> String {
+unsafe fn node_query(n: *mut ShimmerNeuroLynqNode) -> String {
     let none_or = |v: Vec<i64>| {
         if v[0] == -1 {
             "none".to_string()
@@ -7972,13 +7972,13 @@ unsafe fn node_query(n: *mut ShimmerNode) -> String {
             v.iter().map(i64::to_string).collect::<Vec<_>>().join("\t")
         }
     };
-    let kind = none_or(vec![i64::from(shimmer_host_core_node_kind(n))]);
+    let kind = none_or(vec![i64::from(shimmer_host_core_neurolynq_node_kind(n))]);
     let version = none_or(
         (1..=5)
-            .map(|item| i64::from(shimmer_host_core_node_version(n, item)))
+            .map(|item| i64::from(shimmer_host_core_neurolynq_node_version(n, item)))
             .collect(),
     );
-    let mac = shimmer_host_core_node_mac(n);
+    let mac = shimmer_host_core_neurolynq_node_mac(n);
     let mac = if mac.is_null() {
         "none".to_string()
     } else {
@@ -7986,15 +7986,15 @@ unsafe fn node_query(n: *mut ShimmerNode) -> String {
     };
     let board = none_or(
         (0..3)
-            .map(|item| i64::from(shimmer_host_core_node_board(n, item)))
+            .map(|item| i64::from(shimmer_host_core_neurolynq_node_board(n, item)))
             .collect(),
     );
     let settings = none_or(
         (0..4)
-            .map(|item| i64::from(shimmer_host_core_node_stored_settings(n, item)))
+            .map(|item| i64::from(shimmer_host_core_neurolynq_node_stored_settings(n, item)))
             .collect(),
     );
-    let clock = none_or(vec![shimmer_host_core_node_clock_set_time(n)]);
+    let clock = none_or(vec![shimmer_host_core_neurolynq_node_clock_set_time(n)]);
     format!(
         "node\t{}\t{}\t{}\t{}\t{}\t{}",
         kind, version, mac, board, settings, clock
@@ -8005,7 +8005,7 @@ unsafe fn node_query(n: *mut ShimmerNode) -> String {
 fn node_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], NODE_TRACE_HEADER, "{}", name);
-    let n = shimmer_host_core_node_new();
+    let n = shimmer_host_core_neurolynq_node_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -8033,7 +8033,7 @@ fn node_replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_node_free(n) };
+    unsafe { shimmer_host_core_neurolynq_node_free(n) };
 }
 
 /// The node's staged traces (conformance/README.md, "Node traces"), in their own folder, which the
@@ -8057,49 +8057,49 @@ fn every_node_trace_replays_identically_through_the_c_abi() {
 
 #[test]
 fn the_node_refuses_values_that_do_not_fit() {
-    let null: *mut ShimmerNode = std::ptr::null_mut();
+    let null: *mut ShimmerNeuroLynqNode = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_node_connect(null, 0, 0),
+        shimmer_host_core_neurolynq_node_connect(null, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_node_state(null), SHIMMER_ERROR_ARGUMENT);
-    assert_eq!(shimmer_host_core_node_next_deadline(null), -1);
-    assert_eq!(shimmer_host_core_node_kind(null), -1);
-    assert_eq!(shimmer_host_core_node_version(null, 1), -1);
-    assert!(shimmer_host_core_node_mac(null).is_null());
-    assert_eq!(shimmer_host_core_node_clock_set_time(null), -1);
-    assert_eq!(shimmer_host_core_node_next_event(null), SHIMMER_EVENT_NONE);
-    let n = shimmer_host_core_node_new();
-    assert_eq!(shimmer_host_core_node_state(n), 0);
+    assert_eq!(shimmer_host_core_neurolynq_node_state(null), SHIMMER_ERROR_ARGUMENT);
+    assert_eq!(shimmer_host_core_neurolynq_node_next_deadline(null), -1);
+    assert_eq!(shimmer_host_core_neurolynq_node_kind(null), -1);
+    assert_eq!(shimmer_host_core_neurolynq_node_version(null, 1), -1);
+    assert!(shimmer_host_core_neurolynq_node_mac(null).is_null());
+    assert_eq!(shimmer_host_core_neurolynq_node_clock_set_time(null), -1);
+    assert_eq!(shimmer_host_core_neurolynq_node_next_event(null), SHIMMER_EVENT_NONE);
+    let n = shimmer_host_core_neurolynq_node_new();
+    assert_eq!(shimmer_host_core_neurolynq_node_state(n), 0);
     assert_eq!(
-        shimmer_host_core_node_write_radio_settings(n, 256, 0, 1, 0, 0, 0),
-        SHIMMER_ERROR_ARGUMENT
-    );
-    assert_eq!(
-        shimmer_host_core_node_write_radio_settings(n, 20, 0x10000, 1, 0, 0, 0),
+        shimmer_host_core_neurolynq_node_write_radio_settings(n, 256, 0, 1, 0, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_node_read_infomem(n, 0x10000, 1, 0, 0),
+        shimmer_host_core_neurolynq_node_write_radio_settings(n, 20, 0x10000, 1, 0, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_node_set_led(n, 256, 0, 0),
+        shimmer_host_core_neurolynq_node_read_infomem(n, 0x10000, 1, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_node_enter_bootloader(n, 256, 0, 0),
+        shimmer_host_core_neurolynq_node_set_led(n, 256, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        unsafe { shimmer_host_core_node_write_infomem(n, 0, std::ptr::null(), 2, 0, 0) },
+        shimmer_host_core_neurolynq_node_enter_bootloader(n, 256, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        unsafe { shimmer_host_core_node_receive(n, std::ptr::null(), 1, 0, 0) },
+        unsafe { shimmer_host_core_neurolynq_node_write_infomem(n, 0, std::ptr::null(), 2, 0, 0) },
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_node_board(n, 0), -1);
-    assert_eq!(shimmer_host_core_node_stored_settings(n, 0), -1);
-    unsafe { shimmer_host_core_node_free(n) };
+    assert_eq!(
+        unsafe { shimmer_host_core_neurolynq_node_receive(n, std::ptr::null(), 1, 0, 0) },
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(shimmer_host_core_neurolynq_node_board(n, 0), -1);
+    assert_eq!(shimmer_host_core_neurolynq_node_stored_settings(n, 0), -1);
+    unsafe { shimmer_host_core_neurolynq_node_free(n) };
 }

@@ -12,22 +12,22 @@ import 'native.dart';
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(
-  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerSpan>)>>(shimmer_host_core_span_free).cast(),
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerNeuroLynqSpan>)>>(shimmer_host_core_neurolynq_span_free).cast(),
 );
 
-/// What a [SpanProtocol] request asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_).
+/// What a [SpanProtocol] request asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_).
 enum SpanRequest {
-  readSettings(SHIMMER_SPAN_REQUEST_READ_SETTINGS),
-  writeSettings(SHIMMER_SPAN_REQUEST_WRITE_SETTINGS),
-  spectrumScan(SHIMMER_SPAN_REQUEST_SPECTRUM_SCAN),
-  send(SHIMMER_SPAN_REQUEST_SEND),
-  requestData(SHIMMER_SPAN_REQUEST_REQUEST_DATA),
-  requestStatus(SHIMMER_SPAN_REQUEST_REQUEST_STATUS),
-  startRecording(SHIMMER_SPAN_REQUEST_START_RECORDING),
-  stopRecording(SHIMMER_SPAN_REQUEST_STOP_RECORDING),
-  stopAll(SHIMMER_SPAN_REQUEST_STOP_ALL),
-  testCommand(SHIMMER_SPAN_REQUEST_TEST_COMMAND),
-  sync(SHIMMER_SPAN_REQUEST_SYNC);
+  readSettings(SHIMMER_NEUROLYNQ_SPAN_REQUEST_READ_SETTINGS),
+  writeSettings(SHIMMER_NEUROLYNQ_SPAN_REQUEST_WRITE_SETTINGS),
+  spectrumScan(SHIMMER_NEUROLYNQ_SPAN_REQUEST_SPECTRUM_SCAN),
+  send(SHIMMER_NEUROLYNQ_SPAN_REQUEST_SEND),
+  requestData(SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_DATA),
+  requestStatus(SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_STATUS),
+  startRecording(SHIMMER_NEUROLYNQ_SPAN_REQUEST_START_RECORDING),
+  stopRecording(SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_RECORDING),
+  stopAll(SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_ALL),
+  testCommand(SHIMMER_NEUROLYNQ_SPAN_REQUEST_TEST_COMMAND),
+  sync(SHIMMER_NEUROLYNQ_SPAN_REQUEST_SYNC);
 
   const SpanRequest(this.code);
   final int code;
@@ -35,37 +35,37 @@ enum SpanRequest {
   static SpanRequest? fromCode(int code) => values.where((r) => r.code == code).firstOrNull;
 }
 
-/// How a [SpanProtocol] request ended, by the C ABI's fixed codes (SHIMMER_SPAN_); complete to
+/// How a [SpanProtocol] request ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_); complete to
 /// unfinished are a [DockOutcome]'s codes.
 enum SpanOutcome {
-  complete(SHIMMER_SPAN_COMPLETE),
+  complete(SHIMMER_NEUROLYNQ_SPAN_COMPLETE),
 
   /// The Span answered BAD_CMD to the last try: it does not take that component and property.
-  badCommand(SHIMMER_SPAN_BAD_COMMAND),
+  badCommand(SHIMMER_NEUROLYNQ_SPAN_BAD_COMMAND),
 
   /// The Span answered BAD_ARG to the last try.
-  badArgument(SHIMMER_SPAN_BAD_ARGUMENT),
+  badArgument(SHIMMER_NEUROLYNQ_SPAN_BAD_ARGUMENT),
 
   /// The Span answered BAD_CRC to the last try.
-  badCrc(SHIMMER_SPAN_BAD_CRC),
+  badCrc(SHIMMER_NEUROLYNQ_SPAN_BAD_CRC),
 
   /// No reply to the last try within 2000 ms, or no answer from the node within 2000 ms.
-  unanswered(SHIMMER_SPAN_UNANSWERED),
+  unanswered(SHIMMER_NEUROLYNQ_SPAN_UNANSWERED),
 
   /// Not used: a damaged frame ends no request.
-  damagedReply(SHIMMER_SPAN_DAMAGED_REPLY),
+  damagedReply(SHIMMER_NEUROLYNQ_SPAN_DAMAGED_REPLY),
 
   /// A reply that does not hold what its property holds.
-  malformedReply(SHIMMER_SPAN_MALFORMED_REPLY),
+  malformedReply(SHIMMER_NEUROLYNQ_SPAN_MALFORMED_REPLY),
 
   /// The link was lost, or the protocol failed, first.
-  unfinished(SHIMMER_SPAN_UNFINISHED),
+  unfinished(SHIMMER_NEUROLYNQ_SPAN_UNFINISHED),
 
   /// Called before READY, or with an argument the Span or the nodes do not take: nothing was sent.
-  notSent(SHIMMER_SPAN_NOT_SENT),
+  notSent(SHIMMER_NEUROLYNQ_SPAN_NOT_SENT),
 
   /// A settings write the Span acknowledged and read back otherwise.
-  notApplied(SHIMMER_SPAN_NOT_APPLIED);
+  notApplied(SHIMMER_NEUROLYNQ_SPAN_NOT_APPLIED);
 
   const SpanOutcome(this.code);
   final int code;
@@ -374,9 +374,9 @@ final class SpanProtocol implements Finalizable {
     _finalizer.attach(this, _s.cast(), detach: this);
   }
 
-  static Pointer<ShimmerSpan> _make() {
+  static Pointer<ShimmerNeuroLynqSpan> _make() {
     checkAbi();
-    final s = shimmer_host_core_span_new();
+    final s = shimmer_host_core_neurolynq_span_new();
     if (s == nullptr) throw StateError('the shimmer-host-core library could not make a Span');
     return s;
   }
@@ -401,17 +401,17 @@ final class SpanProtocol implements Finalizable {
   /// A radio command's destination for every node at once.
   static const broadcast = 0xFFFF;
 
-  Pointer<ShimmerSpan> _s;
+  Pointer<ShimmerNeuroLynqSpan> _s;
 
   /// Frees the core's Span now. The object cannot be used afterwards; a second call does nothing.
   void dispose() {
     if (_s == nullptr) return;
     _finalizer.detach(this);
-    shimmer_host_core_span_free(_s);
+    shimmer_host_core_neurolynq_span_free(_s);
     _s = nullptr;
   }
 
-  Pointer<ShimmerSpan> get _handle {
+  Pointer<ShimmerNeuroLynqSpan> get _handle {
     if (_s == nullptr) throw StateError('this Span has been disposed of');
     return _s;
   }
@@ -422,30 +422,30 @@ final class SpanProtocol implements Finalizable {
   /// connection), then READ SETTINGS; a SPAN_SETTINGS, INITIALISED naming the firmware and the
   /// settings, and READY; or an ERROR and FAILED.
   Output connect({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_connect(s, m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_connect(s, m, w));
 
   /// Bytes read from the port, in the order they arrived, however the reads cut them.
   Output receive(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (s, m, w) => using((a) => shimmer_host_core_span_receive(s, bytesIn(a, data), data.length, m, w)),
+    (s, m, w) => using((a) => shimmer_host_core_neurolynq_span_receive(s, bytesIn(a, data), data.length, m, w)),
   );
 
   /// Call when [nextDeadline] is due: a reply or a node's answer not come, or a sweep over.
   Output tick({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_tick(s, m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_tick(s, m, w));
 
   /// The port went: every request not yet ended ends [SpanOutcome.unfinished], then a LINK_LOST with
   /// the reason and DISCONNECTED, for good. Later bytes, ticks and calls are ignored.
   Output linkLost(String reason, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (s, m, w) => using((a) => shimmer_host_core_span_link_lost(s, stringIn(a, reason), m, w)),
+    (s, m, w) => using((a) => shimmer_host_core_neurolynq_span_link_lost(s, stringIn(a, reason), m, w)),
   );
 
   /// READ SETTINGS: a SPAN_SETTINGS, then its result.
   Output readSettings({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_read_settings(s, m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_read_settings(s, m, w));
 
   /// WRITE SETTINGS, which the Span applies at once and stores, then READ SETTINGS: a SPAN_SETTINGS
   /// of what was read back, then its result, [SpanOutcome.notApplied] if that differs from what was
@@ -454,7 +454,7 @@ final class SpanProtocol implements Finalizable {
   Output writeSettings(SpanSettings settings, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (s, m, w) => shimmer_host_core_span_write_settings(
+    (s, m, w) => shimmer_host_core_neurolynq_span_write_settings(
       s,
       _unsigned(settings.channel),
       _unsigned(settings.group),
@@ -467,7 +467,7 @@ final class SpanProtocol implements Finalizable {
 
   /// READ SPECTRUM_SCAN: a SPECTRUM, then its result.
   Output spectrumScan({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_spectrum_scan(s, m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_spectrum_scan(s, m, w));
 
   /// Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
   /// radio transmit buffer; another length is not sent), to [destination]. To one node it ends once
@@ -476,32 +476,32 @@ final class SpanProtocol implements Finalizable {
     monotonicMs,
     wallMs,
     (s, m, w) =>
-        using((a) => shimmer_host_core_span_send(s, _unsigned(destination), bytesIn(a, payload), payload.length, m, w)),
+        using((a) => shimmer_host_core_neurolynq_span_send(s, _unsigned(destination), bytesIn(a, payload), payload.length, m, w)),
   );
 
   /// GET_DATA: a node answers with its reading (NODE_DATA), or with its status (NODE_STATUS) while it
   /// starts sensing, which an idle node does on its first GET_DATA.
   Output requestData(int destination, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_request_data(s, _unsigned(destination), m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_request_data(s, _unsigned(destination), m, w));
 
   /// GET_STATUS, answered with the node's status (NODE_STATUS).
   Output requestStatus(int destination, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_request_status(s, _unsigned(destination), m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_request_status(s, _unsigned(destination), m, w));
 
   /// STARTSTOP, recording [session] (1 to 65535; 0 is not sent), answered with the node's status.
   Output startRecording(int destination, int session, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (s, m, w) => shimmer_host_core_span_start_recording(s, _unsigned(destination), _unsigned(session), m, w),
+    (s, m, w) => shimmer_host_core_neurolynq_span_start_recording(s, _unsigned(destination), _unsigned(session), m, w),
   );
 
   /// STARTSTOP, recording stopped (the node keeps sensing), answered with the node's status.
   Output stopRecording(int destination, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_stop_recording(s, _unsigned(destination), m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_stop_recording(s, _unsigned(destination), m, w));
 
   /// STARTSTOP, sensing, recording and streaming stopped, answered with the node's status.
   Output stopAll(int destination, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_stop_all(s, _unsigned(destination), m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_stop_all(s, _unsigned(destination), m, w));
 
   /// TEST_COMMAND [sub] (another code than [SpanTest]'s is not sent), [led] sent after
   /// [SpanTest.setLed] only; answered with the node's status. [subCode] sends any code instead of
@@ -510,7 +510,7 @@ final class SpanProtocol implements Finalizable {
       _call(
         monotonicMs,
         wallMs,
-        (s, m, w) => shimmer_host_core_span_test_command(
+        (s, m, w) => shimmer_host_core_neurolynq_span_test_command(
           s,
           _unsigned(destination),
           _unsigned(subCode ?? sub.code),
@@ -524,7 +524,7 @@ final class SpanProtocol implements Finalizable {
   /// that sends it (this one, or a later one if it waits its turn). A node answers only while
   /// recording with time sync on.
   Output sync(int destination, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_sync(s, _unsigned(destination), m, w));
+      _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_neurolynq_span_sync(s, _unsigned(destination), m, w));
 
   /// The window each node's slot lasts, in ticks of 32768 Hz, and the highest node address: how long
   /// a command to every node waits for the nodes' answers, as the Java host waits the window times
@@ -533,20 +533,20 @@ final class SpanProtocol implements Finalizable {
   /// settings need not match. Takes effect from the next command to every node sent; sends nothing.
   /// Either past 65535 throws [RefusedCall].
   void setSweep(int windowTicks, int highestAddress) =>
-      check(shimmer_host_core_span_set_sweep(_handle, _unsigned(windowTicks), _unsigned(highestAddress)));
+      check(shimmer_host_core_neurolynq_span_set_sweep(_handle, _unsigned(windowTicks), _unsigned(highestAddress)));
 
   // Queries
 
   /// DISCONNECTED, CONNECTING, READY or FAILED.
   State get state {
-    final code = shimmer_host_core_span_state(_handle);
+    final code = shimmer_host_core_neurolynq_span_state(_handle);
     check(code);
     return State.fromCode(code) ?? (throw UnknownState(code));
   }
 
   /// When to call [tick] next, on the monotonic clock; null if nothing is pending.
   int? get nextDeadline {
-    final d = shimmer_host_core_span_next_deadline(_handle);
+    final d = shimmer_host_core_neurolynq_span_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
@@ -554,7 +554,7 @@ final class SpanProtocol implements Finalizable {
   SpanVersion? get spanVersion {
     final items = [
       for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_DEVICE_FIRMWARE_INTERNAL; item++)
-        shimmer_host_core_span_version(_handle, item),
+        shimmer_host_core_neurolynq_span_version(_handle, item),
     ];
     if (items.any((v) => v < 0)) return null;
     return SpanVersion(
@@ -569,8 +569,8 @@ final class SpanProtocol implements Finalizable {
   /// The Span's radio settings as last read; null before.
   SpanSettings? get settings {
     final items = [
-      for (var item = SHIMMER_SPAN_SETTING_CHANNEL; item <= SHIMMER_SPAN_SETTING_WINDOW_TICKS; item++)
-        shimmer_host_core_span_settings(_handle, item),
+      for (var item = SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL; item <= SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS; item++)
+        shimmer_host_core_neurolynq_span_settings(_handle, item),
     ];
     if (items.any((v) => v < 0)) return null;
     return SpanSettings(channel: items[0], group: items[1], address: items[2], windowTicks: items[3]);
@@ -582,7 +582,7 @@ final class SpanProtocol implements Finalizable {
   /// refuses as it refuses any value past its field, rather than passing on its low bits.
   static int _unsigned(int v) => v < 0 || v > 0xFFFFFFFF ? 0xFFFFFFFF : v;
 
-  Output _call(int? monotonic, int? wall, int Function(Pointer<ShimmerSpan>, int, int) f) {
+  Output _call(int? monotonic, int? wall, int Function(Pointer<ShimmerNeuroLynqSpan>, int, int) f) {
     check(f(_handle, monotonic ?? monotonicMs(), wall ?? wallMs()));
     return _drain();
   }
@@ -593,17 +593,17 @@ final class SpanProtocol implements Finalizable {
     final count = a<Uint32>();
     final writes = <Uint8List>[];
     for (
-      var w = shimmer_host_core_span_next_write(s, count);
+      var w = shimmer_host_core_neurolynq_span_next_write(s, count);
       w != nullptr;
-      w = shimmer_host_core_span_next_write(s, count)
+      w = shimmer_host_core_neurolynq_span_next_write(s, count)
     ) {
       writes.add(bytesOf(w, count.value));
     }
     final events = <Event>[];
     for (
-      var kind = shimmer_host_core_span_next_event(s);
+      var kind = shimmer_host_core_neurolynq_span_next_event(s);
       kind != SHIMMER_EVENT_NONE;
-      kind = shimmer_host_core_span_next_event(s)
+      kind = shimmer_host_core_neurolynq_span_next_event(s)
     ) {
       events.add(_event(kind, count));
     }
@@ -614,14 +614,14 @@ final class SpanProtocol implements Finalizable {
     final s = _handle;
     final type = EventType.fromCode(kind) ?? (throw UnknownEvent(kind));
     if (type == EventType.stateChanged) {
-      final code = shimmer_host_core_span_event_state(s);
+      final code = shimmer_host_core_neurolynq_span_event_state(s);
       return Event(type, state: State.fromCode(code) ?? (throw UnknownState(code)));
     }
-    final values = doublesOf(shimmer_host_core_span_event_values(s, count), count.value);
-    final bytes = shimmer_host_core_span_event_bytes(s, count);
+    final values = doublesOf(shimmer_host_core_neurolynq_span_event_values(s, count), count.value);
+    final bytes = shimmer_host_core_neurolynq_span_event_bytes(s, count);
     return Event(
       type,
-      message: string(shimmer_host_core_span_event_text(s)),
+      message: string(shimmer_host_core_neurolynq_span_event_text(s)),
       values: values,
       packet: bytes == nullptr ? null : bytesOf(bytes, count.value),
     );

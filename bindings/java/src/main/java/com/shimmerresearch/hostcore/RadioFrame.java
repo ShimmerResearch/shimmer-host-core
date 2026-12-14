@@ -22,7 +22,7 @@ public final class RadioFrame {
 	/** The radio payload after its AM id; empty if the frame held only the AM id. */
 	public final byte[] payload;
 
-	/** From a radio event's first seven values and its bytes (span_event_bytes). */
+	/** From a radio event's first seven values and its bytes (neurolynq_span_event_bytes). */
 	RadioFrame(double[] values, byte[] payload) {
 		this.destination = (int) values[0];
 		this.source = (int) values[1];

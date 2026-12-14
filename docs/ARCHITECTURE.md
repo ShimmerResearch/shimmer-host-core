@@ -60,10 +60,10 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 | `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/sd_data_file.rs`, `src/sd_session.rs` | `ShimmerSdDataFile`, `ShimmerSdSession` |
 | `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/configure.rs` | `ShimmerConfiguration` |
 | `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded.rs` | `ShimmerRecordedSensor` |
-| `SpanProtocol` | A NeuroLynQ Span, and through it the nodes on its channel | Serial | `src/neurolynq/span.rs` | `ShimmerSpan` |
-| `NodeProtocol` | A NeuroLynQ node over its own link: a docked ShimmerGQ, or a Verisense node over USB, and its storage | Serial | `src/neurolynq/node.rs` | `ShimmerNode` |
-| `PortProbe` | Whatever is on a serial port, before anything else speaks to it | Serial | `src/neurolynq/probe.rs` | `ShimmerPortProbe` |
-| `NodeBackupPlan`, `check_gq_file`; `TrialPlan`, `SpectrumAccumulator`, `SlotFit` | A node's download planned and checked; a NeuroLynQ trial's channels and pairing | Nothing | `src/neurolynq/` | `ShimmerNodeBackupPlan`, `ShimmerGqFile`; `ShimmerTrialPlan`, `ShimmerSpectrumSurvey`, `ShimmerSlotFit` |
+| `SpanProtocol` | A NeuroLynQ Span, and through it the nodes on its channel | Serial | `src/neurolynq/span.rs` | `ShimmerNeuroLynqSpan` |
+| `NodeProtocol` | A NeuroLynQ node over its own link: a docked ShimmerGQ, or a Verisense node over USB, and its storage | Serial | `src/neurolynq/node.rs` | `ShimmerNeuroLynqNode` |
+| `PortProbe` | Whatever is on a serial port, before anything else speaks to it | Serial | `src/neurolynq/probe.rs` | `ShimmerNeuroLynqPortProbe` |
+| `NodeBackupPlan`, `check_gq_file`; `TrialPlan`, `SpectrumAccumulator`, `SlotFit` | A node's download planned and checked; a NeuroLynQ trial's channels and pairing | Nothing | `src/neurolynq/` | `ShimmerNeuroLynqNodeBackupPlan`, `ShimmerNeuroLynqGqFile`; `ShimmerNeuroLynqTrialPlan`, `ShimmerNeuroLynqSpectrumSurvey`, `ShimmerNeuroLynqSlotFit` |
 
 ### A call, from the host's side
 

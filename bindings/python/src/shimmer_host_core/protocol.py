@@ -282,7 +282,7 @@ class BaseResult:
 
 
 class SpanRequest(enum.IntEnum):
-    """What a ``SpanProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_)."""
+    """What a ``SpanProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_)."""
 
     READ_SETTINGS = 0
     WRITE_SETTINGS = 1
@@ -298,7 +298,7 @@ class SpanRequest(enum.IntEnum):
 
 
 class SpanOutcome(enum.IntEnum):
-    """How it ended, by the C ABI's fixed codes (SHIMMER_SPAN_)."""
+    """How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_)."""
 
     COMPLETE = 0
     BAD_COMMAND = 1

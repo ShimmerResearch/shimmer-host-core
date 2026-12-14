@@ -2175,17 +2175,17 @@ const SPAN_RESULT = 49;
 /** Everything one Span call produced, in the trace's form: writes, events, the next deadline. */
 function spanDrain(s) {
   const lines = [];
-  for (let w = x.shimmer_host_core_span_next_write(s, scratch); w; w = x.shimmer_host_core_span_next_write(s, scratch)) {
+  for (let w = x.shimmer_host_core_neurolynq_span_next_write(s, scratch); w; w = x.shimmer_host_core_neurolynq_span_next_write(s, scratch)) {
     lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
   }
-  const eventText = () => text(x.shimmer_host_core_span_event_text(s));
-  const bits = () => valueBits(s, x.shimmer_host_core_span_event_values);
+  const eventText = () => text(x.shimmer_host_core_neurolynq_span_event_text(s));
+  const bits = () => valueBits(s, x.shimmer_host_core_neurolynq_span_event_values);
   const bytes = () => {
-    const ptr = x.shimmer_host_core_span_event_bytes(s, scratch);
+    const ptr = x.shimmer_host_core_neurolynq_span_event_bytes(s, scratch);
     return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "";
   };
-  for (let kind = x.shimmer_host_core_span_next_event(s); kind !== 0; kind = x.shimmer_host_core_span_next_event(s)) {
-    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_span_event_state(s)]}`);
+  for (let kind = x.shimmer_host_core_neurolynq_span_next_event(s); kind !== 0; kind = x.shimmer_host_core_neurolynq_span_next_event(s)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_neurolynq_span_event_state(s)]}`);
     else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
     else if (kind === 43 || kind === 44) lines.push(`event\t${SPAN_EVENTS[kind]}\t${bits()}`);
     else if (SPAN_EVENTS[kind]) lines.push(`event\t${SPAN_EVENTS[kind]}\t${bits()}\t${bytes()}`);
@@ -2194,7 +2194,7 @@ function spanDrain(s) {
     else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a Span has no event kind ${kind}`);
   }
-  const deadline = x.shimmer_host_core_span_next_deadline(s);
+  const deadline = x.shimmer_host_core_neurolynq_span_next_deadline(s);
   lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
   return lines;
 }
@@ -2204,37 +2204,37 @@ function spanCall(s, op, mono, wall, args) {
   const n = (i) => Number(args[i]);
   switch (op) {
     case "connect":
-      return x.shimmer_host_core_span_connect(s, mono, wall);
+      return x.shimmer_host_core_neurolynq_span_connect(s, mono, wall);
     case "receive":
-      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_span_receive(s, ptr, len, mono, wall));
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_neurolynq_span_receive(s, ptr, len, mono, wall));
     case "tick":
-      return x.shimmer_host_core_span_tick(s, mono, wall);
+      return x.shimmer_host_core_neurolynq_span_tick(s, mono, wall);
     case "linklost":
-      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_span_link_lost(s, reason, mono, wall));
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_neurolynq_span_link_lost(s, reason, mono, wall));
     case "readsettings":
-      return x.shimmer_host_core_span_read_settings(s, mono, wall);
+      return x.shimmer_host_core_neurolynq_span_read_settings(s, mono, wall);
     case "writesettings":
-      return x.shimmer_host_core_span_write_settings(s, n(0), n(1), n(2), n(3), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_write_settings(s, n(0), n(1), n(2), n(3), mono, wall);
     case "spectrumscan":
-      return x.shimmer_host_core_span_spectrum_scan(s, mono, wall);
+      return x.shimmer_host_core_neurolynq_span_spectrum_scan(s, mono, wall);
     case "send":
-      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_span_send(s, n(0), ptr, len, mono, wall));
+      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_neurolynq_span_send(s, n(0), ptr, len, mono, wall));
     case "requestdata":
-      return x.shimmer_host_core_span_request_data(s, n(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_request_data(s, n(0), mono, wall);
     case "requeststatus":
-      return x.shimmer_host_core_span_request_status(s, n(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_request_status(s, n(0), mono, wall);
     case "startrecording":
-      return x.shimmer_host_core_span_start_recording(s, n(0), n(1), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_start_recording(s, n(0), n(1), mono, wall);
     case "stoprecording":
-      return x.shimmer_host_core_span_stop_recording(s, n(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_stop_recording(s, n(0), mono, wall);
     case "stopall":
-      return x.shimmer_host_core_span_stop_all(s, n(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_stop_all(s, n(0), mono, wall);
     case "testcommand":
-      return x.shimmer_host_core_span_test_command(s, n(0), n(1), n(2), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_test_command(s, n(0), n(1), n(2), mono, wall);
     case "sync":
-      return x.shimmer_host_core_span_sync(s, n(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_span_sync(s, n(0), mono, wall);
     case "sweep":
-      return x.shimmer_host_core_span_set_sweep(s, n(0), n(1));
+      return x.shimmer_host_core_neurolynq_span_set_sweep(s, n(0), n(1));
     case "span":
       return 0;
     default:
@@ -2245,8 +2245,8 @@ function spanCall(s, op, mono, wall, args) {
 /** A query's answer, the trace's lines before the deadline. */
 function spanAnswer(s, op) {
   if (op !== "span") return [];
-  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_span_version(s, item));
-  const settings = [0, 1, 2, 3].map((item) => x.shimmer_host_core_span_settings(s, item));
+  const version = [1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_neurolynq_span_version(s, item));
+  const settings = [0, 1, 2, 3].map((item) => x.shimmer_host_core_neurolynq_span_settings(s, item));
   const v = version[0] === -1 ? "none" : version.join("\t");
   const st = settings[0] === -1 ? "none" : settings.join("\t");
   return [`span\t${v}\t${st}`];
@@ -2256,7 +2256,7 @@ function spanAnswer(s, op) {
 function spanReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== SPAN_HEADER) throw new Error(`${name}: not a version 1 Span trace`);
-  const s = x.shimmer_host_core_span_new();
+  const s = x.shimmer_host_core_neurolynq_span_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, mono, wall, ...args] = lines[i].split("\t");
@@ -2270,7 +2270,7 @@ function spanReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_host_core_span_free(s);
+    x.shimmer_host_core_neurolynq_span_free(s);
   }
 }
 
@@ -2293,17 +2293,17 @@ const NODE_EVENTS = {
 /** Everything one node call produced, in the trace's form: writes, events, the next deadline. */
 function nodeDrain(n) {
   const lines = [];
-  for (let w = x.shimmer_host_core_node_next_write(n, scratch); w; w = x.shimmer_host_core_node_next_write(n, scratch)) {
+  for (let w = x.shimmer_host_core_neurolynq_node_next_write(n, scratch); w; w = x.shimmer_host_core_neurolynq_node_next_write(n, scratch)) {
     lines.push(`write\t${hex(memory().slice(w, w + lengthOut()))}`);
   }
-  const eventText = () => text(x.shimmer_host_core_node_event_text(n));
-  const bits = () => valueBits(n, x.shimmer_host_core_node_event_values);
+  const eventText = () => text(x.shimmer_host_core_neurolynq_node_event_text(n));
+  const bits = () => valueBits(n, x.shimmer_host_core_neurolynq_node_event_values);
   const bytes = () => {
-    const ptr = x.shimmer_host_core_node_event_bytes(n, scratch);
+    const ptr = x.shimmer_host_core_neurolynq_node_event_bytes(n, scratch);
     return ptr ? hex(memory().slice(ptr, ptr + lengthOut())) : "";
   };
-  for (let kind = x.shimmer_host_core_node_next_event(n); kind !== 0; kind = x.shimmer_host_core_node_next_event(n)) {
-    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_node_event_state(n)]}`);
+  for (let kind = x.shimmer_host_core_neurolynq_node_next_event(n); kind !== 0; kind = x.shimmer_host_core_neurolynq_node_next_event(n)) {
+    if (kind === 1) lines.push(`event\tstate\t${STATES[x.shimmer_host_core_neurolynq_node_event_state(n)]}`);
     else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
     else if (kind === 10) lines.push(`event\tbattery\t${bits()}\t${eventText()}`);
     else if (kind === 12) lines.push(`event\tclock\t${bits()}`);
@@ -2318,7 +2318,7 @@ function nodeDrain(n) {
     else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a node has no event kind ${kind}`);
   }
-  const deadline = x.shimmer_host_core_node_next_deadline(n);
+  const deadline = x.shimmer_host_core_neurolynq_node_next_deadline(n);
   lines.push(deadline === -1n ? "deadline\tnone" : `deadline\t${deadline}`);
   return lines;
 }
@@ -2328,53 +2328,53 @@ function nodeCall(n, op, mono, wall, args) {
   const u = (i) => Number(args[i]);
   switch (op) {
     case "connect":
-      return x.shimmer_host_core_node_connect(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_connect(n, mono, wall);
     case "receive":
-      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_node_receive(n, ptr, len, mono, wall));
+      return withBytes(unhex(args[0]), (ptr, len) => x.shimmer_host_core_neurolynq_node_receive(n, ptr, len, mono, wall));
     case "tick":
-      return x.shimmer_host_core_node_tick(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_tick(n, mono, wall);
     case "linklost":
-      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_node_link_lost(n, reason, mono, wall));
+      return withText(args[0] ?? "", (reason) => x.shimmer_host_core_neurolynq_node_link_lost(n, reason, mono, wall));
     case "readbattery":
-      return x.shimmer_host_core_node_read_battery(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_battery(n, mono, wall);
     case "readclock":
-      return x.shimmer_host_core_node_read_real_time_clock(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_real_time_clock(n, mono, wall);
     case "setclock":
-      return x.shimmer_host_core_node_set_real_time_clock(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_set_real_time_clock(n, mono, wall);
     case "readclocksettime":
-      return x.shimmer_host_core_node_read_clock_set_time(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_clock_set_time(n, mono, wall);
     case "readinfomem":
-      return x.shimmer_host_core_node_read_infomem(n, u(0), u(1), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_infomem(n, u(0), u(1), mono, wall);
     case "writeinfomem":
-      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_node_write_infomem(n, u(0), ptr, len, mono, wall));
+      return withBytes(unhex(args[1] ?? ""), (ptr, len) => x.shimmer_host_core_neurolynq_node_write_infomem(n, u(0), ptr, len, mono, wall));
     case "readradiosettings":
-      return x.shimmer_host_core_node_read_radio_settings(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_radio_settings(n, mono, wall);
     case "readliveradiosettings":
-      return x.shimmer_host_core_node_read_live_radio_settings(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_live_radio_settings(n, mono, wall);
     case "writeradiosettings":
-      return x.shimmer_host_core_node_write_radio_settings(n, u(0), u(1), u(2), u(3), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_write_radio_settings(n, u(0), u(1), u(2), u(3), mono, wall);
     case "setled":
-      return x.shimmer_host_core_node_set_led(n, u(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_set_led(n, u(0), mono, wall);
     case "enterbootloader":
-      return x.shimmer_host_core_node_enter_bootloader(n, u(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_enter_bootloader(n, u(0), mono, wall);
     case "readstorageinfo":
-      return x.shimmer_host_core_node_read_storage_info(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_storage_info(n, mono, wall);
     case "readstoragesession":
-      return x.shimmer_host_core_node_read_storage_session(n, u(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_storage_session(n, u(0), mono, wall);
     case "readstoragefiles":
-      return x.shimmer_host_core_node_read_storage_files(n, u(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_storage_files(n, u(0), mono, wall);
     case "liststorage":
-      return x.shimmer_host_core_node_list_storage(n, mono, wall);
+      return x.shimmer_host_core_neurolynq_node_list_storage(n, mono, wall);
     case "readstoragewindow":
-      return x.shimmer_host_core_node_read_storage_window(n, u(0), u(1), u(2), u(3), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_storage_window(n, u(0), u(1), u(2), u(3), mono, wall);
     case "readstoragefile":
-      return x.shimmer_host_core_node_read_storage_file(n, u(0), u(1), u(2), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_read_storage_file(n, u(0), u(1), u(2), mono, wall);
     case "downloadstorage":
-      return withText(args[0] ?? "", (stamp) => x.shimmer_host_core_node_download_storage(n, stamp, mono, wall));
+      return withText(args[0] ?? "", (stamp) => x.shimmer_host_core_neurolynq_node_download_storage(n, stamp, mono, wall));
     case "erasestorage":
-      return x.shimmer_host_core_node_erase_storage(n, u(0), u(1), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_erase_storage(n, u(0), u(1), mono, wall);
     case "formatstorage":
-      return x.shimmer_host_core_node_format_storage(n, u(0), mono, wall);
+      return x.shimmer_host_core_neurolynq_node_format_storage(n, u(0), mono, wall);
     case "node":
       return 0;
     default:
@@ -2386,13 +2386,13 @@ function nodeCall(n, op, mono, wall, args) {
 function nodeAnswer(n, op) {
   if (op !== "node") return [];
   const noneOr = (v) => (Number(v[0]) === -1 ? "none" : v.join("\t"));
-  const kind = noneOr([x.shimmer_host_core_node_kind(n)]);
-  const version = noneOr([1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_node_version(n, item)));
-  const macPtr = x.shimmer_host_core_node_mac(n);
+  const kind = noneOr([x.shimmer_host_core_neurolynq_node_kind(n)]);
+  const version = noneOr([1, 2, 3, 4, 5].map((item) => x.shimmer_host_core_neurolynq_node_version(n, item)));
+  const macPtr = x.shimmer_host_core_neurolynq_node_mac(n);
   const mac = macPtr ? text(macPtr) : "none";
-  const board = noneOr([0, 1, 2].map((item) => x.shimmer_host_core_node_board(n, item)));
-  const settings = noneOr([0, 1, 2, 3].map((item) => x.shimmer_host_core_node_stored_settings(n, item)));
-  const clock = noneOr([x.shimmer_host_core_node_clock_set_time(n)]);
+  const board = noneOr([0, 1, 2].map((item) => x.shimmer_host_core_neurolynq_node_board(n, item)));
+  const settings = noneOr([0, 1, 2, 3].map((item) => x.shimmer_host_core_neurolynq_node_stored_settings(n, item)));
+  const clock = noneOr([x.shimmer_host_core_neurolynq_node_clock_set_time(n)]);
   return [`node\t${kind}\t${version}\t${mac}\t${board}\t${settings}\t${clock}`];
 }
 
@@ -2400,7 +2400,7 @@ function nodeAnswer(n, op) {
 function nodeReplay(name, trace) {
   const lines = trace.split("\n").filter((l, i, all) => l !== "" || i < all.length - 1);
   if (lines[0] !== NODE_HEADER) throw new Error(`${name}: not a version 1 node trace`);
-  const n = x.shimmer_host_core_node_new();
+  const n = x.shimmer_host_core_neurolynq_node_new();
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, mono, wall, ...args] = lines[i].split("\t");
@@ -2414,7 +2414,7 @@ function nodeReplay(name, trace) {
       i = end;
     }
   } finally {
-    x.shimmer_host_core_node_free(n);
+    x.shimmer_host_core_neurolynq_node_free(n);
   }
 }
 

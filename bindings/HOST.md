@@ -275,7 +275,7 @@ slot changes is the host's to keep.
 ### A NeuroLynQ Span's link (C ABI 41)
 
 A Span is the USB dongle through which a NeuroLynQ host polls its nodes over an 802.15.4 radio.
-The library's `SpanProtocol` (`shimmer_host_core_span_*`) speaks to it over one serial port:
+The library's `SpanProtocol` (`shimmer_host_core_neurolynq_span_*`) speaks to it over one serial port:
 
 | Span | USB | The port the library speaks on |
 |---|---|---|
@@ -304,11 +304,11 @@ ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort
 open a port that gives no USB ids: a Span is always on USB, so such a port is not one, and it may
 be a Verisense's.
 
-**Finding out what is on a port** (C ABI 42). The library's port probe (`shimmer_host_core_port_probe_*`)
+**Finding out what is on a port** (C ABI 42). The library's port probe (`shimmer_host_core_neurolynq_port_probe_*`)
 asks before anything else speaks: a host gives it the port's USB ids, opens the port, and feeds it
 as it feeds a protocol. On Nordic's vendor ID, and on a port with no ids, it sends the Verisense's
 own READ STATUS (`11 00 00`), a read, first, and READ VER (`$`) only once that has gone unanswered
-for `SHIMMER_PROBE_TIMEOUT_MS`, 600 ms, however short a wait the host asks for. A Verisense reply
+for `SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS`, 600 ms, however short a wait the host asks for. A Verisense reply
 that has begun by then, even after a node's power-on frame or a stray byte, keeps `$` from the port.
 Behind an FTDI bridge it sends READ VER first; to a Verisense's bootloader (1915:521F) it sends
 nothing, and to a Nordic port whose product ID the host does not give, which may be one, it never
@@ -322,7 +322,7 @@ port that answers with another device's identity fails the connection at once, a
 answers nothing fails it after four tries, 8 s. The nodes are reached only through the
 Span: each command the host makes to a node is carried by the Span over the radio, and the node's
 answer comes back as a radio frame on the same port. How long a command to every node waits for
-the answers (`span_set_sweep`) is the window the host has set on its nodes, in ticks of 32768 Hz,
+the answers (`neurolynq_span_set_sweep`) is the window the host has set on its nodes, in ticks of 32768 Hz,
 and its highest node address; by default 131 ticks (4 ms, the NeuroLynQ application's) and 50
 nodes.
 
@@ -330,7 +330,7 @@ nodes.
 
 A NeuroLynQ node is reached over the radio through a Span, and also over its own link, which is how
 a host reads its battery, sets its clock, and reads or writes its radio settings and InfoMem
-before a trial. The library's `NodeProtocol` (`shimmer_host_core_node_*`) speaks to it there, with
+before a trial. The library's `NodeProtocol` (`shimmer_host_core_neurolynq_node_*`) speaks to it there, with
 the dock protocol's `$` frames:
 
 | Node | Its link |
@@ -377,18 +377,18 @@ hiding it:
 
 | Call | What it does |
 |---|---|
-| `node_read_storage_info` | INFO: the store's state, geometry and contents (NODE_STORAGE_INFO) |
-| `node_read_storage_session`, `node_read_storage_files` | One session by its index; a session's files, asked for 40 at a time |
-| `node_list_storage` | INFO, then every session and its files |
-| `node_read_storage_window` | One READ: a burst of data frames, then an END. The library listens until the END, a gap of 1 s between frames, or the window's budget (5 s plus 1 ms for every 100 bytes), and keeps what came in order however it ended (NODE_STORAGE_WINDOW). Losses do not fail it; a refusal does |
-| `node_read_storage_file` | A file whole: windows of up to 512 KiB, each from the first byte not yet held, until every byte has come. It fails (READ_FAILED) if the node gives another size, or if six windows running bring nothing usable: no data, a CRC-32 the bytes contradict, or a page the node cannot read |
-| `node_download_storage` | Every session into NeuroLynQ's Backup tree under a stamp the host gives (`yyyy-MM-dd_HH.mm.ss`, its local time): INFO, refused (REFUSED) in a state a download may not run in; the listing; the plan (NODE_STORAGE_PLAN), refused for a folder name it cannot lay out; then each file read whole and checked against the plan before its NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes |
-| `node_erase_storage` | ERASE: one session, every session up to one, or all; the node may take 2 s |
-| `node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s; a poll the node misses is made again. NOT_STORED if the store is then in any state but READY. On a node holding stock Verisense data no host has fetched, this destroys it |
+| `neurolynq_node_read_storage_info` | INFO: the store's state, geometry and contents (NEUROLYNQ_NODE_STORAGE_INFO) |
+| `neurolynq_node_read_storage_session`, `neurolynq_node_read_storage_files` | One session by its index; a session's files, asked for 40 at a time |
+| `neurolynq_node_list_storage` | INFO, then every session and its files |
+| `neurolynq_node_read_storage_window` | One READ: a burst of data frames, then an END. The library listens until the END, a gap of 1 s between frames, or the window's budget (5 s plus 1 ms for every 100 bytes), and keeps what came in order however it ended (NEUROLYNQ_NODE_STORAGE_WINDOW). Losses do not fail it; a refusal does |
+| `neurolynq_node_read_storage_file` | A file whole: windows of up to 512 KiB, each from the first byte not yet held, until every byte has come. It fails (READ_FAILED) if the node gives another size, or if six windows running bring nothing usable: no data, a CRC-32 the bytes contradict, or a page the node cannot read |
+| `neurolynq_node_download_storage` | Every session into NeuroLynQ's Backup tree under a stamp the host gives (`yyyy-MM-dd_HH.mm.ss`, its local time): INFO, refused (REFUSED) in a state a download may not run in; the listing; the plan (NEUROLYNQ_NODE_STORAGE_PLAN), refused for a folder name it cannot lay out; then each file read whole and checked against the plan before its NEUROLYNQ_NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes |
+| `neurolynq_node_erase_storage` | ERASE: one session, every session up to one, or all; the node may take 2 s |
+| `neurolynq_node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s; a poll the node misses is made again. NOT_STORED if the store is then in any state but READY. On a node holding stock Verisense data no host has fetched, this destroys it |
 
-A host stages each NODE_STORAGE_FILE and publishes them only when the download ends COMPLETE; on
+A host stages each NEUROLYNQ_NODE_STORAGE_FILE and publishes them only when the download ends COMPLETE; on
 any other result it discards what it staged, and the node still holds everything. Erasing is the
-host's, once it has published: one `node_erase_storage` (ONE) for each session the download listed,
+host's, once it has published: one `neurolynq_node_erase_storage` (ONE) for each session the download listed,
 the empty ones included. Nothing in the library erases on its own.
 
 ### The Bluetooth module's update channel (Shimmer3R, BLE)

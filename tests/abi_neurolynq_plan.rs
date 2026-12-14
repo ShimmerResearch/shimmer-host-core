@@ -141,24 +141,30 @@ fn the_slot_fit_is_the_librarys() {
         })
         .collect();
     let expected = infer_window_ms(&observations).unwrap();
-    let f = shimmer_host_core_slot_fit_new();
+    let f = shimmer_host_core_neurolynq_slot_fit_new();
     let mut count = 99u32;
     unsafe {
-        assert!(shimmer_host_core_slot_fit_values(f, &mut count).is_null());
+        assert!(shimmer_host_core_neurolynq_slot_fit_values(f, &mut count).is_null());
         assert_eq!(count, 0);
-        assert_eq!(shimmer_host_core_slot_fit_add(f, 1, 3.548), SHIMMER_OK);
-        assert!(shimmer_host_core_slot_fit_values(f, &mut count).is_null());
+        assert_eq!(
+            shimmer_host_core_neurolynq_slot_fit_add(f, 1, 3.548),
+            SHIMMER_OK
+        );
+        assert!(shimmer_host_core_neurolynq_slot_fit_values(f, &mut count).is_null());
         for o in &observations[1..] {
             assert_eq!(
-                shimmer_host_core_slot_fit_add(f, u32::from(o.address), o.offset_ms),
+                shimmer_host_core_neurolynq_slot_fit_add(f, u32::from(o.address), o.offset_ms),
                 SHIMMER_OK
             );
         }
         assert_eq!(
-            shimmer_host_core_slot_fit_add(f, 0x1_0000, 1.0),
+            shimmer_host_core_neurolynq_slot_fit_add(f, 0x1_0000, 1.0),
             SHIMMER_ERROR_ARGUMENT
         );
-        let fit = values(shimmer_host_core_slot_fit_values(f, &mut count), count);
+        let fit = values(
+            shimmer_host_core_neurolynq_slot_fit_values(f, &mut count),
+            count,
+        );
         let want = [
             expected.window_ms,
             expected.intercept_ms,
@@ -169,13 +175,13 @@ fn the_slot_fit_is_the_librarys() {
             fit.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
             want.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         );
-        shimmer_host_core_slot_fit_free(f);
-        shimmer_host_core_slot_fit_free(ptr::null_mut());
+        shimmer_host_core_neurolynq_slot_fit_free(f);
+        shimmer_host_core_neurolynq_slot_fit_free(ptr::null_mut());
         assert_eq!(
-            shimmer_host_core_slot_fit_add(ptr::null_mut(), 1, 1.0),
+            shimmer_host_core_neurolynq_slot_fit_add(ptr::null_mut(), 1, 1.0),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_slot_fit_values(ptr::null_mut(), &mut count).is_null());
+        assert!(shimmer_host_core_neurolynq_slot_fit_values(ptr::null_mut(), &mut count).is_null());
     }
 }
 
@@ -185,37 +191,40 @@ fn the_slot_fit_is_the_librarys() {
 fn reduced_both_ways() -> (Vec<f64>, Spectrum) {
     let sweeps = sweeps();
     let mut library = SpectrumAccumulator::default();
-    let s = shimmer_host_core_spectrum_survey_new(
-        SHIMMER_SURVEY_SAMPLES_TO_GET,
-        f64::from(SHIMMER_SURVEY_PERCENTILE),
+    let s = shimmer_host_core_neurolynq_spectrum_survey_new(
+        SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET,
+        f64::from(SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE),
     );
     for (i, sweep) in sweeps.iter().enumerate() {
         library.add(sweep).unwrap();
         let d = doubles(sweep);
         unsafe {
             assert_eq!(
-                shimmer_host_core_spectrum_survey_add(s, d.as_ptr()),
+                shimmer_host_core_neurolynq_spectrum_survey_add(s, d.as_ptr()),
                 SHIMMER_OK
             );
         }
-        assert_eq!(shimmer_host_core_spectrum_survey_sweeps(s), i as u32 + 1);
         assert_eq!(
-            shimmer_host_core_spectrum_survey_complete(s),
+            shimmer_host_core_neurolynq_spectrum_survey_sweeps(s),
+            i as u32 + 1
+        );
+        assert_eq!(
+            shimmer_host_core_neurolynq_spectrum_survey_complete(s),
             i32::from(library.is_complete())
         );
         assert_eq!(
-            shimmer_host_core_spectrum_survey_progress(s).to_bits(),
+            shimmer_host_core_neurolynq_spectrum_survey_progress(s).to_bits(),
             library.progress().to_bits()
         );
     }
     let mut count = 0u32;
     let reduced = unsafe {
         values(
-            shimmer_host_core_spectrum_survey_reduce(s, &mut count),
+            shimmer_host_core_neurolynq_spectrum_survey_reduce(s, &mut count),
             count,
         )
     };
-    unsafe { shimmer_host_core_spectrum_survey_free(s) };
+    unsafe { shimmer_host_core_neurolynq_spectrum_survey_free(s) };
     (reduced, library.reduce().unwrap())
 }
 
@@ -237,46 +246,49 @@ fn the_survey_reduces_as_the_library_does() {
 fn a_survey_of_a_percentile_outside_0_to_100_is_not_made() {
     for p in [f64::NAN, 0.0, -1.0, 100.5, f64::INFINITY] {
         assert!(
-            shimmer_host_core_spectrum_survey_new(200, p).is_null(),
+            shimmer_host_core_neurolynq_spectrum_survey_new(200, p).is_null(),
             "{p}"
         );
     }
-    let s = shimmer_host_core_spectrum_survey_new(200, 100.0);
+    let s = shimmer_host_core_neurolynq_spectrum_survey_new(200, 100.0);
     assert!(!s.is_null());
-    unsafe { shimmer_host_core_spectrum_survey_free(s) };
+    unsafe { shimmer_host_core_neurolynq_spectrum_survey_free(s) };
 }
 
 #[test]
 fn a_survey_completes_after_its_threshold_and_reduces_nothing_before_a_sweep() {
-    let s = shimmer_host_core_spectrum_survey_new(3, 99.0);
+    let s = shimmer_host_core_neurolynq_spectrum_survey_new(3, 99.0);
     let mut count = 7u32;
     unsafe {
-        assert!(shimmer_host_core_spectrum_survey_reduce(s, &mut count).is_null());
+        assert!(shimmer_host_core_neurolynq_spectrum_survey_reduce(s, &mut count).is_null());
         assert_eq!(count, 0);
         let flat = vec![-95.0; SPECTRUM_POINTS];
         for _ in 0..3 {
-            shimmer_host_core_spectrum_survey_add(s, flat.as_ptr());
+            shimmer_host_core_neurolynq_spectrum_survey_add(s, flat.as_ptr());
         }
-        assert_eq!(shimmer_host_core_spectrum_survey_complete(s), 0);
-        shimmer_host_core_spectrum_survey_add(s, flat.as_ptr());
-        assert_eq!(shimmer_host_core_spectrum_survey_complete(s), 1);
-        assert_eq!(shimmer_host_core_spectrum_survey_progress(s), 1.0);
+        assert_eq!(shimmer_host_core_neurolynq_spectrum_survey_complete(s), 0);
+        shimmer_host_core_neurolynq_spectrum_survey_add(s, flat.as_ptr());
+        assert_eq!(shimmer_host_core_neurolynq_spectrum_survey_complete(s), 1);
+        assert_eq!(shimmer_host_core_neurolynq_spectrum_survey_progress(s), 1.0);
         assert_eq!(
-            shimmer_host_core_spectrum_survey_add(s, ptr::null()),
+            shimmer_host_core_neurolynq_spectrum_survey_add(s, ptr::null()),
             SHIMMER_ERROR_ARGUMENT
         );
-        shimmer_host_core_spectrum_survey_free(s);
+        shimmer_host_core_neurolynq_spectrum_survey_free(s);
         assert_eq!(
-            shimmer_host_core_spectrum_survey_add(ptr::null_mut(), flat.as_ptr()),
+            shimmer_host_core_neurolynq_spectrum_survey_add(ptr::null_mut(), flat.as_ptr()),
             SHIMMER_ERROR_ARGUMENT
         );
     }
-    assert_eq!(shimmer_host_core_spectrum_survey_sweeps(ptr::null_mut()), 0);
     assert_eq!(
-        shimmer_host_core_spectrum_survey_complete(ptr::null_mut()),
+        shimmer_host_core_neurolynq_spectrum_survey_sweeps(ptr::null_mut()),
         0
     );
-    assert!(shimmer_host_core_spectrum_survey_progress(ptr::null_mut()).is_nan());
+    assert_eq!(
+        shimmer_host_core_neurolynq_spectrum_survey_complete(ptr::null_mut()),
+        0
+    );
+    assert!(shimmer_host_core_neurolynq_spectrum_survey_progress(ptr::null_mut()).is_nan());
 }
 
 #[test]
@@ -290,24 +302,30 @@ fn every_channel_value_is_the_librarys() {
                 shimmer_host_core_neurolynq_channel_value(d.as_ptr(), u32::from(e.channel), item)
             };
             assert_eq!(
-                value(SHIMMER_CHANNEL_FREQUENCY_MHZ),
+                value(SHIMMER_NEUROLYNQ_CHANNEL_FREQUENCY_MHZ),
                 f64::from(e.frequency_mhz)
             );
-            assert_eq!(value(SHIMMER_CHANNEL_SCAN_INDEX), e.scan_index as f64);
-            assert!(same(value(SHIMMER_CHANNEL_RSSI_DBM), e.rssi_dbm));
-            assert!(same(value(SHIMMER_CHANNEL_OCCUPIED_DBM), e.occupied_dbm));
+            assert_eq!(
+                value(SHIMMER_NEUROLYNQ_CHANNEL_SCAN_INDEX),
+                e.scan_index as f64
+            );
+            assert!(same(value(SHIMMER_NEUROLYNQ_CHANNEL_RSSI_DBM), e.rssi_dbm));
+            assert!(same(
+                value(SHIMMER_NEUROLYNQ_CHANNEL_OCCUPIED_DBM),
+                e.occupied_dbm
+            ));
             // The raw reading is the dBm less the offset.
             assert!(same(
-                value(SHIMMER_CHANNEL_RSSI_RAW),
+                value(SHIMMER_NEUROLYNQ_CHANNEL_RSSI_RAW),
                 e.rssi_dbm.map(|d| d + 45.0)
             ));
             for k in 0..5 {
                 assert!(same(
-                    value(SHIMMER_CHANNEL_NEIGHBOURHOOD_DBM + k),
+                    value(SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM + k),
                     e.neighbourhood_dbm[k as usize]
                 ));
             }
-            assert!(value(SHIMMER_CHANNEL_NEIGHBOURHOOD_DBM + 5).is_nan());
+            assert!(value(SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM + 5).is_nan());
         }
         unsafe {
             assert!(shimmer_host_core_neurolynq_channel_value(d.as_ptr(), 10, 0).is_nan());
@@ -321,9 +339,9 @@ fn every_channel_value_is_the_librarys() {
 fn the_ranking_and_the_assignment_are_the_librarys() {
     let (reduced, library) = reduced_both_ways();
     let selections = [
-        (SHIMMER_CHANNELS_ALL, ChannelSelection::default()),
+        (SHIMMER_NEUROLYNQ_CHANNELS_ALL, ChannelSelection::default()),
         (
-            SHIMMER_CHANNELS_ALL,
+            SHIMMER_NEUROLYNQ_CHANNELS_ALL,
             ChannelSelection {
                 allowed: None,
                 metric: ChannelMetric::Centre,
@@ -382,7 +400,7 @@ fn the_ranking_and_the_assignment_are_the_librarys() {
         assert_eq!(
             shimmer_host_core_neurolynq_channel_rated(
                 reduced.as_ptr(),
-                SHIMMER_CHANNEL_METRIC_OCCUPIED
+                SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED
             ),
             i32::from(is_any_channel_rated(&library, ChannelMetric::Occupied))
         );
@@ -393,7 +411,7 @@ fn the_ranking_and_the_assignment_are_the_librarys() {
         assert_eq!(
             shimmer_host_core_neurolynq_channel_ranked(
                 reduced.as_ptr(),
-                SHIMMER_CHANNELS_ALL,
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
                 2,
                 0
             ),
@@ -403,7 +421,7 @@ fn the_ranking_and_the_assignment_are_the_librarys() {
         assert_eq!(
             shimmer_host_core_neurolynq_channel_assigned(
                 reduced.as_ptr(),
-                SHIMMER_CHANNELS_ALL,
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
                 0,
                 0
             ),
@@ -415,11 +433,21 @@ fn the_ranking_and_the_assignment_are_the_librarys() {
             0
         );
         assert_eq!(
-            shimmer_host_core_neurolynq_channel_assigned(none.as_ptr(), SHIMMER_CHANNELS_ALL, 0, 0),
+            shimmer_host_core_neurolynq_channel_assigned(
+                none.as_ptr(),
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                0,
+                0
+            ),
             -1
         );
         assert_eq!(
-            shimmer_host_core_neurolynq_channel_ranked(none.as_ptr(), SHIMMER_CHANNELS_ALL, 0, 0),
+            shimmer_host_core_neurolynq_channel_ranked(
+                none.as_ptr(),
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                0,
+                0
+            ),
             15
         );
     }
@@ -435,7 +463,7 @@ fn a_span_past_the_sixteen_channels_is_assigned_none() {
         assert!(
             shimmer_host_core_neurolynq_channel_assigned(
                 flat.as_ptr(),
-                SHIMMER_CHANNELS_ALL,
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
                 0,
                 15
             ) >= 11
@@ -444,7 +472,7 @@ fn a_span_past_the_sixteen_channels_is_assigned_none() {
             assert_eq!(
                 shimmer_host_core_neurolynq_channel_assigned(
                     flat.as_ptr(),
-                    SHIMMER_CHANNELS_ALL,
+                    SHIMMER_NEUROLYNQ_CHANNELS_ALL,
                     0,
                     span
                 ),
@@ -457,205 +485,230 @@ fn a_span_past_the_sixteen_channels_is_assigned_none() {
 
 // --- The trial plan ----------------------------------------------------------------------------
 
-fn node(p: *mut ShimmerTrialPlan, n: u32, item: i32) -> f64 {
-    shimmer_host_core_trial_plan_node(p, n, item)
+fn node(p: *mut ShimmerNeuroLynqTrialPlan, n: u32, item: i32) -> f64 {
+    shimmer_host_core_neurolynq_trial_plan_node(p, n, item)
 }
 
 /// More than 65535 nodes or Spans is refused before a plan that size is made: at `u32::MAX` it
 /// would be billions of entries.
 #[test]
 fn a_plan_of_more_than_65535_nodes_or_spans_is_refused() {
-    let p = shimmer_host_core_trial_plan_new();
+    let p = shimmer_host_core_neurolynq_trial_plan_new();
     let channels = [11u8];
     let flat = vec![-95.0; SPECTRUM_POINTS];
     unsafe {
         for n in [65536, u32::MAX] {
             assert_eq!(
-                shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, n),
+                shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 1, n),
                 SHIMMER_ERROR_ARGUMENT
             );
             assert_eq!(
-                shimmer_host_core_trial_plan_plan(p, flat.as_ptr(), SHIMMER_CHANNELS_ALL, 0, n, 1),
+                shimmer_host_core_neurolynq_trial_plan_plan(
+                    p,
+                    flat.as_ptr(),
+                    SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                    0,
+                    n,
+                    1
+                ),
                 SHIMMER_ERROR_ARGUMENT
             );
             assert_eq!(
-                shimmer_host_core_trial_plan_plan(p, flat.as_ptr(), SHIMMER_CHANNELS_ALL, 0, 1, n),
+                shimmer_host_core_neurolynq_trial_plan_plan(
+                    p,
+                    flat.as_ptr(),
+                    SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                    0,
+                    1,
+                    n
+                ),
                 SHIMMER_ERROR_ARGUMENT
             );
         }
         assert_eq!(
-            shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, 65535),
+            shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 1, 65535),
             SHIMMER_OK
         );
-        shimmer_host_core_trial_plan_free(p);
+        shimmer_host_core_neurolynq_trial_plan_free(p);
     }
 }
 
 #[test]
 fn a_plan_deals_and_numbers_as_the_library_does() {
-    let p = shimmer_host_core_trial_plan_new();
-    assert!(shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_PLAN_WINDOW_MS).is_nan());
+    let p = shimmer_host_core_neurolynq_trial_plan_new();
+    assert!(shimmer_host_core_neurolynq_trial_plan_value(
+        p,
+        SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS
+    )
+    .is_nan());
     let channels = [11u8, 12, 13];
     unsafe {
         assert_eq!(
-            shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 3, 6),
+            shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 3, 6),
             SHIMMER_OK
         );
     }
     let spans: Vec<f64> = (0..6)
-        .map(|n| node(p, n, SHIMMER_TRIAL_NODE_SPAN))
+        .map(|n| node(p, n, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN))
         .collect();
     assert_eq!(spans, vec![0.0, 1.0, 2.0, 0.0, 1.0, 2.0]);
     let addresses: Vec<f64> = (0..6)
-        .map(|n| node(p, n, SHIMMER_TRIAL_NODE_RADIO_ADDRESS))
+        .map(|n| node(p, n, SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS))
         .collect();
     assert_eq!(addresses, vec![1.0, 1.0, 1.0, 2.0, 2.0, 2.0]);
     let w = window_ms_from_ticks(131);
-    assert_eq!(node(p, 3, SHIMMER_TRIAL_NODE_SLOT_INDEX), 1.0);
-    assert_eq!(node(p, 3, SHIMMER_TRIAL_NODE_SLOT_OFFSET_MS), w);
-    assert_eq!(node(p, 4, SHIMMER_TRIAL_NODE_CHANNEL), 12.0);
-    assert!(node(p, 4, SHIMMER_TRIAL_NODE_UNPAIRED_REASON).is_nan());
-    assert!(node(p, 6, SHIMMER_TRIAL_NODE_SPAN).is_nan());
+    assert_eq!(node(p, 3, SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_INDEX), 1.0);
+    assert_eq!(node(p, 3, SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_OFFSET_MS), w);
+    assert_eq!(node(p, 4, SHIMMER_NEUROLYNQ_TRIAL_NODE_CHANNEL), 12.0);
+    assert!(node(p, 4, SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON).is_nan());
+    assert!(node(p, 6, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN).is_nan());
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_MAX_NODES_PER_SPAN),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES_PER_SPAN),
         50.0
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_PLAN_WINDOW_MS),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS),
         w
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_SWEEP_DURATION_MS),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_SWEEP_DURATION_MS),
         2.0 * w
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_SPAN_COUNT),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_SPAN_COUNT),
         3.0
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_NODE_COUNT),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_NODE_COUNT),
         6.0
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_PAIRED_COUNT),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT),
         6.0
     );
-    assert!(shimmer_host_core_trial_plan_value(p, 6).is_nan());
+    assert!(shimmer_host_core_neurolynq_trial_plan_value(p, 6).is_nan());
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 1, SHIMMER_TRIAL_SPAN_CHANNEL),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 1, SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL),
         12
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 1, SHIMMER_TRIAL_SPAN_PLACED),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 1, SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED),
         1
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 3, SHIMMER_TRIAL_SPAN_CHANNEL),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 3, SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL),
         -1
     );
-    assert!(unsafe { text(shimmer_host_core_trial_plan_node_text(p, 0)) }.is_none());
+    assert!(unsafe { text(shimmer_host_core_neurolynq_trial_plan_node_text(p, 0)) }.is_none());
 
     // The legacy window holds 8 a Span.
     assert_eq!(
-        shimmer_host_core_trial_plan_set(p, SHIMMER_TRIAL_WINDOW_TICKS, 819.0),
+        shimmer_host_core_neurolynq_trial_plan_set(p, SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS, 819.0),
         SHIMMER_OK
     );
     unsafe {
-        shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, 10);
+        shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 1, 10);
         assert_eq!(
-            text(shimmer_host_core_trial_plan_node_text(p, 8)).as_deref(),
+            text(shimmer_host_core_neurolynq_trial_plan_node_text(p, 8)).as_deref(),
             Some("every Span is full (8 nodes each)")
         );
     }
     assert_eq!(
-        node(p, 8, SHIMMER_TRIAL_NODE_UNPAIRED_REASON),
-        f64::from(SHIMMER_UNPAIRED_SPANS_FULL)
+        node(p, 8, SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON),
+        f64::from(SHIMMER_NEUROLYNQ_UNPAIRED_SPANS_FULL)
     );
-    assert!(node(p, 8, SHIMMER_TRIAL_NODE_SPAN).is_nan());
+    assert!(node(p, 8, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN).is_nan());
 
     // A trial limit of 4 admits 5; -1 lifts it.
     assert_eq!(
-        shimmer_host_core_trial_plan_set(p, SHIMMER_TRIAL_WINDOW_TICKS, 131.0),
+        shimmer_host_core_neurolynq_trial_plan_set(p, SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS, 131.0),
         SHIMMER_OK
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_set(p, SHIMMER_TRIAL_MAX_NODES, 4.0),
+        shimmer_host_core_neurolynq_trial_plan_set(p, SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES, 4.0),
         SHIMMER_OK
     );
-    unsafe { shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, 10) };
+    unsafe { shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 1, 10) };
     assert_eq!(
-        shimmer_host_core_trial_plan_value(p, SHIMMER_TRIAL_PAIRED_COUNT),
+        shimmer_host_core_neurolynq_trial_plan_value(p, SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT),
         5.0
     );
     assert_eq!(
-        node(p, 5, SHIMMER_TRIAL_NODE_UNPAIRED_REASON),
-        f64::from(SHIMMER_UNPAIRED_TRIAL_LIMIT)
+        node(p, 5, SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON),
+        f64::from(SHIMMER_NEUROLYNQ_UNPAIRED_TRIAL_LIMIT)
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_set(p, SHIMMER_TRIAL_MAX_NODES, -1.0),
+        shimmer_host_core_neurolynq_trial_plan_set(p, SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES, -1.0),
         SHIMMER_OK
     );
 
     // Addresses already in use make a Span look loaded.
     for id in 1..=3 {
         assert_eq!(
-            shimmer_host_core_trial_plan_add_id_in_use(p, 11, id),
+            shimmer_host_core_neurolynq_trial_plan_add_id_in_use(p, 11, id),
             SHIMMER_OK
         );
     }
-    unsafe { shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 2, 4) };
+    unsafe { shimmer_host_core_neurolynq_trial_plan_pair(p, channels.as_ptr(), 2, 4) };
     let spans: Vec<f64> = (0..4)
-        .map(|n| node(p, n, SHIMMER_TRIAL_NODE_SPAN))
+        .map(|n| node(p, n, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN))
         .collect();
     assert_eq!(spans, vec![1.0, 1.0, 1.0, 0.0]);
-    assert_eq!(node(p, 3, SHIMMER_TRIAL_NODE_RADIO_ADDRESS), 4.0);
+    assert_eq!(node(p, 3, SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS), 4.0);
 
     // No Span at all.
-    unsafe { shimmer_host_core_trial_plan_pair(p, ptr::null(), 0, 2) };
+    unsafe { shimmer_host_core_neurolynq_trial_plan_pair(p, ptr::null(), 0, 2) };
     assert_eq!(
-        node(p, 1, SHIMMER_TRIAL_NODE_UNPAIRED_REASON),
-        f64::from(SHIMMER_UNPAIRED_NO_SPAN)
+        node(p, 1, SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON),
+        f64::from(SHIMMER_NEUROLYNQ_UNPAIRED_NO_SPAN)
     );
     assert_eq!(
-        unsafe { text(shimmer_host_core_trial_plan_node_text(p, 1)) }.as_deref(),
+        unsafe { text(shimmer_host_core_neurolynq_trial_plan_node_text(p, 1)) }.as_deref(),
         Some("no Span in the trial")
     );
 
     // What a setting does not take.
     for (option, value) in [
-        (SHIMMER_TRIAL_WINDOW_TICKS, 0.0),
-        (SHIMMER_TRIAL_WINDOW_TICKS, 65536.0),
-        (SHIMMER_TRIAL_WINDOW_TICKS, 131.5),
-        (SHIMMER_TRIAL_SAMPLING_HZ, 0.0),
-        (SHIMMER_TRIAL_SAMPLING_HZ, f64::NAN),
-        (SHIMMER_TRIAL_MAX_NODES, -2.0),
-        (SHIMMER_TRIAL_MAX_NODES, 1.5),
+        (SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS, 0.0),
+        (SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS, 65536.0),
+        (SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS, 131.5),
+        (SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ, 0.0),
+        (SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ, f64::NAN),
+        (SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES, -2.0),
+        (SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES, 1.5),
         (3, 1.0),
     ] {
         assert_eq!(
-            shimmer_host_core_trial_plan_set(p, option, value),
+            shimmer_host_core_neurolynq_trial_plan_set(p, option, value),
             SHIMMER_ERROR_ARGUMENT,
             "{option} {value}"
         );
     }
     assert_eq!(
-        shimmer_host_core_trial_plan_add_id_in_use(p, 256, 1),
+        shimmer_host_core_neurolynq_trial_plan_add_id_in_use(p, 256, 1),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_add_id_in_use(p, 11, 0x1_0000),
+        shimmer_host_core_neurolynq_trial_plan_add_id_in_use(p, 11, 0x1_0000),
         SHIMMER_ERROR_ARGUMENT
     );
-    unsafe { shimmer_host_core_trial_plan_free(p) };
+    unsafe { shimmer_host_core_neurolynq_trial_plan_free(p) };
 }
 
 #[test]
 fn a_trial_over_the_survey_is_the_librarys() {
     let (reduced, library) = reduced_both_ways();
-    let p = shimmer_host_core_trial_plan_new();
+    let p = shimmer_host_core_neurolynq_trial_plan_new();
     unsafe {
         assert_eq!(
-            shimmer_host_core_trial_plan_plan(p, reduced.as_ptr(), SHIMMER_CHANNELS_ALL, 0, 2, 4),
+            shimmer_host_core_neurolynq_trial_plan_plan(
+                p,
+                reduced.as_ptr(),
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                0,
+                2,
+                4
+            ),
             SHIMMER_OK
         );
     }
@@ -668,81 +721,106 @@ fn a_trial_over_the_survey_is_the_librarys() {
     );
     for (i, s) in want.spans.iter().enumerate() {
         assert_eq!(
-            shimmer_host_core_trial_plan_span(p, i as u32, SHIMMER_TRIAL_SPAN_CHANNEL),
+            shimmer_host_core_neurolynq_trial_plan_span(
+                p,
+                i as u32,
+                SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL
+            ),
             i32::from(s.channel)
         );
         assert_eq!(
-            shimmer_host_core_trial_plan_span(p, i as u32, SHIMMER_TRIAL_SPAN_PLACED),
+            shimmer_host_core_neurolynq_trial_plan_span(
+                p,
+                i as u32,
+                SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED
+            ),
             1
         );
     }
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 0, SHIMMER_TRIAL_SPAN_CHANNEL),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 0, SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL),
         19
     );
     for n in &want.pairing.paired {
         assert_eq!(
-            node(p, n.node as u32, SHIMMER_TRIAL_NODE_SPAN),
+            node(p, n.node as u32, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN),
             n.span as f64
         );
         assert_eq!(
-            node(p, n.node as u32, SHIMMER_TRIAL_NODE_RADIO_ADDRESS),
+            node(p, n.node as u32, SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS),
             f64::from(n.radio_address)
         );
     }
     // Only channel 19 allowed: the second Span is left without one, on 11, and takes no nodes.
     unsafe {
-        shimmer_host_core_trial_plan_plan(p, reduced.as_ptr(), mask(&[19]), 0, 2, 2);
+        shimmer_host_core_neurolynq_trial_plan_plan(p, reduced.as_ptr(), mask(&[19]), 0, 2, 2);
     }
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 1, SHIMMER_TRIAL_SPAN_PLACED),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 1, SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED),
         0
     );
     assert_eq!(
-        shimmer_host_core_trial_plan_span(p, 1, SHIMMER_TRIAL_SPAN_CHANNEL),
+        shimmer_host_core_neurolynq_trial_plan_span(p, 1, SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL),
         11
     );
     let spans: BTreeSet<u64> = (0..2)
-        .map(|n| node(p, n, SHIMMER_TRIAL_NODE_SPAN) as u64)
+        .map(|n| node(p, n, SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN) as u64)
         .collect();
     assert_eq!(spans, BTreeSet::from([0]));
     unsafe {
         assert_eq!(
-            shimmer_host_core_trial_plan_plan(p, reduced.as_ptr(), SHIMMER_CHANNELS_ALL, 2, 2, 2),
-            SHIMMER_ERROR_ARGUMENT
-        );
-        assert_eq!(
-            shimmer_host_core_trial_plan_plan(p, ptr::null(), SHIMMER_CHANNELS_ALL, 0, 2, 2),
-            SHIMMER_ERROR_ARGUMENT
-        );
-        assert_eq!(
-            shimmer_host_core_trial_plan_plan(
-                ptr::null_mut(),
+            shimmer_host_core_neurolynq_trial_plan_plan(
+                p,
                 reduced.as_ptr(),
-                SHIMMER_CHANNELS_ALL,
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                2,
+                2,
+                2
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_neurolynq_trial_plan_plan(
+                p,
+                ptr::null(),
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
                 0,
                 2,
                 2
             ),
             SHIMMER_ERROR_ARGUMENT
         );
-        shimmer_host_core_trial_plan_free(p);
-        shimmer_host_core_trial_plan_free(ptr::null_mut());
+        assert_eq!(
+            shimmer_host_core_neurolynq_trial_plan_plan(
+                ptr::null_mut(),
+                reduced.as_ptr(),
+                SHIMMER_NEUROLYNQ_CHANNELS_ALL,
+                0,
+                2,
+                2
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        shimmer_host_core_neurolynq_trial_plan_free(p);
+        shimmer_host_core_neurolynq_trial_plan_free(ptr::null_mut());
     }
-    assert!(shimmer_host_core_trial_plan_value(ptr::null_mut(), 0).is_nan());
-    assert_eq!(shimmer_host_core_trial_plan_span(ptr::null_mut(), 0, 0), -1);
-    assert!(shimmer_host_core_trial_plan_node(ptr::null_mut(), 0, 0).is_nan());
-    assert!(shimmer_host_core_trial_plan_node_text(ptr::null_mut(), 0).is_null());
+    assert!(shimmer_host_core_neurolynq_trial_plan_value(ptr::null_mut(), 0).is_nan());
+    assert_eq!(
+        shimmer_host_core_neurolynq_trial_plan_span(ptr::null_mut(), 0, 0),
+        -1
+    );
+    assert!(shimmer_host_core_neurolynq_trial_plan_node(ptr::null_mut(), 0, 0).is_nan());
+    assert!(shimmer_host_core_neurolynq_trial_plan_node_text(ptr::null_mut(), 0).is_null());
 }
 
 // --- The probe ---------------------------------------------------------------------------------
 
 /// Every frame the probe has queued.
-fn drain(p: *mut ShimmerPortProbe) -> Vec<Vec<u8>> {
+fn drain(p: *mut ShimmerNeuroLynqPortProbe) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     loop {
         let mut len = 0u32;
-        let w = unsafe { shimmer_host_core_port_probe_next_write(p, &mut len) };
+        let w = unsafe { shimmer_host_core_neurolynq_port_probe_next_write(p, &mut len) };
         if w.is_null() {
             return out;
         }
@@ -750,157 +828,175 @@ fn drain(p: *mut ShimmerPortProbe) -> Vec<Vec<u8>> {
     }
 }
 
-fn step(p: *mut ShimmerPortProbe, s: u32, item: i32) -> Option<String> {
-    unsafe { text(shimmer_host_core_port_probe_step_text(p, s, item)) }
+fn step(p: *mut ShimmerNeuroLynqPortProbe, s: u32, item: i32) -> Option<String> {
+    unsafe { text(shimmer_host_core_neurolynq_port_probe_step_text(p, s, item)) }
 }
 
 #[test]
 fn a_span_behind_a_bridge_is_probed_as_the_library_probes_it() {
-    let p = shimmer_host_core_port_probe_new(0x0403, 0x6010, 0, -1);
-    assert_eq!(shimmer_host_core_port_probe_role(p), -1);
-    assert_eq!(shimmer_host_core_port_probe_next_deadline(p), -1);
-    assert_eq!(shimmer_host_core_port_probe_start(p, 1000), SHIMMER_OK);
+    let p = shimmer_host_core_neurolynq_port_probe_new(0x0403, 0x6010, 0, -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_role(p), -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_next_deadline(p), -1);
+    assert_eq!(
+        shimmer_host_core_neurolynq_port_probe_start(p, 1000),
+        SHIMMER_OK
+    );
     assert_eq!(drain(p), vec![ver_request()]);
     assert_eq!(
-        shimmer_host_core_port_probe_next_deadline(p),
-        1000 + i64::from(SHIMMER_PROBE_TIMEOUT_MS)
+        shimmer_host_core_neurolynq_port_probe_next_deadline(p),
+        1000 + i64::from(SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS)
     );
     let reply = unhex("24 02 09 01 03 07 0B 00 02 00 01 00 33 FD");
     let (a, b) = reply.split_at(4);
     unsafe {
         assert_eq!(
-            shimmer_host_core_port_probe_receive(p, a.as_ptr(), 4, 1005),
+            shimmer_host_core_neurolynq_port_probe_receive(p, a.as_ptr(), 4, 1005),
             SHIMMER_OK
         );
-        assert_eq!(shimmer_host_core_port_probe_role(p), -1);
-        shimmer_host_core_port_probe_receive(p, b.as_ptr(), b.len() as u32, 1006);
+        assert_eq!(shimmer_host_core_neurolynq_port_probe_role(p), -1);
+        shimmer_host_core_neurolynq_port_probe_receive(p, b.as_ptr(), b.len() as u32, 1006);
     }
     assert!(drain(p).is_empty());
-    assert_eq!(shimmer_host_core_port_probe_role(p), SHIMMER_PROBE_SPAN);
-    assert_eq!(shimmer_host_core_port_probe_next_deadline(p), -1);
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_HARDWARE_VERSION),
+        shimmer_host_core_neurolynq_port_probe_role(p),
+        SHIMMER_NEUROLYNQ_PROBE_SPAN
+    );
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_next_deadline(p), -1);
+    assert_eq!(
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_HARDWARE_VERSION),
         7
     );
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER),
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER),
         11
     );
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_MAJOR),
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_MAJOR),
         2
     );
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_MINOR),
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_MINOR),
         1
     );
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_INTERNAL),
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_FIRMWARE_INTERNAL),
         0
     );
-    assert_eq!(shimmer_host_core_port_probe_version(p, 0), -1);
-    assert_eq!(shimmer_host_core_port_probe_step_count(p), 1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_version(p, 0), -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_step_count(p), 1);
     assert_eq!(
-        step(p, 0, SHIMMER_PROBE_STEP_SENT).as_deref(),
+        step(p, 0, SHIMMER_NEUROLYNQ_PROBE_STEP_SENT).as_deref(),
         Some("24 03 02 01 03 CA DC")
     );
     assert_eq!(
-        step(p, 0, SHIMMER_PROBE_STEP_RECEIVED).as_deref(),
+        step(p, 0, SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED).as_deref(),
         Some("24 02 09 01 03 07 0B 00 02 00 01 00 33 FD")
     );
     assert_eq!(
-        step(p, 0, SHIMMER_PROBE_STEP_NOTE).as_deref(),
+        step(p, 0, SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE).as_deref(),
         Some("DEVICE_VER 7 (Span), FW id 11")
     );
     assert_eq!(step(p, 0, 3), None);
-    assert_eq!(step(p, 1, SHIMMER_PROBE_STEP_NOTE), None);
-    unsafe { shimmer_host_core_port_probe_free(p) };
+    assert_eq!(step(p, 1, SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE), None);
+    unsafe { shimmer_host_core_neurolynq_port_probe_free(p) };
 }
 
 #[test]
 fn a_verisense_that_answers_read_status_is_never_sent_a_dollar() {
-    let p = shimmer_host_core_port_probe_new(0x1915, 0x520F, 0, 0);
-    shimmer_host_core_port_probe_start(p, 0);
+    let p = shimmer_host_core_neurolynq_port_probe_new(0x1915, 0x520F, 0, 0);
+    shimmer_host_core_neurolynq_port_probe_start(p, 0);
     let mut written = drain(p);
     assert_eq!(written, vec![read_status()]);
     let reply = encode(0x31, &[0; 8]);
-    unsafe { shimmer_host_core_port_probe_receive(p, reply.as_ptr(), reply.len() as u32, 20) };
+    unsafe {
+        shimmer_host_core_neurolynq_port_probe_receive(p, reply.as_ptr(), reply.len() as u32, 20)
+    };
     written.extend(drain(p));
-    shimmer_host_core_port_probe_tick(p, 10_000);
+    shimmer_host_core_neurolynq_port_probe_tick(p, 10_000);
     written.extend(drain(p));
     assert!(!written.concat().contains(&0x24));
     assert_eq!(
-        shimmer_host_core_port_probe_role(p),
-        SHIMMER_PROBE_VERISENSE_NATIVE
+        shimmer_host_core_neurolynq_port_probe_role(p),
+        SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NATIVE
     );
     assert_eq!(
-        shimmer_host_core_port_probe_version(p, SHIMMER_DEVICE_HARDWARE_VERSION),
+        shimmer_host_core_neurolynq_port_probe_version(p, SHIMMER_DEVICE_HARDWARE_VERSION),
         -1
     );
-    unsafe { shimmer_host_core_port_probe_free(p) };
+    unsafe { shimmer_host_core_neurolynq_port_probe_free(p) };
 }
 
 #[test]
 fn a_silent_nordic_port_is_asked_read_status_then_ver() {
-    let p = shimmer_host_core_port_probe_new(0x1915, 0x5210, 50, -1);
-    shimmer_host_core_port_probe_start(p, 0);
+    let p = shimmer_host_core_neurolynq_port_probe_new(0x1915, 0x5210, 50, -1);
+    shimmer_host_core_neurolynq_port_probe_start(p, 0);
     assert_eq!(drain(p), vec![read_status()]);
-    // READ STATUS is given SHIMMER_PROBE_TIMEOUT_MS at least, however short the wait asked.
+    // READ STATUS is given SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS at least, however short the wait
+    // asked.
     assert_eq!(
-        shimmer_host_core_port_probe_next_deadline(p),
-        i64::from(SHIMMER_PROBE_TIMEOUT_MS)
+        shimmer_host_core_neurolynq_port_probe_next_deadline(p),
+        i64::from(SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS)
     );
-    shimmer_host_core_port_probe_tick(p, 50);
+    shimmer_host_core_neurolynq_port_probe_tick(p, 50);
     assert!(drain(p).is_empty());
-    shimmer_host_core_port_probe_tick(p, 600);
+    shimmer_host_core_neurolynq_port_probe_tick(p, 600);
     assert_eq!(drain(p), vec![ver_request()]);
-    shimmer_host_core_port_probe_tick(p, 650);
+    shimmer_host_core_neurolynq_port_probe_tick(p, 650);
     assert!(drain(p).is_empty());
-    assert_eq!(shimmer_host_core_port_probe_role(p), SHIMMER_PROBE_SILENT);
-    assert_eq!(shimmer_host_core_port_probe_step_count(p), 2);
-    assert_eq!(step(p, 1, SHIMMER_PROBE_STEP_RECEIVED).as_deref(), Some(""));
-    unsafe { shimmer_host_core_port_probe_free(p) };
+    assert_eq!(
+        shimmer_host_core_neurolynq_port_probe_role(p),
+        SHIMMER_NEUROLYNQ_PROBE_SILENT
+    );
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_step_count(p), 2);
+    assert_eq!(
+        step(p, 1, SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED).as_deref(),
+        Some("")
+    );
+    unsafe { shimmer_host_core_neurolynq_port_probe_free(p) };
 }
 
 #[test]
 fn a_bootloader_is_sent_nothing_and_ids_say_what_they_can() {
-    let p = shimmer_host_core_port_probe_new(0x1915, 0x521F, 0, 1);
-    shimmer_host_core_port_probe_start(p, 0);
+    let p = shimmer_host_core_neurolynq_port_probe_new(0x1915, 0x521F, 0, 1);
+    shimmer_host_core_neurolynq_port_probe_start(p, 0);
     assert!(drain(p).is_empty());
     assert_eq!(
-        shimmer_host_core_port_probe_role(p),
-        SHIMMER_PROBE_VERISENSE_DFU
+        shimmer_host_core_neurolynq_port_probe_role(p),
+        SHIMMER_NEUROLYNQ_PROBE_VERISENSE_DFU
     );
-    assert_eq!(step(p, 0, SHIMMER_PROBE_STEP_SENT).as_deref(), Some(""));
-    unsafe { shimmer_host_core_port_probe_free(p) };
+    assert_eq!(
+        step(p, 0, SHIMMER_NEUROLYNQ_PROBE_STEP_SENT).as_deref(),
+        Some("")
+    );
+    unsafe { shimmer_host_core_neurolynq_port_probe_free(p) };
 
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x0403, 0x6010),
-        SHIMMER_USB_PORT_SHIMMER_BRIDGE
+        shimmer_host_core_neurolynq_usb_port_kind(0x0403, 0x6010),
+        SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x0403, 0x6011),
-        SHIMMER_USB_PORT_SHIMMER_BRIDGE
+        shimmer_host_core_neurolynq_usb_port_kind(0x0403, 0x6011),
+        SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x1915, 0x521F),
-        SHIMMER_USB_PORT_VERISENSE_DFU
+        shimmer_host_core_neurolynq_usb_port_kind(0x1915, 0x521F),
+        SHIMMER_NEUROLYNQ_USB_PORT_VERISENSE_DFU
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x1915, 0x520F),
-        SHIMMER_USB_PORT_NORDIC
+        shimmer_host_core_neurolynq_usb_port_kind(0x1915, 0x520F),
+        SHIMMER_NEUROLYNQ_USB_PORT_NORDIC
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x1915, 0x5210),
-        SHIMMER_USB_PORT_NORDIC
+        shimmer_host_core_neurolynq_usb_port_kind(0x1915, 0x5210),
+        SHIMMER_NEUROLYNQ_USB_PORT_NORDIC
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0, 0),
-        SHIMMER_USB_PORT_UNKNOWN
+        shimmer_host_core_neurolynq_usb_port_kind(0, 0),
+        SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN
     );
     assert_eq!(
-        shimmer_host_core_usb_port_kind(0x1_0403, 0x6010),
-        SHIMMER_USB_PORT_UNKNOWN
+        shimmer_host_core_neurolynq_usb_port_kind(0x1_0403, 0x6010),
+        SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN
     );
 }
 
@@ -908,26 +1004,26 @@ fn a_bootloader_is_sent_nothing_and_ids_say_what_they_can() {
 fn a_null_probe_answers_none() {
     let n = ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_port_probe_start(n, 0),
+        shimmer_host_core_neurolynq_port_probe_start(n, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_port_probe_tick(n, 0),
+        shimmer_host_core_neurolynq_port_probe_tick(n, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        unsafe { shimmer_host_core_port_probe_receive(n, ptr::null(), 0, 0) },
+        unsafe { shimmer_host_core_neurolynq_port_probe_receive(n, ptr::null(), 0, 0) },
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_port_probe_role(n), -1);
-    assert_eq!(shimmer_host_core_port_probe_next_deadline(n), -1);
-    assert_eq!(shimmer_host_core_port_probe_version(n, 1), -1);
-    assert_eq!(shimmer_host_core_port_probe_step_count(n), 0);
-    assert!(shimmer_host_core_port_probe_step_text(n, 0, 0).is_null());
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_role(n), -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_next_deadline(n), -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_version(n, 1), -1);
+    assert_eq!(shimmer_host_core_neurolynq_port_probe_step_count(n), 0);
+    assert!(shimmer_host_core_neurolynq_port_probe_step_text(n, 0, 0).is_null());
     let mut len = 5u32;
-    assert!(unsafe { shimmer_host_core_port_probe_next_write(n, &mut len) }.is_null());
+    assert!(unsafe { shimmer_host_core_neurolynq_port_probe_next_write(n, &mut len) }.is_null());
     assert_eq!(len, 0);
-    unsafe { shimmer_host_core_port_probe_free(n) };
+    unsafe { shimmer_host_core_neurolynq_port_probe_free(n) };
 }
 
 // --- The header --------------------------------------------------------------------------------
@@ -948,147 +1044,198 @@ fn the_header_gives_the_plan_and_probe_codes_the_library_uses() {
         }
     };
     let codes: [(&str, i64); 50] = [
-        ("SHIMMER_CHANNELS_ALL", SHIMMER_CHANNELS_ALL.into()),
         (
-            "SHIMMER_CHANNEL_METRIC_OCCUPIED",
-            SHIMMER_CHANNEL_METRIC_OCCUPIED.into(),
+            "SHIMMER_NEUROLYNQ_CHANNELS_ALL",
+            SHIMMER_NEUROLYNQ_CHANNELS_ALL.into(),
         ),
         (
-            "SHIMMER_CHANNEL_METRIC_CENTRE",
-            SHIMMER_CHANNEL_METRIC_CENTRE.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED",
+            SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED.into(),
         ),
         (
-            "SHIMMER_CHANNEL_FREQUENCY_MHZ",
-            SHIMMER_CHANNEL_FREQUENCY_MHZ.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE",
+            SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE.into(),
         ),
         (
-            "SHIMMER_CHANNEL_SCAN_INDEX",
-            SHIMMER_CHANNEL_SCAN_INDEX.into(),
-        ),
-        ("SHIMMER_CHANNEL_RSSI_DBM", SHIMMER_CHANNEL_RSSI_DBM.into()),
-        ("SHIMMER_CHANNEL_RSSI_RAW", SHIMMER_CHANNEL_RSSI_RAW.into()),
-        (
-            "SHIMMER_CHANNEL_OCCUPIED_DBM",
-            SHIMMER_CHANNEL_OCCUPIED_DBM.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_FREQUENCY_MHZ",
+            SHIMMER_NEUROLYNQ_CHANNEL_FREQUENCY_MHZ.into(),
         ),
         (
-            "SHIMMER_CHANNEL_NEIGHBOURHOOD_DBM",
-            SHIMMER_CHANNEL_NEIGHBOURHOOD_DBM.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_SCAN_INDEX",
+            SHIMMER_NEUROLYNQ_CHANNEL_SCAN_INDEX.into(),
         ),
         (
-            "SHIMMER_SURVEY_SAMPLES_TO_GET",
-            SHIMMER_SURVEY_SAMPLES_TO_GET.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_RSSI_DBM",
+            SHIMMER_NEUROLYNQ_CHANNEL_RSSI_DBM.into(),
         ),
         (
-            "SHIMMER_SURVEY_PERCENTILE",
-            SHIMMER_SURVEY_PERCENTILE.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_RSSI_RAW",
+            SHIMMER_NEUROLYNQ_CHANNEL_RSSI_RAW.into(),
         ),
         (
-            "SHIMMER_TRIAL_WINDOW_TICKS",
-            SHIMMER_TRIAL_WINDOW_TICKS.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_OCCUPIED_DBM",
+            SHIMMER_NEUROLYNQ_CHANNEL_OCCUPIED_DBM.into(),
         ),
         (
-            "SHIMMER_TRIAL_SAMPLING_HZ",
-            SHIMMER_TRIAL_SAMPLING_HZ.into(),
-        ),
-        ("SHIMMER_TRIAL_MAX_NODES", SHIMMER_TRIAL_MAX_NODES.into()),
-        (
-            "SHIMMER_TRIAL_MAX_NODES_PER_SPAN",
-            SHIMMER_TRIAL_MAX_NODES_PER_SPAN.into(),
+            "SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM",
+            SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM.into(),
         ),
         (
-            "SHIMMER_TRIAL_PLAN_WINDOW_MS",
-            SHIMMER_TRIAL_PLAN_WINDOW_MS.into(),
+            "SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET",
+            SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET.into(),
         ),
         (
-            "SHIMMER_TRIAL_SWEEP_DURATION_MS",
-            SHIMMER_TRIAL_SWEEP_DURATION_MS.into(),
-        ),
-        ("SHIMMER_TRIAL_SPAN_COUNT", SHIMMER_TRIAL_SPAN_COUNT.into()),
-        ("SHIMMER_TRIAL_NODE_COUNT", SHIMMER_TRIAL_NODE_COUNT.into()),
-        (
-            "SHIMMER_TRIAL_PAIRED_COUNT",
-            SHIMMER_TRIAL_PAIRED_COUNT.into(),
+            "SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE",
+            SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE.into(),
         ),
         (
-            "SHIMMER_TRIAL_SPAN_CHANNEL",
-            SHIMMER_TRIAL_SPAN_CHANNEL.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS",
+            SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS.into(),
         ),
         (
-            "SHIMMER_TRIAL_SPAN_PLACED",
-            SHIMMER_TRIAL_SPAN_PLACED.into(),
-        ),
-        ("SHIMMER_TRIAL_NODE_SPAN", SHIMMER_TRIAL_NODE_SPAN.into()),
-        (
-            "SHIMMER_TRIAL_NODE_CHANNEL",
-            SHIMMER_TRIAL_NODE_CHANNEL.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ",
+            SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ.into(),
         ),
         (
-            "SHIMMER_TRIAL_NODE_RADIO_ADDRESS",
-            SHIMMER_TRIAL_NODE_RADIO_ADDRESS.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES",
+            SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES.into(),
         ),
         (
-            "SHIMMER_TRIAL_NODE_SLOT_INDEX",
-            SHIMMER_TRIAL_NODE_SLOT_INDEX.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES_PER_SPAN",
+            SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES_PER_SPAN.into(),
         ),
         (
-            "SHIMMER_TRIAL_NODE_SLOT_OFFSET_MS",
-            SHIMMER_TRIAL_NODE_SLOT_OFFSET_MS.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS",
+            SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS.into(),
         ),
         (
-            "SHIMMER_TRIAL_NODE_UNPAIRED_REASON",
-            SHIMMER_TRIAL_NODE_UNPAIRED_REASON.into(),
-        ),
-        ("SHIMMER_UNPAIRED_NO_SPAN", SHIMMER_UNPAIRED_NO_SPAN.into()),
-        (
-            "SHIMMER_UNPAIRED_TRIAL_LIMIT",
-            SHIMMER_UNPAIRED_TRIAL_LIMIT.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_SWEEP_DURATION_MS",
+            SHIMMER_NEUROLYNQ_TRIAL_SWEEP_DURATION_MS.into(),
         ),
         (
-            "SHIMMER_UNPAIRED_SPANS_FULL",
-            SHIMMER_UNPAIRED_SPANS_FULL.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_SPAN_COUNT",
+            SHIMMER_NEUROLYNQ_TRIAL_SPAN_COUNT.into(),
         ),
         (
-            "SHIMMER_UNPAIRED_NO_RADIO_ID",
-            SHIMMER_UNPAIRED_NO_RADIO_ID.into(),
-        ),
-        ("SHIMMER_USB_PORT_UNKNOWN", SHIMMER_USB_PORT_UNKNOWN.into()),
-        (
-            "SHIMMER_USB_PORT_SHIMMER_BRIDGE",
-            SHIMMER_USB_PORT_SHIMMER_BRIDGE.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_COUNT",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_COUNT.into(),
         ),
         (
-            "SHIMMER_USB_PORT_VERISENSE_DFU",
-            SHIMMER_USB_PORT_VERISENSE_DFU.into(),
-        ),
-        ("SHIMMER_USB_PORT_NORDIC", SHIMMER_USB_PORT_NORDIC.into()),
-        ("SHIMMER_PROBE_SPAN", SHIMMER_PROBE_SPAN.into()),
-        ("SHIMMER_PROBE_GQ", SHIMMER_PROBE_GQ.into()),
-        (
-            "SHIMMER_PROBE_VERISENSE_NEUROLYNQ",
-            SHIMMER_PROBE_VERISENSE_NEUROLYNQ.into(),
-        ),
-        ("SHIMMER_PROBE_UNKNOWN", SHIMMER_PROBE_UNKNOWN.into()),
-        (
-            "SHIMMER_PROBE_VERISENSE_NATIVE",
-            SHIMMER_PROBE_VERISENSE_NATIVE.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT",
+            SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT.into(),
         ),
         (
-            "SHIMMER_PROBE_VERISENSE_DFU",
-            SHIMMER_PROBE_VERISENSE_DFU.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL",
+            SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL.into(),
         ),
-        ("SHIMMER_PROBE_SILENT", SHIMMER_PROBE_SILENT.into()),
-        ("SHIMMER_PROBE_TIMEOUT_MS", SHIMMER_PROBE_TIMEOUT_MS.into()),
-        ("SHIMMER_PROBE_STEP_SENT", SHIMMER_PROBE_STEP_SENT.into()),
         (
-            "SHIMMER_PROBE_STEP_RECEIVED",
-            SHIMMER_PROBE_STEP_RECEIVED.into(),
+            "SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED",
+            SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED.into(),
         ),
-        ("SHIMMER_PROBE_STEP_NOTE", SHIMMER_PROBE_STEP_NOTE.into()),
-        ("SHIMMER_PROBE_SPAN", ProbeRole::Span as i64),
-        ("SHIMMER_PROBE_SILENT", ProbeRole::Silent as i64),
         (
-            "SHIMMER_CHANNEL_METRIC_CENTRE",
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_CHANNEL",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_CHANNEL.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_INDEX",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_INDEX.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_OFFSET_MS",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_OFFSET_MS.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON",
+            SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_UNPAIRED_NO_SPAN",
+            SHIMMER_NEUROLYNQ_UNPAIRED_NO_SPAN.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_UNPAIRED_TRIAL_LIMIT",
+            SHIMMER_NEUROLYNQ_UNPAIRED_TRIAL_LIMIT.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_UNPAIRED_SPANS_FULL",
+            SHIMMER_NEUROLYNQ_UNPAIRED_SPANS_FULL.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_UNPAIRED_NO_RADIO_ID",
+            SHIMMER_NEUROLYNQ_UNPAIRED_NO_RADIO_ID.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN",
+            SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE",
+            SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_USB_PORT_VERISENSE_DFU",
+            SHIMMER_NEUROLYNQ_USB_PORT_VERISENSE_DFU.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_USB_PORT_NORDIC",
+            SHIMMER_NEUROLYNQ_USB_PORT_NORDIC.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_SPAN",
+            SHIMMER_NEUROLYNQ_PROBE_SPAN.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_GQ",
+            SHIMMER_NEUROLYNQ_PROBE_GQ.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NEUROLYNQ",
+            SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NEUROLYNQ.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_UNKNOWN",
+            SHIMMER_NEUROLYNQ_PROBE_UNKNOWN.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NATIVE",
+            SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NATIVE.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_VERISENSE_DFU",
+            SHIMMER_NEUROLYNQ_PROBE_VERISENSE_DFU.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_SILENT",
+            SHIMMER_NEUROLYNQ_PROBE_SILENT.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS",
+            SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_STEP_SENT",
+            SHIMMER_NEUROLYNQ_PROBE_STEP_SENT.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED",
+            SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED.into(),
+        ),
+        (
+            "SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE",
+            SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE.into(),
+        ),
+        ("SHIMMER_NEUROLYNQ_PROBE_SPAN", ProbeRole::Span as i64),
+        ("SHIMMER_NEUROLYNQ_PROBE_SILENT", ProbeRole::Silent as i64),
+        (
+            "SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE",
             ChannelMetric::Centre as i64,
         ),
     ];
@@ -1098,20 +1245,27 @@ fn the_header_gives_the_plan_and_probe_codes_the_library_uses() {
 }
 
 /// The header declares the plan's and the probe's calls the library exports, and no others: each
-/// name the header declares with these prefixes is one in `src/ffi/neurolynq_plan.rs` or
-/// `src/ffi/port_probe.rs`, and each exported there is declared.
+/// name the header declares with these prefixes is one in `src/ffi/neurolynq/plan.rs` or
+/// `src/ffi/neurolynq/port_probe.rs`, and each exported there is declared. Every NeuroLynQ call is
+/// `neurolynq_`, so the prefixes name the plan's and the probe's own.
 #[test]
 fn the_header_declares_every_plan_and_probe_call() {
     let header = header();
-    let mut source = fs::read_to_string(repo("src/ffi/neurolynq_plan.rs")).unwrap();
-    source.push_str(&fs::read_to_string(repo("src/ffi/port_probe.rs")).unwrap());
+    let mut source = fs::read_to_string(repo("src/ffi/neurolynq/plan.rs")).unwrap();
+    source.push_str(&fs::read_to_string(repo("src/ffi/neurolynq/port_probe.rs")).unwrap());
     let prefixes = [
-        "neurolynq_",
-        "slot_fit_",
-        "spectrum_survey_",
-        "trial_plan_",
-        "port_probe_",
-        "usb_port_kind",
+        "neurolynq_addresses_",
+        "neurolynq_channel_",
+        "neurolynq_max_",
+        "neurolynq_slot_index",
+        "neurolynq_slot_offset_",
+        "neurolynq_sweep_",
+        "neurolynq_window_",
+        "neurolynq_slot_fit_",
+        "neurolynq_spectrum_survey_",
+        "neurolynq_trial_plan_",
+        "neurolynq_port_probe_",
+        "neurolynq_usb_port_kind",
     ];
     let names = |text: &str, before: &str| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();

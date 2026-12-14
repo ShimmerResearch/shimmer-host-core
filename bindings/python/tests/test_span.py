@@ -140,8 +140,8 @@ def test_the_span_s_codes_are_the_header_s() -> None:
         EventType.POWER_ON_RESET,
         EventType.SPAN_RESULT,
     ):
-        assert defined[f"SHIMMER_EVENT_{kind.name}"] == kind.value, kind.name
+        assert defined[f"SHIMMER_EVENT_NEUROLYNQ_{kind.name}"] == kind.value, kind.name
     for request in SpanRequest:
-        assert defined[f"SHIMMER_SPAN_REQUEST_{request.name}"] == request.value, request.name
+        assert defined[f"SHIMMER_NEUROLYNQ_SPAN_REQUEST_{request.name}"] == request.value, request.name
     for outcome in SpanOutcome:
-        assert defined[f"SHIMMER_SPAN_{outcome.name}"] == outcome.value, outcome.name
+        assert defined[f"SHIMMER_NEUROLYNQ_SPAN_{outcome.name}"] == outcome.value, outcome.name

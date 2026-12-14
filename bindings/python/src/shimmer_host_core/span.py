@@ -82,7 +82,7 @@ class SpanProtocol:
 
     def __init__(self) -> None:
         self._lib = _native.lib()
-        self._s = self._lib.shimmer_host_core_span_new()
+        self._s = self._lib.shimmer_host_core_neurolynq_span_new()
         self._len = ctypes.c_uint32()
 
     # --- Calls from the host ---------------------------------------------------------------
@@ -91,7 +91,7 @@ class SpanProtocol:
         """Call once the port is open: READ VER, which must name a Span, then READ SETTINGS; a
         SPAN_SETTINGS, INITIALISED naming the firmware and the settings, and READY; or an ERROR and
         FAILED."""
-        return self._call(self._lib.shimmer_host_core_span_connect, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_neurolynq_span_connect, monotonic_ms, wall_ms)
 
     def receive(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -99,7 +99,7 @@ class SpanProtocol:
         """Bytes read from the port, in the order they arrived."""
         data = bytes(data)
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_receive(s, data, len(data), m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_receive(s, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -107,7 +107,7 @@ class SpanProtocol:
     def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Call when ``next_deadline`` is due: a reply or a node's answer not come, or a sweep
         over."""
-        return self._call(self._lib.shimmer_host_core_span_tick, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_neurolynq_span_tick, monotonic_ms, wall_ms)
 
     def link_lost(
         self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -115,14 +115,14 @@ class SpanProtocol:
         """The port went: every request not yet ended ends UNFINISHED; DISCONNECTED for good."""
         encoded = reason.encode("utf-8")
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_link_lost(s, encoded, m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_link_lost(s, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def read_settings(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """READ SETTINGS: a SPAN_SETTINGS, then its result."""
-        return self._call(self._lib.shimmer_host_core_span_read_settings, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_neurolynq_span_read_settings, monotonic_ms, wall_ms)
 
     def write_settings(
         self, settings: SpanSettings, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -132,14 +132,14 @@ class SpanProtocol:
         outside 11 to 26 is not sent."""
         c, g, a, t = settings.channel, settings.group, settings.address, settings.window_ticks
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_write_settings(s, c, g, a, t, m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_write_settings(s, c, g, a, t, m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def spectrum_scan(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """READ SPECTRUM_SCAN: a SPECTRUM, then its result."""
-        return self._call(self._lib.shimmer_host_core_span_spectrum_scan, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_neurolynq_span_spectrum_scan, monotonic_ms, wall_ms)
 
     def send(
         self,
@@ -153,7 +153,7 @@ class SpanProtocol:
         node, with the sweep."""
         payload = bytes(payload)
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_send(s, destination, payload, len(payload), m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_send(s, destination, payload, len(payload), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -163,13 +163,13 @@ class SpanProtocol:
     ) -> Output:
         """GET_DATA: a node answers with its reading (NODE_DATA), or with its status (NODE_STATUS)
         while it starts sensing, which an idle node does on its first GET_DATA."""
-        return self._addressed(self._lib.shimmer_host_core_span_request_data, destination, monotonic_ms, wall_ms)
+        return self._addressed(self._lib.shimmer_host_core_neurolynq_span_request_data, destination, monotonic_ms, wall_ms)
 
     def request_status(
         self, destination: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """GET_STATUS, answered with the node's status (NODE_STATUS)."""
-        return self._addressed(self._lib.shimmer_host_core_span_request_status, destination, monotonic_ms, wall_ms)
+        return self._addressed(self._lib.shimmer_host_core_neurolynq_span_request_status, destination, monotonic_ms, wall_ms)
 
     def start_recording(
         self,
@@ -181,7 +181,7 @@ class SpanProtocol:
         """STARTSTOP, recording ``session`` (1 to 65535; 0 is not sent), answered with the node's
         status."""
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_start_recording(s, destination, session, m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_start_recording(s, destination, session, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -190,13 +190,13 @@ class SpanProtocol:
         self, destination: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """STARTSTOP, recording stopped (the node keeps sensing), answered with the node's status."""
-        return self._addressed(self._lib.shimmer_host_core_span_stop_recording, destination, monotonic_ms, wall_ms)
+        return self._addressed(self._lib.shimmer_host_core_neurolynq_span_stop_recording, destination, monotonic_ms, wall_ms)
 
     def stop_all(
         self, destination: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """STARTSTOP, sensing, recording and streaming stopped, answered with the node's status."""
-        return self._addressed(self._lib.shimmer_host_core_span_stop_all, destination, monotonic_ms, wall_ms)
+        return self._addressed(self._lib.shimmer_host_core_neurolynq_span_stop_all, destination, monotonic_ms, wall_ms)
 
     def test_command(
         self,
@@ -210,7 +210,7 @@ class SpanProtocol:
         SET_LED only; answered with the node's status."""
         sub = int(sub)
         return self._call(
-            lambda s, m, w: self._lib.shimmer_host_core_span_test_command(s, destination, sub, led, m, w),
+            lambda s, m, w: self._lib.shimmer_host_core_neurolynq_span_test_command(s, destination, sub, led, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -218,26 +218,26 @@ class SpanProtocol:
     def sync(self, destination: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """SYNC: the host's time as ticks of 32768 Hz since 1970, stamped with the wall clock of the
         call that sends it. A node answers only while recording with time sync on."""
-        return self._addressed(self._lib.shimmer_host_core_span_sync, destination, monotonic_ms, wall_ms)
+        return self._addressed(self._lib.shimmer_host_core_neurolynq_span_sync, destination, monotonic_ms, wall_ms)
 
     def set_sweep(self, window_ticks: int, highest_address: int) -> None:
         """The window each node's slot lasts, in ticks of 32768 Hz, and the highest node address:
         how long a command to every node waits for the nodes' answers. Sends nothing."""
-        self._check(self._lib.shimmer_host_core_span_set_sweep(self._span(), window_ticks, highest_address))
+        self._check(self._lib.shimmer_host_core_neurolynq_span_set_sweep(self._span(), window_ticks, highest_address))
 
     # --- Queries ---------------------------------------------------------------------------
 
     @property
     def state(self) -> State:
         """DISCONNECTED, CONNECTING, READY or FAILED."""
-        code = self._lib.shimmer_host_core_span_state(self._span())
+        code = self._lib.shimmer_host_core_neurolynq_span_state(self._span())
         self._check(code)
         return State(code)
 
     @property
     def next_deadline(self) -> Optional[int]:
         """When to call ``tick()`` next, on the monotonic clock; None if nothing is pending."""
-        deadline = self._lib.shimmer_host_core_span_next_deadline(self._span())
+        deadline = self._lib.shimmer_host_core_neurolynq_span_next_deadline(self._span())
         return None if deadline < 0 else deadline
 
     @property
@@ -245,20 +245,20 @@ class SpanProtocol:
         """The Span's version as READ VER gave it (hardware 7, firmware identifier 11); None until a
         Span has answered it."""
         s = self._span()
-        items = [self._lib.shimmer_host_core_span_version(s, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
+        items = [self._lib.shimmer_host_core_neurolynq_span_version(s, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
         return None if min(items) < 0 else BaseVersion(*items)
 
     @property
     def settings(self) -> Optional[SpanSettings]:
         """The Span's radio settings as last read; None before."""
         s = self._span()
-        items = [self._lib.shimmer_host_core_span_settings(s, item) for item in range(4)]
+        items = [self._lib.shimmer_host_core_neurolynq_span_settings(s, item) for item in range(4)]
         return None if min(items) < 0 else SpanSettings(*items)
 
     def close(self) -> None:
         """Frees the core's Span. Further calls raise; closing again does nothing."""
         if self._s:
-            self._lib.shimmer_host_core_span_free(self._s)
+            self._lib.shimmer_host_core_neurolynq_span_free(self._s)
             self._s = None
 
     def __enter__(self) -> "SpanProtocol":
@@ -298,13 +298,13 @@ class SpanProtocol:
         lib, n = self._lib, self._len
         writes = []
         while True:
-            w = lib.shimmer_host_core_span_next_write(s, ctypes.byref(n))
+            w = lib.shimmer_host_core_neurolynq_span_next_write(s, ctypes.byref(n))
             if not w:
                 break
             writes.append(ctypes.string_at(w, n.value))
         events = []
         while True:
-            kind = lib.shimmer_host_core_span_next_event(s)
+            kind = lib.shimmer_host_core_neurolynq_span_next_event(s)
             if kind == _native.EVENT_NONE:
                 break
             events.append(self._event(s, kind))
@@ -312,16 +312,16 @@ class SpanProtocol:
 
     def _event(self, s: int, kind: int) -> Event:
         lib, n = self._lib, self._len
-        message = _text(lib.shimmer_host_core_span_event_text(s))
-        ptr = lib.shimmer_host_core_span_event_values(s, ctypes.byref(n))
+        message = _text(lib.shimmer_host_core_neurolynq_span_event_text(s))
+        ptr = lib.shimmer_host_core_neurolynq_span_event_values(s, ctypes.byref(n))
         values = tuple(ptr[: n.value]) if ptr else ()
 
         def frame() -> RadioFrame:
-            b = lib.shimmer_host_core_span_event_bytes(s, ctypes.byref(n))
+            b = lib.shimmer_host_core_neurolynq_span_event_bytes(s, ctypes.byref(n))
             return RadioFrame.from_values(values, ctypes.string_at(b, n.value) if b else b"")
 
         if kind == _native.EVENT_STATE_CHANGED:
-            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_span_event_state(s)))
+            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_neurolynq_span_event_state(s)))
         if kind == _native.EVENT_SPAN_SETTINGS:
             return Event(EventType.SPAN_SETTINGS, values=values, span_settings=SpanSettings.from_values(values))
         if kind == _native.EVENT_SPECTRUM:

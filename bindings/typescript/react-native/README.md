@@ -155,10 +155,8 @@ keep-alive turned on or off (`set_keep_alive`, `keep_alive`, no new Kind): 530 f
 streaming keep-alive turned on or off (`set_stream_keep_alive`, `stream_keep_alive`, no new Kind): 532
 functions; C ABI 40 a Shimmer3R's first stream held for the link's quiet spell
 (`set_first_stream_quiet`, `first_stream_quiet`, no new Kind): 534 functions; C ABI 41 the
-NeuroLynQ Span (`span_*`, Kind::Span): 562 functions; C ABI 42 a NeuroLynQ node, its files, a
-trial's plan and the port probe (`node_*`, `gq_file_*`, `node_backup_plan_*`, `node_storage_refusal`,
-`neurolynq_*`, `slot_fit_*`, `spectrum_survey_*`, `trial_plan_*`, `usb_port_kind`, `port_probe_*`):
-674 functions, regenerated with `node scripts/generate-core.mjs`
+NeuroLynQ Span (`neurolynq_span_*`, Kind::Span): 562 functions; C ABI 42 a NeuroLynQ node, its files, a
+trial's plan and the port probe (the rest of `neurolynq_*`): 674 functions, regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

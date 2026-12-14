@@ -4,7 +4,7 @@ import Foundation
 // The NeuroLynQ Span (C ABI 41): the USB dongle through which a host polls NeuroLynQ's nodes over an
 // 802.15.4 radio.
 
-/// What a `SpanProtocol` request asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_).
+/// What a `SpanProtocol` request asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_).
 public enum SpanRequest: Int32, CaseIterable, Sendable {
     case readSettings = 0
     case writeSettings = 1
@@ -19,7 +19,7 @@ public enum SpanRequest: Int32, CaseIterable, Sendable {
     case sync = 10
 }
 
-/// How a `SpanProtocol` request ended, by the C ABI's fixed codes (SHIMMER_SPAN_); `complete` to
+/// How a `SpanProtocol` request ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_); `complete` to
 /// `unfinished` are a `DockOutcome`'s codes.
 public enum SpanOutcome: Int32, CaseIterable, Sendable {
     case complete = 0
@@ -278,14 +278,14 @@ public final class SpanProtocol {
     private let s: OpaquePointer
 
     public init() {
-        guard let s = shimmer_host_core_span_new() else {
+        guard let s = shimmer_host_core_neurolynq_span_new() else {
             preconditionFailure("the shimmer-host-core library could not make a Span")
         }
         self.s = s
     }
 
     deinit {
-        shimmer_host_core_span_free(s)
+        shimmer_host_core_neurolynq_span_free(s)
     }
 
     // MARK: Calls from the host
@@ -294,30 +294,30 @@ public final class SpanProtocol {
     /// connection), then READ SETTINGS; a SPAN_SETTINGS, INITIALISED naming the firmware and the
     /// settings, and READY; or an ERROR and FAILED.
     public func connect(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_connect($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_connect($0, $1, $2) }
     }
 
     /// Bytes read from the port, in the order they arrived, however the reads cut them.
     public func receive(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { s, m, w in
-            withBytes(data) { shimmer_host_core_span_receive(s, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_neurolynq_span_receive(s, $0, $1, m, w) }
         }
     }
 
     /// Call when `nextDeadline` is due: a reply or a node's answer not come, or a sweep over.
     public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_tick($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_tick($0, $1, $2) }
     }
 
     /// The port went: every request not yet ended ends `.unfinished`, then a LINK_LOST with the
     /// reason and DISCONNECTED, for good. Later bytes, ticks and calls are ignored.
     public func linkLost(reason: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_link_lost($0, reason, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_link_lost($0, reason, $1, $2) }
     }
 
     /// READ SETTINGS: a SPAN_SETTINGS, then its result.
     public func readSettings(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_read_settings($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_read_settings($0, $1, $2) }
     }
 
     /// WRITE SETTINGS, which the Span applies at once and stores, then READ SETTINGS: a SPAN_SETTINGS
@@ -328,7 +328,7 @@ public final class SpanProtocol {
         -> Output
     {
         try call(monotonicMs, wallMs) {
-            shimmer_host_core_span_write_settings(
+            shimmer_host_core_neurolynq_span_write_settings(
                 $0, SpanProtocol.unsigned(settings.channel), SpanProtocol.unsigned(settings.group),
                 SpanProtocol.unsigned(settings.address), SpanProtocol.unsigned(settings.windowTicks), $1, $2)
         }
@@ -336,7 +336,7 @@ public final class SpanProtocol {
 
     /// READ SPECTRUM_SCAN: a SPECTRUM, then its result.
     public func spectrumScan(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_spectrum_scan($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_spectrum_scan($0, $1, $2) }
     }
 
     /// Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
@@ -346,7 +346,7 @@ public final class SpanProtocol {
         throws -> Output
     {
         try call(monotonicMs, wallMs) { s, m, w in
-            withBytes(payload) { shimmer_host_core_span_send(s, destination, $0, $1, m, w) }
+            withBytes(payload) { shimmer_host_core_neurolynq_span_send(s, destination, $0, $1, m, w) }
         }
     }
 
@@ -355,33 +355,33 @@ public final class SpanProtocol {
     public func requestData(_ destination: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_request_data($0, destination, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_request_data($0, destination, $1, $2) }
     }
 
     /// GET_STATUS, answered with the node's status (NODE_STATUS).
     public func requestStatus(_ destination: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_request_status($0, destination, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_request_status($0, destination, $1, $2) }
     }
 
     /// STARTSTOP, recording `session` (1 to 65535; 0 is not sent), answered with the node's status.
     public func startRecording(
         _ destination: UInt32, session: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_start_recording($0, destination, session, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_start_recording($0, destination, session, $1, $2) }
     }
 
     /// STARTSTOP, recording stopped (the node keeps sensing), answered with the node's status.
     public func stopRecording(_ destination: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_stop_recording($0, destination, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_stop_recording($0, destination, $1, $2) }
     }
 
     /// STARTSTOP, sensing, recording and streaming stopped, answered with the node's status.
     public func stopAll(_ destination: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_stop_all($0, destination, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_stop_all($0, destination, $1, $2) }
     }
 
     /// TEST_COMMAND `sub` (another code than `SpanTest`'s is not sent), `led` sent after `.setLed`
@@ -392,7 +392,7 @@ public final class SpanProtocol {
         monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) {
-            shimmer_host_core_span_test_command($0, destination, subCode ?? sub.rawValue, led, $1, $2)
+            shimmer_host_core_neurolynq_span_test_command($0, destination, subCode ?? sub.rawValue, led, $1, $2)
         }
     }
 
@@ -400,7 +400,7 @@ public final class SpanProtocol {
     /// that sends it (this one, or a later one if it waits its turn). A node answers only while
     /// recording with time sync on.
     public func sync(_ destination: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_span_sync($0, destination, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_neurolynq_span_sync($0, destination, $1, $2) }
     }
 
     /// The window each node's slot lasts, in ticks of 32768 Hz, and the highest node address: how
@@ -410,7 +410,7 @@ public final class SpanProtocol {
     /// settings need not match. Takes effect from the next command to every node sent; sends
     /// nothing. Either past 65535 throws `LogAndStreamError.refusedCall`.
     public func setSweep(windowTicks: UInt32, highestAddress: UInt32) throws {
-        try check(shimmer_host_core_span_set_sweep(s, windowTicks, highestAddress))
+        try check(shimmer_host_core_neurolynq_span_set_sweep(s, windowTicks, highestAddress))
     }
 
     // MARK: Queries
@@ -418,7 +418,7 @@ public final class SpanProtocol {
     /// DISCONNECTED, CONNECTING, READY or FAILED.
     public var state: State {
         get throws {
-            let code = shimmer_host_core_span_state(s)
+            let code = shimmer_host_core_neurolynq_span_state(s)
             try check(code)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return state
@@ -427,14 +427,14 @@ public final class SpanProtocol {
 
     /// When to call `tick()` next, on the monotonic clock; nil if nothing is pending.
     public var nextDeadline: UInt64? {
-        let deadline = shimmer_host_core_span_next_deadline(s)
+        let deadline = shimmer_host_core_neurolynq_span_next_deadline(s)
         return deadline < 0 ? nil : UInt64(deadline)
     }
 
     /// The Span's version, as READ VER gave it; nil before.
     public var spanVersion: SpanVersion? {
         let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_FIRMWARE_INTERNAL))
-            .map { Int(shimmer_host_core_span_version(s, $0)) }
+            .map { Int(shimmer_host_core_neurolynq_span_version(s, $0)) }
         guard items.allSatisfy({ $0 >= 0 }) else { return nil }
         return SpanVersion(
             hardware: items[0], firmwareIdentifier: items[1], major: items[2], minor: items[3],
@@ -443,8 +443,8 @@ public final class SpanProtocol {
 
     /// The Span's radio settings as last read; nil before.
     public var settings: SpanSettings? {
-        let items = (Int32(SHIMMER_SPAN_SETTING_CHANNEL)...Int32(SHIMMER_SPAN_SETTING_WINDOW_TICKS))
-            .map { Int(shimmer_host_core_span_settings(s, $0)) }
+        let items = (Int32(SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL)...Int32(SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS))
+            .map { Int(shimmer_host_core_neurolynq_span_settings(s, $0)) }
         guard items.allSatisfy({ $0 >= 0 }) else { return nil }
         return SpanSettings(channel: items[0], group: items[1], address: items[2], windowTicks: items[3])
     }
@@ -468,11 +468,11 @@ public final class SpanProtocol {
     private func drain() throws -> Output {
         var count: UInt32 = 0
         var writes: [Data] = []
-        while let write = shimmer_host_core_span_next_write(s, &count) {
+        while let write = shimmer_host_core_neurolynq_span_next_write(s, &count) {
             writes.append(data(write, count))
         }
         var events: [Event] = []
-        while case let kind = shimmer_host_core_span_next_event(s), kind != SHIMMER_EVENT_NONE {
+        while case let kind = shimmer_host_core_neurolynq_span_next_event(s), kind != SHIMMER_EVENT_NONE {
             events.append(try event(kind))
         }
         return Output(writes: writes, events: events)
@@ -481,13 +481,13 @@ public final class SpanProtocol {
     private func event(_ kind: Int32) throws -> Event {
         guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
         if type == .stateChanged {
-            let code = shimmer_host_core_span_event_state(s)
+            let code = shimmer_host_core_neurolynq_span_event_state(s)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return Event(type: type, state: state)
         }
         var count: UInt32 = 0
-        let values = doubles(shimmer_host_core_span_event_values(s, &count), count)
-        let bytes = shimmer_host_core_span_event_bytes(s, &count).map { data($0, count) }
-        return Event(type: type, message: string(shimmer_host_core_span_event_text(s)), values: values, packet: bytes)
+        let values = doubles(shimmer_host_core_neurolynq_span_event_values(s, &count), count)
+        let bytes = shimmer_host_core_neurolynq_span_event_bytes(s, &count).map { data($0, count) }
+        return Event(type: type, message: string(shimmer_host_core_neurolynq_span_event_text(s)), values: values, packet: bytes)
     }
 }

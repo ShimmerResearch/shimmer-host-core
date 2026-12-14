@@ -189,19 +189,20 @@ public class SpanProtocolTest {
 		String[] events = { "SPAN_SETTINGS", "SPECTRUM", "NODE_DATA", "NODE_STATUS", "RADIO_FRAME", "POWER_ON_RESET",
 				"SPAN_RESULT" };
 		for (String name : events) {
-			assertEquals(name, defined(header, "EVENT_" + name), NativeLibrary.class.getField("EVENT_" + name).getInt(null));
+			assertEquals(name, defined(header, "EVENT_NEUROLYNQ_" + name),
+					NativeLibrary.class.getField("EVENT_NEUROLYNQ_" + name).getInt(null));
 			Event.Type.valueOf(name);
 		}
 		for (String name : new String[] { "CHANNEL", "GROUP", "ADDRESS", "WINDOW_TICKS" }) {
-			assertEquals(name, defined(header, "SPAN_SETTING_" + name),
-					NativeLibrary.class.getField("SPAN_SETTING_" + name).getInt(null));
+			assertEquals(name, defined(header, "NEUROLYNQ_SPAN_SETTING_" + name),
+					NativeLibrary.class.getField("NEUROLYNQ_SPAN_SETTING_" + name).getInt(null));
 		}
 		for (SpanResult.Request r : SpanResult.Request.values()) {
-			assertEquals(r.name(), defined(header, "SPAN_REQUEST_" + r.name()), r.ordinal());
+			assertEquals(r.name(), defined(header, "NEUROLYNQ_SPAN_REQUEST_" + r.name()), r.ordinal());
 		}
 		assertEquals(11, SpanResult.Request.values().length);
 		for (SpanResult.Outcome o : SpanResult.Outcome.values()) {
-			assertEquals(o.name(), defined(header, "SPAN_" + o.name()), o.ordinal());
+			assertEquals(o.name(), defined(header, "NEUROLYNQ_SPAN_" + o.name()), o.ordinal());
 		}
 		assertEquals(10, SpanResult.Outcome.values().length);
 	}

@@ -238,10 +238,10 @@ test("each code is the header's", () => {
     assert.ok(m, `the header defines ${name}`);
     return Number(m[1]);
   };
-  for (const [name, code] of Object.entries(PortProbeRole)) assert.equal(defined(`SHIMMER_PROBE_${name}`), code);
-  for (const [name, code] of Object.entries(UsbPortKind)) assert.equal(defined(`SHIMMER_USB_PORT_${name}`), code);
-  assert.equal(defined("SHIMMER_PROBE_TIMEOUT_MS"), PROBE_TIMEOUT_MS);
-  assert.equal(defined("SHIMMER_PROBE_STEP_SENT"), 0);
-  assert.equal(defined("SHIMMER_PROBE_STEP_RECEIVED"), 1);
-  assert.equal(defined("SHIMMER_PROBE_STEP_NOTE"), 2);
+  for (const [name, code] of Object.entries(PortProbeRole)) assert.equal(defined(`SHIMMER_NEUROLYNQ_PROBE_${name}`), code);
+  for (const [name, code] of Object.entries(UsbPortKind)) assert.equal(defined(`SHIMMER_NEUROLYNQ_USB_PORT_${name}`), code);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS"), PROBE_TIMEOUT_MS);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_PROBE_STEP_SENT"), 0);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED"), 1);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE"), 2);
 });

@@ -296,7 +296,7 @@ export class LogAndStream {
    * ABI 42): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
    * but READY and UNFORMATTED; null for a state a download runs in. */
   nodeStorageRefusal(state: number, flags: number): string | null {
-    return this.core.nodeStorageRefusal(state, flags);
+    return this.core.neurolynqNodeStorageRefusal(state, flags);
   }
 
   /** Whether a value of configuration byte 233, or of its "audio_mode" setting, keeps raw audio

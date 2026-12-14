@@ -80,7 +80,7 @@ public final class SpanProtocol implements AutoCloseable {
 	private Pointer mSpan;
 
 	public SpanProtocol() {
-		mSpan = mLib.shimmer_host_core_span_new();
+		mSpan = mLib.shimmer_host_core_neurolynq_span_new();
 	}
 
 	// --- Calls from the host ---------------------------------------------------------------------
@@ -92,31 +92,31 @@ public final class SpanProtocol implements AutoCloseable {
 	 * an ERROR and FAILED.
 	 */
 	public Output connect(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_connect(span(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_connect(span(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Bytes read from the port, in the order they arrived. */
 	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_receive(span(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_receive(span(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Call when {@link #nextDeadline()} is due: a reply or a node's answer not come, or a sweep over. */
 	public Output tick(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_tick(span(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_tick(span(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The port went: every request not yet ended ends UNFINISHED; DISCONNECTED for good. */
 	public Output linkLost(String reason, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_link_lost(span(), reason, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_link_lost(span(), reason, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** READ SETTINGS: a SPAN_SETTINGS, then its result. */
 	public Output readSettings(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_read_settings(span(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_read_settings(span(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -128,14 +128,14 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a channel past 255, or another value past 65535
 	 */
 	public Output writeSettings(SpanSettings settings, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_write_settings(span(), settings.channel, settings.group, settings.address,
+		check(mLib.shimmer_host_core_neurolynq_span_write_settings(span(), settings.channel, settings.group, settings.address,
 				settings.windowTicks, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** READ SPECTRUM_SCAN: a SPECTRUM, then its result. */
 	public Output spectrumScan(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_spectrum_scan(span(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_spectrum_scan(span(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -147,7 +147,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output send(int destination, byte[] payload, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_send(span(), destination, payload, payload.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_send(span(), destination, payload, payload.length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -158,7 +158,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output requestData(int destination, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_request_data(span(), destination, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_request_data(span(), destination, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -168,7 +168,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output requestStatus(int destination, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_request_status(span(), destination, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_request_status(span(), destination, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -179,7 +179,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF, or a session past 65535
 	 */
 	public Output startRecording(int destination, int session, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_start_recording(span(), destination, session, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_start_recording(span(), destination, session, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -189,7 +189,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output stopRecording(int destination, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_stop_recording(span(), destination, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_stop_recording(span(), destination, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -199,7 +199,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output stopAll(int destination, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_stop_all(span(), destination, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_stop_all(span(), destination, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -210,7 +210,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF, or a sub-command or LED byte past 255
 	 */
 	public Output testCommand(int destination, int sub, int led, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_test_command(span(), destination, sub, led, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_test_command(span(), destination, sub, led, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -227,7 +227,7 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */
 	public Output sync(int destination, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_span_sync(span(), destination, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_neurolynq_span_sync(span(), destination, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -240,21 +240,21 @@ public final class SpanProtocol implements AutoCloseable {
 	 * @throws IllegalArgumentException for a value past 65535
 	 */
 	public void setSweep(int windowTicks, int highestAddress) {
-		check(mLib.shimmer_host_core_span_set_sweep(span(), windowTicks, highestAddress));
+		check(mLib.shimmer_host_core_neurolynq_span_set_sweep(span(), windowTicks, highestAddress));
 	}
 
 	// --- Queries -----------------------------------------------------------------------------------
 
 	/** DISCONNECTED, CONNECTING, READY or FAILED. */
 	public LogAndStreamProtocol.State getState() {
-		int state = mLib.shimmer_host_core_span_state(span());
+		int state = mLib.shimmer_host_core_neurolynq_span_state(span());
 		check(state);
 		return STATES[state];
 	}
 
 	/** When to call {@link #tick} next, on the monotonic clock, or Long.MAX_VALUE if nothing is pending. */
 	public long nextDeadline() {
-		long deadline = mLib.shimmer_host_core_span_next_deadline(span());
+		long deadline = mLib.shimmer_host_core_neurolynq_span_next_deadline(span());
 		return deadline < 0 ? Long.MAX_VALUE : deadline;
 	}
 
@@ -262,7 +262,7 @@ public final class SpanProtocol implements AutoCloseable {
 	public SpanVersion getSpanVersion() {
 		int[] items = new int[5];
 		for (int i = 0; i < items.length; i++) {
-			items[i] = mLib.shimmer_host_core_span_version(span(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			items[i] = mLib.shimmer_host_core_neurolynq_span_version(span(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
 			if (items[i] < 0) {
 				return null;
 			}
@@ -274,7 +274,7 @@ public final class SpanProtocol implements AutoCloseable {
 	public SpanSettings getSettings() {
 		int[] items = new int[4];
 		for (int i = 0; i < items.length; i++) {
-			items[i] = mLib.shimmer_host_core_span_settings(span(), NativeLibrary.SPAN_SETTING_CHANNEL + i);
+			items[i] = mLib.shimmer_host_core_neurolynq_span_settings(span(), NativeLibrary.NEUROLYNQ_SPAN_SETTING_CHANNEL + i);
 			if (items[i] < 0) {
 				return null;
 			}
@@ -286,7 +286,7 @@ public final class SpanProtocol implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mSpan != null) {
-			mLib.shimmer_host_core_span_free(mSpan);
+			mLib.shimmer_host_core_neurolynq_span_free(mSpan);
 			mSpan = null;
 		}
 	}
@@ -314,23 +314,23 @@ public final class SpanProtocol implements AutoCloseable {
 		Pointer s = span();
 		IntByReference len = new IntByReference();
 		List<byte[]> writes = new ArrayList<byte[]>();
-		for (Pointer w = mLib.shimmer_host_core_span_next_write(s, len); w != null; w = mLib.shimmer_host_core_span_next_write(s, len)) {
+		for (Pointer w = mLib.shimmer_host_core_neurolynq_span_next_write(s, len); w != null; w = mLib.shimmer_host_core_neurolynq_span_next_write(s, len)) {
 			writes.add(w.getByteArray(0, len.getValue()));
 		}
 		List<Event> events = new ArrayList<Event>();
-		for (int kind = mLib.shimmer_host_core_span_next_event(s); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_span_next_event(s)) {
+		for (int kind = mLib.shimmer_host_core_neurolynq_span_next_event(s); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_neurolynq_span_next_event(s)) {
 			events.add(event(s, kind, len));
 		}
 		return new Output(writes, events);
 	}
 
 	private Event event(Pointer s, int kind, IntByReference len) {
-		String message = text(mLib.shimmer_host_core_span_event_text(s));
-		Pointer values = mLib.shimmer_host_core_span_event_values(s, len);
+		String message = text(mLib.shimmer_host_core_neurolynq_span_event_text(s));
+		Pointer values = mLib.shimmer_host_core_neurolynq_span_event_values(s, len);
 		double[] v = values == null ? null : values.getDoubleArray(0, len.getValue());
 		switch (kind) {
 		case NativeLibrary.EVENT_STATE_CHANGED:
-			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_span_event_state(s)], null, null, null);
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_neurolynq_span_event_state(s)], null, null, null);
 		case NativeLibrary.EVENT_INITIALISED:
 			return new Event(Event.Type.INITIALISED, null, message, null, null);
 		case NativeLibrary.EVENT_ERROR:
@@ -339,19 +339,19 @@ public final class SpanProtocol implements AutoCloseable {
 			return new Event(Event.Type.DISCARDED, null, message, null, null);
 		case NativeLibrary.EVENT_LINK_LOST:
 			return new Event(Event.Type.LINK_LOST, null, message, null, null);
-		case NativeLibrary.EVENT_SPAN_SETTINGS:
+		case NativeLibrary.EVENT_NEUROLYNQ_SPAN_SETTINGS:
 			return new Event(Event.Type.SPAN_SETTINGS, null, null, v, null);
-		case NativeLibrary.EVENT_SPECTRUM:
+		case NativeLibrary.EVENT_NEUROLYNQ_SPECTRUM:
 			return new Event(Event.Type.SPECTRUM, null, null, v, null);
-		case NativeLibrary.EVENT_NODE_DATA:
+		case NativeLibrary.EVENT_NEUROLYNQ_NODE_DATA:
 			return new Event(Event.Type.NODE_DATA, null, null, v, bytes(s, len));
-		case NativeLibrary.EVENT_NODE_STATUS:
+		case NativeLibrary.EVENT_NEUROLYNQ_NODE_STATUS:
 			return new Event(Event.Type.NODE_STATUS, null, null, v, bytes(s, len));
-		case NativeLibrary.EVENT_RADIO_FRAME:
+		case NativeLibrary.EVENT_NEUROLYNQ_RADIO_FRAME:
 			return new Event(Event.Type.RADIO_FRAME, null, null, v, bytes(s, len));
-		case NativeLibrary.EVENT_POWER_ON_RESET:
+		case NativeLibrary.EVENT_NEUROLYNQ_POWER_ON_RESET:
 			return new Event(Event.Type.POWER_ON_RESET, null, null, null, null);
-		case NativeLibrary.EVENT_SPAN_RESULT:
+		case NativeLibrary.EVENT_NEUROLYNQ_SPAN_RESULT:
 			return new Event(Event.Type.SPAN_RESULT, null, message, v, null);
 		default:
 			throw new IllegalStateException("unknown Span event kind " + kind + " from the shimmer-host-core library");
@@ -360,7 +360,7 @@ public final class SpanProtocol implements AutoCloseable {
 
 	/** A radio event's payload after its AM id; empty when the C ABI gives none. */
 	private byte[] bytes(Pointer s, IntByReference len) {
-		Pointer p = mLib.shimmer_host_core_span_event_bytes(s, len);
+		Pointer p = mLib.shimmer_host_core_neurolynq_span_event_bytes(s, len);
 		return p == null ? new byte[0] : p.getByteArray(0, len.getValue());
 	}
 

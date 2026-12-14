@@ -37,7 +37,7 @@ export const GQ_FILE = Object.freeze({
   PPG_MASK: 0x07,
 } as const);
 
-/** `gqFileRecords`'s columns (SHIMMER_GQ_RECORD_*): a PPG channel is PPG plus its place among the
+/** `neurolynqGqFileRecords`'s columns (SHIMMER_NEUROLYNQ_GQ_RECORD_*): a PPG channel is PPG plus its place among the
  * file's channels. */
 export const GQ_RECORD = Object.freeze({ TIMESTAMP: 0, GSR: 1, HEART_RATE: 2, PPG: 3 } as const);
 
@@ -193,8 +193,8 @@ export function backupStamp(ms = Date.now()): string {
 /** The field record of a checked file's handle, by key. */
 function fieldsOf(core: Core, f: Handle): Map<string, number | string> {
   const out = new Map<string, number | string>();
-  for (let i = 0, n = core.gqFileFieldCount(f); i < n; i++) {
-    out.set(core.gqFileFieldKey(f, i) ?? "", core.gqFileFieldText(f, i) ?? core.gqFileFieldNumber(f, i));
+  for (let i = 0, n = core.neurolynqGqFileFieldCount(f); i < n; i++) {
+    out.set(core.neurolynqGqFileFieldKey(f, i) ?? "", core.neurolynqGqFileFieldText(f, i) ?? core.neurolynqGqFileFieldNumber(f, i));
   }
   return out;
 }
@@ -206,14 +206,14 @@ function withGqFile<T>(core: Core, bytes: Uint8Array, opts: CheckGqFileOptions, 
   if (!Number.isInteger(recordBytes) || recordBytes < 0 || recordBytes > 0xffffffff) {
     throw new RangeError(`a record size is a whole number of bytes, not ${recordBytes}`);
   }
-  const f = core.gqFileCheck(bytes, recordBytes, opts.mac ?? "");
+  const f = core.neurolynqGqFileCheck(bytes, recordBytes, opts.mac ?? "");
   if (!f) throw new Error("the shimmer-host-core library checked no file");
   try {
-    const refusal = core.gqFileRefusal(f);
+    const refusal = core.neurolynqGqFileRefusal(f);
     if (refusal !== null) throw new Error(refusal);
     return read(f);
   } finally {
-    core.gqFileFree(f);
+    core.neurolynqGqFileFree(f);
   }
 }
 
@@ -268,7 +268,7 @@ export function checkGqFile(core: Core, bytes: Uint8Array, opts: CheckGqFileOpti
       wraps: n("wraps"),
       minSpacingTicks: maybe("min_spacing_ticks"),
       maxSpacingTicks: maybe("max_spacing_ticks"),
-      problems: Array.from({ length: core.gqFileProblemCount(f) }, (_, i) => core.gqFileProblem(f, i) ?? ""),
+      problems: Array.from({ length: core.neurolynqGqFileProblemCount(f) }, (_, i) => core.neurolynqGqFileProblem(f, i) ?? ""),
     };
   });
 }
@@ -276,14 +276,14 @@ export function checkGqFile(core: Core, bytes: Uint8Array, opts: CheckGqFileOpti
 /** @internal Use `LogAndStream.nodeRecords()`. */
 export function nodeRecords(core: Core, bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
   return withGqFile(core, bytes, opts, (f) => {
-    const count = core.gqFileRecordCount(f);
+    const count = core.neurolynqGqFileRecordCount(f);
     if (count === 0) throw new Error("GQ file: not a node's file with records");
-    const timestamp = core.gqFileRecords(f, GQ_RECORD.TIMESTAMP);
-    const gsr = core.gqFileRecords(f, GQ_RECORD.GSR);
-    const heartRate = core.gqFileRecords(f, GQ_RECORD.HEART_RATE);
+    const timestamp = core.neurolynqGqFileRecords(f, GQ_RECORD.TIMESTAMP);
+    const gsr = core.neurolynqGqFileRecords(f, GQ_RECORD.GSR);
+    const heartRate = core.neurolynqGqFileRecords(f, GQ_RECORD.HEART_RATE);
     const ppg: Float64Array[] = [];
     for (let c = 0; ; c++) {
-      const column = core.gqFileRecords(f, GQ_RECORD.PPG + c);
+      const column = core.neurolynqGqFileRecords(f, GQ_RECORD.PPG + c);
       if (column.length === 0) break;
       ppg.push(column);
     }
@@ -307,25 +307,25 @@ function withPlan<T>(
   stamp: string,
   read: (p: Handle) => T,
 ): T {
-  const p = core.nodeBackupPlanNew();
+  const p = core.neurolynqNodeBackupPlanNew();
   if (!p) throw new Error("the shimmer-host-core library made no plan");
   try {
     for (const { session, files } of listed) {
-      if (core.nodeBackupPlanAddSession(p, session.handle, session.dbSession, session.trialFolder, session.sessionFolder) !== OK) {
+      if (core.neurolynqNodeBackupPlanAddSession(p, session.handle, session.dbSession, session.trialFolder, session.sessionFolder) !== OK) {
         throw new RangeError(`a session's handle and number are 0 to 65535, not ${session.handle} and ${session.dbSession}`);
       }
       for (const e of files) {
-        if (core.nodeBackupPlanAddFile(p, e.file, e.size) !== OK) {
+        if (core.neurolynqNodeBackupPlanAddFile(p, e.file, e.size) !== OK) {
           throw new RangeError(`a file's number is 0 to 65535 and its size 0 to 2^32 - 1, not ${e.file} and ${e.size}`);
         }
       }
     }
-    const made = core.nodeBackupPlanMake(p, mac, stamp);
-    if (made === ERROR_REFUSED) throw new NodeStorageError(core.nodeBackupPlanRefusal(p) ?? "the plan was refused");
+    const made = core.neurolynqNodeBackupPlanMake(p, mac, stamp);
+    if (made === ERROR_REFUSED) throw new NodeStorageError(core.neurolynqNodeBackupPlanRefusal(p) ?? "the plan was refused");
     if (made !== OK) throw new Error(`the shimmer-host-core library refused the plan (${made})`);
     return read(p);
   } finally {
-    core.nodeBackupPlanFree(p);
+    core.neurolynqNodeBackupPlanFree(p);
   }
 }
 
@@ -337,22 +337,22 @@ export function planNodeBackup<S extends NodeBackupSession>(
   stamp: string = backupStamp(),
 ): NodeBackupPlan<S> {
   return withPlan(core, macId, listed, stamp, (p) => {
-    const files = Array.from({ length: core.nodeBackupPlanFileCount(p) }, (_, i): NodeBackupFile<S> => {
-      const sessionIndex = core.nodeBackupPlanFileSession(p, i);
+    const files = Array.from({ length: core.neurolynqNodeBackupPlanFileCount(p) }, (_, i): NodeBackupFile<S> => {
+      const sessionIndex = core.neurolynqNodeBackupPlanFileSession(p, i);
       return {
         session: listed[sessionIndex]!.session,
         sessionIndex,
-        file: core.nodeBackupPlanFileNumber(p, i),
-        size: core.nodeBackupPlanFileSize(p, i),
-        segments: (core.nodeBackupPlanFilePath(p, i) ?? "").split("/"),
+        file: core.neurolynqNodeBackupPlanFileNumber(p, i),
+        size: core.neurolynqNodeBackupPlanFileSize(p, i),
+        segments: (core.neurolynqNodeBackupPlanFilePath(p, i) ?? "").split("/"),
       };
     });
     return {
-      stamp: core.nodeBackupPlanStamp(p) ?? stamp,
-      mac: core.nodeBackupPlanMac(p) ?? "",
+      stamp: core.neurolynqNodeBackupPlanStamp(p) ?? stamp,
+      mac: core.neurolynqNodeBackupPlanMac(p) ?? "",
       sessions: listed.map((l) => l.session),
       files,
-      bytes: core.nodeBackupPlanBytes(p),
+      bytes: core.neurolynqNodeBackupPlanBytes(p),
     };
   });
 }
@@ -373,6 +373,6 @@ export function verifyNodeBackupFile(
     files: plan.files.filter((f) => f.sessionIndex === s),
   }));
   // The plan's files are listed session by session, so file `index` keeps its place.
-  const why = withPlan(core, plan.mac, listed, plan.stamp, (p) => core.nodeBackupPlanVerify(p, index, data, deviceMac));
+  const why = withPlan(core, plan.mac, listed, plan.stamp, (p) => core.neurolynqNodeBackupPlanVerify(p, index, data, deviceMac));
   if (why !== null) throw new NodeStorageError(why);
 }

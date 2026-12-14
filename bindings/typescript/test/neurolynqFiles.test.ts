@@ -341,8 +341,8 @@ test("the record columns are the header's", async () => {
     assert.ok(line, `the header does not define ${name}`);
     return Number(line.split(/\s+/)[2]);
   };
-  assert.equal(defined("SHIMMER_GQ_RECORD_TIMESTAMP"), GQ_RECORD.TIMESTAMP);
-  assert.equal(defined("SHIMMER_GQ_RECORD_GSR"), GQ_RECORD.GSR);
-  assert.equal(defined("SHIMMER_GQ_RECORD_HEART_RATE"), GQ_RECORD.HEART_RATE);
-  assert.equal(defined("SHIMMER_GQ_RECORD_PPG"), GQ_RECORD.PPG);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_GQ_RECORD_TIMESTAMP"), GQ_RECORD.TIMESTAMP);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_GQ_RECORD_GSR"), GQ_RECORD.GSR);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_GQ_RECORD_HEART_RATE"), GQ_RECORD.HEART_RATE);
+  assert.equal(defined("SHIMMER_NEUROLYNQ_GQ_RECORD_PPG"), GQ_RECORD.PPG);
 });

@@ -7,7 +7,7 @@ package com.shimmerresearch.hostcore;
  */
 public final class SpanResult {
 
-	/** What was asked, by the C ABI's fixed codes (SHIMMER_SPAN_REQUEST_), in their order. */
+	/** What was asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_), in their order. */
 	public enum Request {
 		READ_SETTINGS, WRITE_SETTINGS, SPECTRUM_SCAN,
 		/** {@link SpanProtocol#send}: any radio payload. */
@@ -15,7 +15,7 @@ public final class SpanResult {
 		REQUEST_DATA, REQUEST_STATUS, START_RECORDING, STOP_RECORDING, STOP_ALL, TEST_COMMAND, SYNC
 	}
 
-	/** How it ended, by the C ABI's fixed codes (SHIMMER_SPAN_), in their order; 0 to 7 are a {@link DockResult}'s. */
+	/** How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_), in their order; 0 to 7 are a {@link DockResult}'s. */
 	public enum Outcome {
 		COMPLETE,
 		/** The Span answered BAD_CMD to the last try. */

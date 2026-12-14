@@ -5,7 +5,7 @@ using ShimmerResearch.HostCore.Interop;
 
 namespace ShimmerResearch.HostCore
 {
-    /// <summary>What a <see cref="SpanProtocol"/> request asked, as the C ABI numbers them (SHIMMER_SPAN_REQUEST_).</summary>
+    /// <summary>What a <see cref="SpanProtocol"/> request asked, as the C ABI numbers them (SHIMMER_NEUROLYNQ_SPAN_REQUEST_).</summary>
     public enum SpanRequest
     {
         ReadSettings = Abi.SpanRequestReadSettings,
@@ -21,7 +21,7 @@ namespace ShimmerResearch.HostCore
         Sync = Abi.SpanRequestSync,
     }
 
-    /// <summary>How a <see cref="SpanProtocol"/> request ended, as the C ABI numbers them (SHIMMER_SPAN_); 0 to 7 are a <see cref="DockOutcome"/>'s.</summary>
+    /// <summary>How a <see cref="SpanProtocol"/> request ended, as the C ABI numbers them (SHIMMER_NEUROLYNQ_SPAN_); 0 to 7 are a <see cref="DockOutcome"/>'s.</summary>
     public enum SpanOutcome
     {
         Complete = Abi.SpanComplete,
@@ -192,7 +192,7 @@ namespace ShimmerResearch.HostCore
         public SpanProtocol()
         {
             Library.EnsureLoaded();
-            _s = Native.shimmer_host_core_span_new();
+            _s = Native.shimmer_host_core_neurolynq_span_new();
             if (_s.IsInvalid) throw new OutOfMemoryException("the shimmer-host-core library could not make a Span");
         }
 
@@ -202,27 +202,27 @@ namespace ShimmerResearch.HostCore
         /// the connection), then READ SETTINGS; a SpanSettings, Initialised naming the firmware and the
         /// settings, and Ready; or an Error and Failed.</summary>
         public Output Connect(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_span_connect, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_neurolynq_span_connect, monotonicMs, wallMs);
 
         /// <summary>Bytes read from the port, in the order they arrived, however the reads cut them.</summary>
         public Output Receive(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_receive(s, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_receive(s, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>Call when <see cref="NextDeadline"/> is due: a reply or a node's answer not come, or a sweep over.</summary>
         public Output Tick(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_span_tick, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_neurolynq_span_tick, monotonicMs, wallMs);
 
         /// <summary>The port went: every request not yet ended ends <see cref="SpanOutcome.Unfinished"/>, then a
         /// LinkLost with the reason and Disconnected, for good. Later bytes, ticks and calls are ignored.</summary>
         public Output LinkLost(string? reason, long? monotonicMs = null, long? wallMs = null)
         {
             var z = reason == null ? null : Utf8.Z(reason);
-            return Call((s, m, w) => Native.shimmer_host_core_span_link_lost(s, z, m, w), monotonicMs, wallMs);
+            return Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_link_lost(s, z, m, w), monotonicMs, wallMs);
         }
 
         /// <summary>READ SETTINGS: a SpanSettings, then its result.</summary>
         public Output ReadSettings(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_span_read_settings, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_neurolynq_span_read_settings, monotonicMs, wallMs);
 
         /// <summary>
         /// WRITE SETTINGS, which the Span applies at once and stores, then READ SETTINGS: a SpanSettings
@@ -233,54 +233,54 @@ namespace ShimmerResearch.HostCore
         public Output WriteSettings(SpanSettings settings, long? monotonicMs = null, long? wallMs = null)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
-            return Call((s, m, w) => Native.shimmer_host_core_span_write_settings(s, (uint)settings.Channel, (uint)settings.Group,
+            return Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_write_settings(s, (uint)settings.Channel, (uint)settings.Group,
                 (uint)settings.Address, (uint)settings.WindowTicks, m, w), monotonicMs, wallMs);
         }
 
         /// <summary>READ SPECTRUM_SCAN: a Spectrum, then its result.</summary>
         public Output SpectrumScan(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_span_spectrum_scan, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_neurolynq_span_spectrum_scan, monotonicMs, wallMs);
 
         /// <summary>Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the
         /// Span's radio transmit buffer; another length is not sent), to <paramref name="destination"/>. To one
         /// node it ends 100 ms after it is written, or sooner with the Span's refusal (BAD_CRC); to every
         /// node, with the sweep.</summary>
         public Output Send(uint destination, byte[] payload, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_send(s, destination, payload, (uint)payload.Length, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_send(s, destination, payload, (uint)payload.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>GET_DATA: a node answers with its reading (NodeData), or with its status (NodeStatus)
         /// while it starts sensing, which an idle node does on its first GET_DATA.</summary>
         public Output RequestData(uint destination, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_request_data(s, destination, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_request_data(s, destination, m, w), monotonicMs, wallMs);
 
         /// <summary>GET_STATUS, answered with the node's status (NodeStatus).</summary>
         public Output RequestStatus(uint destination, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_request_status(s, destination, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_request_status(s, destination, m, w), monotonicMs, wallMs);
 
         /// <summary>STARTSTOP, recording <paramref name="session"/> (1 to 65535; 0 is not sent), answered
         /// with the node's status.</summary>
         public Output StartRecording(uint destination, uint session, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_start_recording(s, destination, session, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_start_recording(s, destination, session, m, w), monotonicMs, wallMs);
 
         /// <summary>STARTSTOP, recording stopped (the node keeps sensing), answered with the node's status.</summary>
         public Output StopRecording(uint destination, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_stop_recording(s, destination, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_stop_recording(s, destination, m, w), monotonicMs, wallMs);
 
         /// <summary>STARTSTOP, sensing, recording and streaming stopped, answered with the node's status.</summary>
         public Output StopAll(uint destination, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_stop_all(s, destination, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_stop_all(s, destination, m, w), monotonicMs, wallMs);
 
         /// <summary>TEST_COMMAND, <paramref name="sub"/> one of <see cref="SpanTest"/> (another is not
         /// sent), <paramref name="led"/> sent after <see cref="SpanTest.SetLed"/> only; answered with the
         /// node's status.</summary>
         public Output TestCommand(uint destination, SpanTest sub, uint led = 0, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_test_command(s, destination, (uint)sub, led, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_test_command(s, destination, (uint)sub, led, m, w), monotonicMs, wallMs);
 
         /// <summary>SYNC: the host's time as ticks of 32768 Hz since 1970, stamped with the wall clock of
         /// the call that sends it (this one, or a later one if it waits its turn). A node answers only
         /// while recording with time sync on.</summary>
         public Output Sync(uint destination, long? monotonicMs = null, long? wallMs = null) =>
-            Call((s, m, w) => Native.shimmer_host_core_span_sync(s, destination, m, w), monotonicMs, wallMs);
+            Call((s, m, w) => Native.shimmer_host_core_neurolynq_span_sync(s, destination, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// The window each node's slot lasts, in ticks of 32768 Hz, and the highest node address: how
@@ -292,7 +292,7 @@ namespace ShimmerResearch.HostCore
         /// <see cref="ShimmerLibraryException"/>.
         /// </summary>
         public void SetSweep(uint windowTicks, uint highestAddress) =>
-            Library.Check(Native.shimmer_host_core_span_set_sweep(Handle, windowTicks, highestAddress), "Span");
+            Library.Check(Native.shimmer_host_core_neurolynq_span_set_sweep(Handle, windowTicks, highestAddress), "Span");
 
         // --- Queries ---------------------------------------------------------------------------
 
@@ -301,7 +301,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var code = Native.shimmer_host_core_span_state(Handle);
+                var code = Native.shimmer_host_core_neurolynq_span_state(Handle);
                 Library.Check(code, "Span");
                 return (State)code;
             }
@@ -312,7 +312,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var d = Native.shimmer_host_core_span_next_deadline(Handle);
+                var d = Native.shimmer_host_core_neurolynq_span_next_deadline(Handle);
                 return d < 0 ? (long?)null : d;
             }
         }
@@ -323,7 +323,7 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var s = Handle;
-                var items = Enumerable.Range(0, 5).Select(i => Native.shimmer_host_core_span_version(s, Abi.DeviceHardwareVersion + i)).ToArray();
+                var items = Enumerable.Range(0, 5).Select(i => Native.shimmer_host_core_neurolynq_span_version(s, Abi.DeviceHardwareVersion + i)).ToArray();
                 if (items.Min() < 0) return null;
                 return new SpanVersion(items[0], items[1], items[2], items[3], items[4]);
             }
@@ -335,7 +335,7 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var s = Handle;
-                var items = Enumerable.Range(0, 4).Select(i => (double)Native.shimmer_host_core_span_settings(s, Abi.SpanSettingChannel + i)).ToArray();
+                var items = Enumerable.Range(0, 4).Select(i => (double)Native.shimmer_host_core_neurolynq_span_settings(s, Abi.SpanSettingChannel + i)).ToArray();
                 return items.Min() < 0 ? null : SpanSettings.FromValues(items);
             }
         }
@@ -368,14 +368,14 @@ namespace ShimmerResearch.HostCore
             List<byte[]>? writes = null;
             while (true)
             {
-                var ptr = Native.shimmer_host_core_span_next_write(s, out var len);
+                var ptr = Native.shimmer_host_core_neurolynq_span_next_write(s, out var len);
                 if (ptr == null) break;
                 (writes ??= new List<byte[]>()).Add(Utf8.Bytes(ptr, len));
             }
             List<Event>? events = null;
             while (true)
             {
-                var kind = Native.shimmer_host_core_span_next_event(s);
+                var kind = Native.shimmer_host_core_neurolynq_span_next_event(s);
                 if (kind == Abi.EventNone) break;
                 (events ??= new List<Event>()).Add(ReadEvent(s, kind));
             }
@@ -385,14 +385,14 @@ namespace ShimmerResearch.HostCore
 
         private static unsafe Event ReadEvent(SpanHandle s, int kind)
         {
-            double[] Values() { var v = Native.shimmer_host_core_span_event_values(s, out var n); return Utf8.Doubles(v, n); }
-            string Text() => Utf8.Read(Native.shimmer_host_core_span_event_text(s)) ?? "";
-            RadioFrame FrameOf(double[] v) { var b = Native.shimmer_host_core_span_event_bytes(s, out var n); return RadioFrame.FromValues(v, Utf8.Bytes(b, n)); }
+            double[] Values() { var v = Native.shimmer_host_core_neurolynq_span_event_values(s, out var n); return Utf8.Doubles(v, n); }
+            string Text() => Utf8.Read(Native.shimmer_host_core_neurolynq_span_event_text(s)) ?? "";
+            RadioFrame FrameOf(double[] v) { var b = Native.shimmer_host_core_neurolynq_span_event_bytes(s, out var n); return RadioFrame.FromValues(v, Utf8.Bytes(b, n)); }
 
             switch (kind)
             {
                 case Abi.EventStateChanged:
-                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_span_event_state(s) };
+                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_neurolynq_span_event_state(s) };
                 case Abi.EventSpanSettings:
                 {
                     var v = Values();

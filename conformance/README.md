@@ -536,7 +536,7 @@ the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then
 
 The same, for the NeuroLynQ Span (ABI 41): the 802.15.4 dongle that polls NeuroLynQ's nodes, over
 its USB port. The first line is `shimmer-host-core-span-trace<TAB>1`, and the file name starts with
-`span_`. One Span handle (`shimmer_host_core_span_new`) serves the whole trace. They are written
+`span_`. One Span handle (`shimmer_host_core_neurolynq_span_new`) serves the whole trace. They are written
 by `tests/neurolynq_span.rs`, from bytes captured from a Span and its nodes, and are in
 `traces/` (above).
 
@@ -545,39 +545,39 @@ arguments decimal unless said otherwise:
 
 | op | The call | arguments |
 |---|---|---|
-| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_span_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
-| `readsettings`, `spectrumscan` | `span_read_settings`, `span_spectrum_scan` | |
-| `writesettings` | `span_write_settings` | four fields: the channel, group, address and window in ticks |
-| `send` | `span_send` | two fields: the destination, and the payload, hex; an empty payload is an empty last field, so the line ends in a tab |
-| `requestdata`, `requeststatus`, `stoprecording`, `stopall`, `sync` | `span_request_data`, `span_request_status`, `span_stop_recording`, `span_stop_all`, `span_sync` | the destination (65535: every node) |
-| `startrecording` | `span_start_recording` | two fields: the destination and the session |
-| `testcommand` | `span_test_command` | three fields: the destination, the sub-command and the LED byte |
-| `sweep` | `span_set_sweep` (which sends nothing; its times are only the line's) | two fields: the window in ticks and the highest node address |
-| `span` | a query: each `span_version` item and each `span_settings` item | |
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_neurolynq_span_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readsettings`, `spectrumscan` | `neurolynq_span_read_settings`, `neurolynq_span_spectrum_scan` | |
+| `writesettings` | `neurolynq_span_write_settings` | four fields: the channel, group, address and window in ticks |
+| `send` | `neurolynq_span_send` | two fields: the destination, and the payload, hex; an empty payload is an empty last field, so the line ends in a tab |
+| `requestdata`, `requeststatus`, `stoprecording`, `stopall`, `sync` | `neurolynq_span_request_data`, `neurolynq_span_request_status`, `neurolynq_span_stop_recording`, `neurolynq_span_stop_all`, `neurolynq_span_sync` | the destination (65535: every node) |
+| `startrecording` | `neurolynq_span_start_recording` | two fields: the destination and the session |
+| `testcommand` | `neurolynq_span_test_command` | three fields: the destination, the sub-command and the LED byte |
+| `sweep` | `neurolynq_span_set_sweep` (which sends nothing; its times are only the line's) | two fields: the window in ticks and the highest node address |
+| `span` | a query: each `neurolynq_span_version` item and each `neurolynq_span_settings` item | |
 
 **What a call produced.** A query's answer first, `span  <the five SHIMMER_DEVICE_ items,
-HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_SPAN_SETTING_ items, or none>`
+HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_NEUROLYNQ_SPAN_SETTING_ items, or none>`
 (one `none` for each part, not one for each item);
 then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
-(`span_next_deadline`). The events are a protocol trace's where they are the same kind (`state`,
+(`neurolynq_span_next_deadline`). The events are a protocol trace's where they are the same kind (`state`,
 `initialised` with no channel lines, `error`, `discarded`, `linklost`), and seven of the Span's
 own, their values written as a sample's are:
 
 | Event | Line |
 |---|---|
-| SPAN_SETTINGS | `event  spansettings  <values>`: the channel, group, address and window in ticks |
-| SPECTRUM | `event  spectrum  <values>`: 86 values in dBm, NaN for a point not measured |
-| NODE_DATA | `event  nodedata  <values>  <bytes>`: the frame's seven values (destination, source, AM id, raw RSSI, RSSI in dBm, and the monotonic and wall times of the read that ended the frame), then the GSR range, the GSR ADC value and the heart rate (-1: none); then `span_event_bytes`, hex |
-| NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the used space in KiB (-1: not sent); then the bytes |
-| RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
-| POWER_ON_RESET | `event  poweronreset` |
-| SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_SPAN_REQUEST_*` and `SHIMMER_SPAN_*`, then the text |
+| NEUROLYNQ_SPAN_SETTINGS | `event  spansettings  <values>`: the channel, group, address and window in ticks |
+| NEUROLYNQ_SPECTRUM | `event  spectrum  <values>`: 86 values in dBm, NaN for a point not measured |
+| NEUROLYNQ_NODE_DATA | `event  nodedata  <values>  <bytes>`: the frame's seven values (destination, source, AM id, raw RSSI, RSSI in dBm, and the monotonic and wall times of the read that ended the frame), then the GSR range, the GSR ADC value and the heart rate (-1: none); then `neurolynq_span_event_bytes`, hex |
+| NEUROLYNQ_NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the used space in KiB (-1: not sent); then the bytes |
+| NEUROLYNQ_RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
+| NEUROLYNQ_POWER_ON_RESET | `event  poweronreset` |
+| NEUROLYNQ_SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_NEUROLYNQ_SPAN_REQUEST_*` and `SHIMMER_NEUROLYNQ_SPAN_*`, then the text |
 
 ## Node traces, version 1
 
 The same, for a NeuroLynQ node over its own link (ABI 42): a ShimmerGQ in its dock, or a Verisense
 running NeuroLynQ's node firmware over USB. The first line is `shimmer-host-core-node-trace<TAB>1`,
-and the file name starts with `node_`. One node handle (`shimmer_host_core_node_new`) serves the
+and the file name starts with `node_`. One node handle (`shimmer_host_core_neurolynq_node_new`) serves the
 whole trace. They are written by `tests/neurolynq_node.rs` and, for a Verisense node's storage,
 `tests/neurolynq_node_storage.rs`, and are in `staged-traces/node/` (above).
 
@@ -585,44 +585,44 @@ whole trace. They are written by `tests/neurolynq_node.rs` and, for a Verisense 
 
 | op | The call | arguments |
 |---|---|---|
-| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_node_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
-| `readbattery`, `readclock`, `setclock`, `readclocksettime` | `node_read_battery`, `node_read_real_time_clock`, `node_set_real_time_clock`, `node_read_clock_set_time` | |
-| `readradiosettings`, `readliveradiosettings` | `node_read_radio_settings`, `node_read_live_radio_settings` | |
-| `writeradiosettings` | `node_write_radio_settings` | four fields: the channel, group, address and window in ticks |
-| `readinfomem` | `node_read_infomem` | two fields: the offset and the length |
-| `writeinfomem` | `node_write_infomem` | two fields: the offset, and the bytes, hex; no bytes is an empty last field |
-| `setled` | `node_set_led` | the LED state, `SHIMMER_NODE_LED_*` |
-| `enterbootloader` | `node_enter_bootloader` | the delay in seconds |
-| `readstorageinfo`, `liststorage` | `node_read_storage_info`, `node_list_storage` | |
-| `readstoragesession` | `node_read_storage_session` | the index |
-| `readstoragefiles` | `node_read_storage_files` | the session's handle |
-| `readstoragewindow` | `node_read_storage_window` | four fields: the handle, the file, the offset and the length |
-| `readstoragefile` | `node_read_storage_file` | three fields: the handle, the file and its size |
-| `downloadstorage` | `node_download_storage` | the stamp |
-| `erasestorage` | `node_erase_storage` | two fields: the scope, `SHIMMER_NODE_STORAGE_ERASE_*`, and the handle |
-| `formatstorage` | `node_format_storage` | the mode, `SHIMMER_NODE_STORAGE_FORMAT_*` |
-| `node` | a query: `node_kind`, each `node_version` item, `node_mac`, each `node_board` item, each `node_stored_settings` item and `node_clock_set_time` | |
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_neurolynq_node_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readbattery`, `readclock`, `setclock`, `readclocksettime` | `neurolynq_node_read_battery`, `neurolynq_node_read_real_time_clock`, `neurolynq_node_set_real_time_clock`, `neurolynq_node_read_clock_set_time` | |
+| `readradiosettings`, `readliveradiosettings` | `neurolynq_node_read_radio_settings`, `neurolynq_node_read_live_radio_settings` | |
+| `writeradiosettings` | `neurolynq_node_write_radio_settings` | four fields: the channel, group, address and window in ticks |
+| `readinfomem` | `neurolynq_node_read_infomem` | two fields: the offset and the length |
+| `writeinfomem` | `neurolynq_node_write_infomem` | two fields: the offset, and the bytes, hex; no bytes is an empty last field |
+| `setled` | `neurolynq_node_set_led` | the LED state, `SHIMMER_NEUROLYNQ_NODE_LED_*` |
+| `enterbootloader` | `neurolynq_node_enter_bootloader` | the delay in seconds |
+| `readstorageinfo`, `liststorage` | `neurolynq_node_read_storage_info`, `neurolynq_node_list_storage` | |
+| `readstoragesession` | `neurolynq_node_read_storage_session` | the index |
+| `readstoragefiles` | `neurolynq_node_read_storage_files` | the session's handle |
+| `readstoragewindow` | `neurolynq_node_read_storage_window` | four fields: the handle, the file, the offset and the length |
+| `readstoragefile` | `neurolynq_node_read_storage_file` | three fields: the handle, the file and its size |
+| `downloadstorage` | `neurolynq_node_download_storage` | the stamp |
+| `erasestorage` | `neurolynq_node_erase_storage` | two fields: the scope, `SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_*`, and the handle |
+| `formatstorage` | `neurolynq_node_format_storage` | the mode, `SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_*` |
+| `node` | a query: `neurolynq_node_kind`, each `neurolynq_node_version` item, `neurolynq_node_mac`, each `neurolynq_node_board` item, each `neurolynq_node_stored_settings` item and `neurolynq_node_clock_set_time` | |
 
 **What a call produced.** A query's answer first, `node  <kind>  <the five SHIMMER_DEVICE_ items>
-<the MAC>  <the three SHIMMER_NODE_BOARD_ items>  <the four SHIMMER_SPAN_SETTING_ items>  <the
+<the MAC>  <the three SHIMMER_NEUROLYNQ_NODE_BOARD_ items>  <the four SHIMMER_NEUROLYNQ_SPAN_SETTING_ items>  <the
 clock's set time>`, each part `none` while unknown (one `none` for each part, not one for each item);
-then each write, each event, and the deadline (`node_next_deadline`), as a Span trace's. The events
+then each write, each event, and the deadline (`neurolynq_node_next_deadline`), as a Span trace's. The events
 are a protocol trace's where they are the same kind (`state`, `initialised`, `error`, `discarded`,
 `linklost`, `battery`, `clock`, `poweronreset`), and the node's own:
 
 | Event | Line |
 |---|---|
-| NODE_INFOMEM | `event  nodeinfomem  <values>  <bytes>`: the offset; then `node_event_bytes`, hex |
-| NODE_RADIO_SETTINGS | `event  noderadiosettings  <values>`: the channel, group, address and window in ticks, then 1 for InfoMem's (stored) or 0 for the radio's own |
-| NODE_RESULT | `event  noderesult  <values>  <text>`: the request and the outcome, `SHIMMER_NODE_REQUEST_*` and `SHIMMER_NODE_*`, then the text |
-| NODE_STORAGE_INFO | `event  nodestorageinfo  <values>`: INFO's 18 values, `SHIMMER_NODE_STORAGE_INFO_*` in order |
-| NODE_STORAGE_SESSION | `event  nodestoragesession  <values>  <text>`: the total, index, handle, state, flags, session number, folder number, file count and bytes; then `<trial folder>/<session folder>` |
-| NODE_STORAGE_FILES | `event  nodestoragefiles  <values>`: the handle, then each file's number and size |
-| NODE_STORAGE_WINDOW | `event  nodestoragewindow  <values>  <bytes>`: the handle, file, offset, complete, CRC-32 mismatch, duplicates, frames past a gap, damaged frames, 1 if the END came (else 0), and the END's bytes sent, file size, CRC-32 and status (each -1 without an END); then the bytes kept, hex |
-| NODE_STORAGE_PROGRESS | `event  nodestorageprogress  <values>`: the handle, file, the file's bytes so far, its size, the download's bytes so far and its total |
-| NODE_STORAGE_PLAN | `event  nodestorageplan  <values>  <text>`: the files and bytes; then `<stamp>/<mac folder>` |
-| NODE_STORAGE_DATA | `event  nodestoragedata  <values>  <bytes>`: the handle and file; then the file, hex |
-| NODE_STORAGE_FILE | `event  nodestoragefile  <values>  <path>  <bytes>`: its place in the plan, the handle, file and size; then its path below the Backup root, and the file, hex |
+| NEUROLYNQ_NODE_INFOMEM | `event  nodeinfomem  <values>  <bytes>`: the offset; then `neurolynq_node_event_bytes`, hex |
+| NEUROLYNQ_NODE_RADIO_SETTINGS | `event  noderadiosettings  <values>`: the channel, group, address and window in ticks, then 1 for InfoMem's (stored) or 0 for the radio's own |
+| NEUROLYNQ_NODE_RESULT | `event  noderesult  <values>  <text>`: the request and the outcome, `SHIMMER_NEUROLYNQ_NODE_REQUEST_*` and `SHIMMER_NEUROLYNQ_NODE_*`, then the text |
+| NEUROLYNQ_NODE_STORAGE_INFO | `event  nodestorageinfo  <values>`: INFO's 18 values, `SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_*` in order |
+| NEUROLYNQ_NODE_STORAGE_SESSION | `event  nodestoragesession  <values>  <text>`: the total, index, handle, state, flags, session number, folder number, file count and bytes; then `<trial folder>/<session folder>` |
+| NEUROLYNQ_NODE_STORAGE_FILES | `event  nodestoragefiles  <values>`: the handle, then each file's number and size |
+| NEUROLYNQ_NODE_STORAGE_WINDOW | `event  nodestoragewindow  <values>  <bytes>`: the handle, file, offset, complete, CRC-32 mismatch, duplicates, frames past a gap, damaged frames, 1 if the END came (else 0), and the END's bytes sent, file size, CRC-32 and status (each -1 without an END); then the bytes kept, hex |
+| NEUROLYNQ_NODE_STORAGE_PROGRESS | `event  nodestorageprogress  <values>`: the handle, file, the file's bytes so far, its size, the download's bytes so far and its total |
+| NEUROLYNQ_NODE_STORAGE_PLAN | `event  nodestorageplan  <values>  <text>`: the files and bytes; then `<stamp>/<mac folder>` |
+| NEUROLYNQ_NODE_STORAGE_DATA | `event  nodestoragedata  <values>  <bytes>`: the handle and file; then the file, hex |
+| NEUROLYNQ_NODE_STORAGE_FILE | `event  nodestoragefile  <values>  <path>  <bytes>`: its place in the plan, the handle, file and size; then its path below the Backup root, and the file, hex |
 
 ## SD session traces, version 1
 

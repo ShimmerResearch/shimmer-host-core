@@ -9,10 +9,10 @@ export type Spectrum = readonly (number | null)[];
 /** The first and last 802.15.4 channels a Span uses. */
 const FIRST_CHANNEL = 11;
 const LAST_CHANNEL = 26;
-/** SHIMMER_CHANNELS_ALL: bits 11 to 26. */
+/** SHIMMER_NEUROLYNQ_CHANNELS_ALL: bits 11 to 26. */
 const CHANNELS_ALL = 0x07fff800;
 
-/** How a channel is rated, as the C ABI numbers them (SHIMMER_CHANNEL_METRIC_). */
+/** How a channel is rated, as the C ABI numbers them (SHIMMER_NEUROLYNQ_CHANNEL_METRIC_). */
 export const ChannelMetric = {
   /** The loudest of the centre and 1 MHz either side, inside the channel: the application's. */
   OCCUPIED: 0,
@@ -21,16 +21,16 @@ export const ChannelMetric = {
 } as const;
 export type ChannelMetric = (typeof ChannelMetric)[keyof typeof ChannelMetric];
 
-/** `neurolynqChannelValue`'s items (SHIMMER_CHANNEL_). */
+/** `neurolynqChannelValue`'s items (SHIMMER_NEUROLYNQ_CHANNEL_). */
 const Item = { FREQUENCY_MHZ: 0, SCAN_INDEX: 1, RSSI_DBM: 2, RSSI_RAW: 3, OCCUPIED_DBM: 4, NEIGHBOURHOOD_DBM: 5 };
-/** `trialPlanSet`'s options (SHIMMER_TRIAL_). */
+/** `neurolynqTrialPlanSet`'s options (SHIMMER_NEUROLYNQ_TRIAL_). */
 const Option = { WINDOW_TICKS: 0, SAMPLING_HZ: 1, MAX_NODES: 2 };
-/** `trialPlanValue`'s, `trialPlanSpan`'s and `trialPlanNode`'s items (SHIMMER_TRIAL_). */
+/** `neurolynqTrialPlanValue`'s, `neurolynqTrialPlanSpan`'s and `neurolynqTrialPlanNode`'s items (SHIMMER_NEUROLYNQ_TRIAL_). */
 const Plan = { MAX_NODES_PER_SPAN: 0, WINDOW_MS: 1, SWEEP_DURATION_MS: 2 };
 const SpanItem = { CHANNEL: 0, PLACED: 1 };
 const NodeItem = { SPAN: 0, CHANNEL: 1, RADIO_ADDRESS: 2, SLOT_INDEX: 3, SLOT_OFFSET_MS: 4, UNPAIRED_REASON: 5 };
 
-/** Why a node was not placed, as the C ABI numbers them (SHIMMER_UNPAIRED_). */
+/** Why a node was not placed, as the C ABI numbers them (SHIMMER_NEUROLYNQ_UNPAIRED_). */
 export const UnpairedReason = {
   /** No Span in the trial. */
   NO_SPAN: 0,
@@ -250,16 +250,16 @@ export class NeuroLynqPlanner {
   /** The window from replies' timing, by least squares of offset on slot; null until two slots
    * have replied. A reply with no slot, or an offset that is not finite, is passed over. */
   inferWindowMs(observations: readonly SlotObservation[]): SlotFit | null {
-    const f = this.core.slotFitNew();
+    const f = this.core.neurolynqSlotFitNew();
     try {
       for (const o of observations) {
-        check(this.core.slotFitAdd(f, whole(o.address, 0, 0xffff, "an address"), o.offsetMs), "slot fit");
+        check(this.core.neurolynqSlotFitAdd(f, whole(o.address, 0, 0xffff, "an address"), o.offsetMs), "slot fit");
       }
-      const v = this.core.slotFitValues(f);
+      const v = this.core.neurolynqSlotFitValues(f);
       if (v.length < 4) return null;
       return { windowMs: v[0]!, interceptMs: v[1]!, slots: v[2]!, residualMs: v[3]! };
     } finally {
-      this.core.slotFitFree(f);
+      this.core.neurolynqSlotFitFree(f);
     }
   }
 
@@ -364,7 +364,7 @@ export class NeuroLynqPlanner {
   planPairing(nodeIds: readonly string[], spans: readonly SpanInTrial[], options: PairingOptions = {}): PairingPlan {
     return this.withPlan(options, (p) => {
       const channels = Uint8Array.from(spans, (s) => whole(s.channel, 0, 255, "a channel"));
-      check(this.core.trialPlanPair(p, channels, nodeIds.length), "trial plan");
+      check(this.core.neurolynqTrialPlanPair(p, channels, nodeIds.length), "trial plan");
       return this.pairing(p, nodeIds, spans);
     });
   }
@@ -380,11 +380,11 @@ export class NeuroLynqPlanner {
     const d = toDoubles(spectrum);
     const [allowed, metric] = [allowedMask(options), metricCode(options)];
     return this.withPlan(options, (p) => {
-      check(this.core.trialPlanPlan(p, d, allowed, metric, spanIds.length, nodeIds.length), "trial plan");
+      check(this.core.neurolynqTrialPlanPlan(p, d, allowed, metric, spanIds.length, nodeIds.length), "trial plan");
       const byChannel = new Map(this.surveyChannels(spectrum).map((e) => [e.channel, e]));
       const spans: PlannedSpan[] = spanIds.map((spanId, i) => {
-        const channel = this.core.trialPlanSpan(p, i, SpanItem.CHANNEL);
-        const placed = this.core.trialPlanSpan(p, i, SpanItem.PLACED) === 1;
+        const channel = this.core.neurolynqTrialPlanSpan(p, i, SpanItem.CHANNEL);
+        const placed = this.core.neurolynqTrialPlanSpan(p, i, SpanItem.PLACED) === 1;
         return { spanId, channel, survey: placed ? byChannel.get(channel)! : null };
       });
       return { spans, pairing: this.pairing(p, nodeIds, spans) };
@@ -394,10 +394,10 @@ export class NeuroLynqPlanner {
   // --- Internals -----------------------------------------------------------------------------
 
   private withPlan<T>(options: PairingOptions, f: (p: Handle) => T): T {
-    const p = this.core.trialPlanNew();
+    const p = this.core.neurolynqTrialPlanNew();
     try {
       const set = (option: number, value: number, what: string) => {
-        const code = this.core.trialPlanSet(p, option, value);
+        const code = this.core.neurolynqTrialPlanSet(p, option, value);
         if (code === ERROR_ARGUMENT) throw new RangeError(`${what} cannot be ${value}`);
         check(code, "trial plan");
       };
@@ -408,14 +408,14 @@ export class NeuroLynqPlanner {
       if (options.maxNodesInTrial !== undefined) set(Option.MAX_NODES, options.maxNodesInTrial, "the trial limit");
       for (const [channel, ids] of options.idsInUseByChannel ?? []) {
         for (const id of ids) {
-          const code = this.core.trialPlanAddIdInUse(p, channel, id);
+          const code = this.core.neurolynqTrialPlanAddIdInUse(p, channel, id);
           if (code === ERROR_ARGUMENT) throw new RangeError(`address ${id} on channel ${channel} is not one`);
           check(code, "trial plan");
         }
       }
       return f(p);
     } finally {
-      this.core.trialPlanFree(p);
+      this.core.neurolynqTrialPlanFree(p);
     }
   }
 
@@ -423,10 +423,10 @@ export class NeuroLynqPlanner {
     const paired: PairedNode[] = [];
     const unpaired: UnpairedNode[] = [];
     nodeIds.forEach((nodeId, n) => {
-      const value = (item: number) => this.core.trialPlanNode(p, n, item);
+      const value = (item: number) => this.core.neurolynqTrialPlanNode(p, n, item);
       const reason = value(NodeItem.UNPAIRED_REASON);
       if (!Number.isNaN(reason)) {
-        unpaired.push({ nodeId, reason: this.core.trialPlanNodeText(p, n) ?? "", code: reason as UnpairedReason });
+        unpaired.push({ nodeId, reason: this.core.neurolynqTrialPlanNodeText(p, n) ?? "", code: reason as UnpairedReason });
         return;
       }
       paired.push({
@@ -441,9 +441,9 @@ export class NeuroLynqPlanner {
     return {
       paired,
       unpaired,
-      maxNodesPerSpan: this.core.trialPlanValue(p, Plan.MAX_NODES_PER_SPAN),
-      windowMs: this.core.trialPlanValue(p, Plan.WINDOW_MS),
-      sweepDurationMs: this.core.trialPlanValue(p, Plan.SWEEP_DURATION_MS),
+      maxNodesPerSpan: this.core.neurolynqTrialPlanValue(p, Plan.MAX_NODES_PER_SPAN),
+      windowMs: this.core.neurolynqTrialPlanValue(p, Plan.WINDOW_MS),
+      sweepDurationMs: this.core.neurolynqTrialPlanValue(p, Plan.SWEEP_DURATION_MS),
     };
   }
 }
@@ -470,27 +470,27 @@ export class SpectrumAccumulator {
       throw new RangeError(`percentile ${percentile}: a percentile is above 0 and at most 100`);
     }
     this.percentile = percentile;
-    this.s = core.spectrumSurveyNew(this.samplesToGet, this.percentile);
+    this.s = core.neurolynqSpectrumSurveyNew(this.samplesToGet, this.percentile);
   }
 
   /** The sweeps added so far. */
   get sweeps(): number {
-    return this.core.spectrumSurveySweeps(this.handle());
+    return this.core.neurolynqSpectrumSurveySweeps(this.handle());
   }
 
   /** Whether there are more than `samplesToGet`: with the default, from sweep 201. */
   get complete(): boolean {
-    return this.core.spectrumSurveyComplete(this.handle()) === 1;
+    return this.core.neurolynqSpectrumSurveyComplete(this.handle()) === 1;
   }
 
   /** How far along it is, 0 to 1. */
   get progress(): number {
-    return this.core.spectrumSurveyProgress(this.handle());
+    return this.core.neurolynqSpectrumSurveyProgress(this.handle());
   }
 
   /** One sweep: a SPECTRUM's 86 values. A RangeError for a sweep of another length. */
   add(spectrum: Spectrum): void {
-    const code = this.core.spectrumSurveyAdd(this.handle(), toDoubles(spectrum));
+    const code = this.core.neurolynqSpectrumSurveyAdd(this.handle(), toDoubles(spectrum));
     if (code === ERROR_ARGUMENT) throw new RangeError("a spectrum sweep is 86 points");
     check(code, "spectrum survey");
   }
@@ -498,7 +498,7 @@ export class SpectrumAccumulator {
   /** Each frequency at its percentile, null for one read in fewer than half the sweeps. Throws
    * before the first sweep. */
   reduce(): (number | null)[] {
-    const v = this.core.spectrumSurveyReduce(this.handle());
+    const v = this.core.neurolynqSpectrumSurveyReduce(this.handle());
     if (v.length === 0) throw new Error("no sweeps accumulated");
     return Array.from(v, orNull);
   }
@@ -506,7 +506,7 @@ export class SpectrumAccumulator {
   /** Frees the core's survey. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.s) {
-      this.core.spectrumSurveyFree(this.s);
+      this.core.neurolynqSpectrumSurveyFree(this.s);
       this.s = 0;
     }
   }

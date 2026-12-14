@@ -1235,65 +1235,65 @@ interface NativeLibrary extends Library {
 
 	// The NeuroLynQ Span (ABI 41): a handle per Span's port (SpanProtocol).
 
-	Pointer shimmer_host_core_span_new();
+	Pointer shimmer_host_core_neurolynq_span_new();
 
-	void shimmer_host_core_span_free(Pointer span);
+	void shimmer_host_core_neurolynq_span_free(Pointer span);
 
-	int shimmer_host_core_span_connect(Pointer span, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_connect(Pointer span, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_receive(Pointer span, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_receive(Pointer span, byte[] data, int len, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_tick(Pointer span, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_tick(Pointer span, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_link_lost(Pointer span, String reason, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_link_lost(Pointer span, String reason, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_read_settings(Pointer span, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_read_settings(Pointer span, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_write_settings(Pointer span, int channel, int group, int address, int windowTicks,
+	int shimmer_host_core_neurolynq_span_write_settings(Pointer span, int channel, int group, int address, int windowTicks,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_spectrum_scan(Pointer span, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_spectrum_scan(Pointer span, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_send(Pointer span, int destination, byte[] payload, int len, long monotonicMs,
+	int shimmer_host_core_neurolynq_span_send(Pointer span, int destination, byte[] payload, int len, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_span_request_data(Pointer span, int destination, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_request_data(Pointer span, int destination, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_request_status(Pointer span, int destination, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_request_status(Pointer span, int destination, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_start_recording(Pointer span, int destination, int session, long monotonicMs,
+	int shimmer_host_core_neurolynq_span_start_recording(Pointer span, int destination, int session, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_span_stop_recording(Pointer span, int destination, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_stop_recording(Pointer span, int destination, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_stop_all(Pointer span, int destination, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_stop_all(Pointer span, int destination, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_test_command(Pointer span, int destination, int sub, int led, long monotonicMs,
+	int shimmer_host_core_neurolynq_span_test_command(Pointer span, int destination, int sub, int led, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_span_sync(Pointer span, int destination, long monotonicMs, long wallMs);
+	int shimmer_host_core_neurolynq_span_sync(Pointer span, int destination, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_span_set_sweep(Pointer span, int windowTicks, int highestAddress);
+	int shimmer_host_core_neurolynq_span_set_sweep(Pointer span, int windowTicks, int highestAddress);
 
-	int shimmer_host_core_span_state(Pointer span);
+	int shimmer_host_core_neurolynq_span_state(Pointer span);
 
-	long shimmer_host_core_span_next_deadline(Pointer span);
+	long shimmer_host_core_neurolynq_span_next_deadline(Pointer span);
 
-	int shimmer_host_core_span_version(Pointer span, int item);
+	int shimmer_host_core_neurolynq_span_version(Pointer span, int item);
 
-	int shimmer_host_core_span_settings(Pointer span, int item);
+	int shimmer_host_core_neurolynq_span_settings(Pointer span, int item);
 
-	Pointer shimmer_host_core_span_next_write(Pointer span, IntByReference len);
+	Pointer shimmer_host_core_neurolynq_span_next_write(Pointer span, IntByReference len);
 
-	int shimmer_host_core_span_next_event(Pointer span);
+	int shimmer_host_core_neurolynq_span_next_event(Pointer span);
 
-	int shimmer_host_core_span_event_state(Pointer span);
+	int shimmer_host_core_neurolynq_span_event_state(Pointer span);
 
-	Pointer shimmer_host_core_span_event_text(Pointer span);
+	Pointer shimmer_host_core_neurolynq_span_event_text(Pointer span);
 
-	Pointer shimmer_host_core_span_event_values(Pointer span, IntByReference count);
+	Pointer shimmer_host_core_neurolynq_span_event_values(Pointer span, IntByReference count);
 
-	Pointer shimmer_host_core_span_event_bytes(Pointer span, IntByReference len);
+	Pointer shimmer_host_core_neurolynq_span_event_bytes(Pointer span, IntByReference len);
 
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
@@ -1370,19 +1370,19 @@ interface NativeLibrary extends Library {
 	int EVENT_VERISENSE_FACTORY_TEST_REPORT = 40;
 	int EVENT_VERISENSE_OPERATION_RESULT = 41;
 	/** The NeuroLynQ Span's own (ABI 41). */
-	int EVENT_SPAN_SETTINGS = 43;
-	int EVENT_SPECTRUM = 44;
-	int EVENT_NODE_DATA = 45;
-	int EVENT_NODE_STATUS = 46;
-	int EVENT_RADIO_FRAME = 47;
-	int EVENT_POWER_ON_RESET = 48;
-	int EVENT_SPAN_RESULT = 49;
+	int EVENT_NEUROLYNQ_SPAN_SETTINGS = 43;
+	int EVENT_NEUROLYNQ_SPECTRUM = 44;
+	int EVENT_NEUROLYNQ_NODE_DATA = 45;
+	int EVENT_NEUROLYNQ_NODE_STATUS = 46;
+	int EVENT_NEUROLYNQ_RADIO_FRAME = 47;
+	int EVENT_NEUROLYNQ_POWER_ON_RESET = 48;
+	int EVENT_NEUROLYNQ_SPAN_RESULT = 49;
 
-	/** span_settings's items (ABI 41). */
-	int SPAN_SETTING_CHANNEL = 0;
-	int SPAN_SETTING_GROUP = 1;
-	int SPAN_SETTING_ADDRESS = 2;
-	int SPAN_SETTING_WINDOW_TICKS = 3;
+	/** neurolynq_span_settings's items (ABI 41). */
+	int NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;
+	int NEUROLYNQ_SPAN_SETTING_GROUP = 1;
+	int NEUROLYNQ_SPAN_SETTING_ADDRESS = 2;
+	int NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS = 3;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

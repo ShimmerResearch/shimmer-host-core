@@ -143,15 +143,15 @@ test("the Span's codes are the header's", async () => {
   const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
   const defined = (name: string) => Number(header.match(new RegExp(`^#define ${name} (\\d+)`, "m"))?.[1]);
   const codes: [string, number][] = [
-    ["SHIMMER_EVENT_SPAN_SETTINGS", EventType.SPAN_SETTINGS],
-    ["SHIMMER_EVENT_SPECTRUM", EventType.SPECTRUM],
-    ["SHIMMER_EVENT_NODE_DATA", EventType.NODE_DATA],
-    ["SHIMMER_EVENT_NODE_STATUS", EventType.NODE_STATUS],
-    ["SHIMMER_EVENT_RADIO_FRAME", EventType.RADIO_FRAME],
-    ["SHIMMER_EVENT_POWER_ON_RESET", EventType.POWER_ON_RESET],
-    ["SHIMMER_EVENT_SPAN_RESULT", EventType.SPAN_RESULT],
-    ...Object.entries(SpanRequest).map(([k, v]): [string, number] => [`SHIMMER_SPAN_REQUEST_${k}`, v]),
-    ...Object.entries(SpanOutcome).map(([k, v]): [string, number] => [`SHIMMER_SPAN_${k}`, v]),
+    ["SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS", EventType.SPAN_SETTINGS],
+    ["SHIMMER_EVENT_NEUROLYNQ_SPECTRUM", EventType.SPECTRUM],
+    ["SHIMMER_EVENT_NEUROLYNQ_NODE_DATA", EventType.NODE_DATA],
+    ["SHIMMER_EVENT_NEUROLYNQ_NODE_STATUS", EventType.NODE_STATUS],
+    ["SHIMMER_EVENT_NEUROLYNQ_RADIO_FRAME", EventType.RADIO_FRAME],
+    ["SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET", EventType.POWER_ON_RESET],
+    ["SHIMMER_EVENT_NEUROLYNQ_SPAN_RESULT", EventType.SPAN_RESULT],
+    ...Object.entries(SpanRequest).map(([k, v]): [string, number] => [`SHIMMER_NEUROLYNQ_SPAN_REQUEST_${k}`, v]),
+    ...Object.entries(SpanOutcome).map(([k, v]): [string, number] => [`SHIMMER_NEUROLYNQ_SPAN_${k}`, v]),
   ];
   for (const [name, code] of codes) assert.equal(defined(name), code, name);
 });

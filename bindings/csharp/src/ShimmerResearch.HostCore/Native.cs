@@ -276,11 +276,11 @@ namespace ShimmerResearch.HostCore.Interop
         public const int EventSpanSettings = 43;
         /// <summary>86 values, dBm from 2400 MHz in 1 MHz steps; NaN: not measured</summary>
         public const int EventSpectrum = 44;
-        /// <summary>The frame's seven values, then [gsr_range, gsr_adc, heart_rate]; span_event_bytes</summary>
+        /// <summary>The frame's seven values, then [gsr_range, gsr_adc, heart_rate]; neurolynq_span_event_bytes</summary>
         public const int EventNodeData = 45;
-        /// <summary>The frame's seven values, then [status, battery_adc, charger, used_kib]; span_event_bytes</summary>
+        /// <summary>The frame's seven values, then [status, battery_adc, charger, used_kib]; neurolynq_span_event_bytes</summary>
         public const int EventNodeStatus = 46;
-        /// <summary>[destination, source, am, rssi_raw, rssi_dbm, monotonic_ms, wall_ms]; span_event_bytes</summary>
+        /// <summary>[destination, source, am, rssi_raw, rssi_dbm, monotonic_ms, wall_ms]; neurolynq_span_event_bytes</summary>
         public const int EventRadioFrame = 47;
         /// <summary>No values</summary>
         public const int EventPowerOnReset = 48;
@@ -312,7 +312,7 @@ namespace ShimmerResearch.HostCore.Interop
         public const int SpanNotSent = 8;
         public const int SpanNotApplied = 9;
 
-        // span_settings's items
+        // neurolynq_span_settings's items
         public const int SpanSettingChannel = 0;
         public const int SpanSettingGroup = 1;
         public const int SpanSettingAddress = 2;
@@ -431,12 +431,12 @@ namespace ShimmerResearch.HostCore.Interop
         protected override bool ReleaseHandle() { Native.shimmer_host_core_smart_dock_free(handle); return true; }
     }
 
-    /// <summary>A NeuroLynQ Span's port (ShimmerSpan *).</summary>
+    /// <summary>A NeuroLynQ Span's port (ShimmerNeuroLynqSpan *).</summary>
     public sealed class SpanHandle : SafeHandle
     {
         public SpanHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_span_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_neurolynq_span_free(handle); return true; }
     }
 
     /// <summary>A Verisense's messages (ShimmerVerisenseMessages *).</summary>
@@ -1116,42 +1116,42 @@ namespace ShimmerResearch.HostCore.Interop
 
         // The NeuroLynQ Span (ABI 41): fed and drained as a protocol is; after each call, every write,
         // then every event
-        [DllImport(Lib)] public static extern SpanHandle shimmer_host_core_span_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_span_free(IntPtr s);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_connect(SpanHandle s, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_receive(SpanHandle s, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_tick(SpanHandle s, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_link_lost(SpanHandle s, byte[]? reason, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_read_settings(SpanHandle s, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern SpanHandle shimmer_host_core_neurolynq_span_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_neurolynq_span_free(IntPtr s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_connect(SpanHandle s, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_receive(SpanHandle s, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_tick(SpanHandle s, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_link_lost(SpanHandle s, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_read_settings(SpanHandle s, ulong monotonicMs, ulong wallMs);
         // channel up to 255, the others up to 65535 (ErrorArgument past them)
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_write_settings(SpanHandle s, uint channel, uint group, uint address, uint windowTicks, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_spectrum_scan(SpanHandle s, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_write_settings(SpanHandle s, uint channel, uint group, uint address, uint windowTicks, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_spectrum_scan(SpanHandle s, ulong monotonicMs, ulong wallMs);
         // destination: a node's address, or 0xFFFF every node (ErrorArgument past 0xFFFF)
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_send(SpanHandle s, uint destination, byte[] payload, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_request_data(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_request_status(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_send(SpanHandle s, uint destination, byte[] payload, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_request_data(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_request_status(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
         // session 1 to 65535 (0 ends NOT_SENT; ErrorArgument past 65535)
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_start_recording(SpanHandle s, uint destination, uint session, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_stop_recording(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_stop_all(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_start_recording(SpanHandle s, uint destination, uint session, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_stop_recording(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_stop_all(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
         // sub 1 to 5, another ends NOT_SENT; led follows SET_LED (5) only; either past 255 is ErrorArgument
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_test_command(SpanHandle s, uint destination, uint sub, uint led, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_sync(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_test_command(SpanHandle s, uint destination, uint sub, uint led, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_sync(SpanHandle s, uint destination, ulong monotonicMs, ulong wallMs);
         // The window the nodes hold, in ticks, and the highest node address, for a broadcast's sweep; sends nothing
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_set_sweep(SpanHandle s, uint windowTicks, uint highestAddress);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_state(SpanHandle s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_set_sweep(SpanHandle s, uint windowTicks, uint highestAddress);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_state(SpanHandle s);
         // Monotonic ms, or -1: none
-        [DllImport(Lib)] public static extern long shimmer_host_core_span_next_deadline(SpanHandle s);
+        [DllImport(Lib)] public static extern long shimmer_host_core_neurolynq_span_next_deadline(SpanHandle s);
         // A SHIMMER_DEVICE_ item, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 until a Span has answered READ VER
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_version(SpanHandle s, int item);
-        // A SHIMMER_SPAN_SETTING_ item as last read; -1 before
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_settings(SpanHandle s, int item);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_span_next_write(SpanHandle s, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_next_event(SpanHandle s);
-        [DllImport(Lib)] public static extern int shimmer_host_core_span_event_state(SpanHandle s);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_span_event_text(SpanHandle s);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_span_event_values(SpanHandle s, out uint count);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_version(SpanHandle s, int item);
+        // A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item as last read; -1 before
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_settings(SpanHandle s, int item);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_neurolynq_span_next_write(SpanHandle s, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_next_event(SpanHandle s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_neurolynq_span_event_state(SpanHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_neurolynq_span_event_text(SpanHandle s);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_neurolynq_span_event_values(SpanHandle s, out uint count);
         // NODE_DATA's, NODE_STATUS's or RADIO_FRAME's radio payload after its AM id; NULL otherwise
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_span_event_bytes(SpanHandle s, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_neurolynq_span_event_bytes(SpanHandle s, out uint len);
     }
 }

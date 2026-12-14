@@ -665,14 +665,14 @@ export interface Core {
   /** Empty for an event without values. */
   smartDockEventValues(b: Handle): Float64Array;
   /** The NeuroLynQ Span (ABI 41): a handle per Span's port, fed and drained as a dock is. */
-  spanNew(): Handle;
-  spanFree(s: Handle): void;
-  spanConnect(s: Handle, monotonicMs: number, wallMs: number): number;
-  spanReceive(s: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  spanTick(s: Handle, monotonicMs: number, wallMs: number): number;
-  spanLinkLost(s: Handle, reason: string, monotonicMs: number, wallMs: number): number;
-  spanReadSettings(s: Handle, monotonicMs: number, wallMs: number): number;
-  spanWriteSettings(
+  neurolynqSpanNew(): Handle;
+  neurolynqSpanFree(s: Handle): void;
+  neurolynqSpanConnect(s: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanReceive(s: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanTick(s: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanLinkLost(s: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanReadSettings(s: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanWriteSettings(
     s: Handle,
     channel: number,
     group: number,
@@ -681,48 +681,48 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  spanSpectrumScan(s: Handle, monotonicMs: number, wallMs: number): number;
-  spanSend(s: Handle, destination: number, payload: Uint8Array, monotonicMs: number, wallMs: number): number;
-  spanRequestData(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
-  spanRequestStatus(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
-  spanStartRecording(s: Handle, destination: number, session: number, monotonicMs: number, wallMs: number): number;
-  spanStopRecording(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
-  spanStopAll(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
-  spanTestCommand(s: Handle, destination: number, sub: number, led: number, monotonicMs: number, wallMs: number): number;
-  spanSync(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
-  spanSetSweep(s: Handle, windowTicks: number, highestAddress: number): number;
-  spanState(s: Handle): number;
+  neurolynqSpanSpectrumScan(s: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanSend(s: Handle, destination: number, payload: Uint8Array, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanRequestData(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanRequestStatus(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanStartRecording(s: Handle, destination: number, session: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanStopRecording(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanStopAll(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanTestCommand(s: Handle, destination: number, sub: number, led: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanSync(s: Handle, destination: number, monotonicMs: number, wallMs: number): number;
+  neurolynqSpanSetSweep(s: Handle, windowTicks: number, highestAddress: number): number;
+  neurolynqSpanState(s: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
-  spanNextDeadline(s: Handle): number;
+  neurolynqSpanNextDeadline(s: Handle): number;
   /** A SHIMMER_DEVICE_ item of the Span's version, 1 to 5; -1 until a Span has answered READ VER. */
-  spanVersion(s: Handle, item: number): number;
-  /** A SHIMMER_SPAN_SETTING_ item, 0 to 3, as last read; -1 before. */
-  spanSettings(s: Handle, item: number): number;
-  spanNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null;
-  spanNextEvent(s: Handle): number;
-  spanEventState(s: Handle): number;
-  spanEventText(s: Handle): string | null;
+  neurolynqSpanVersion(s: Handle, item: number): number;
+  /** A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item, 0 to 3, as last read; -1 before. */
+  neurolynqSpanSettings(s: Handle, item: number): number;
+  neurolynqSpanNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null;
+  neurolynqSpanNextEvent(s: Handle): number;
+  neurolynqSpanEventState(s: Handle): number;
+  neurolynqSpanEventText(s: Handle): string | null;
   /** Empty for an event without values. */
-  spanEventValues(s: Handle): Float64Array;
+  neurolynqSpanEventValues(s: Handle): Float64Array;
   /** A radio event's payload after its AM id; null for another event. */
-  spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
+  neurolynqSpanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
 
   // A NeuroLynQ node over its own link (ABI 42)
-  nodeNew(): Handle;
-  nodeFree(n: Handle): void;
-  nodeConnect(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReceive(n: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  nodeTick(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeLinkLost(n: Handle, reason: string, monotonicMs: number, wallMs: number): number;
-  nodeReadBattery(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeSetRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadClockSetTime(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadInfomem(n: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
-  nodeWriteInfomem(n: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  nodeReadRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadLiveRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeWriteRadioSettings(
+  neurolynqNodeNew(): Handle;
+  neurolynqNodeFree(n: Handle): void;
+  neurolynqNodeConnect(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReceive(n: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeTick(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeLinkLost(n: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadBattery(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeSetRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadClockSetTime(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadInfomem(n: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeWriteInfomem(n: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadLiveRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeWriteRadioSettings(
     n: Handle,
     channel: number,
     group: number,
@@ -731,14 +731,14 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  nodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number;
-  nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
   /** A Verisense node's storage (ABI 42): NOT_SENT to a ShimmerGQ. */
-  nodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number;
-  nodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number;
-  nodeListStorage(n: Handle, monotonicMs: number, wallMs: number): number;
-  nodeReadStorageWindow(
+  neurolynqNodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeListStorage(n: Handle, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeReadStorageWindow(
     n: Handle,
     handle: number,
     file: number,
@@ -747,67 +747,67 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  nodeReadStorageFile(n: Handle, handle: number, file: number, size: number, monotonicMs: number, wallMs: number): number;
-  nodeDownloadStorage(n: Handle, stamp: string, monotonicMs: number, wallMs: number): number;
-  nodeEraseStorage(n: Handle, scope: number, handle: number, monotonicMs: number, wallMs: number): number;
-  nodeFormatStorage(n: Handle, mode: number, monotonicMs: number, wallMs: number): number;
-  nodeState(n: Handle): number;
+  neurolynqNodeReadStorageFile(n: Handle, handle: number, file: number, size: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeDownloadStorage(n: Handle, stamp: string, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeEraseStorage(n: Handle, scope: number, handle: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeFormatStorage(n: Handle, mode: number, monotonicMs: number, wallMs: number): number;
+  neurolynqNodeState(n: Handle): number;
   /** Monotonic ms, or -1: none. */
-  nodeNextDeadline(n: Handle): number;
-  /** A SHIMMER_NODE_KIND_, or -1. */
-  nodeKind(n: Handle): number;
+  neurolynqNodeNextDeadline(n: Handle): number;
+  /** A SHIMMER_NEUROLYNQ_NODE_KIND_, or -1. */
+  neurolynqNodeKind(n: Handle): number;
   /** A SHIMMER_DEVICE_ item of the node's version, or -1. */
-  nodeVersion(n: Handle, item: number): number;
-  nodeMac(n: Handle): string | null;
-  /** A SHIMMER_NODE_BOARD_ item, or -1. */
-  nodeBoard(n: Handle, item: number): number;
-  /** A SHIMMER_SPAN_SETTING_ item of the stored settings, or -1. */
-  nodeStoredSettings(n: Handle, item: number): number;
+  neurolynqNodeVersion(n: Handle, item: number): number;
+  neurolynqNodeMac(n: Handle): string | null;
+  /** A SHIMMER_NEUROLYNQ_NODE_BOARD_ item, or -1. */
+  neurolynqNodeBoard(n: Handle, item: number): number;
+  /** A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item of the stored settings, or -1. */
+  neurolynqNodeStoredSettings(n: Handle, item: number): number;
   /** ms since 1970, or -1: not read. */
-  nodeClockSetTime(n: Handle): number;
-  nodeNextWrite(n: Handle): Uint8Array<ArrayBuffer> | null;
-  nodeNextEvent(n: Handle): number;
-  nodeEventState(n: Handle): number;
-  nodeEventText(n: Handle): string | null;
-  nodeEventValues(n: Handle): Float64Array;
-  nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null;
+  neurolynqNodeClockSetTime(n: Handle): number;
+  neurolynqNodeNextWrite(n: Handle): Uint8Array<ArrayBuffer> | null;
+  neurolynqNodeNextEvent(n: Handle): number;
+  neurolynqNodeEventState(n: Handle): number;
+  neurolynqNodeEventText(n: Handle): string | null;
+  neurolynqNodeEventValues(n: Handle): Float64Array;
+  neurolynqNodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null;
   /** A NeuroLynQ node's files (ABI 42): a GQ-format file checked from its bytes, its header and
    * check read as named fields and a node's records in columns; a node's download planned and each
    * file verified; and the state a download refuses. `recordBytes` 0 takes a node's record size
    * from its header; `mac` "" checks no MAC. */
-  gqFileCheck(data: Uint8Array, recordBytes: number, mac: string): Handle;
-  gqFileFree(file: Handle): void;
+  neurolynqGqFileCheck(data: Uint8Array, recordBytes: number, mac: string): Handle;
+  neurolynqGqFileFree(file: Handle): void;
   /** Null for a file that was checked, whatever its problems. */
-  gqFileRefusal(file: Handle): string | null;
-  gqFileFieldCount(file: Handle): number;
-  gqFileFieldKey(file: Handle, i: number): string | null;
-  gqFileFieldNumber(file: Handle, i: number): number;
-  gqFileFieldText(file: Handle, i: number): string | null;
-  gqFileProblemCount(file: Handle): number;
-  gqFileProblem(file: Handle, i: number): string | null;
-  gqFileRecordCount(file: Handle): number;
+  neurolynqGqFileRefusal(file: Handle): string | null;
+  neurolynqGqFileFieldCount(file: Handle): number;
+  neurolynqGqFileFieldKey(file: Handle, i: number): string | null;
+  neurolynqGqFileFieldNumber(file: Handle, i: number): number;
+  neurolynqGqFileFieldText(file: Handle, i: number): string | null;
+  neurolynqGqFileProblemCount(file: Handle): number;
+  neurolynqGqFileProblem(file: Handle, i: number): string | null;
+  neurolynqGqFileRecordCount(file: Handle): number;
   /** A GQ_RECORD_ column; empty for a column the file does not have. */
-  gqFileRecords(file: Handle, column: number): Float64Array;
-  nodeBackupPlanNew(): Handle;
-  nodeBackupPlanFree(plan: Handle): void;
-  nodeBackupPlanAddSession(plan: Handle, handle: number, dbSession: number, trialFolder: string, sessionFolder: string): number;
-  nodeBackupPlanAddFile(plan: Handle, file: number, size: number): number;
-  /** OK, or ERROR_REFUSED with `nodeBackupPlanRefusal` saying why. */
-  nodeBackupPlanMake(plan: Handle, mac: string, stamp: string): number;
-  nodeBackupPlanRefusal(plan: Handle): string | null;
-  nodeBackupPlanMac(plan: Handle): string | null;
-  nodeBackupPlanStamp(plan: Handle): string | null;
-  nodeBackupPlanBytes(plan: Handle): number;
-  nodeBackupPlanFileCount(plan: Handle): number;
-  nodeBackupPlanFilePath(plan: Handle, i: number): string | null;
-  nodeBackupPlanFileSession(plan: Handle, i: number): number;
-  nodeBackupPlanFileHandle(plan: Handle, i: number): number;
-  nodeBackupPlanFileNumber(plan: Handle, i: number): number;
-  nodeBackupPlanFileSize(plan: Handle, i: number): number;
+  neurolynqGqFileRecords(file: Handle, column: number): Float64Array;
+  neurolynqNodeBackupPlanNew(): Handle;
+  neurolynqNodeBackupPlanFree(plan: Handle): void;
+  neurolynqNodeBackupPlanAddSession(plan: Handle, handle: number, dbSession: number, trialFolder: string, sessionFolder: string): number;
+  neurolynqNodeBackupPlanAddFile(plan: Handle, file: number, size: number): number;
+  /** OK, or ERROR_REFUSED with `neurolynqNodeBackupPlanRefusal` saying why. */
+  neurolynqNodeBackupPlanMake(plan: Handle, mac: string, stamp: string): number;
+  neurolynqNodeBackupPlanRefusal(plan: Handle): string | null;
+  neurolynqNodeBackupPlanMac(plan: Handle): string | null;
+  neurolynqNodeBackupPlanStamp(plan: Handle): string | null;
+  neurolynqNodeBackupPlanBytes(plan: Handle): number;
+  neurolynqNodeBackupPlanFileCount(plan: Handle): number;
+  neurolynqNodeBackupPlanFilePath(plan: Handle, i: number): string | null;
+  neurolynqNodeBackupPlanFileSession(plan: Handle, i: number): number;
+  neurolynqNodeBackupPlanFileHandle(plan: Handle, i: number): number;
+  neurolynqNodeBackupPlanFileNumber(plan: Handle, i: number): number;
+  neurolynqNodeBackupPlanFileSize(plan: Handle, i: number): number;
   /** Null for a file that may be published; otherwise why not. */
-  nodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null;
+  neurolynqNodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null;
   /** Null for a state a download runs in. */
-  nodeStorageRefusal(state: number, flags: number): string | null;
+  neurolynqNodeStorageRefusal(state: number, flags: number): string | null;
   /** A NeuroLynQ trial's plan (ABI 42): slots, channels, a survey and the nodes dealt across the
    * Spans. A spectrum is 86 dBm from 2400 MHz, NaN for a point not measured; `allowed` a mask, bit
    * n for channel n. */
@@ -819,30 +819,30 @@ export interface Core {
   /** The addresses two bytes each, big-endian. */
   neurolynqSweepDurationMs(addresses: Uint8Array, windowMs: number): number;
   neurolynqMaxNodesPerSpan(samplingHz: number, windowMs: number): number;
-  slotFitNew(): Handle;
-  slotFitFree(f: Handle): void;
-  slotFitAdd(f: Handle, address: number, offsetMs: number): number;
+  neurolynqSlotFitNew(): Handle;
+  neurolynqSlotFitFree(f: Handle): void;
+  neurolynqSlotFitAdd(f: Handle, address: number, offsetMs: number): number;
   /** [windowMs, interceptMs, slots, residualMs]; empty until two slots have replied. */
-  slotFitValues(f: Handle): Float64Array;
+  neurolynqSlotFitValues(f: Handle): Float64Array;
   neurolynqChannelValue(spectrum: ArrayLike<number>, channel: number, item: number): number;
   neurolynqChannelRanked(spectrum: ArrayLike<number>, allowed: number, metric: number, place: number): number;
   neurolynqChannelRated(spectrum: ArrayLike<number>, metric: number): number;
   neurolynqChannelAssigned(spectrum: ArrayLike<number>, allowed: number, metric: number, span: number): number;
-  spectrumSurveyNew(samplesToGet: number, percentile: number): Handle;
-  spectrumSurveyFree(s: Handle): void;
-  spectrumSurveyAdd(s: Handle, spectrum: ArrayLike<number>): number;
-  spectrumSurveySweeps(s: Handle): number;
-  spectrumSurveyComplete(s: Handle): number;
-  spectrumSurveyProgress(s: Handle): number;
+  neurolynqSpectrumSurveyNew(samplesToGet: number, percentile: number): Handle;
+  neurolynqSpectrumSurveyFree(s: Handle): void;
+  neurolynqSpectrumSurveyAdd(s: Handle, spectrum: ArrayLike<number>): number;
+  neurolynqSpectrumSurveySweeps(s: Handle): number;
+  neurolynqSpectrumSurveyComplete(s: Handle): number;
+  neurolynqSpectrumSurveyProgress(s: Handle): number;
   /** 86 dBm, NaN for a point read in fewer than half the sweeps; empty before the first sweep. */
-  spectrumSurveyReduce(s: Handle): Float64Array;
-  trialPlanNew(): Handle;
-  trialPlanFree(p: Handle): void;
-  trialPlanSet(p: Handle, option: number, value: number): number;
-  trialPlanAddIdInUse(p: Handle, channel: number, id: number): number;
+  neurolynqSpectrumSurveyReduce(s: Handle): Float64Array;
+  neurolynqTrialPlanNew(): Handle;
+  neurolynqTrialPlanFree(p: Handle): void;
+  neurolynqTrialPlanSet(p: Handle, option: number, value: number): number;
+  neurolynqTrialPlanAddIdInUse(p: Handle, channel: number, id: number): number;
   /** Each Span's channel, one byte each. */
-  trialPlanPair(p: Handle, channels: Uint8Array, nodes: number): number;
-  trialPlanPlan(
+  neurolynqTrialPlanPair(p: Handle, channels: Uint8Array, nodes: number): number;
+  neurolynqTrialPlanPlan(
     p: Handle,
     spectrum: ArrayLike<number>,
     allowed: number,
@@ -850,27 +850,27 @@ export interface Core {
     spans: number,
     nodes: number,
   ): number;
-  trialPlanValue(p: Handle, item: number): number;
-  trialPlanSpan(p: Handle, span: number, item: number): number;
-  trialPlanNode(p: Handle, node: number, item: number): number;
-  trialPlanNodeText(p: Handle, node: number): string | null;
+  neurolynqTrialPlanValue(p: Handle, item: number): number;
+  neurolynqTrialPlanSpan(p: Handle, span: number, item: number): number;
+  neurolynqTrialPlanNode(p: Handle, node: number, item: number): number;
+  neurolynqTrialPlanNodeText(p: Handle, node: number): string | null;
   /** A serial port's probe (ABI 42): fed and drained as a protocol is. USB ids 0 for one not
    * known; nativeFirst 1, 0, or -1 by the ids. */
-  usbPortKind(vendor: number, product: number): number;
-  portProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;
-  portProbeFree(p: Handle): void;
-  portProbeStart(p: Handle, monotonicMs: number): number;
-  portProbeReceive(p: Handle, data: Uint8Array, monotonicMs: number): number;
-  portProbeTick(p: Handle, monotonicMs: number): number;
+  neurolynqUsbPortKind(vendor: number, product: number): number;
+  neurolynqPortProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;
+  neurolynqPortProbeFree(p: Handle): void;
+  neurolynqPortProbeStart(p: Handle, monotonicMs: number): number;
+  neurolynqPortProbeReceive(p: Handle, data: Uint8Array, monotonicMs: number): number;
+  neurolynqPortProbeTick(p: Handle, monotonicMs: number): number;
   /** On the monotonic clock; negative if nothing is pending. */
-  portProbeNextDeadline(p: Handle): number;
-  portProbeNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
-  /** A SHIMMER_PROBE_ role; -1 until decided. */
-  portProbeRole(p: Handle): number;
+  neurolynqPortProbeNextDeadline(p: Handle): number;
+  neurolynqPortProbeNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
+  /** A SHIMMER_NEUROLYNQ_PROBE_ role; -1 until decided. */
+  neurolynqPortProbeRole(p: Handle): number;
   /** A SHIMMER_DEVICE_ item, 1 to 5, of the READ VER reply; -1 when none was read. */
-  portProbeVersion(p: Handle, item: number): number;
-  portProbeStepCount(p: Handle): number;
-  portProbeStepText(p: Handle, step: number, item: number): string | null;
+  neurolynqPortProbeVersion(p: Handle, item: number): number;
+  neurolynqPortProbeStepCount(p: Handle): number;
+  neurolynqPortProbeStepText(p: Handle, step: number, item: number): string | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
   sdSessionNew(): Handle;
   sdSessionFree(s: Handle): void;

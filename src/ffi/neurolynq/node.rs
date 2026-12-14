@@ -1,25 +1,27 @@
 //! A NeuroLynQ node's C ABI (ABI 42): `neurolynq::node::NodeProtocol` behind a handle of its own,
-//! fed and drained as the Span's is (`node_*`). Its events share the protocol's kinds where they
-//! are the same thing (STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST, BATTERY,
-//! REAL_TIME_CLOCK) and the Span's power-on notice (POWER_ON_RESET), with the same values and
-//! text, and add three: InfoMem read (NODE_INFOMEM), radio settings stored or live
-//! (NODE_RADIO_SETTINGS), and how each request ended (NODE_RESULT), whose request and outcome are
-//! `NodeRequest`'s and `NodeOutcome`'s fixed codes. A Verisense node's storage adds eight more
-//! (NODE_STORAGE_INFO to NODE_STORAGE_FILE), for its listing, its reads and a download.
+//! fed and drained as the Span's is (`neurolynq_node_*`). Its events share the protocol's kinds
+//! where they are the same thing (STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST, BATTERY,
+//! REAL_TIME_CLOCK) and the Span's power-on notice (NEUROLYNQ_POWER_ON_RESET), with the same values
+//! and
+//! text, and add three: InfoMem read (NEUROLYNQ_NODE_INFOMEM), radio settings stored or live
+//! (NEUROLYNQ_NODE_RADIO_SETTINGS), and how each request ended (NEUROLYNQ_NODE_RESULT), whose
+//! request and outcome are `NodeRequest`'s and `NodeOutcome`'s fixed codes. A Verisense node's
+//! storage adds eight more (NEUROLYNQ_NODE_STORAGE_INFO to NEUROLYNQ_NODE_STORAGE_FILE), for its
+//! listing, its reads and a download.
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
-use super::{
+use crate::ffi::{
     bytes, c_string, host_str, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
     SHIMMER_DEVICE_FIRMWARE_INTERNAL, SHIMMER_DEVICE_FIRMWARE_MAJOR, SHIMMER_DEVICE_FIRMWARE_MINOR,
     SHIMMER_DEVICE_HARDWARE_VERSION, SHIMMER_ERROR_ARGUMENT, SHIMMER_ERROR_INTERNAL,
     SHIMMER_EVENT_BATTERY, SHIMMER_EVENT_DISCARDED, SHIMMER_EVENT_ERROR, SHIMMER_EVENT_INITIALISED,
-    SHIMMER_EVENT_LINK_LOST, SHIMMER_EVENT_NONE, SHIMMER_EVENT_POWER_ON_RESET,
-    SHIMMER_EVENT_REAL_TIME_CLOCK, SHIMMER_EVENT_STATE_CHANGED, SHIMMER_OK,
-    SHIMMER_SPAN_SETTING_ADDRESS, SHIMMER_SPAN_SETTING_CHANNEL, SHIMMER_SPAN_SETTING_GROUP,
-    SHIMMER_SPAN_SETTING_WINDOW_TICKS,
+    SHIMMER_EVENT_LINK_LOST, SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET, SHIMMER_EVENT_NONE,
+    SHIMMER_EVENT_REAL_TIME_CLOCK, SHIMMER_EVENT_STATE_CHANGED,
+    SHIMMER_NEUROLYNQ_SPAN_SETTING_ADDRESS, SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL,
+    SHIMMER_NEUROLYNQ_SPAN_SETTING_GROUP, SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS, SHIMMER_OK,
 };
 use crate::neurolynq::node::{
     NodeEvent, NodeKind, NodeOutcome, NodeOutput, NodeProtocol, NodeRequest,
@@ -28,113 +30,131 @@ use crate::neurolynq::radio::RadioSettings;
 use crate::neurolynq::storage::{StorageInfo, StorageSession};
 use crate::protocol::Time;
 
-/// InfoMem `read_infomem` read: event_values `[offset]`, node_event_bytes the bytes.
-pub const SHIMMER_EVENT_NODE_INFOMEM: i32 = 50;
+/// InfoMem `read_infomem` read: event_values `[offset]`, neurolynq_node_event_bytes the bytes.
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM: i32 = 50;
 /// Radio settings: event_values `[channel, group, address, window_ticks, stored]`, stored 1 for
 /// InfoMem's, 0 for the radio's own.
-pub const SHIMMER_EVENT_NODE_RADIO_SETTINGS: i32 = 51;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_RADIO_SETTINGS: i32 = 51;
 /// How a request ended: event_values `[request, outcome]`, event_text.
-pub const SHIMMER_EVENT_NODE_RESULT: i32 = 52;
-/// A Verisense node's storage INFO: event_values the `SHIMMER_NODE_STORAGE_INFO_*` items, 18 of
-/// them, in that order.
-pub const SHIMMER_EVENT_NODE_STORAGE_INFO: i32 = 53;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_RESULT: i32 = 52;
+/// A Verisense node's storage INFO: event_values the `SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_*` items,
+/// 18 of them, in that order.
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_INFO: i32 = 53;
 /// A session of the node's directory: event_values `[total, index, handle, state, flags,
 /// db_session, folder, file_count, total_bytes]`; event_text `<trial folder>/<session folder>`.
-pub const SHIMMER_EVENT_NODE_STORAGE_SESSION: i32 = 54;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_SESSION: i32 = 54;
 /// A session's files: event_values `[handle, file, size, file, size, ...]`.
-pub const SHIMMER_EVENT_NODE_STORAGE_FILES: i32 = 55;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILES: i32 = 55;
 /// One READ window: event_values `[handle, file, offset, complete, crc_mismatch, duplicates,
 /// past_gap, bad_frames, end, bytes_sent, file_size, crc32, status]`, `end` 1 if the END came and
-/// its four values -1 if not; node_event_bytes the bytes that came in order.
-pub const SHIMMER_EVENT_NODE_STORAGE_WINDOW: i32 = 56;
+/// its four values -1 if not; neurolynq_node_event_bytes the bytes that came in order.
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_WINDOW: i32 = 56;
 /// After each window of a file read whole: event_values `[handle, file, file_bytes, file_size,
 /// bytes, total]`, the last two the download's (the file's, read on its own).
-pub const SHIMMER_EVENT_NODE_STORAGE_PROGRESS: i32 = 57;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PROGRESS: i32 = 57;
 /// A download's plan: event_values `[files, bytes]`; event_text `<stamp>/<mac folder>`.
-pub const SHIMMER_EVENT_NODE_STORAGE_PLAN: i32 = 58;
-/// A file read whole on its own: event_values `[handle, file]`; node_event_bytes the file.
-pub const SHIMMER_EVENT_NODE_STORAGE_DATA: i32 = 59;
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PLAN: i32 = 58;
+/// A file read whole on its own: event_values `[handle, file]`; neurolynq_node_event_bytes the
+///   file.
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_DATA: i32 = 59;
 /// A download's file, read whole and checked: event_values `[index, handle, file, size]`;
-/// event_text its path in the Backup tree; node_event_bytes the file.
-pub const SHIMMER_EVENT_NODE_STORAGE_FILE: i32 = 60;
+/// event_text its path in the Backup tree; neurolynq_node_event_bytes the file.
+pub const SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILE: i32 = 60;
 
-pub const SHIMMER_NODE_KIND_SHIMMER_GQ: i32 = NodeKind::ShimmerGq as i32;
-pub const SHIMMER_NODE_KIND_VERISENSE: i32 = NodeKind::VerisenseNode as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_KIND_SHIMMER_GQ: i32 = NodeKind::ShimmerGq as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_KIND_VERISENSE: i32 = NodeKind::VerisenseNode as i32;
 
-pub const SHIMMER_NODE_REQUEST_READ_BATTERY: i32 = NodeRequest::ReadBattery as i32;
-pub const SHIMMER_NODE_REQUEST_READ_REAL_TIME_CLOCK: i32 = NodeRequest::ReadRealTimeClock as i32;
-pub const SHIMMER_NODE_REQUEST_SET_REAL_TIME_CLOCK: i32 = NodeRequest::SetRealTimeClock as i32;
-pub const SHIMMER_NODE_REQUEST_READ_CLOCK_SET_TIME: i32 = NodeRequest::ReadClockSetTime as i32;
-pub const SHIMMER_NODE_REQUEST_READ_INFOMEM: i32 = NodeRequest::ReadInfoMem as i32;
-pub const SHIMMER_NODE_REQUEST_WRITE_INFOMEM: i32 = NodeRequest::WriteInfoMem as i32;
-pub const SHIMMER_NODE_REQUEST_READ_RADIO_SETTINGS: i32 = NodeRequest::ReadRadioSettings as i32;
-pub const SHIMMER_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS: i32 =
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_BATTERY: i32 = NodeRequest::ReadBattery as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_REAL_TIME_CLOCK: i32 =
+    NodeRequest::ReadRealTimeClock as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_REAL_TIME_CLOCK: i32 =
+    NodeRequest::SetRealTimeClock as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_CLOCK_SET_TIME: i32 =
+    NodeRequest::ReadClockSetTime as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_INFOMEM: i32 = NodeRequest::ReadInfoMem as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_INFOMEM: i32 = NodeRequest::WriteInfoMem as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_RADIO_SETTINGS: i32 =
+    NodeRequest::ReadRadioSettings as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS: i32 =
     NodeRequest::ReadLiveRadioSettings as i32;
-pub const SHIMMER_NODE_REQUEST_WRITE_RADIO_SETTINGS: i32 = NodeRequest::WriteRadioSettings as i32;
-pub const SHIMMER_NODE_REQUEST_SET_LED: i32 = NodeRequest::SetLed as i32;
-pub const SHIMMER_NODE_REQUEST_ENTER_BOOTLOADER: i32 = NodeRequest::EnterBootloader as i32;
-pub const SHIMMER_NODE_REQUEST_READ_STORAGE_INFO: i32 = NodeRequest::ReadStorageInfo as i32;
-pub const SHIMMER_NODE_REQUEST_READ_STORAGE_SESSION: i32 = NodeRequest::ReadStorageSession as i32;
-pub const SHIMMER_NODE_REQUEST_READ_STORAGE_FILES: i32 = NodeRequest::ReadStorageFiles as i32;
-pub const SHIMMER_NODE_REQUEST_LIST_STORAGE: i32 = NodeRequest::ListStorage as i32;
-pub const SHIMMER_NODE_REQUEST_READ_STORAGE_WINDOW: i32 = NodeRequest::ReadStorageWindow as i32;
-pub const SHIMMER_NODE_REQUEST_READ_STORAGE_FILE: i32 = NodeRequest::ReadStorageFile as i32;
-pub const SHIMMER_NODE_REQUEST_DOWNLOAD_STORAGE: i32 = NodeRequest::DownloadStorage as i32;
-pub const SHIMMER_NODE_REQUEST_ERASE_STORAGE: i32 = NodeRequest::EraseStorage as i32;
-pub const SHIMMER_NODE_REQUEST_FORMAT_STORAGE: i32 = NodeRequest::FormatStorage as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_RADIO_SETTINGS: i32 =
+    NodeRequest::WriteRadioSettings as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_LED: i32 = NodeRequest::SetLed as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_ENTER_BOOTLOADER: i32 =
+    NodeRequest::EnterBootloader as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_INFO: i32 =
+    NodeRequest::ReadStorageInfo as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_SESSION: i32 =
+    NodeRequest::ReadStorageSession as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILES: i32 =
+    NodeRequest::ReadStorageFiles as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_LIST_STORAGE: i32 = NodeRequest::ListStorage as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_WINDOW: i32 =
+    NodeRequest::ReadStorageWindow as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILE: i32 =
+    NodeRequest::ReadStorageFile as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_DOWNLOAD_STORAGE: i32 =
+    NodeRequest::DownloadStorage as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_ERASE_STORAGE: i32 = NodeRequest::EraseStorage as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REQUEST_FORMAT_STORAGE: i32 = NodeRequest::FormatStorage as i32;
 
-pub const SHIMMER_NODE_COMPLETE: i32 = NodeOutcome::Complete as i32;
-pub const SHIMMER_NODE_BAD_COMMAND: i32 = NodeOutcome::BadCommand as i32;
-pub const SHIMMER_NODE_BAD_ARGUMENT: i32 = NodeOutcome::BadArgument as i32;
-pub const SHIMMER_NODE_BAD_CRC: i32 = NodeOutcome::BadCrc as i32;
-pub const SHIMMER_NODE_UNANSWERED: i32 = NodeOutcome::Unanswered as i32;
-pub const SHIMMER_NODE_DAMAGED_REPLY: i32 = NodeOutcome::DamagedReply as i32;
-pub const SHIMMER_NODE_MALFORMED_REPLY: i32 = NodeOutcome::MalformedReply as i32;
-pub const SHIMMER_NODE_UNFINISHED: i32 = NodeOutcome::Unfinished as i32;
-pub const SHIMMER_NODE_NOT_SENT: i32 = NodeOutcome::NotSent as i32;
-pub const SHIMMER_NODE_NOT_STORED: i32 = NodeOutcome::NotStored as i32;
-pub const SHIMMER_NODE_REFUSED: i32 = NodeOutcome::Refused as i32;
-pub const SHIMMER_NODE_READ_FAILED: i32 = NodeOutcome::ReadFailed as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_COMPLETE: i32 = NodeOutcome::Complete as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_BAD_COMMAND: i32 = NodeOutcome::BadCommand as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_BAD_ARGUMENT: i32 = NodeOutcome::BadArgument as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_BAD_CRC: i32 = NodeOutcome::BadCrc as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_UNANSWERED: i32 = NodeOutcome::Unanswered as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_DAMAGED_REPLY: i32 = NodeOutcome::DamagedReply as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_MALFORMED_REPLY: i32 = NodeOutcome::MalformedReply as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_UNFINISHED: i32 = NodeOutcome::Unfinished as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_NOT_SENT: i32 = NodeOutcome::NotSent as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_NOT_STORED: i32 = NodeOutcome::NotStored as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_REFUSED: i32 = NodeOutcome::Refused as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_READ_FAILED: i32 = NodeOutcome::ReadFailed as i32;
 
-/// node_erase_storage's scopes, and node_format_storage's modes.
-pub const SHIMMER_NODE_STORAGE_ERASE_ONE: i32 = crate::neurolynq::storage::ERASE_ONE as i32;
-pub const SHIMMER_NODE_STORAGE_ERASE_UP_TO: i32 = crate::neurolynq::storage::ERASE_UP_TO as i32;
-pub const SHIMMER_NODE_STORAGE_ERASE_ALL: i32 = crate::neurolynq::storage::ERASE_ALL as i32;
-pub const SHIMMER_NODE_STORAGE_FORMAT_QUICK: i32 = crate::neurolynq::storage::FORMAT_QUICK as i32;
-pub const SHIMMER_NODE_STORAGE_FORMAT_FULL: i32 = crate::neurolynq::storage::FORMAT_FULL as i32;
+/// neurolynq_node_erase_storage's scopes, and neurolynq_node_format_storage's modes.
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ONE: i32 =
+    crate::neurolynq::storage::ERASE_ONE as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_UP_TO: i32 =
+    crate::neurolynq::storage::ERASE_UP_TO as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ALL: i32 =
+    crate::neurolynq::storage::ERASE_ALL as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_QUICK: i32 =
+    crate::neurolynq::storage::FORMAT_QUICK as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_FULL: i32 =
+    crate::neurolynq::storage::FORMAT_FULL as i32;
 
-/// NODE_STORAGE_INFO's values, in order.
-pub const SHIMMER_NODE_STORAGE_INFO_LAYOUT_VERSION: i32 = 0;
-pub const SHIMMER_NODE_STORAGE_INFO_STATE: i32 = 1;
-pub const SHIMMER_NODE_STORAGE_INFO_FLAGS: i32 = 2;
-pub const SHIMMER_NODE_STORAGE_INFO_PART: i32 = 3;
-pub const SHIMMER_NODE_STORAGE_INFO_PAGE_BYTES: i32 = 4;
-pub const SHIMMER_NODE_STORAGE_INFO_PAGES_PER_BLOCK: i32 = 5;
-pub const SHIMMER_NODE_STORAGE_INFO_BLOCKS: i32 = 6;
-pub const SHIMMER_NODE_STORAGE_INFO_BAD_BLOCKS: i32 = 7;
-pub const SHIMMER_NODE_STORAGE_INFO_CAPACITY_KIB: i32 = 8;
-pub const SHIMMER_NODE_STORAGE_INFO_USED_KIB: i32 = 9;
-pub const SHIMMER_NODE_STORAGE_INFO_SESSIONS: i32 = 10;
-pub const SHIMMER_NODE_STORAGE_INFO_MAX_SESSIONS: i32 = 11;
-pub const SHIMMER_NODE_STORAGE_INFO_GENERATION: i32 = 12;
-pub const SHIMMER_NODE_STORAGE_INFO_FORMAT_PERCENT: i32 = 13;
-pub const SHIMMER_NODE_STORAGE_INFO_READ_FRAME_MAX: i32 = 14;
-pub const SHIMMER_NODE_STORAGE_INFO_READ_MAX: i32 = 15;
-pub const SHIMMER_NODE_STORAGE_INFO_DROPPED_RECORDS: i32 = 16;
-pub const SHIMMER_NODE_STORAGE_INFO_NAND_ERRORS: i32 = 17;
+/// NEUROLYNQ_NODE_STORAGE_INFO's values, in order.
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_LAYOUT_VERSION: i32 = 0;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_STATE: i32 = 1;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FLAGS: i32 = 2;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PART: i32 = 3;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGE_BYTES: i32 = 4;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGES_PER_BLOCK: i32 = 5;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BLOCKS: i32 = 6;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BAD_BLOCKS: i32 = 7;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_CAPACITY_KIB: i32 = 8;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_USED_KIB: i32 = 9;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_SESSIONS: i32 = 10;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_MAX_SESSIONS: i32 = 11;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_GENERATION: i32 = 12;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FORMAT_PERCENT: i32 = 13;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_FRAME_MAX: i32 = 14;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_MAX: i32 = 15;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_DROPPED_RECORDS: i32 = 16;
+pub const SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_NAND_ERRORS: i32 = 17;
 
-/// node_set_led's states: bit 1 the host holds the LED, bit 0 its state.
-pub const SHIMMER_NODE_LED_RELEASE: i32 = crate::neurolynq::node::LED_RELEASE as i32;
-pub const SHIMMER_NODE_LED_HOLD_OFF: i32 = crate::neurolynq::node::LED_HOLD_OFF as i32;
-pub const SHIMMER_NODE_LED_HOLD_ON: i32 = crate::neurolynq::node::LED_HOLD_ON as i32;
+/// neurolynq_node_set_led's states: bit 1 the host holds the LED, bit 0 its state.
+pub const SHIMMER_NEUROLYNQ_NODE_LED_RELEASE: i32 = crate::neurolynq::node::LED_RELEASE as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_LED_HOLD_OFF: i32 = crate::neurolynq::node::LED_HOLD_OFF as i32;
+pub const SHIMMER_NEUROLYNQ_NODE_LED_HOLD_ON: i32 = crate::neurolynq::node::LED_HOLD_ON as i32;
 
-/// node_board's items: the identity page's first three bytes.
-pub const SHIMMER_NODE_BOARD_ID: i32 = 0;
-pub const SHIMMER_NODE_BOARD_REVISION: i32 = 1;
-pub const SHIMMER_NODE_BOARD_SPECIAL_REVISION: i32 = 2;
+/// neurolynq_node_board's items: the identity page's first three bytes.
+pub const SHIMMER_NEUROLYNQ_NODE_BOARD_ID: i32 = 0;
+pub const SHIMMER_NEUROLYNQ_NODE_BOARD_REVISION: i32 = 1;
+pub const SHIMMER_NEUROLYNQ_NODE_BOARD_SPECIAL_REVISION: i32 = 2;
 
 /// One node's port, and what it has produced but the host has not yet drained.
-pub struct ShimmerNode {
+pub struct ShimmerNeuroLynqNode {
     node: NodeProtocol,
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
@@ -146,7 +166,7 @@ pub struct ShimmerNode {
     poisoned: bool,
 }
 
-impl Handle for ShimmerNode {
+impl Handle for ShimmerNeuroLynqNode {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
@@ -162,7 +182,7 @@ fn settings_values(s: &RadioSettings, stored: bool) -> Vec<f64> {
     ]
 }
 
-/// NODE_STORAGE_INFO's values.
+/// NEUROLYNQ_NODE_STORAGE_INFO's values.
 fn storage_info_values(i: &StorageInfo) -> Vec<f64> {
     vec![
         f64::from(i.layout_version),
@@ -186,7 +206,7 @@ fn storage_info_values(i: &StorageInfo) -> Vec<f64> {
     ]
 }
 
-/// NODE_STORAGE_SESSION's values.
+/// NEUROLYNQ_NODE_STORAGE_SESSION's values.
 fn storage_session_values(s: &StorageSession) -> Vec<f64> {
     vec![
         f64::from(s.total),
@@ -201,7 +221,7 @@ fn storage_session_values(s: &StorageSession) -> Vec<f64> {
     ]
 }
 
-impl ShimmerNode {
+impl ShimmerNeuroLynqNode {
     fn queue(&mut self, out: NodeOutput) {
         self.writes.extend(out.writes);
         self.events.extend(out.events);
@@ -328,24 +348,29 @@ impl ShimmerNode {
             Some(NodeEvent::LinkLost(_)) => SHIMMER_EVENT_LINK_LOST,
             Some(NodeEvent::Battery(_)) => SHIMMER_EVENT_BATTERY,
             Some(NodeEvent::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
-            Some(NodeEvent::InfoMem { .. }) => SHIMMER_EVENT_NODE_INFOMEM,
-            Some(NodeEvent::RadioSettings { .. }) => SHIMMER_EVENT_NODE_RADIO_SETTINGS,
-            Some(NodeEvent::PowerOnReset) => SHIMMER_EVENT_POWER_ON_RESET,
-            Some(NodeEvent::RequestResult { .. }) => SHIMMER_EVENT_NODE_RESULT,
-            Some(NodeEvent::StorageInfo(_)) => SHIMMER_EVENT_NODE_STORAGE_INFO,
-            Some(NodeEvent::StorageSession(_)) => SHIMMER_EVENT_NODE_STORAGE_SESSION,
-            Some(NodeEvent::StorageFiles { .. }) => SHIMMER_EVENT_NODE_STORAGE_FILES,
-            Some(NodeEvent::StorageWindow { .. }) => SHIMMER_EVENT_NODE_STORAGE_WINDOW,
-            Some(NodeEvent::StorageProgress { .. }) => SHIMMER_EVENT_NODE_STORAGE_PROGRESS,
-            Some(NodeEvent::StoragePlan { .. }) => SHIMMER_EVENT_NODE_STORAGE_PLAN,
-            Some(NodeEvent::StorageData { .. }) => SHIMMER_EVENT_NODE_STORAGE_DATA,
-            Some(NodeEvent::StorageFile { .. }) => SHIMMER_EVENT_NODE_STORAGE_FILE,
+            Some(NodeEvent::InfoMem { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM,
+            Some(NodeEvent::RadioSettings { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_RADIO_SETTINGS,
+            Some(NodeEvent::PowerOnReset) => SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET,
+            Some(NodeEvent::RequestResult { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_RESULT,
+            Some(NodeEvent::StorageInfo(_)) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_INFO,
+            Some(NodeEvent::StorageSession(_)) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_SESSION,
+            Some(NodeEvent::StorageFiles { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILES,
+            Some(NodeEvent::StorageWindow { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_WINDOW,
+            Some(NodeEvent::StorageProgress { .. }) => {
+                SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PROGRESS
+            }
+            Some(NodeEvent::StoragePlan { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PLAN,
+            Some(NodeEvent::StorageData { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_DATA,
+            Some(NodeEvent::StorageFile { .. }) => SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILE,
         }
     }
 }
 
 /// For the node's input calls: queues the output, and reports what happened.
-fn node_input(n: *mut ShimmerNode, f: impl FnOnce(&mut NodeProtocol) -> NodeOutput) -> i32 {
+fn node_input(
+    n: *mut ShimmerNeuroLynqNode,
+    f: impl FnOnce(&mut NodeProtocol) -> NodeOutput,
+) -> i32 {
     if n.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -358,7 +383,7 @@ fn node_input(n: *mut ShimmerNode, f: impl FnOnce(&mut NodeProtocol) -> NodeOutp
 
 /// A call with an argument from the host that must fit `T`: SHIMMER_ERROR_ARGUMENT if it does not.
 fn node_input_with<T: TryFrom<u32>>(
-    n: *mut ShimmerNode,
+    n: *mut ShimmerNeuroLynqNode,
     value: u32,
     f: impl FnOnce(&mut NodeProtocol, T) -> NodeOutput,
 ) -> i32 {
@@ -369,8 +394,8 @@ fn node_input_with<T: TryFrom<u32>>(
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_new() -> *mut ShimmerNode {
-    Box::into_raw(Box::new(ShimmerNode {
+pub extern "C" fn shimmer_host_core_neurolynq_node_new() -> *mut ShimmerNeuroLynqNode {
+    Box::into_raw(Box::new(ShimmerNeuroLynqNode {
         node: NodeProtocol::new(),
         writes: VecDeque::new(),
         current_write: Vec::new(),
@@ -383,21 +408,21 @@ pub extern "C" fn shimmer_host_core_node_new() -> *mut ShimmerNode {
     }))
 }
 
-/// # Safety
-/// `n` must come from `shimmer_host_core_node_new` and not be used afterwards. Null is ignored.
+/// # Safety `n` must come from `shimmer_host_core_neurolynq_node_new` and not be used afterwards.
+/// Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_free(n: *mut ShimmerNode) {
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_free(n: *mut ShimmerNeuroLynqNode) {
     if !n.is_null() {
         drop(Box::from_raw(n));
     }
 }
 
 /// Call once the port is open: READ VER, which must name a node, then MAC, CARD_ID and the stored
-/// radio settings; then NODE_RADIO_SETTINGS (stored), INITIALISED and READY, or an ERROR and
-/// FAILED.
+/// radio settings; then NEUROLYNQ_NODE_RADIO_SETTINGS (stored), INITIALISED and READY, or an ERROR
+/// and FAILED.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_connect(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_connect(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -409,8 +434,8 @@ pub extern "C" fn shimmer_host_core_node_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_receive(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_receive(
+    n: *mut ShimmerNeuroLynqNode,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -422,10 +447,10 @@ pub unsafe extern "C" fn shimmer_host_core_node_receive(
     node_input(n, |p| p.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_host_core_node_next_deadline` is due: a reply not come.
+/// Call when `shimmer_host_core_neurolynq_node_next_deadline` is due: a reply not come.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_tick(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_tick(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -438,8 +463,8 @@ pub extern "C" fn shimmer_host_core_node_tick(
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_link_lost(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_link_lost(
+    n: *mut ShimmerNeuroLynqNode,
     reason: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -454,20 +479,20 @@ pub unsafe extern "C" fn shimmer_host_core_node_link_lost(
     })
 }
 
-/// READ BAT VALUE: a BATTERY, then a NODE_RESULT.
+/// READ BAT VALUE: a BATTERY, then a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_battery(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_battery(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
     node_input(n, |p| p.read_battery(Time::new(monotonic_ms, wall_ms)))
 }
 
-/// READ CURR_LOCAL_TIME: a REAL_TIME_CLOCK, then a NODE_RESULT.
+/// READ CURR_LOCAL_TIME: a REAL_TIME_CLOCK, then a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_real_time_clock(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_real_time_clock(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -476,10 +501,10 @@ pub extern "C" fn shimmer_host_core_node_read_real_time_clock(
     })
 }
 
-/// WRITE RTC_CFG_TIME, stamped with `wall_ms` of the call that sends it: a NODE_RESULT.
+/// WRITE RTC_CFG_TIME, stamped with `wall_ms` of the call that sends it: a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_set_real_time_clock(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_set_real_time_clock(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -488,10 +513,10 @@ pub extern "C" fn shimmer_host_core_node_set_real_time_clock(
     })
 }
 
-/// READ RTC_CFG_TIME: a NODE_RESULT; node_clock_set_time from then on.
+/// READ RTC_CFG_TIME: a NEUROLYNQ_NODE_RESULT; neurolynq_node_clock_set_time from then on.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_clock_set_time(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_clock_set_time(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -500,12 +525,12 @@ pub extern "C" fn shimmer_host_core_node_read_clock_set_time(
     })
 }
 
-/// InfoMem from `offset`, `len` bytes, in requests of up to 128: a NODE_INFOMEM, then a
-/// NODE_RESULT. A range of no bytes or past 512 ends NOT_SENT; either value past 65535 is
+/// InfoMem from `offset`, `len` bytes, in requests of up to 128: a NEUROLYNQ_NODE_INFOMEM, then a
+/// NEUROLYNQ_NODE_RESULT. A range of no bytes or past 512 ends NOT_SENT; either value past 65535 is
 /// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_infomem(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_infomem(
+    n: *mut ShimmerNeuroLynqNode,
     offset: u32,
     len: u32,
     monotonic_ms: u64,
@@ -519,15 +544,15 @@ pub extern "C" fn shimmer_host_core_node_read_infomem(
     })
 }
 
-/// `len` bytes into InfoMem at `offset`, in requests of up to 128, each ACKed: a NODE_RESULT. The
-/// node keeps its own MAC (224 to 229). A range of no bytes or past 512 ends NOT_SENT; an offset
-/// past 65535 is SHIMMER_ERROR_ARGUMENT.
+/// `len` bytes into InfoMem at `offset`, in requests of up to 128, each ACKed: a
+/// NEUROLYNQ_NODE_RESULT. The node keeps its own MAC (224 to 229). A range of no bytes or past 512
+/// ends NOT_SENT; an offset past 65535 is SHIMMER_ERROR_ARGUMENT.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_write_infomem(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_write_infomem(
+    n: *mut ShimmerNeuroLynqNode,
     offset: u32,
     data: *const u8,
     len: u32,
@@ -545,10 +570,11 @@ pub unsafe extern "C" fn shimmer_host_core_node_write_infomem(
     })
 }
 
-/// The settings InfoMem holds (0x0100): a NODE_RADIO_SETTINGS (stored), then a NODE_RESULT.
+/// The settings InfoMem holds (0x0100): a NEUROLYNQ_NODE_RADIO_SETTINGS (stored), then a
+///   NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_radio_settings(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_radio_settings(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -557,11 +583,12 @@ pub extern "C" fn shimmer_host_core_node_read_radio_settings(
     })
 }
 
-/// The radio's own settings (READ RADIO_802154 SETTINGS): a NODE_RADIO_SETTINGS (live), then a
-/// NODE_RESULT. A ShimmerGQ's are zero until its radio first starts, and stale after a write.
+/// The radio's own settings (READ RADIO_802154 SETTINGS): a NEUROLYNQ_NODE_RADIO_SETTINGS (live),
+/// then a NEUROLYNQ_NODE_RESULT. A ShimmerGQ's are zero until its radio first starts, and stale
+/// after a write.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_live_radio_settings(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_live_radio_settings(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -570,13 +597,13 @@ pub extern "C" fn shimmer_host_core_node_read_live_radio_settings(
     })
 }
 
-/// WRITE RADIO_802154 SETTINGS, then InfoMem read back: a NODE_RADIO_SETTINGS (stored) of what
-/// was read back, then a NODE_RESULT, NOT_STORED if it differs. A channel outside 11 to 26, and
-/// address 0 or 0xFFFF, end NOT_SENT; a value that does not fit its field (a channel over 255,
-/// the others over 65535) is SHIMMER_ERROR_ARGUMENT.
+/// WRITE RADIO_802154 SETTINGS, then InfoMem read back: a NEUROLYNQ_NODE_RADIO_SETTINGS (stored) of
+/// what was read back, then a NEUROLYNQ_NODE_RESULT, NOT_STORED if it differs. A channel outside 11
+/// to 26, and address 0 or 0xFFFF, end NOT_SENT; a value that does not fit its field (a channel
+/// over 255, the others over 65535) is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_write_radio_settings(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_write_radio_settings(
+    n: *mut ShimmerNeuroLynqNode,
     channel: u32,
     group: u32,
     address: u32,
@@ -603,11 +630,12 @@ pub extern "C" fn shimmer_host_core_node_write_radio_settings(
     })
 }
 
-/// WRITE TOGGLE_LED0 with SHIMMER_NODE_LED_ `state`, then read back: a NODE_RESULT, NOT_STORED if
-/// it differs. Another state up to 255 ends NOT_SENT; past 255 is SHIMMER_ERROR_ARGUMENT.
+/// WRITE TOGGLE_LED0 with SHIMMER_NEUROLYNQ_NODE_LED_ `state`, then read back: a
+/// NEUROLYNQ_NODE_RESULT, NOT_STORED if it differs. Another state up to 255 ends NOT_SENT; past 255
+/// is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_set_led(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_set_led(
+    n: *mut ShimmerNeuroLynqNode,
     state: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -617,11 +645,12 @@ pub extern "C" fn shimmer_host_core_node_set_led(
     })
 }
 
-/// WRITE ENTER_BOOTLOADER after `seconds` (0: at once): a NODE_RESULT; the node then restarts, and
-/// the link goes with it. NOT_SENT to a ShimmerGQ; past 255 is SHIMMER_ERROR_ARGUMENT.
+/// WRITE ENTER_BOOTLOADER after `seconds` (0: at once): a NEUROLYNQ_NODE_RESULT; the node then
+/// restarts, and the link goes with it. NOT_SENT to a ShimmerGQ; past 255 is
+/// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_enter_bootloader(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_enter_bootloader(
+    n: *mut ShimmerNeuroLynqNode,
     seconds: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -631,22 +660,23 @@ pub extern "C" fn shimmer_host_core_node_enter_bootloader(
     })
 }
 
-/// A Verisense node's storage INFO: a NODE_STORAGE_INFO, then a NODE_RESULT. NOT_SENT to a
+/// A Verisense node's storage INFO: a NEUROLYNQ_NODE_STORAGE_INFO, then a NEUROLYNQ_NODE_RESULT.
+///   NOT_SENT to a
 /// ShimmerGQ, as is every storage call: a GQ's sessions are on its SD card.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_storage_info(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_storage_info(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
     node_input(n, |p| p.read_storage_info(Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Session `index`, oldest first: a NODE_STORAGE_SESSION, then a NODE_RESULT. Past 65535 is
-/// SHIMMER_ERROR_ARGUMENT.
+/// Session `index`, oldest first: a NEUROLYNQ_NODE_STORAGE_SESSION, then a NEUROLYNQ_NODE_RESULT.
+/// Past 65535 is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_storage_session(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_storage_session(
+    n: *mut ShimmerNeuroLynqNode,
     index: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -656,10 +686,11 @@ pub extern "C" fn shimmer_host_core_node_read_storage_session(
     })
 }
 
-/// Session `handle`'s files, 40 a request: a NODE_STORAGE_FILES, then a NODE_RESULT.
+/// Session `handle`'s files, 40 a request: a NEUROLYNQ_NODE_STORAGE_FILES, then a
+///   NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_storage_files(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_storage_files(
+    n: *mut ShimmerNeuroLynqNode,
     handle: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -669,11 +700,12 @@ pub extern "C" fn shimmer_host_core_node_read_storage_files(
     })
 }
 
-/// INFO, then each session and its files: a NODE_STORAGE_INFO, a NODE_STORAGE_SESSION and a
-/// NODE_STORAGE_FILES for each session, then a NODE_RESULT.
+/// INFO, then each session and its files: a NEUROLYNQ_NODE_STORAGE_INFO, a
+/// NEUROLYNQ_NODE_STORAGE_SESSION and a NEUROLYNQ_NODE_STORAGE_FILES for each session, then a
+/// NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_list_storage(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_list_storage(
+    n: *mut ShimmerNeuroLynqNode,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -681,10 +713,10 @@ pub extern "C" fn shimmer_host_core_node_list_storage(
 }
 
 /// One READ: `length` bytes of the session's file from `offset`, as far as they come in order: a
-/// NODE_STORAGE_WINDOW, then a NODE_RESULT.
+/// NEUROLYNQ_NODE_STORAGE_WINDOW, then a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_storage_window(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_storage_window(
+    n: *mut ShimmerNeuroLynqNode,
     handle: u32,
     file: u32,
     offset: u32,
@@ -696,15 +728,21 @@ pub extern "C" fn shimmer_host_core_node_read_storage_window(
         return SHIMMER_ERROR_ARGUMENT;
     };
     node_input(n, |p| {
-        p.read_storage_window(handle, file, offset, length, Time::new(monotonic_ms, wall_ms))
+        p.read_storage_window(
+            handle,
+            file,
+            offset,
+            length,
+            Time::new(monotonic_ms, wall_ms),
+        )
     })
 }
 
-/// The session's file of `size` bytes, whole: a NODE_STORAGE_PROGRESS after each window, then a
-/// NODE_STORAGE_DATA and a NODE_RESULT.
+/// The session's file of `size` bytes, whole: a NEUROLYNQ_NODE_STORAGE_PROGRESS after each window,
+/// then a NEUROLYNQ_NODE_STORAGE_DATA and a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_read_storage_file(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_read_storage_file(
+    n: *mut ShimmerNeuroLynqNode,
     handle: u32,
     file: u32,
     size: u32,
@@ -720,15 +758,15 @@ pub extern "C" fn shimmer_host_core_node_read_storage_file(
 }
 
 /// Every session, read whole, checked and laid out in the Backup tree under `stamp`
-/// (`yyyy-MM-dd_HH.mm.ss`, the host's local time): the listing's events, a NODE_STORAGE_PLAN, then
-/// for each file NODE_STORAGE_PROGRESS events and its NODE_STORAGE_FILE, then a NODE_RESULT.
-/// Publish the files on COMPLETE only.
+/// (`yyyy-MM-dd_HH.mm.ss`, the host's local time): the listing's events, a
+/// NEUROLYNQ_NODE_STORAGE_PLAN, then for each file NEUROLYNQ_NODE_STORAGE_PROGRESS events and its
+/// NEUROLYNQ_NODE_STORAGE_FILE, then a NEUROLYNQ_NODE_RESULT. Publish the files on COMPLETE only.
 ///
 /// # Safety
 /// `stamp` must be a NUL-terminated UTF-8 string; null is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_download_storage(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_download_storage(
+    n: *mut ShimmerNeuroLynqNode,
     stamp: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -741,10 +779,11 @@ pub unsafe extern "C" fn shimmer_host_core_node_download_storage(
     })
 }
 
-/// Removes sessions from the node's directory (`SHIMMER_NODE_STORAGE_ERASE_*`): a NODE_RESULT.
+/// Removes sessions from the node's directory (`SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_*`): a
+/// NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_erase_storage(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_erase_storage(
+    n: *mut ShimmerNeuroLynqNode,
     scope: u32,
     handle: u32,
     monotonic_ms: u64,
@@ -758,11 +797,12 @@ pub extern "C" fn shimmer_host_core_node_erase_storage(
     })
 }
 
-/// Formats the store (`SHIMMER_NODE_STORAGE_FORMAT_*`), then polls INFO every 250 ms until it is
-/// done, a NODE_STORAGE_INFO each time: a NODE_RESULT.
+/// Formats the store (`SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_*`), then polls INFO every 250 ms
+/// until it is
+/// done, a NEUROLYNQ_NODE_STORAGE_INFO each time: a NEUROLYNQ_NODE_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_format_storage(
-    n: *mut ShimmerNode,
+pub extern "C" fn shimmer_host_core_neurolynq_node_format_storage(
+    n: *mut ShimmerNeuroLynqNode,
     mode: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -774,23 +814,25 @@ pub extern "C" fn shimmer_host_core_node_format_storage(
 
 /// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_state(n: *mut ShimmerNode) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_state(n: *mut ShimmerNeuroLynqNode) -> i32 {
     if n.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
     with(n, SHIMMER_ERROR_INTERNAL, |n| state_code(n.node.state()))
 }
 
-/// When to call `node_tick` next, on the monotonic clock; -1 if nothing is pending.
+/// When to call `neurolynq_node_tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_next_deadline(n: *mut ShimmerNode) -> i64 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_next_deadline(
+    n: *mut ShimmerNeuroLynqNode,
+) -> i64 {
     with(n, -1, |n| n.node.next_deadline().map_or(-1, |t| t as i64))
 }
 
-/// SHIMMER_NODE_KIND_SHIMMER_GQ or _VERISENSE once READ VER named a node; -1 before, and for
-/// another device.
+/// SHIMMER_NEUROLYNQ_NODE_KIND_SHIMMER_GQ or _VERISENSE once READ VER named a node; -1 before, and
+/// for another device.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_kind(n: *mut ShimmerNode) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_kind(n: *mut ShimmerNeuroLynqNode) -> i32 {
     with(n, -1, |n| n.node.kind().map_or(-1, |k| k as i32))
 }
 
@@ -798,7 +840,10 @@ pub extern "C" fn shimmer_host_core_node_kind(n: *mut ShimmerNode) -> i32 {
 /// _FIRMWARE_INTERNAL; -1 until a node has answered READ VER (another device's answer is not
 /// kept), or for another item.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_version(n: *mut ShimmerNode, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_version(
+    n: *mut ShimmerNeuroLynqNode,
+    item: i32,
+) -> i32 {
     with(n, -1, |n| match n.node.version() {
         None => -1,
         Some(v) => match item {
@@ -815,7 +860,9 @@ pub extern "C" fn shimmer_host_core_node_version(n: *mut ShimmerNode, item: i32)
 /// The node's MAC, twelve hex digits in capitals; null before READ MAC answered. Valid until the
 /// next call on this handle.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_mac(n: *mut ShimmerNode) -> *const c_char {
+pub extern "C" fn shimmer_host_core_neurolynq_node_mac(
+    n: *mut ShimmerNeuroLynqNode,
+) -> *const c_char {
     with(n, ptr::null(), |n| match n.node.mac() {
         None => ptr::null(),
         Some(mac) => {
@@ -825,36 +872,45 @@ pub extern "C" fn shimmer_host_core_node_mac(n: *mut ShimmerNode) -> *const c_ch
     })
 }
 
-/// A SHIMMER_NODE_BOARD_ item of its identity page; -1 before READ CARD_ID answered, or for
-/// another item.
+/// A SHIMMER_NEUROLYNQ_NODE_BOARD_ item of its identity page; -1 before READ CARD_ID answered, or
+/// for another item.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_board(n: *mut ShimmerNode, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_board(
+    n: *mut ShimmerNeuroLynqNode,
+    item: i32,
+) -> i32 {
     with(n, -1, |n| match (n.node.board(), usize::try_from(item)) {
         (Some(board), Ok(i)) if i < board.len() => i32::from(board[i]),
         _ => -1,
     })
 }
 
-/// A SHIMMER_SPAN_SETTING_ item of the radio settings InfoMem holds, as last read; -1 before, or
-/// for another item.
+/// A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item of the radio settings InfoMem holds, as last read; -1
+/// before, or for another item.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_stored_settings(n: *mut ShimmerNode, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_stored_settings(
+    n: *mut ShimmerNeuroLynqNode,
+    item: i32,
+) -> i32 {
     with(n, -1, |n| match n.node.stored_settings() {
         None => -1,
         Some(v) => match item {
-            SHIMMER_SPAN_SETTING_CHANNEL => i32::from(v.channel),
-            SHIMMER_SPAN_SETTING_GROUP => i32::from(v.group),
-            SHIMMER_SPAN_SETTING_ADDRESS => i32::from(v.address),
-            SHIMMER_SPAN_SETTING_WINDOW_TICKS => i32::from(v.window_ticks),
+            SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL => i32::from(v.channel),
+            SHIMMER_NEUROLYNQ_SPAN_SETTING_GROUP => i32::from(v.group),
+            SHIMMER_NEUROLYNQ_SPAN_SETTING_ADDRESS => i32::from(v.address),
+            SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS => i32::from(v.window_ticks),
             _ => -1,
         },
     })
 }
 
-/// When the node's clock was set, in ms since 1970, as `node_read_clock_set_time` last read it
+/// When the node's clock was set, in ms since 1970, as `neurolynq_node_read_clock_set_time` last
+/// read it
 /// (0: not set since the node started); -1 before.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_clock_set_time(n: *mut ShimmerNode) -> i64 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_clock_set_time(
+    n: *mut ShimmerNeuroLynqNode,
+) -> i64 {
     with(n, -1, |n| n.node.clock_set_time().unwrap_or(-1))
 }
 
@@ -863,8 +919,8 @@ pub extern "C" fn shimmer_host_core_node_clock_set_time(n: *mut ShimmerNode) -> 
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_next_write(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_next_write(
+    n: *mut ShimmerNeuroLynqNode,
     len: *mut u32,
 ) -> *const u8 {
     if len.is_null() {
@@ -883,13 +939,15 @@ pub unsafe extern "C" fn shimmer_host_core_node_next_write(
 
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_...`), or NONE.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_next_event(n: *mut ShimmerNode) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_next_event(n: *mut ShimmerNeuroLynqNode) -> i32 {
     with(n, SHIMMER_EVENT_NONE, |n| n.next_event())
 }
 
 /// The current STATE_CHANGED event's new state; -1 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_event_state(n: *mut ShimmerNode) -> i32 {
+pub extern "C" fn shimmer_host_core_neurolynq_node_event_state(
+    n: *mut ShimmerNeuroLynqNode,
+) -> i32 {
     with(n, -1, |n| match &n.current {
         Some(NodeEvent::StateChanged(state)) => state_code(*state),
         _ => -1,
@@ -897,9 +955,11 @@ pub extern "C" fn shimmer_host_core_node_event_state(n: *mut ShimmerNode) -> i32
 }
 
 /// The current event's text: INITIALISED's summary, ERROR's and DISCARDED's message, LINK_LOST's
-/// reason, BATTERY's summary and NODE_RESULT's text. Null for others.
+/// reason, BATTERY's summary and NEUROLYNQ_NODE_RESULT's text. Null for others.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_node_event_text(n: *mut ShimmerNode) -> *const c_char {
+pub extern "C" fn shimmer_host_core_neurolynq_node_event_text(
+    n: *mut ShimmerNeuroLynqNode,
+) -> *const c_char {
     with(n, ptr::null(), |n| {
         n.current_text.as_ref().map_or(ptr::null(), |t| t.as_ptr())
     })
@@ -911,8 +971,8 @@ pub extern "C" fn shimmer_host_core_node_event_text(n: *mut ShimmerNode) -> *con
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_event_values(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_event_values(
+    n: *mut ShimmerNeuroLynqNode,
     count: *mut u32,
 ) -> *const f64 {
     let Some(count) = count.as_mut() else {
@@ -928,13 +988,13 @@ pub unsafe extern "C" fn shimmer_host_core_node_event_values(
     })
 }
 
-/// The current NODE_INFOMEM's bytes, `len` of them; null for other events.
+/// The current NEUROLYNQ_NODE_INFOMEM's bytes, `len` of them; null for other events.
 ///
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_node_event_bytes(
-    n: *mut ShimmerNode,
+pub unsafe extern "C" fn shimmer_host_core_neurolynq_node_event_bytes(
+    n: *mut ShimmerNeuroLynqNode,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
