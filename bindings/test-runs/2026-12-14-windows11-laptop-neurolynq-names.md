@@ -51,4 +51,8 @@ None. Only names changed.
 ## Not run
 
 - Swift: there is no Swift toolchain here. The binding's calls, its tests and its README were renamed by the same
-  rules, written and not compiled; CI's macOS job runs them on this push.
+  rules, written and not compiled. CI's macOS job then ran them at `83c52aa1`, this change, and passed: the binding's
+  93 tests in 18 suites (409 of 409 traces, and `theSpansCodesAreTheHeaders` under the new event names), its iOS and
+  iOS Simulator builds, the HIL runner's build, and Shimmer Capture's 31 tests, iOS build and Xcode project.
+- Dart's ffigen check with Xcode's libclang, which needs a Mac: CI's macOS job ran it at `83c52aa1` and passed, so the
+  `native.dart` written here is what ffigen writes there. Dart's tests passed there too, on macOS and Ubuntu.
