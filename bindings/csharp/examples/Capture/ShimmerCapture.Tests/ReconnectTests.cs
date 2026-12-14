@@ -405,7 +405,10 @@ namespace ShimmerCapture.Tests
             {
                 var banner = model.ReconnectBanner(Target.Recorded.Id);
                 if (banner != null && !banners.Contains(banner)) banners.Add(banner);
-                return !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true;
+                // The line is logged just after the reconnect ends, so it is waited for too: a slow
+                // machine can be seen between the two.
+                return !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true
+                    && Lines(model).Any(l => l.StartsWith("reconnected after ", StringComparison.Ordinal));
             }), string.Join("\n", Lines(model)));
 
             var lines = Lines(model);

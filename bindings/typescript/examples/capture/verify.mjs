@@ -587,7 +587,7 @@ const checks = [
       check(gates.some((g) => g.startsWith("tcxo: TCXO: the firmware clears")) && both === 0, `the held settings: ${gates.length}, ${both} also in the grid`);
       check((await evaluate(`capture.useExgBoardForTest()`)) === true, "the SR47 edit");
       const modes = await evaluate(`[...document.querySelectorAll('#cfgSensors [data-exg-mode]')].map((r) => r.dataset.exgMode + (r.checked ? "*" : ""))`);
-      check(modes.join() === "*,ecg,emg,exg_test,exg_respiration", `Off, ECG, EMG, the test signal and respiration, Off chosen; three unipolar and custom only while held: ${modes.join()}`);
+      check(modes.join() === "*,ecg,emg,exg_test,exg_respiration,exg_three_unipolar", `Off, ECG, EMG, the test signal, respiration and three unipolar, Off chosen; custom only while held: ${modes.join()}`);
       // The gain and the resolution on the card, the rest folded under Advanced, none of them in the grid.
       const onCard = await evaluate(`[...document.querySelectorAll('[data-exg-card] [data-setting]')].map((c) => c.dataset.setting)`);
       const inGrid = await evaluate(`[...document.querySelectorAll('#cfgSettings [data-setting^="exg_"]')].length`);

@@ -589,7 +589,12 @@ namespace ShimmerCapture.Tests
                 await device.ConnectAsync(sensor);
                 foreach (var consensys in new[] { false, true })
                 {
-                    foreach (var hostile in new[] { "../escaped", "data/../../escaped", @"..\escaped", "data//000", Path.Combine(root, "rooted") })
+                    // A rooted path leaves the folder only in the card's own layout: Consensys's puts every
+                    // card path under <stamp>/<MAC>/, rooted or not (bindings/CAPTURE.md), as Python's
+                    // test of the same rule has it.
+                    var paths = new List<string> { "../escaped", "data/../../escaped", @"..\escaped", "data//000" };
+                    if (!consensys) paths.Add(Path.Combine(root, "rooted"));
+                    foreach (var hostile in paths)
                     {
                         var card = new SdCard(device)
                         {
@@ -604,8 +609,11 @@ namespace ShimmerCapture.Tests
                 Assert.Equal(new[] { chosen }, Directory.GetFileSystemEntries(root));
                 Assert.Empty(Directory.GetFileSystemEntries(chosen));
 
-                // The app's own check, whatever the library says.
-                foreach (var hostile in new[] { "../escaped", "a/../../escaped", "", @"..\x", Path.Combine(root, "rooted"), "/" })
+                // The app's own check, whatever the library says, in the platform's terms: a backslash
+                // separates only on Windows, and elsewhere is a character of the name.
+                var outside = new List<string> { "../escaped", "a/../../escaped", "", Path.Combine(root, "rooted"), "/" };
+                if (OperatingSystem.IsWindows()) outside.Add(@"..\x");
+                foreach (var hostile in outside)
                 {
                     Assert.Null(SdCard.Inside(chosen, hostile));
                 }
