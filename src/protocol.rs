@@ -1293,10 +1293,11 @@ impl LogAndStreamProtocol {
     /// With it on, `start_streaming`, `start_streaming_and_logging` and `start_data_rate_test` on
     /// a Shimmer3R go to STARTING, or TESTING, at once as they do, and their command is written
     /// once FIRST_STREAM_QUIET_MS have passed since the host's last write to the device. No event
-    /// says so: `next_deadline` is then when it goes, and its ACK is timed from when it is written. Nothing waits once the link has had such a quiet spell,
-    /// whether a start waited for it or not: a stream started 2.5 s or more after the handshake
-    /// starts at once, and so does every stream after a link's first. A Shimmer3 is not held: its
-    /// module answers the read. It can be changed at any time, and sends nothing.
+    /// says so: `next_deadline` is then when it goes, and its ACK is timed from when it is
+    /// written. Nothing waits once the link has had such a quiet spell, whether a start waited for
+    /// it or not: a stream started 2.5 s or more after the handshake starts at once, and so does
+    /// every stream after a link's first. A Shimmer3 is not held: its module answers the read. It
+    /// can be changed at any time, and sends nothing.
     pub fn set_first_stream_quiet(&mut self, on: bool) {
         self.first_stream_quiet = on;
     }
@@ -4692,7 +4693,9 @@ impl LogAndStreamProtocol {
             Self::command_result(done.data[0], true, how, out);
         }
         if done.pause_after_ms > 0 {
-            self.held_until = Some(now.monotonic_ms + done.pause_after_ms);
+            // The later of the two: a first stream's hold (`set_first_stream_quiet`) stands.
+            let until = now.monotonic_ms + done.pause_after_ms;
+            self.held_until = Some(self.held_until.map_or(until, |held| held.max(until)));
         }
         self.send_next(now, out);
     }
@@ -5590,7 +5593,7 @@ impl LogAndStreamProtocol {
                     test.stop(t);
                     self.last_traffic_at = t;
                     self.note_write(now);
-                out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
+                    out.writes.push(vec![SET_DATA_RATE_TEST, 0]);
                 } else if t >= test.next_progress_at {
                     // A late tick skips the reports it missed.
                     let periods = (t - test.started_at) / DATA_RATE_PROGRESS_MS + 1;

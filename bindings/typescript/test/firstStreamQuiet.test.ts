@@ -18,6 +18,11 @@ test("a Mac is told by the browser's platform, userAgentData first", () => {
   assert.equal(onMac({ userAgentData: { platform: "Android" }, platform: "Linux armv81" }), false);
 });
 
+test("an iPad's browser, which says MacIntel with a touch screen, is not a Mac", () => {
+  assert.equal(onMac({ platform: "MacIntel", maxTouchPoints: 5 }), false);
+  assert.equal(onMac({ platform: "MacIntel", maxTouchPoints: 0 }), true);
+});
+
 test("no navigator, or one that says nothing, is not a Mac", () => {
   // null, not undefined: left out, the function asks the runtime's own navigator.
   assert.equal(onMac(null), false);

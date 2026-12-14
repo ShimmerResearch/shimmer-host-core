@@ -161,11 +161,16 @@ function webGatt(device: BleDevice): GattDevice {
 }
 
 /** Whether the browser runs on macOS, as far as it says: `navigator.userAgentData.platform` where
- * there is one (Chrome, Edge), else `navigator.platform`. False where there is no navigator. */
+ * there is one (Chrome, Edge), else `navigator.platform` on a device with no touch screen, since
+ * an iPad's browsers say "MacIntel" there too. False where there is no navigator. */
 export function onMac(nav: unknown = (globalThis as { navigator?: unknown }).navigator): boolean {
-  const n = nav as { userAgentData?: { platform?: string }; platform?: string } | undefined;
-  const platform = n?.userAgentData?.platform ?? n?.platform ?? "";
-  return /^mac/i.test(platform);
+  const n = nav as
+    | { userAgentData?: { platform?: string }; platform?: string; maxTouchPoints?: number }
+    | null
+    | undefined;
+  const reported = n?.userAgentData?.platform;
+  if (reported !== undefined) return /^mac/i.test(reported);
+  return /^mac/i.test(n?.platform ?? "") && !n?.maxTouchPoints;
 }
 
 /**

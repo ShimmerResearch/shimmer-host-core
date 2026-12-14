@@ -97,3 +97,20 @@ Capture. `App.tsx` now takes a test or HIL link that arrives later.
 - **iOS and Android.** The wait is off there, and whether they need it has not been measured.
 - **The Swift USB and Classic HIL runners on a unit**, and the iOS Simulator's tests.
 - **Android's tests** (no emulator here), and anything on Windows or Linux.
+
+## 2026-12-14: after the review's fixes
+
+Four fixes from the review of the PR, on the same Mac and toolchains: the example app ignores a
+test or HIL link once a run has started; `onMac` in a browser no longer takes an iPad's
+`MacIntel` (with a touch screen) for a Mac; a command's pause no longer shortens a held start
+(`held_until` takes the later of the two); and two formatting fixes in `src/protocol.rs`.
+
+| What | Result |
+|---|---|
+| `cargo test --release` | passed, 1,996; no trace changed |
+| `node conformance/run_traces.mjs` | 401 of 401 traces, 9 of 9 Verisense vector files |
+| TypeScript: `npm test` and `npm run typecheck` | passed, 635 in two runs, typecheck clean. A run before them had one failure, which was not identified and did not come back |
+| React Native: the package's `npm test`, and the example's `npm run typecheck` | passed, 71; typecheck clean |
+
+Not run again: the other bindings (none of their code changed), and the React Native app on the
+Mac or the Simulator.
