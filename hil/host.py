@@ -49,7 +49,8 @@ class Host:
             return Target(name, BLE, address)
         port = self.unit.classic_port()
         if port is None:
-            raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows")
+            raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows, "
+                            "or set the rig's classic_port (macOS, Linux)")
         return Target(name, CLASSIC, port)
 
     async def open(self, timeout_s: float = 45, attempts: int = 3, retry_after_s: float = 3) -> None:

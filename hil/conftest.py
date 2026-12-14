@@ -64,10 +64,16 @@ class Unit:
     # short_interval). False keeps Windows' own interval and the early change of it that asking
     # makes, as a Mac's link does (30 ms, never changed): for reproducing a fault seen on a Mac.
     ble_short_interval: bool = True
+    # macOS and Linux: the serial port the OS made for the unit's Bluetooth Classic side
+    # (/dev/cu.Shimmer3R-86F8, or /dev/rfcomm0 after `rfcomm bind`). Windows finds it by the MAC.
+    classic_port_path: str = ""
 
     def classic_port(self) -> str | None:
-        """The serial port Windows made for this unit's Bluetooth Classic side, found by its MAC
-        in the port's hardware ID, never by COM number."""
+        """The serial port for this unit's Bluetooth Classic side: the rig's `classic_port` where it
+        names one (macOS, Linux), else the port Windows made for it, found by its MAC in the port's
+        hardware ID, never by COM number."""
+        if self.classic_port_path:
+            return self.classic_port_path
         from serial.tools import list_ports
 
         for port in list_ports.comports():
@@ -111,7 +117,8 @@ def _rig_units(path: Path) -> tuple[str, list[Unit], float]:
         units.append(Unit(u["name"], u["platform"], mac, u.get("radio", ""), transports,
                           dict(u.get("data_rate_kib_s", {})), float(u.get("accel_tolerance_ms2", 1.0)),
                           dict(u.get("known_issues", {})), str(u.get("ble_address", "")),
-                          str(u.get("usb_port", "")), _flag(path, u, "ble_short_interval", True)))
+                          str(u.get("usb_port", "")), _flag(path, u, "ble_short_interval", True),
+                          str(u.get("classic_port", ""))))
     return rig.get("bench", "unnamed"), units, float(rig.get("settle_seconds", SETTLE_S))
 
 

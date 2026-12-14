@@ -68,6 +68,15 @@ def test_a_rig_unit_lists_usb_with_its_port(tmp_path):
     assert runs(cases_for(units, ("usb",))) == ["s3r-usb"]
 
 
+def test_a_rig_unit_names_its_classic_port_on_macos_and_linux(tmp_path):
+    rig = tmp_path / "rig.toml"
+    unit = '[[unit]]\nname = "s3r"\nplatform = "shimmer3r"\nmac = "EC06D80D86F8"\ntransports = ["classic"]\n'
+    rig.write_text(unit + 'classic_port = "/dev/rfcomm0"\n', encoding="utf-8")
+    assert load_rig(rig)[1][0].classic_port() == "/dev/rfcomm0"  # as named: no lookup by MAC
+    rig.write_text(unit, encoding="utf-8")
+    assert load_rig(rig)[1][0].classic_port_path == ""  # Windows: found by the MAC, as before
+
+
 def test_a_rig_unit_can_keep_windows_own_ble_interval(tmp_path):
     rig = tmp_path / "rig.toml"
     unit = '[[unit]]\nname = "s3r"\nplatform = "shimmer3r"\nmac = "EC06D80D86F8"\ntransports = ["ble"]\n'
