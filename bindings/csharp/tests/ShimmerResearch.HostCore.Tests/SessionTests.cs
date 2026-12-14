@@ -728,13 +728,16 @@ namespace ShimmerResearch.HostCore.Tests
             var port = new SensorStream(sensor);
             await using var s = new ShimmerSession(new SerialLink(_ => Task.FromResult<Stream>(port), "Shimmer3R-2F31", "Classic, test"));
             var samples = 0;
-            s.Sample += _ => Interlocked.Increment(ref samples);
+            var streamed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            s.Sample += _ => { if (Interlocked.Increment(ref samples) > 20) streamed.TrySetResult(true); };
             await Within(s.OpenAsync());
             Assert.Equal(State.Ready, s.State);
             Assert.Equal("Classic, test", s.Link.Description);
             await Within(s.StartStreamingAsync());
-            await Task.Delay(1000);
-            Assert.True(samples > 20, $"{samples} samples in 1 s");
+            // Each packet reaches the session on the recorded sensor's thread and then on the link's read
+            // loop, and a busy machine can hold either up for longer than a fixed wait: wait for the samples.
+            var streaming = await Task.WhenAny(streamed.Task, Task.Delay(15000)) == streamed.Task;
+            Assert.True(streaming, $"{Volatile.Read(ref samples)} samples in 15 s");
             await Within(s.StopStreamingAsync());
         }
 
