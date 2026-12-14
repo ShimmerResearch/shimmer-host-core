@@ -60,14 +60,13 @@ The trace format, every kind of trace, and the test that replays them in each bi
 
 ## CI
 
-**CI has been off since 2026-11-03:** `.github/workflows/ci.yml` is disabled by hand. Since then
-every run is local and recorded in `bindings/test-runs/`, and `bindings/TESTED.md` holds each
-binding's latest, platform by platform. The table says where CI ran each binding while it was on.
-Once it is back on, a PR runs only what its change reaches, on Linux and Windows, with macOS only
-for Swift and Dart's generated bindings, and the whole table runs on main on weekday nights
-(`AGENTS.md` has the rules).
+**CI is on again since 2026-12-14,** after it was off from 2026-11-03 for its cost. A PR runs only
+what its change reaches, on Linux and Windows, with macOS only for Swift and Dart's generated
+bindings, and the whole table runs on main on weekday nights (`AGENTS.md` has the rules). Runs CI
+does not make (an app on a Mac or a phone, the iOS Simulator, a unit) are local and recorded in
+`bindings/test-runs/`, and `bindings/TESTED.md` holds each binding's latest, platform by platform.
 
-| Binding | Where CI ran it, while on |
+| Binding | Where CI runs it in the whole matrix |
 |---|---|
 | C ABI, called as a C host would (`tests/abi.rs`) | Windows, macOS, Linux |
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
