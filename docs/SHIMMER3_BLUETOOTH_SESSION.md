@@ -187,6 +187,42 @@ its HCI log), and BLE has no sniff mode.
 
 *Added in C ABI 39.*
 
+## A Shimmer3R's first stream on a Mac
+
+On a Mac, a Shimmer3R's first stream over BLE can lose its stop, and the library can hold that
+stream back so that it does not (DEV-1622). The fault is the unit's, and this is a way round it
+until the unit answers.
+
+macOS reads a connected device's GAP Device Name by itself, once the app has written nothing for
+about 1.1 s. On the Mac it was measured on, the read came at most 2.06 s after the app's last
+write. A Shimmer3R that is streaming hard when the read arrives often never answers it: seen at
+256 Hz on macOS's 30 ms connection interval, and not at 51.2 Hz. The Mac's Bluetooth stack then
+holds every later write behind the unanswered read. So the stop never leaves the Mac, the unit
+streams on, and macOS drops the link 30 s later. An idle unit answers the read every time, and
+macOS reads once per link.
+
+With `set_first_stream_quiet` on, the library lets the read come and be answered first:
+
+- **The first stream, or data-rate test, of a Shimmer3R's link waits** until the host has written
+  nothing to the device for 2.5 s (`FIRST_STREAM_QUIET_MS`). `start_streaming`,
+  `start_streaming_and_logging` and `start_data_rate_test` go to STARTING, or TESTING, at once. The
+  command is written when the wait ends, and its ACK is timed from then.
+- **No event says so.** `next_deadline` is when the command goes.
+- **Nothing waits once the link has had such a quiet spell.** A stream started 2.5 s or more after
+  the handshake starts at once, and so does every stream after a link's first.
+- **A Shimmer3 is never held,** because its module answers the read.
+
+It is off by default, and can be changed at any time without sending anything. A host turns it on
+for a BLE link on macOS. Each binding's BLE link says whether it is on a Mac, and its session turns
+the wait on from that ([bindings/HOST.md](../bindings/HOST.md#the-links-every-binding-offers) lists
+them).
+
+*Added in C ABI 40 (DEV-1622), in every binding. Tests: `tests/first_stream_quiet.rs`; 7 traces
+(`first_stream_quiet_*`) carry it to every binding. On Shimmer3R-EB67 (LogAndStream v1.01.031,
+256 Hz) from a Mac, the Swift BLE HIL's quick group failed 4 of 6 items without it, and passed 6 of
+6 in each of three runs with it. React Native's HIL passed 5 of 5 in each of two runs with it, on
+the same unit and Mac ([bindings/TESTED.md](../bindings/TESTED.md)).*
+
 ## The device's clock
 
 The library sets the device's clock on its own, as the Java driver does: in the handshake, and

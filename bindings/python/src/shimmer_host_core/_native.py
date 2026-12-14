@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 39
+ABI_VERSION = 40
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -272,6 +272,8 @@ _SIGNATURES = {
     "shimmer_host_core_keep_alive": (c_int32, [_PROTOCOL]),
     "shimmer_host_core_set_stream_keep_alive": (c_int32, [_PROTOCOL, c_int32]),
     "shimmer_host_core_stream_keep_alive": (c_int32, [_PROTOCOL]),
+    "shimmer_host_core_set_first_stream_quiet": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_host_core_first_stream_quiet": (c_int32, [_PROTOCOL]),
     # Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
     "shimmer_host_core_set_sensor_clock_time": (c_int32, [_PROTOCOL, c_int32]),
     "shimmer_host_core_sensor_clock_time": (c_int32, [_PROTOCOL]),

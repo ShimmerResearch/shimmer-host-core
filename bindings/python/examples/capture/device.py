@@ -526,7 +526,10 @@ class DeviceSession:
         return self.ready
 
     def _new_protocol(self):
-        return LogAndStreamProtocol()
+        p = LogAndStreamProtocol()
+        # On a Mac, a Shimmer3R's first stream over BLE waits for the link's quiet spell.
+        p.set_first_stream_quiet(getattr(self.link, "first_stream_quiet", False))
+        return p
 
     async def _probe(self) -> None:
         """Asks once, at READY, whether the firmware records audio, then whether it has the event

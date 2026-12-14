@@ -127,6 +127,11 @@ func replaysIdentically(_ trace: String) throws {
             // A setting that sends nothing (C ABI 27).
             p.autoClock = args[0] == "1"
             got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
+        } else if fields[1] == "firststreamquiet" {
+            // A setting that sends nothing (C ABI 40), and the setting read back.
+            p.firstStreamQuiet = args[0] == "1"
+            #expect(p.firstStreamQuiet == (args[0] == "1"))
+            got = [p.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         } else if fields[1] == "streamkeepalive" {
             // A setting that sends nothing (C ABI 39), and the setting read back.
             p.streamKeepAlive = args[0] == "1"

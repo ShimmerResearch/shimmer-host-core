@@ -145,6 +145,7 @@ class Session:
         handshake_crc_mode: int = 1,
         sensor_clock_time: bool = False,
         keep_alive: Optional[bool] = None,
+        first_stream_quiet: Optional[bool] = None,
     ) -> None:
         """Opens ``link`` and runs the handshake; returns once the device is READY, or raises
         SessionError. ``on_sample`` hears each sample's values, in the order of ``channels``;
@@ -177,6 +178,13 @@ class Session:
         self._p.set_handshake_crc_mode(handshake_crc_mode)
         self._p.set_sensor_clock_time(sensor_clock_time)
         self._p.set_keep_alive(keep_alive if keep_alive is not None else getattr(link, "keep_alive", True))
+        # A Shimmer3R's first stream waits for the link's quiet spell where the link says so: a
+        # BLE link on macOS (C ABI 40).
+        self._p.set_first_stream_quiet(
+            first_stream_quiet
+            if first_stream_quiet is not None
+            else getattr(link, "first_stream_quiet", False)
+        )
         self._waiters: list = []
         self._ended: Optional[str] = None
         self._closed = False

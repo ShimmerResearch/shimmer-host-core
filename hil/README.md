@@ -82,7 +82,7 @@ through a multi-slot base's slot, a USB link.
 | Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here |
 | Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
 | Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
-| React Native (the example app's HIL mode) | `react-native` | an Android phone | built and tested offline here |
+| React Native (the example app's HIL mode) | `react-native` | an Android phone; a Mac, as "Designed for iPad" | built and tested offline here; run on a Mac on a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`) |
 
 "Built and tested offline here" is the repository's Windows checks: each runner compiles and its
 own tests pass with no unit and no port. None of these runners has yet run on a unit

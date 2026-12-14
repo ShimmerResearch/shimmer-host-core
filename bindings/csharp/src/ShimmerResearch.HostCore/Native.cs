@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 39;
+        public const uint Version = 40;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -475,6 +475,8 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_keep_alive(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_host_core_set_stream_keep_alive(ProtocolHandle p, int on);
         [DllImport(Lib)] public static extern int shimmer_host_core_stream_keep_alive(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_set_first_stream_quiet(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_first_stream_quiet(ProtocolHandle p);
         // Whether a stream gets the RealTime channel, each sample's time on the device's clock (ABI 32):
         // on 0 no (the default), anything else yes; it sends nothing. The query gives 1, 0, or -1 for a null handle
         [DllImport(Lib)] public static extern int shimmer_host_core_set_sensor_clock_time(ProtocolHandle p, int on);

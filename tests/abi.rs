@@ -326,6 +326,12 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
                 assert_eq!(shimmer_host_core_stream_keep_alive(p), on, "read back as set");
                 code
             }
+            "firststreamquiet" => {
+                let on: i32 = call[4].parse().unwrap();
+                let code = shimmer_host_core_set_first_stream_quiet(p, on);
+                assert_eq!(shimmer_host_core_first_stream_quiet(p), on, "read back as set");
+                code
+            }
             "sensorclocktime" => {
                 let on: i32 = call[4].parse().unwrap();
                 let rc = shimmer_host_core_set_sensor_clock_time(p, on);
@@ -1261,7 +1267,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 39);
+    assert_eq!(shimmer_host_core_abi_version(), 40);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")

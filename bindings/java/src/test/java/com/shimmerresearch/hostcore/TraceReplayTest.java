@@ -194,6 +194,11 @@ public class TraceReplayTest {
 					assertEquals(name, call[4].equals("1"), p.isKeepAlive());
 					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
 					break;
+				case "firststreamquiet":
+					p.setFirstStreamQuiet(call[4].equals("1"));
+					assertEquals(name, call[4].equals("1"), p.isFirstStreamQuiet());
+					out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+					break;
 				case "streamkeepalive":
 					p.setStreamKeepAlive(call[4].equals("1"));
 					assertEquals(name, call[4].equals("1"), p.isStreamKeepAlive());

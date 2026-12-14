@@ -90,6 +90,8 @@ export interface Exports {
   shimmer_host_core_keep_alive(p: Handle): number;
   shimmer_host_core_set_stream_keep_alive(p: Handle, on: number): number;
   shimmer_host_core_stream_keep_alive(p: Handle): number;
+  shimmer_host_core_set_first_stream_quiet(p: Handle, on: number): number;
+  shimmer_host_core_first_stream_quiet(p: Handle): number;
   shimmer_host_core_set_sensor_clock_time(p: Handle, on: number): number;
   shimmer_host_core_sensor_clock_time(p: Handle): number;
   shimmer_host_core_timeline_values(p: Handle, count: Ptr): Ptr;
@@ -897,6 +899,14 @@ export class WasmCore implements Core {
 
   streamKeepAlive(p: Handle): number {
     return this.x.shimmer_host_core_stream_keep_alive(p);
+  }
+
+  setFirstStreamQuiet(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_set_first_stream_quiet(p, on ? 1 : 0);
+  }
+
+  firstStreamQuiet(p: Handle): number {
+    return this.x.shimmer_host_core_first_stream_quiet(p);
   }
 
   setSensorClockTime(p: Handle, on: boolean): number {

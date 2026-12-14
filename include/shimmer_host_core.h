@@ -42,7 +42,8 @@
  * and, at any time, set_auto_clock to keep the core from setting the device's clock on its own
  * (ABI 27; see "The device's clock"), and set_keep_alive to keep it from reading the status of a
  * quiet link (ABI 38; see "The battery and the status"), and set_stream_keep_alive to have it write
- * to a streaming link every 2 s (ABI 39); and, before connect,
+ * to a streaming link every 2 s (ABI 39), and set_first_stream_quiet to have a Shimmer3R's first
+ * stream wait for the host's side of the link to be quiet (ABI 40); and, before connect,
  * set_handshake_crc_mode to choose the checksum mode the handshake turns on (ABI 28; see
  * set_crc_mode).
  *
@@ -1354,7 +1355,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 39
+#define SHIMMER_HOST_CORE_ABI_VERSION 40
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1586,6 +1587,24 @@ int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
 int32_t shimmer_host_core_set_stream_keep_alive(ShimmerHostCore *protocol, int32_t on);
 /* ABI 39: 1 or 0 as set_stream_keep_alive left it; -1 for a null or failed handle */
 int32_t shimmer_host_core_stream_keep_alive(ShimmerHostCore *protocol);
+/* ABI 40: on any value but 0, the first stream of a Shimmer3R's link waits until the host has
+ * written nothing to the device for 2.5 s; 0 (the default) it does not. macOS reads a connected
+ * device's GAP Device Name by itself, shortly after the app's writes stop (within 2.06 s of the
+ * last, as measured). A Shimmer3R that is streaming hard when the read arrives often never answers
+ * it (seen at 256 Hz on macOS's 30 ms connection interval, not at 51.2 Hz), and the host's
+ * Bluetooth stack then holds every later write behind the read: the stop never leaves the host, the
+ * unit streams on, and macOS drops the link 30 s later. Idle, the unit answers every time, and
+ * macOS reads once a link. A host turns this on for a BLE link on macOS.
+ * With it on, start_streaming, start_streaming_and_logging and start_data_rate_test on a Shimmer3R
+ * go to STARTING, or TESTING, at once as they do, and their command is written once 2.5 s have
+ * passed since the host's last write. No event says so: next_deadline is then when it goes, and
+ * its ACK is timed from when it is written. Nothing waits
+ * once the link has had such a quiet spell, whether a start waited for it or not: a stream started
+ * 2.5 s or more after the handshake starts at once, and so does every stream after a link's first.
+ * A Shimmer3 is never held. At any time, sending nothing */
+int32_t shimmer_host_core_set_first_stream_quiet(ShimmerHostCore *protocol, int32_t on);
+/* ABI 40: 1 or 0 as set_first_stream_quiet left it; -1 for a null or failed handle */
+int32_t shimmer_host_core_first_stream_quiet(ShimmerHostCore *protocol);
 /* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
 int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
