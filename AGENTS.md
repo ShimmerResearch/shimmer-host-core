@@ -86,17 +86,20 @@ LTO: about a sixth of the compiling, the same results. CI uses it. Each binding 
 toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and cargo-ndk, Xcode, .NET, or Dart
 and Flutter. `docs/BUILDING.md` has their commands.
 
-CI (`.github/workflows/ci.yml`) runs a PR when it is opened, pushed to or marked
-ready for review, never as a draft. It runs only what the PR's change reaches, on Linux and
-Windows: a change to the core or the traces reaches every binding, a change to one binding reaches
-that binding. macOS runs on a PR only when the change reaches Swift or the C header (Dart's
-generated bindings). A newer push cancels the PR's run still going, and a PR of Markdown or run
-records alone runs nothing. The whole matrix, every OS, runs on main on weekday nights (22:00 UTC)
-when main has moved since the last one passed, on a PR that changes the workflow, and by hand:
-`gh workflow run CI --ref <branch>`, which also checks a draft. Swift and the iOS builds run only on
-macOS, and Android only on an emulator, so most changes to them are checked only there. It was off
-from 2026-11-03 to 2026-12-14 for its cost. Run locally what it does not cover (an app on a Mac or
-a phone, the iOS Simulator, a unit), and say in the PR which you ran.
+CI (`.github/workflows/ci.yml`) runs a PR when it is opened, pushed to or marked ready for review,
+never as a draft. It runs only what the change reaches, on Linux and Windows: a change to the core
+or the traces reaches every binding, a change to one binding reaches that binding. The change is
+what has changed since the PR's last run that passed, since what that run tested still stands; on
+the PR's first run, after a rebase, or past 300 files, it is the PR's own files. So a push of
+Markdown or run records alone runs nothing past deciding that, and main moving on does not run a PR
+again until main is merged into it. macOS runs on a PR only when the change reaches Swift or the C
+header (Dart's generated bindings). A newer push cancels the PR's run still going, and a PR of
+Markdown or run records alone runs nothing. The whole matrix, every OS, runs on main on weekday
+nights (22:00 UTC) when main has moved since the last one passed, on a PR that changes the workflow,
+and by hand: `gh workflow run CI --ref <branch>`, which also checks a draft. Swift and the iOS
+builds run only on macOS, and Android only on an emulator, so most changes to them are checked only
+there. It was off from 2026-11-03 to 2026-12-14 for its cost. Run locally what it does not cover (an
+app on a Mac or a phone, the iOS Simulator, a unit), and say in the PR which you ran.
 
 ## Recording what was tested
 
