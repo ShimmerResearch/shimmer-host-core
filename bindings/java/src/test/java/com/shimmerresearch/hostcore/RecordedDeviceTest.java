@@ -75,9 +75,18 @@ public class RecordedDeviceTest {
 			return s;
 		}
 
-		/** Everything the device sends within {@code ms}, joined. */
+		/**
+		 * Everything the device sends, joined: its first bytes, waited for as long as {@link #next()}
+		 * waits, and then all that follows within {@code ms}. A slow machine (a CI runner) can take
+		 * longer than {@code ms} to deliver the first.
+		 */
 		String within(long ms) throws InterruptedException {
 			StringBuilder all = new StringBuilder();
+			String first = bytes.poll(2, TimeUnit.SECONDS);
+			if (first == null) {
+				return "";
+			}
+			all.append(first);
 			long end = System.nanoTime() + ms * 1_000_000L;
 			for (long left = ms; left > 0; left = (end - System.nanoTime()) / 1_000_000L) {
 				String s = bytes.poll(left, TimeUnit.MILLISECONDS);
