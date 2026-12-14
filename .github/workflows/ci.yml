@@ -160,7 +160,9 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '11'
+          # Gradle 9 runs only on JDK 17 or later; the binding still compiles to Java 8 bytecode
+          # (options.release = 8 in bindings/java/build.gradle).
+          java-version: '17'
       - name: Java - replay the traces, load the core from the jar alone, and Java Shimmer Capture's tests
         if: needs.changes.outputs.java == 'true'
         working-directory: bindings/java
@@ -260,7 +262,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '11'
+          # Gradle 9 runs only on JDK 17 or later; the binding still compiles to Java 8 bytecode
+          # (options.release = 8 in bindings/java/build.gradle).
+          java-version: '17'
       - name: Build the jar with every platform's library, and load it
         working-directory: bindings/java
         run: |
