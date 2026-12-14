@@ -46,9 +46,13 @@ S2, on a phone (`../REACT_NATIVE.md`).
 ## The native core
 
 A C++ Turbo Module (JSI), one source for iOS and Android, from `create-react-native-library`'s
-template. React Native's codegen cannot type a `Uint8Array`, so the module has one method,
+template. React Native's codegen cannot type a `Uint8Array`, so the module has one method for the core,
 `createCore()`, which makes the `Core` as a plain object of JSI functions, one for each function of
-the C ABI. Each takes and returns what `WasmCore` does, so the classes see the same values:
+the C ABI. A second method, `onMac()`, says what only the platform knows: whether the app runs on
+a Mac (an iOS app run there as "Designed for iPad", or Mac Catalyst; false on Android). The
+package's `BlePlxLink` asks it, and on a Mac has a Shimmer3R's first stream wait for the link's
+quiet spell (`bindings/HOST.md`). Each of the core's functions takes and returns what `WasmCore`
+does, so the classes see the same values:
 
 - **Generated from the header.** `scripts/generate-core.mjs` writes `cpp/NativeCoreFunctions.cpp`
   from `include/shimmer_host_core.h`: each C function's name as `Core` has it, and its arguments
@@ -149,7 +153,12 @@ calibrations, their warnings and the bytes its firmware rewrites (`dock_calibrat
 the host's, a 6th value of `timeline_values` (no new function or Kind): 528 functions; C ABI 38 the
 keep-alive turned on or off (`set_keep_alive`, `keep_alive`, no new Kind): 530 functions; C ABI 39 the
 streaming keep-alive turned on or off (`set_stream_keep_alive`, `stream_keep_alive`, no new Kind): 532
-functions; C ABI 41 the NeuroLynQ Span (`span_*`, Kind::Span): 560 functions, regenerated with `node scripts/generate-core.mjs`
+functions; C ABI 40 a Shimmer3R's first stream held for the link's quiet spell
+(`set_first_stream_quiet`, `first_stream_quiet`, no new Kind): 534 functions; C ABI 41 the
+NeuroLynQ Span (`span_*`, Kind::Span): 562 functions; C ABI 42 a NeuroLynQ node, its files, a
+trial's plan and the port probe (`node_*`, `gq_file_*`, `node_backup_plan_*`, `node_storage_refusal`,
+`neurolynq_*`, `slot_fit_*`, `spectrum_survey_*`, `trial_plan_*`, `usb_port_kind`, `port_probe_*`):
+674 functions, regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

@@ -34,6 +34,10 @@ namespace ShimmerCapture.Tests
 
         private static List<string> Lines(CaptureModel model) => model.Log.Select(e => e.Message).ToList();
 
+        // READY shows a moment before the connect returns, and a link lost in between is a connect that
+        // failed, not a drop to reconnect: a test drops the link only once the connect has finished.
+        private static bool Connected(DeviceFigures f) => f.Ready && !f.Connecting;
+
         // --- The rules and the words --------------------------------------------------------------------
 
         [Fact]
@@ -313,7 +317,7 @@ namespace ShimmerCapture.Tests
             var folder = Folder();
             var model = new CaptureModel(folder) { ReconnectPolicy = Quick() };
             var first = model.Connect(Target.Recorded);
-            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.WaitAsync(30, Connected));
             Assert.True(await first.ReadStatusAsync());
             Assert.True(await first.StartStreamingAsync());
             model.StartRecording(first);
@@ -364,7 +368,7 @@ namespace ShimmerCapture.Tests
         {
             var model = new CaptureModel(Folder()) { ReconnectPolicy = Quick() };
             var first = model.Connect(Target.Recorded);
-            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.WaitAsync(30, Connected));
             Assert.True(model.DropRecorded());
             Assert.True(await Until(30, () => !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true),
                 string.Join("\n", Lines(model)));
@@ -382,7 +386,7 @@ namespace ShimmerCapture.Tests
             // own cancellation ends it, so it does not run on beside the next try.
             var model = new CaptureModel(Folder()) { ReconnectPolicy = new ReconnectPolicy { InitialDelayMs = 30, RetryDelayMs = 30, BackoffFactor = 1, MaxDelayMs = 30, AttemptTimeoutMs = 5000, SettleMs = 30 } };
             var first = model.Connect(Target.Recorded);
-            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.WaitAsync(30, Connected));
             model.StallRecorded(1);
             Assert.True(model.DropRecorded());
             Assert.True(await Until(30, () => !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true),
@@ -397,7 +401,7 @@ namespace ShimmerCapture.Tests
         {
             var model = new CaptureModel(Folder()) { ReconnectPolicy = Quick(300) };
             var first = model.Connect(Target.Recorded);
-            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.WaitAsync(30, Connected));
             model.RefuseRecorded(2);
             var banners = new List<string>();
             Assert.True(model.DropRecorded());
@@ -405,7 +409,10 @@ namespace ShimmerCapture.Tests
             {
                 var banner = model.ReconnectBanner(Target.Recorded.Id);
                 if (banner != null && !banners.Contains(banner)) banners.Add(banner);
-                return !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true;
+                // The line is logged just after the reconnect ends, so it is waited for too: a slow
+                // machine can be seen between the two.
+                return !model.IsReconnecting(Target.Recorded.Id) && model.Selected != first && model.Selected?.Figures().Ready == true
+                    && Lines(model).Any(l => l.StartsWith("reconnected after ", StringComparison.Ordinal));
             }), string.Join("\n", Lines(model)));
 
             var lines = Lines(model);
@@ -424,7 +431,7 @@ namespace ShimmerCapture.Tests
         {
             var model = new CaptureModel(Folder()) { ReconnectPolicy = Quick(100) };
             var first = model.Connect(Target.Recorded);
-            Assert.True(await first.WaitAsync(30, f => f.Ready));
+            Assert.True(await first.WaitAsync(30, Connected));
             model.RefuseRecorded(1000);
             Assert.True(model.DropRecorded());
             Assert.True(await Until(10, () => Lines(model).Any(l => l.Contains("reconnect try 2 failed"))), string.Join("\n", Lines(model)));
@@ -451,7 +458,7 @@ namespace ShimmerCapture.Tests
             // Connecting is the user's again.
             model.RefuseRecorded(0);
             var again = model.Connect(Target.Recorded);
-            Assert.True(await again.WaitAsync(30, f => f.Ready));
+            Assert.True(await again.WaitAsync(30, Connected));
             await model.DisconnectAsync(again);
         }
 
@@ -461,7 +468,7 @@ namespace ShimmerCapture.Tests
             var model = new CaptureModel(Folder()) { ReconnectPolicy = Quick() };
             // A disconnect the user asked for is not a drop.
             var asked = model.Connect(Target.Recorded);
-            Assert.True(await asked.WaitAsync(30, f => f.Ready));
+            Assert.True(await asked.WaitAsync(30, Connected));
             await model.DisconnectAsync(asked);
             await Task.Delay(300);
             Assert.False(model.IsReconnecting(Target.Recorded.Id));
@@ -470,7 +477,7 @@ namespace ShimmerCapture.Tests
             // The setting off: the drop ends the device, as before.
             model.ReconnectAutomatically = false;
             var device = model.Connect(Target.Recorded);
-            Assert.True(await device.WaitAsync(30, f => f.Ready));
+            Assert.True(await device.WaitAsync(30, Connected));
             Assert.True(model.DropRecorded());
             Assert.True(await device.WaitAsync(5, f => f.Ended));
             await Task.Delay(300);

@@ -11,7 +11,7 @@ import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BleManager } from 'react-native-ble-plx';
 
 import type { LogAndStream } from '@shimmerresearch/host-core';
-import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
+import { BlePlxLink, onMac, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { bluetoothGranted } from '../capture/ui/Capture';
 import { parseHilLink } from './options.ts';
@@ -76,6 +76,8 @@ async function runHil(url: string, lib: LogAndStream, show: (line: string) => vo
   }
   if (device === null) return hil.notCovered(`not found over BLE in ${SCAN_MS / 1000} s of scanning (off, out of range, or held by another host)`);
   say(`found ${device.localName ?? device.name ?? device.id}`);
+  // On a Mac the link has a Shimmer3R's first stream wait for the quiet spell (bindings/HOST.md).
+  say(`on a Mac: ${onMac() ? "yes, a Shimmer3R's first stream waits for the link's quiet spell" : 'no'}`);
   return hil.run();
 }
 

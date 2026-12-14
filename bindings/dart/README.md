@@ -26,8 +26,8 @@ parts, a Verisense host's utilities (C ABI 23, `VerisenseUtilities`), the SR num
 (`sensorClockTime` and `timeline`), and C ABI 33's (`Reconnector` and `planStreamResume`), and C ABI 34's (the
 configuration views, `readConfiguration`), and C ABI 36's (`DockProtocol.calibrations`,
 `calibrationWarnings` and `configRewrittenRanges`), C ABI 37's (`Timeline.skewMs`), C ABI 38's
-(`keepAlive`), C ABI 39's (`streamKeepAlive`) and C ABI 41's (`SpanProtocol`, the NeuroLynQ
-Span). C ABI 42's functions are declared, with no classes over them yet ([The C ABI in Dart](#the-c-abi-in-dart)). It also
+(`keepAlive`), C ABI 39's (`streamKeepAlive`), C ABI 40's (`firstStreamQuiet`) and C ABI 41's
+(`SpanProtocol`, the NeuroLynQ Span). C ABI 42's functions are declared, with no classes over them yet ([The C ABI in Dart](#the-c-abi-in-dart)). It also
 has the link and session `bindings/HOST.md` defines: `Link`, `TraceSensor` (a link to the recorded
 sensor) and `ShimmerSession`, whose commands return futures. Beside it:
 
@@ -326,6 +326,15 @@ when left quiet). None is read while the device logs to its SD card.
 device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a
 status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff
 mode once the phone has written nothing for 5 s.
+
+**A Shimmer3R's first stream on a Mac** (C ABI 40): `firstStreamQuiet` on `LogAndStreamProtocol`,
+true, has a Shimmer3R's first
+stream of a link, or its first data-rate test, wait until the host has written nothing to the
+device for 2.5 s; off by default. macOS reads a connected device's name by itself shortly after the
+app's writes stop, and a Shimmer3R that is streaming hard often never answers it, after which no
+write leaves the Mac (DEV-1622). A link says whether its session turns it on
+(`FirstStreamQuietLink`): the Flutter `BleLink` does on macOS, and `ShimmerSession` takes it from
+its link unless given `firstStreamQuiet`.
 
 **The NeuroLynQ Span** (C ABI 41): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
 over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),

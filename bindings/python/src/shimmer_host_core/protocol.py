@@ -1402,6 +1402,26 @@ class LogAndStreamProtocol:
         )
 
     @property
+    def first_stream_quiet(self) -> bool:
+        """Whether a Shimmer3R's first stream of a link waits until the host has written nothing
+        to the device for 2.5 s (C ABI 40). False unless turned on."""
+        return self._lib.shimmer_host_core_first_stream_quiet(self._protocol()) == 1
+
+    def set_first_stream_quiet(self, on: bool) -> None:
+        """Turns the first stream's wait on (True) or off (C ABI 40); a host turns it on for a BLE
+        link on macOS (``BleLink.first_stream_quiet``). macOS reads a connected device's name by
+        itself shortly after the app's writes stop, and a Shimmer3R that is streaming hard often
+        never answers it, after which no write leaves the Mac: the stop is never sent. With it on,
+        ``start_streaming``, ``start_streaming_and_logging`` and ``start_data_rate_test`` on a
+        Shimmer3R go to STARTING, or TESTING, at once, and their command is written once the host
+        has written nothing for 2.5 s, with no event to say so; ``next_deadline`` is when it goes.
+        Nothing waits once the link has had such a quiet spell, and a Shimmer3 is never held. It
+        sends nothing, and can change at any time."""
+        self._check(
+            self._lib.shimmer_host_core_set_first_stream_quiet(self._protocol(), 1 if on else 0)
+        )
+
+    @property
     def sensor_clock_time(self) -> bool:
         """Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels.

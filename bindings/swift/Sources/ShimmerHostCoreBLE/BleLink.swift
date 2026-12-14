@@ -173,6 +173,22 @@ public final class BleLink: NSObject, @unchecked Sendable {
 
     // Read from the host, never from `onBytes` or `onLost`, which run on the link's queue.
 
+    /// Whether a host turns `LogAndStreamProtocol.firstStreamQuiet` on for a link of this kind:
+    /// true on macOS, an iOS app run on a Mac included. macOS reads a connected device's name by
+    /// itself, and a Shimmer3R that is streaming hard often never answers it, after which no write
+    /// leaves the Mac (`firstStreamQuiet` has the whole of it). False on iOS itself, where it has
+    /// not been measured.
+    public static var firstStreamQuiet: Bool {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+            return true
+        #else
+            if #available(iOS 14.0, tvOS 14.0, watchOS 7.0, *) {
+                return ProcessInfo.processInfo.isiOSAppOnMac
+            }
+            return false
+        #endif
+    }
+
     /// The serial service in use, once open.
     public var profile: GattProfile? { queue.sync { _profile } }
     /// What one write without response carries, once open: longer writes go in pieces.

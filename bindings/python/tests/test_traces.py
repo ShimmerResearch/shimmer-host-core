@@ -196,6 +196,7 @@ CALLS = {
     "autoclock": lambda p, m, w, arg: (p.set_auto_clock(arg == "1"), Output([], []))[1],
     "keepalive": lambda p, m, w, on: keep_alive(p, on),
     "streamkeepalive": lambda p, m, w, on: stream_keep_alive(p, on),
+    "firststreamquiet": lambda p, m, w, on: first_stream_quiet(p, on),
     "sensorclocktime": lambda p, m, w, on: sensor_clock_time(p, on),
     "handshakecrc": lambda p, m, w, mode: (p.set_handshake_crc_mode(int(mode)), Output([], []))[1],
     "inquire": lambda p, m, w, arg: p.inquire(m, w),
@@ -286,6 +287,14 @@ def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
     nothing."""
     p.set_sensor_clock_time(on == "1")
     assert p.sensor_clock_time is (on == "1")
+    return Output([], [])
+
+
+def first_stream_quiet(p: LogAndStreamProtocol, on: str) -> Output:
+    """C ABI 40: the first stream's wait turned on or off, and read back as it was set. It sends
+    nothing."""
+    p.set_first_stream_quiet(on == "1")
+    assert p.first_stream_quiet is (on == "1")
     return Output([], [])
 
 

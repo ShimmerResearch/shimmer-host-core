@@ -233,9 +233,12 @@ pub use span::*;
 /// 39: the streaming keep-alive, a write to the device every 2 s while streaming, off by default
 /// (set_stream_keep_alive, stream_keep_alive): DUMMY_COMMAND where the firmware takes it
 /// unanswered, otherwise GET_STATUS.
-/// 40: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
+/// 40: a Shimmer3R's first stream held until the host has written nothing for 2.5 s, off by
+/// default (set_first_stream_quiet, first_stream_quiet): for a BLE link on macOS, which reads the
+/// device's name by itself and gets no answer from a Shimmer3R that is streaming hard.
+/// 41: the NeuroLynQ Span, a handle of its own (span_*, SPAN_SETTINGS, SPECTRUM, NODE_DATA,
 /// NODE_STATUS, RADIO_FRAME, POWER_ON_RESET, SPAN_RESULT).
-/// 41: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
+/// 42: a NeuroLynQ node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, a
 /// handle of its own (node_*, NODE_INFOMEM, NODE_RADIO_SETTINGS, NODE_RESULT); and a node's files, a
 /// GQ-format file checked (gq_file_*), the plan of a node's download (node_backup_plan_*) and why its
 /// storage cannot be downloaded (node_storage_refusal); and a trial's plan (neurolynq_*, slot_fit_*,
@@ -1210,6 +1213,27 @@ pub extern "C" fn shimmer_host_core_set_stream_keep_alive(p: *mut ShimmerHostCor
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_stream_keep_alive(p: *mut ShimmerHostCore) -> i32 {
     with(p, -1, |p| i32::from(p.protocol.stream_keep_alive()))
+}
+
+/// ABI 40: whether a Shimmer3R's first stream, or data-rate test, of a link waits until the host
+/// has written nothing to the device for 2.5 s: `on` 0 no (the default), any other value yes.
+/// macOS reads a connected device's name by itself shortly after the app's writes stop, and a
+/// Shimmer3R streaming hard often never answers it, after which no write leaves the host; a host
+/// turns it on for a BLE link on macOS. Sends nothing
+/// (`LogAndStreamProtocol::set_first_stream_quiet`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_set_first_stream_quiet(p: *mut ShimmerHostCore, on: i32) -> i32 {
+    input(p, |p| {
+        p.set_first_stream_quiet(on != 0);
+        Output::default()
+    })
+}
+
+/// ABI 40: 1 if a Shimmer3R's first stream waits for the quiet spell, 0 if not, -1 for a null
+/// handle (`LogAndStreamProtocol::first_stream_quiet`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_first_stream_quiet(p: *mut ShimmerHostCore) -> i32 {
+    with(p, -1, |p| i32::from(p.protocol.first_stream_quiet()))
 }
 
 /// ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock

@@ -719,6 +719,9 @@ external int shimmer_host_core_file_records_record_count(ffi.Pointer<ShimmerFile
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_file_records_refusal(ffi.Pointer<ShimmerFileRecords> records);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
+external int shimmer_host_core_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerHostCore>)>()
 external void shimmer_host_core_free(ffi.Pointer<ShimmerHostCore> protocol);
 
@@ -1899,6 +1902,9 @@ external int shimmer_host_core_set_event_stream(
   int monotonic_ms,
   int wall_ms,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
+external int shimmer_host_core_set_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol, int on);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
 external int shimmer_host_core_set_handshake_crc_mode(ffi.Pointer<ShimmerHostCore> protocol, int mode);

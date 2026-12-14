@@ -66,7 +66,7 @@ the first wave also proves the release process itself.
 | 3 | Java | `hilClassic`, `hilUsb` | Windows, macOS, Linux | Nothing beyond the gate |
 | 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB) | Nothing beyond the gate |
 | 3 | Android (the AAR) | `HilTest` in `bindings/android/capture` | an Android phone | Nothing beyond the gate |
-| 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its BLE runner passing on a Shimmer3R: built and run on a Mac on 2026-12-10, a Shimmer3 passed, and a Shimmer3R lost the stop of a stream started in a link's first seconds, through the Python binding on the Mac too: the unit's fault, DEV-1622 (`bindings/test-runs/2026-12-10-macmini-m4-hil-swift.md`). Its USB and Classic runners run on a unit |
+| 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its Classic runner runs on a unit, and its USB runner on a Shimmer3: its `usb.reads` passed on a Shimmer3R at C ABI 40 on 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-swift.md`). Its BLE runner passes on a Shimmer3R with the first stream's wait (C ABI 40, a way round the unit's fault DEV-1622): 18 of 18 over three runs on 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`); a Shimmer3 passed earlier that day, and is to be run again at the release commit |
 
 Wave 2 holds the bindings the library is mainly for, but their runners have the least behind them,
 so they are brought up on phones while wave 1 goes through the gate. Wave 3's bindings are complete
@@ -99,4 +99,7 @@ The gate above is the rule now; these make it enforced rather than remembered (w
   if the commit has no successful `hostcore-hil (<binding>)` status, and draft the GitHub Release.
 - **Posting the status:** `hil/record.py` (or a step after it) posts a runner's `report.json` as the
   commit status, as it already turns it into a run file.
-- **CI back on**, so that steps 1 and 2 run on every PR rather than by hand.
+- **CI back on**, so that steps 1 and 2 run on every PR rather than by hand. A PR runs what its
+  change reaches, and main the whole matrix on weekday nights; for a release, run it by hand at
+  `main`'s head (`gh workflow run CI --ref main`). Its clippy (step 1) stays by hand: CI does not
+  run clippy.

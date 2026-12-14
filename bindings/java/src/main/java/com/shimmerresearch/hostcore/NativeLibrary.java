@@ -152,6 +152,12 @@ interface NativeLibrary extends Library {
 	/** ABI 39. */
 	int shimmer_host_core_stream_keep_alive(Pointer protocol);
 
+	/** ABI 40. */
+	int shimmer_host_core_set_first_stream_quiet(Pointer protocol, int on);
+
+	/** ABI 40. */
+	int shimmer_host_core_first_stream_quiet(Pointer protocol);
+
 	// Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
 
 	int shimmer_host_core_set_sensor_clock_time(Pointer protocol, int on);
@@ -1301,8 +1307,11 @@ interface NativeLibrary extends Library {
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
 	// The streaming keep-alive (ABI 39).
+	// A Shimmer3R's first stream waits for the host's side of the link to be quiet (ABI 40).
 	// The NeuroLynQ Span (ABI 41): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
 	// on a handle of its own, its seven events, and how each of its requests ended.
+	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding
+	// does not carry yet.
 	int ABI_VERSION = 42;
 
 	int OK = 0;

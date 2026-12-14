@@ -75,6 +75,13 @@ export interface BlePlxLinkOptions extends OpenOptions {
   requestMtu?: number;
   /** How long a connect may take, in ms. 15 s if not given. */
   connectTimeoutMs?: number;
+  /** True where the app runs on a Mac (an iOS app as "Designed for iPad", or Mac Catalyst): a
+   * Shimmer3R's first stream then waits for the link's quiet spell (`Link.firstStreamQuiet`),
+   * since macOS reads the device's name by itself and a Shimmer3R that is streaming hard often
+   * never answers it. The package's own `BlePlxLink` fills it from the native module (`onMac()`),
+   * which knows a "Designed for iPad" app on a Mac from one on an iPad; given here, this is used.
+   * To `blePlxGatt` alone, absent is false. iOS and Android have not been seen to need it. */
+  onMac?: boolean;
 }
 
 /** One lease object per device: one update at a time per device, however many links wrap it. */
@@ -195,6 +202,7 @@ export function blePlxGatt(device: BlePlxDevice, options: BlePlxLinkOptions = {}
     get description() {
       return mtu === null ? 'BLE' : `BLE, MTU ${mtu}`;
     },
+    firstStreamQuiet: options.onMac ?? false,
   };
 }
 

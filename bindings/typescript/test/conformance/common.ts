@@ -37,8 +37,16 @@ export function utf8(bytes: Uint8Array): string {
   return out;
 }
 
-/** A double's IEEE bits as 16 hex digits, most significant first. */
+/** The bits every NaN is written as: the quiet NaN the core gives (`f64::NAN`), and the only NaN
+ * in the traces. */
+export const NAN_BITS = "7ff8000000000000";
+
+/** A double's IEEE bits as 16 hex digits, most significant first. A NaN is written as `NAN_BITS`:
+ * JavaScript does not keep a NaN's bits, and `setFloat64` writes whichever NaN the engine chooses
+ * (ECMAScript, NumericToRawBytes). V8 writes `7ff8…`, but Hermes, React Native's engine on iOS,
+ * writes `fff8…`, with the sign bit set. */
 export function bits(value: number): string {
+  if (Number.isNaN(value)) return NAN_BITS;
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, value);
   return view.getUint32(0).toString(16).padStart(8, "0") + view.getUint32(4).toString(16).padStart(8, "0");

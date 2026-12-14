@@ -14,6 +14,7 @@ tests check, and [RELEASING.md](RELEASING.md) what has to pass before a release.
 
 ```
 cargo test --release                         # the core, the traces, the C ABI
+cargo test --profile test-release            # the same, built without LTO: far less to compile (CI's)
 cargo build --release                        # the shared library, in target/release
 
 cd bindings/java && ./gradlew test checkJar  # the Java binding, against that library

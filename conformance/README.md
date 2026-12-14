@@ -203,7 +203,11 @@ added (`keep_alive_off` and `keep_alive_paused_while_logging`), and the deadline
 traces of a device that logs to its SD card (no keep-alive status read while it does), are replayed
 by every binding above at C ABI 38, as are the traces of a call refused in the wrong state. The seven
 traces C ABI 39 added, of the streaming keep-alive (`stream_keep_alive_*`), are replayed by every
-binding above at C ABI 39. The handshake's log-start NACK opt-in came later with no change to the C
+binding above at C ABI 39. The seven traces C ABI 40 added, of a Shimmer3R's first stream waiting
+for the host's side of the link to be quiet (`first_stream_quiet_*`: off by default, a first stream
+and a first data-rate test held, a start after the quiet spell and a link's second stream not held,
+a Shimmer3 not held, and the link lost while a start is held), are replayed by every binding above
+at C ABI 40. The handshake's log-start NACK opt-in came later with no change to the C
 ABI: it added three lines to every handshake trace (the SET_FEATURE write, the NACK of firmware
 without the feature, and its COMMAND_RESULT) and five traces (`log_start_nack_*`), all replayed at
 C ABI 39. Turning the opt-in off (`set_log_start_nack(false)`) is a Rust call only, with no `op`, so
@@ -249,6 +253,7 @@ digits each, no separators. Times are decimal milliseconds.
 | `autoclock` | `shimmer_host_core_set_auto_clock` (ABI 27); it sends nothing, so only the deadline follows | 1 or 0 |
 | `keepalive` | `shimmer_host_core_set_keep_alive` (ABI 38); it sends nothing, so only the deadline follows | 1 or 0 |
 | `streamkeepalive` | `shimmer_host_core_set_stream_keep_alive` (ABI 39); it sends nothing, so only the deadline follows | 1 or 0 |
+| `firststreamquiet` | `shimmer_host_core_set_first_stream_quiet` (ABI 40); it sends nothing, so only the deadline follows | 1 or 0 |
 | `sensorclocktime` | `shimmer_host_core_set_sensor_clock_time` (ABI 32); it sends nothing, so only the deadline follows | 1 or 0 |
 | `handshakecrc` | `shimmer_host_core_set_handshake_crc_mode` (ABI 28); it sends nothing, so only the deadline follows | 0, 1 or 2 |
 | `readbattery` | `shimmer_host_core_read_battery` | |

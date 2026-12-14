@@ -189,6 +189,20 @@ jsi::Value streamKeepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, si
   return number(shimmer_host_core_stream_keep_alive(protocol_));
 }
 
+// int32_t shimmer_host_core_set_first_stream_quiet(ShimmerHostCore *protocol, int32_t on)
+jsi::Value setFirstStreamQuiet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "setFirstStreamQuiet", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_set_first_stream_quiet(protocol_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_first_stream_quiet(ShimmerHostCore *protocol)
+jsi::Value firstStreamQuiet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "firstStreamQuiet", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_first_stream_quiet(protocol_));
+}
+
 // int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on)
 jsi::Value setSensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setSensorClockTime", a, n, 2);
@@ -5022,6 +5036,8 @@ const CoreFunction kCoreFunctions[] = {
     {"keepAlive", 1, keepAlive},
     {"setStreamKeepAlive", 2, setStreamKeepAlive},
     {"streamKeepAlive", 1, streamKeepAlive},
+    {"setFirstStreamQuiet", 2, setFirstStreamQuiet},
+    {"firstStreamQuiet", 1, firstStreamQuiet},
     {"setSensorClockTime", 2, setSensorClockTime},
     {"sensorClockTime", 1, sensorClockTime},
     {"timelineValues", 1, timelineValues},
@@ -5671,7 +5687,7 @@ const CoreFunction kCoreFunctions[] = {
     {"portProbeStepText", 3, portProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 672;
+const size_t kCoreFunctionCount = 674;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

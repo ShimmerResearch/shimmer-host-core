@@ -81,6 +81,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             disconnecting = false
             calibrationWarned = false
             p = LogAndStreamProtocol()
+            // On a Mac, a Shimmer3R's first stream over BLE waits for the link's quiet spell.
+            p?.firstStreamQuiet = target.transport == .ble && BleLink.firstStreamQuiet
         }
         say(.info, "connecting over \(target.transport.rawValue)")
         do {

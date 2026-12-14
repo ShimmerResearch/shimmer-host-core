@@ -148,6 +148,12 @@ function call(p, op, mono, wall, arg, more) {
       return x.shimmer_host_core_set_real_time_clock_at(p, BigInt(arg), mono, wall);
     case "autoclock":
       return x.shimmer_host_core_set_auto_clock(p, Number(arg));
+    case "firststreamquiet": {
+      // The first stream's wait (ABI 40); it sends nothing, and the setting reads back as set.
+      const code = x.shimmer_host_core_set_first_stream_quiet(p, Number(arg));
+      if (x.shimmer_host_core_first_stream_quiet(p) !== Number(arg)) throw new Error(`first_stream_quiet is not ${arg}`);
+      return code;
+    }
     case "streamkeepalive": {
       // The streaming keep-alive (ABI 39); it sends nothing, and the setting reads back as set.
       const code = x.shimmer_host_core_set_stream_keep_alive(p, Number(arg));
@@ -1297,7 +1303,10 @@ const codeOf = (names, name) => {
   if (i < 0) throw new Error(`unknown name ${name}`);
   return i + 1;
 };
+// A NaN is written as the core's quiet NaN, `f64::NAN`: JavaScript does not keep a NaN's bits, and
+// setFloat64 writes whichever NaN the engine chooses (ECMAScript, NumericToRawBytes).
 const doubleBits = (value) => {
+  if (Number.isNaN(value)) return "7ff8000000000000";
   const bits = new DataView(new ArrayBuffer(8));
   bits.setFloat64(0, value);
   return bits.getBigUint64(0).toString(16).padStart(16, "0");

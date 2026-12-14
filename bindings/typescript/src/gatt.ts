@@ -58,6 +58,9 @@ export interface GattDevice {
   readonly maxWriteWithoutResponse: number | null;
   /** What the Link figure shows (bindings/CAPTURE.md): "BLE", or "BLE, MTU 247". */
   readonly description: string;
+  /** Whether the host is a Mac, where a Shimmer3R's first stream waits for the link's quiet spell
+   * (`Link.firstStreamQuiet`); absent where the platform cannot say, which is taken as not. */
+  readonly firstStreamQuiet?: boolean;
 }
 
 export interface OpenOptions {
@@ -91,6 +94,11 @@ export class GattLink implements Link {
   readonly name: string;
   /** BLE does not slow when it is left quiet: a session runs it without the keep-alive. */
   readonly keepAlive = false;
+  /** On a Mac, a Shimmer3R's first stream waits for the link's quiet spell: macOS reads the
+   * device's name by itself, and a Shimmer3R that is streaming hard often never answers it. */
+  get firstStreamQuiet(): boolean {
+    return this.gatt.firstStreamQuiet ?? false;
+  }
 
   private readonly gatt: GattDevice;
   private readonly options: OpenOptions;

@@ -13,6 +13,7 @@
 import { LogAndStream, type Core } from '@shimmerresearch/host-core';
 
 import NativeShimmerHostCore from './NativeShimmerHostCore';
+import { BlePlxLink as PlainBlePlxLink, type BlePlxDevice, type BlePlxLinkOptions } from './blePlx.ts';
 
 /** A new `Core` over the native module: every handle it makes is its own. */
 export function nativeCore(): Core {
@@ -25,8 +26,25 @@ export function loadNative(): LogAndStream {
   return new LogAndStream(nativeCore());
 }
 
+/** Whether the app runs on a Mac: an iOS app run there as "Designed for iPad", or Mac Catalyst.
+ * Always false on Android. */
+export function onMac(): boolean {
+  return NativeShimmerHostCore.onMac();
+}
+
+/**
+ * `device`'s serial service, as a `Link`, and its Bluetooth module's update channel
+ * (`moduleUpdate()`): the shared link over react-native-ble-plx. On a Mac a Shimmer3R's first
+ * stream waits for the link's quiet spell (`Link.firstStreamQuiet`, bindings/HOST.md): the native
+ * module says whether the app runs on one, unless `options.onMac` does.
+ */
+export class BlePlxLink extends PlainBlePlxLink {
+  constructor(device: BlePlxDevice, options: BlePlxLinkOptions = {}) {
+    super(device, { ...options, onMac: options.onMac ?? onMac() });
+  }
+}
+
 export {
-  BlePlxLink,
   blePlxGatt,
   scanForShimmers,
   whenModuleUpdateIdle,

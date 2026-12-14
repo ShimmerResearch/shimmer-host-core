@@ -1,6 +1,6 @@
 # Hosting the library, the same in every binding
 
-The core has no I/O, no threads and no clock (README, Design). Something has to move the bytes and
+The core has no I/O, no threads and no clock ([docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#design)). Something has to move the bytes and
 keep the time, and every binding offers the same two pieces for it: a **link**, which moves bytes
 between one device and one host, and a **session**, which runs the protocol over a link so that an
 application does not have to.
@@ -63,7 +63,7 @@ handshake, and the session does it for the link that asks:
 
 Nothing else turns it on: BLE has no sniff mode, a PC's Bluetooth stack does not sniff a streaming
 link, and USB and the recorded sensor are not radios. The library then writes to the device every
-2 s while it streams (README, **Keeping a stream awake on Android**). A new Classic link on Android
+2 s while it streams ([keeping a stream awake on Android](../docs/SHIMMER3_BLUETOOTH_SESSION.md#keeping-a-stream-awake-on-android)). A new Classic link on Android
 is not done until a Shimmer3 RN4678 streams through it at 256 Hz for 30 s with nothing lost.
 
 **The recorded sensor.** It is the core's: a `ShimmerRecordedSensor` (C ABI 25) answers each write,
@@ -170,7 +170,28 @@ after connecting. A Shimmer3R streaming at 256 Hz on macOS's 30 ms connection in
 answers that read, and the host then holds every write behind it: the stop never leaves the Mac,
 the unit streams on, and macOS drops the link 30 s after the read. Seen on about one link in four
 through the Swift link and one in two through the Python one (LogAndStream v1.01.031); a stream
-started once the link is 8 to 10 s old was not affected. No link here waits before its first stream.
+started once the link is 8 to 10 s old was not affected.
+
+So a BLE link on a Mac has the protocol hold a Shimmer3R's first stream until the host has written
+nothing to it for 2.5 s (`set_first_stream_quiet`, C ABI 40;
+[the rule](../docs/SHIMMER3_BLUETOOTH_SESSION.md#a-shimmer3rs-first-stream-on-a-mac)). macOS sends
+its read within about 2 s of the app's last write, so by then it has come and been answered. A
+start made 2.5 s or more after the handshake is not held, nor is any stream after a link's first,
+nor a Shimmer3. Each binding's BLE link says whether it is on a Mac, and its session, or the host
+that drives the protocol itself, turns the wait on from that:
+
+| Binding | Where the link says so | On for |
+|---|---|---|
+| Swift | `BleLink.firstStreamQuiet` | macOS, and an iOS app run on a Mac |
+| Python | `BleLink.first_stream_quiet`, taken by `Session` | macOS (`sys.platform`) |
+| Dart, Flutter | `BleLink.firstStreamQuiet` (`FirstStreamQuietLink`), taken by `ShimmerSession` | macOS, a browser on a Mac included |
+| TypeScript, in a browser | `GattLink.firstStreamQuiet`, taken by `ShimmerSession` | a browser on a Mac (`navigator.userAgentData.platform`, else `navigator.platform`) |
+| React Native | the same: `BlePlxLink` asks the native module (`onMac()`), unless its `onMac` option says | an iOS app run on a Mac as "Designed for iPad", and Mac Catalyst (`isiOSAppOnMac`) |
+| Java | `Transport.firstStreamQuiet()`, taken by `LogAndStreamSession` | no transport here: there is no BLE link for Java on a Mac yet |
+| C# | `LogAndStreamProtocol.FirstStreamQuiet` | no link: its BLE link is Windows-only |
+
+It is off on iOS, Android, Windows and Linux. Windows does not send the read by itself, and its
+default connection interval is short; iOS and Android have not been measured.
 
 ### The USB link (the dock protocol)
 

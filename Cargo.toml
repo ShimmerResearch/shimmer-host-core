@@ -18,3 +18,13 @@ crate-type = ["rlib", "cdylib"]
 [profile.release]
 codegen-units = 1
 lto = true
+
+# The tests' build, `cargo test --profile test-release`: optimised as release is, without the
+# whole-program LTO and single codegen unit that only the shipped library needs. Every file in
+# tests/ is a binary of its own, and linking each with full LTO was most of what `cargo test
+# --release` cost. Without it the tests take about a sixth of the compile work, run no slower and
+# give the same results; floating point is the same either way, as Rust never relaxes it.
+[profile.test-release]
+inherits = "release"
+codegen-units = 16
+lto = false
