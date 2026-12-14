@@ -99,4 +99,7 @@ The gate above is the rule now; these make it enforced rather than remembered (w
   if the commit has no successful `hostcore-hil (<binding>)` status, and draft the GitHub Release.
 - **Posting the status:** `hil/record.py` (or a step after it) posts a runner's `report.json` as the
   commit status, as it already turns it into a run file.
-- **CI back on**, so that steps 1 and 2 run on every PR rather than by hand.
+- **CI back on**, so that steps 1 and 2 run on every PR rather than by hand. A PR runs what its
+  change reaches, and main the whole matrix on weekday nights; for a release, run it by hand at
+  `main`'s head (`gh workflow run CI --ref main`). Its clippy (step 1) stays by hand: CI does not
+  run clippy.

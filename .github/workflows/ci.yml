@@ -1,13 +1,32 @@
-# The core and its bindings, on every OS: the core's own tests (against the Java driver's output),
-# then every binding replaying the same conformance traces (Android's on an emulator), and each
-# package loading its library on its own.
+# The core and its bindings: the core's own tests (against the Java driver's output), then every
+# binding replaying the same conformance traces (Android's on an emulator), and each package loading
+# its library on its own.
+#
+# What runs when, so that CI costs little enough to stay on (DEV-1733):
+# - A PR runs when it is opened, pushed to or marked ready, never as a draft, and only what its
+#   change reaches (the `changes` job below), on Linux and Windows. macOS, whose minutes cost ten
+#   times Linux's, runs on a PR only for what only it can check: Swift, and Dart's bindings against
+#   the header. A newer push cancels the PR's run still going. Markdown and run records alone run
+#   nothing.
+# - The whole matrix, every OS, runs on weekday nights on main when main has moved since the last
+#   one passed, when run by hand (`gh workflow run CI --ref <branch>`, a draft's branch too), and on
+#   a PR that changes this workflow.
+# There is no run on each merge to main: the PR ran it, and the night's run checks main itself.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**/*.md'
+      - 'bindings/test-runs/**'
+  schedule:
+    - cron: '0 22 * * 1-5'
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read only: no job writes to the repository, its packages or its pull requests. Actions from outside
 # GitHub are pinned to a commit, with the release it was in beside it, so that a moved tag cannot
@@ -16,14 +35,112 @@ permissions:
   contents: read
 
 jobs:
+  # Which of the jobs below a run needs. A PR's files decide it: a change to the core (or to the
+  # conformance traces) reaches every binding, and a change to one binding reaches that binding.
+  # The night's run and a run by hand take everything. Every other job needs this one, so a draft
+  # PR, which skips it, runs nothing.
+  changes:
+    name: What the change reaches
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      full: ${{ steps.reach.outputs.full }}
+      core: ${{ steps.reach.outputs.core }}
+      java: ${{ steps.reach.outputs.java }}
+      csharp: ${{ steps.reach.outputs.csharp }}
+      python: ${{ steps.reach.outputs.python }}
+      typescript: ${{ steps.reach.outputs.typescript }}
+      android: ${{ steps.reach.outputs.android }}
+      swift: ${{ steps.reach.outputs.swift }}
+      dart: ${{ steps.reach.outputs.dart }}
+      core_os: ${{ steps.reach.outputs.core_os }}
+      dart_os: ${{ steps.reach.outputs.dart_os }}
+    steps:
+      - name: Decide from the PR's files, or take everything
+        id: reach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          put() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
+          full=false
+          files=
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              # The PR's files, less those no job reads.
+              files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' \
+                | grep -v -E '\.md$|^bindings/test-runs/' || true)
+              printf 'Files the jobs read:\n%s\n' "$files"
+              # A change to the workflow runs all of it, so that it is checked whole.
+              if grep -q -E '^\.github/workflows/' <<< "$files"; then full=true; fi
+              ;;
+            schedule)
+              # Nothing to do if the last night's run to finish passed at this same commit. One that
+              # failed, or was cancelled, runs again.
+              last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&status=completed&per_page=1" \
+                --jq '.workflow_runs[0] | "\(.conclusion) \(.head_sha)"')
+              if [ "$last" = "success $GITHUB_SHA" ]; then
+                echo "main has not moved since the last night's run passed, at $GITHUB_SHA: nothing to run"
+                exit 0
+              fi
+              full=true
+              ;;
+            *)
+              full=true
+              ;;
+          esac
+          reaches() { [ "$full" = true ] || grep -q -E "$1" <<< "$files"; }
+          core=false
+          reaches '^(src/|include/|tests/|conformance/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/)' && core=true
+          put full "$full"
+          put core "$core"
+          # A binding: when the core changed, or the binding did.
+          binding() { if [ "$core" = true ] || reaches "$2"; then put "$1" true; else put "$1" false; fi; }
+          binding java '^bindings/java/'
+          binding csharp '^bindings/csharp/'
+          binding python '^(bindings/python/|hil/)'
+          binding typescript '^bindings/typescript/'
+          binding android '^bindings/(android|java)/'
+          binding dart '^bindings/dart/'
+          # macOS only for what only macOS checks. Swift replays the same traces as every other
+          # binding, so a change to the core reaches it through the header; the night's run checks
+          # the rest. Dart's bindings are generated from the header with Xcode's libclang.
+          swift=false
+          reaches '^(include/|bindings/swift/|hil/swift-ble/)' && swift=true
+          put swift "$swift"
+          ffigen=false
+          reaches '^(include/|bindings/dart/(tool/|lib/src/native\.dart$|pubspec\.))' && ffigen=true
+          # Linux on 22.04, not latest, for the core: the library needs a glibc at least as old as
+          # the one it was built against, and the multi-platform jar carries this build.
+          if [ "$full" = true ]; then
+            put core_os '["windows-latest","macos-latest","ubuntu-22.04"]'
+            put dart_os '["windows-latest","macos-latest","ubuntu-latest"]'
+          else
+            put core_os '["windows-latest","ubuntu-22.04"]'
+            if [ "$ffigen" = true ]; then
+              put dart_os '["macos-latest","ubuntu-latest"]'
+            else
+              put dart_os '["ubuntu-latest"]'
+            fi
+          fi
+
   core-and-bindings:
     name: core, Java, C#, Python (${{ matrix.os }})
+    needs: changes
+    if: >-
+      needs.changes.outputs.core == 'true' || needs.changes.outputs.java == 'true' ||
+      needs.changes.outputs.csharp == 'true' || needs.changes.outputs.python == 'true'
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # Linux on 22.04, not latest: the library needs a glibc at least as old as the one it was
-        # built against, and the multi-platform jar carries this build.
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: ${{ fromJSON(needs.changes.outputs.core_os) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -33,46 +150,58 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install && rustc --version
       - name: Test the core, and replay the traces through the C ABI
-        run: cargo test --release
+        if: needs.changes.outputs.core == 'true'
+        # The test-release profile: release without LTO (Cargo.toml).
+        run: cargo test --profile test-release
       - name: Build the shared library
         run: cargo build --release
 
-      - uses: actions/setup-java@v6
+      - if: needs.changes.outputs.java == 'true'
+        uses: actions/setup-java@v6
         with:
           distribution: corretto
           java-version: '11'
       - name: Java - replay the traces, load the core from the jar alone, and Java Shimmer Capture's tests
+        if: needs.changes.outputs.java == 'true'
         working-directory: bindings/java
         run: ./gradlew test checkJar captureTest --console=plain
       - name: Java - keep this platform's library, in its JNA folder
+        if: needs.changes.outputs.java == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.os }}
           path: bindings/java/build/resources/main/
 
-      - uses: actions/setup-dotnet@v6
+      - if: needs.changes.outputs.csharp == 'true'
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
       - name: C# - replay the traces, test the API and the session, and Shimmer Capture's check against the recorded sensor
+        if: needs.changes.outputs.csharp == 'true'
         working-directory: bindings/csharp
         run: |
           dotnet test tests/ShimmerResearch.HostCore.Tests --configuration Release
           dotnet test examples/Capture/ShimmerCapture.Tests --configuration Release
       - name: C# - Shimmer Capture's Avalonia window, built and driven headless against the recorded sensor
+        if: needs.changes.outputs.csharp == 'true'
         working-directory: bindings/csharp
         run: dotnet test examples/Capture/ShimmerCapture.UiTests --configuration Release
 
-      - uses: actions/setup-python@v7
+      - if: needs.changes.outputs.python == 'true'
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Python - replay the traces
+        if: needs.changes.outputs.python == 'true'
         working-directory: bindings/python
         run: |
           python -m pip install pytest
           python -m pytest -q
       - name: HIL - the checks that need no hardware (no rig, so no unit is tested)
+        if: needs.changes.outputs.python == 'true'
         run: python -m pytest hil -q
       - name: Python - build a wheel with this platform's library, and load it on its own
+        if: needs.changes.outputs.python == 'true'
         working-directory: bindings/python
         run: |
           mkdir -p src/shimmer_host_core/lib
@@ -84,11 +213,13 @@ jobs:
           py="$RUNNER_TEMP/wheel-check/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/wheel-check/Scripts/python"
           "$py" -m pip install dist/*.whl
           cd "$RUNNER_TEMP" && "$py" -m shimmer_host_core
-      - uses: actions/upload-artifact@v7
+      - if: needs.changes.outputs.python == 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: python-wheel-${{ matrix.os }}
           path: bindings/python/dist/*.whl
       - name: Python - Shimmer Capture draws, passes the spec's check and drives its controls on the recorded sensor, off-screen
+        if: needs.changes.outputs.python == 'true'
         working-directory: bindings/python
         env:
           QT_QPA_PLATFORM: offscreen
@@ -100,22 +231,25 @@ jobs:
           python -m pip install -e ".[capture]"
           python examples/capture --self-test
       - name: Python - the oldest supported version (3.9)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.python == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.9'
       - name: Python - replay the traces on 3.9
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.python == 'true'
         working-directory: bindings/python
         run: |
           python --version
           python -m pip install pytest
           python -m pytest -q
 
+  # Every platform's library, so only in the whole matrix.
   java-jar:
     name: Java jar, every platform
-    needs: core-and-bindings
+    needs: [changes, core-and-bindings]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -140,7 +274,10 @@ jobs:
 
   wasm:
     name: WebAssembly (Node)
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -161,7 +298,10 @@ jobs:
 
   android:
     name: Android (AAR, traces on an emulator)
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -217,7 +357,10 @@ jobs:
 
   swift:
     name: Swift (traces on macOS; iOS and the iOS Simulator compiled)
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
@@ -248,10 +391,15 @@ jobs:
 
   dart:
     name: Dart (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # Linux on a PR; macOS too when the header or the generated bindings change (the ffigen
+        # check); every OS in the whole matrix.
+        os: ${{ fromJSON(needs.changes.outputs.dart_os) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -275,7 +423,10 @@ jobs:
 
   flutter:
     name: Flutter (the BLE link; Shimmer Capture's check and window on the recorded sensor)
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
@@ -293,6 +444,8 @@ jobs:
 
   capture:
     name: Shimmer Capture (Rust) example, against the recorded sensor
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
