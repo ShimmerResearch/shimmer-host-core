@@ -184,7 +184,7 @@ public final class JavaUsbHil {
                 .append("  \"binding\": \"java\",\n")
                 .append("  \"subject\": \"shimmer-host-core: the Java binding's DockProtocol over USB\",\n")
                 .append("  \"commit\": ").append(quote(commit(root))).append(",\n")
-                .append("  \"library\": {\"version\": ").append(quote(version)).append(", \"abi\": null},\n")
+                .append("  \"library\": {\"version\": ").append(quote(version)).append(", \"abi\": ").append(String.valueOf(JavaClassicHil.abiVersion())).append("},\n")
                 .append("  \"os\": ").append(quote(System.getProperty("os.name") + " " + System.getProperty("os.version"))).append(",\n")
                 .append("  \"bench\": \"unnamed\",\n")
                 .append("  \"operator\": \"\",\n")

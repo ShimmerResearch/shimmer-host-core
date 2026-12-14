@@ -78,8 +78,8 @@ through a multi-slot base's slot, a USB link.
 | Swift Classic (`hil/swift-classic`) | `swift` | macOS | built on a Mac at C ABI 39, its offline tests passing, 2026-12-10; not run on a unit then |
 | Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 40 and run on a Shimmer3R, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-dart.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
 | C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
-| C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here |
-| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here |
+| C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
+| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
 | Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
 | Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
 | React Native (the example app's HIL mode) | `react-native` | an Android phone; a Mac, as "Designed for iPad" | built and tested offline here; run on a Mac on a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`) |
