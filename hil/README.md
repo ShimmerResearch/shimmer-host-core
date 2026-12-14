@@ -78,8 +78,8 @@ through a multi-slot base's slot, a USB link.
 | Swift Classic (`hil/swift-classic`) | `swift` | macOS | built on a Mac at C ABI 39, its offline tests passing, 2026-12-10; not run on a unit then |
 | Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 40 and run on a Shimmer3R, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-dart.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
 | C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
-| C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here |
-| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here |
+| C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
+| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
 | Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
 | Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
 | React Native (the example app's HIL mode) | `react-native` | an Android phone; a Mac, as "Designed for iPad" | built and tested offline here; run on a Mac on a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`) |
@@ -220,7 +220,10 @@ cycle:
 3. Copy `rig.example.toml` to `rig.toml` (git-ignored), or keep it anywhere and set `HIL_RIG`.
    It is the firmware HIL's format (log-and-stream-common `Test/hil`): units named by their MAC,
    never by COM number. This suite's own keys are `transports`, `data_rate_kib_s`,
-   `accel_tolerance_ms2`, `known_issues`, `ble_address` and `usb_port`. On macOS, scan with
+   `accel_tolerance_ms2`, `known_issues`, `ble_address`, `ble_short_interval` and `usb_port`.
+   `ble_short_interval = false` keeps a Windows BLE link from asking for a 15 ms interval, so the
+   link keeps Windows' own interval and has no early change of it, as on a Mac: for reproducing
+   on Windows a fault seen on a Mac. On macOS, scan with
    Bleak and set `ble_address` to the CoreBluetooth UUID for each unit; the Bluetooth MAC is
    still used for the unit's identity and report. A `known_issues` entry skips that combination, so leave it
    out when intentionally reproducing the issue.

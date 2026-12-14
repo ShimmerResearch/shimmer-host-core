@@ -85,6 +85,14 @@ private func pause(ms: UInt64) async {
     try? await Task.sleep(nanoseconds: ms * 1_000_000)
 }
 
+/// Waits until `done` holds, or 2 s have passed: an answer's arrival, which a slow machine (a CI
+/// runner) can take far longer than usual to deliver. A check that nothing arrives still pauses.
+private func settle(until done: () -> Bool) async {
+    for _ in 0..<400 where !done() {
+        await pause(ms: 5)
+    }
+}
+
 /// A number as four bytes, LSB first.
 private func le32(_ value: UInt32) -> Data {
     Data((0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) })
@@ -121,11 +129,11 @@ private func crc32(_ bytes: Data) -> UInt32 {
         #expect(got.chunks.isEmpty, "held")
         // Other requests are answered meanwhile.
         link.write(bytes(hex: "150000"))
-        await pause(ms: 60)
+        await settle { got.chunks.count >= 1 }
         #expect(got.chunks.map { $0.first } == [0x35])
         hold.release()
         #expect(hold.held == 0)
-        await pause(ms: 60)
+        await settle { got.chunks.count >= 2 }
         #expect(got.chunks.map { $0.first } == [0x35, 0x3C])
 
         // The next calibration read NACKed; the one after it answered as recorded.
@@ -134,7 +142,7 @@ private func crc32(_ bytes: Data) -> UInt32 {
         link.write(bytes(hex: "1d0000"))
         await pause(ms: 30)
         link.write(bytes(hex: "1d0000"))
-        await pause(ms: 60)
+        await settle { got.chunks.count >= 2 }
         let chunks = got.chunks
         try #require(chunks.count >= 2)
         #expect(hex(chunks[0]) == "7d0000")
@@ -162,6 +170,7 @@ private func crc32(_ bytes: Data) -> UInt32 {
         second.write(bytes(hex: "130000"))
         #expect(hold.held == 2)
         hold.release()
+        await settle { !secondGot.chunks.isEmpty }
         await pause(ms: 60)
         #expect(firstGot.chunks.isEmpty, "the closed link's write unanswered")
         #expect(secondGot.chunks.first?.first == 0x33)

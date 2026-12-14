@@ -1,6 +1,8 @@
 """The report's bookkeeping for a unit that stops answering, and an item's runs: no hardware, so
 these run in CI."""
 
+import pytest
+
 from conftest import BLUETOOTH, RECOVER_S, TRANSPORTS, Session, Unit, cases_for, load_rig
 
 
@@ -64,6 +66,18 @@ def test_a_rig_unit_lists_usb_with_its_port(tmp_path):
     _, units, _ = load_rig(rig, "/dev/cu.other")  # the rig's own USB unit wins over $HIL_USB_PORT
     assert [(u.name, u.usb_port) for u in units] == [("s3r", "COM7")]
     assert runs(cases_for(units, ("usb",))) == ["s3r-usb"]
+
+
+def test_a_rig_unit_can_keep_windows_own_ble_interval(tmp_path):
+    rig = tmp_path / "rig.toml"
+    unit = '[[unit]]\nname = "s3r"\nplatform = "shimmer3r"\nmac = "EC06D80D86F8"\ntransports = ["ble"]\n'
+    rig.write_text(unit, encoding="utf-8")
+    assert load_rig(rig)[1][0].ble_short_interval is True
+    rig.write_text(unit + "ble_short_interval = false\n", encoding="utf-8")
+    assert load_rig(rig)[1][0].ble_short_interval is False
+    rig.write_text(unit + 'ble_short_interval = "no"\n', encoding="utf-8")
+    with pytest.raises(pytest.UsageError):
+        load_rig(rig)
 
 
 def test_usb_config_write_is_a_hil_item_that_writes():

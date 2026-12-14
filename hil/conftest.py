@@ -60,6 +60,10 @@ class Unit:
     known_issues: dict = field(default_factory=dict)
     ble_address: str = ""
     usb_port: str = ""
+    # Windows 11: whether a BLE link asks for a 15 ms connection interval (BleLink's
+    # short_interval). False keeps Windows' own interval and the early change of it that asking
+    # makes, as a Mac's link does (30 ms, never changed): for reproducing a fault seen on a Mac.
+    ble_short_interval: bool = True
 
     def classic_port(self) -> str | None:
         """The serial port Windows made for this unit's Bluetooth Classic side, found by its MAC
@@ -81,6 +85,13 @@ def load_rig(path: Path, usb_port: str = "") -> tuple[str, list[Unit], float]:
     return bench, units, settle_s
 
 
+def _flag(path: Path, unit: dict, key: str, default: bool) -> bool:
+    value = unit.get(key, default)
+    if not isinstance(value, bool):
+        raise pytest.UsageError(f"{path}: unit {unit.get('name')}: {key} must be true or false")
+    return value
+
+
 def _rig_units(path: Path) -> tuple[str, list[Unit], float]:
     if not path.exists():
         # No bench: only the tests that need no hardware run (as in CI).
@@ -100,7 +111,7 @@ def _rig_units(path: Path) -> tuple[str, list[Unit], float]:
         units.append(Unit(u["name"], u["platform"], mac, u.get("radio", ""), transports,
                           dict(u.get("data_rate_kib_s", {})), float(u.get("accel_tolerance_ms2", 1.0)),
                           dict(u.get("known_issues", {})), str(u.get("ble_address", "")),
-                          str(u.get("usb_port", ""))))
+                          str(u.get("usb_port", "")), _flag(path, u, "ble_short_interval", True)))
     return rig.get("bench", "unnamed"), units, float(rig.get("settle_seconds", SETTLE_S))
 
 

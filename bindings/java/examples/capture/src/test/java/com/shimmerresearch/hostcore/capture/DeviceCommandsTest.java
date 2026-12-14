@@ -97,8 +97,10 @@ public class DeviceCommandsTest {
 		Figures f = device.figures();
 		assertFalse(f.measuringDrift);
 		// The recorded sensor's clock runs from when it was set (it no longer reads the recorded time
-		// every time, -1,000,000 ppm), so it keeps this host's time: no drift.
-		assertEquals(0.0, f.drift.slope(), 0.01);
+		// every time, -1,000,000 ppm), so it keeps this host's time: no drift. Three samples 0.2 s
+		// apart on a busy machine (a CI runner) put the round trip's jitter in the slope, up to a few
+		// per cent, so the bound rules out the old fault rather than measuring the clock.
+		assertEquals(0.0, f.drift.slope(), 0.2);
 		File saved = device.saveDrift(folder.getRoot());
 		List<String> lines = Files.readAllLines(saved.toPath(), StandardCharsets.UTF_8);
 		assertEquals("host_ms,device_ms,round_trip_ms,offset_ms,fit", lines.get(0));
