@@ -32,7 +32,22 @@
   minutes, then READY at 51.2 Hz, and a fresh link read 51.2 Hz. The unit is back at its own rate.
 - **The same item passed on Windows the same day,** on the same firmware but another board:
   Shimmer3R-2F31, a GSR+, over BLE and Classic
-  (`2026-12-14-windows11-laptop-hil-csharp-write.md`). EB67 is an ECG/EMG/Resp unit. Not yet
-  known whether the board, the Mac, or the unit's card (122 sessions on it) makes the difference.
-  This is not the fault of `2026-12-14-macmini-m4-hil-python-sd-abort.md`.
+  (`2026-12-14-windows11-laptop-hil-csharp-write.md`). EB67 is an ECG/EMG/Resp unit.
+- **Cause not known.** Silence on every new link, recovering on its own, points at the unit rather
+  than the Mac holding writes (the fault of `2026-12-14-macmini-m4-hil-python-sd-abort.md`). But
+  which part of the unit, the MCU's firmware or the radio module, is not shown: the Mac's log says
+  only that bluetoothd sent the writes, not what crossed the air.
+- **Two known faults look alike.** DEV-1246 (Shimmer3, RN4678): a status string from the radio
+  module, sent when the host changes the connection interval, half-lost while a SET_INFOMEM's
+  flash write ran with interrupts off; the command parser then fell out of step, across
+  reconnects. A firmware fault whose trigger is the host's link timing, so one host can show it
+  and another not. DEV-1276 (Shimmer3R, IF820): links that connect while the unit answers nothing
+  for 1 to 2 minutes, then recovers.
+- **Which differs, the Mac or the board, is a run away:**
+  - EB67 on Windows, the same item. Fails: it is the unit, reproducible on Windows. Passes: the
+    host's timing is in the trigger.
+  - Then EB67 on Windows with `ble_short_interval = false` in its rig entry (added with this
+    record): the link then keeps Windows' own interval, with no early change of it, as on a Mac,
+    whose link stays at 30 ms.
+  - Shimmer3R-2F31 on this Mac: separates the board from the Mac.
 
