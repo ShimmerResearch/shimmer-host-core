@@ -89,10 +89,28 @@ This change's test diff applies cleanly on top of DEV-1738's branch. In that mer
 | TypeScript, `npm ci`, `npm run typecheck`, `npm run build`, `npm run example:build`, `npm test` | typecheck clean, built; 635 of 635 |
 | C#, `dotnet test` | library 516, Capture 55, Capture UI 7: all passed; no warning from the changed file |
 
-## Found, not changed here
+## Added after: a time limit on every TypeScript test
 
-- **On `main`, the TypeScript test hangs rather than fails** when the reconnect starts late (above). Nothing in the
-  TypeScript suite bounds a test's time, so any test that awaits a gate it never opens would hang the same way.
+On `main` the TypeScript test above hangs rather than fails, and nothing in the TypeScript suite bounded a test's
+time, so any test that awaits a gate it never opens would hang the job the same way. Both packages' `npm test`, the
+binding's and the React Native package's Node tests, now pass `--test-timeout=120000 --test-force-exit`.
+
+The timeout alone is not enough. A scratch test that awaited a promise nobody resolves, with a `setInterval` running
+as a fake's timer does, timed out at a 1 s limit, but its file's process stayed alive and the run never ended; it was
+stopped by hand. With `--test-force-exit` as well, the same test failed in 1 s and the run ended with exit code 1. At
+the real limit it failed after 121 s: "test timed out after 120000ms". The timeout is per test, not per file: three
+0.7 s tests in one file passed a 1 s limit.
+
+| Run | Result |
+|---|---|
+| TypeScript, `npm test` | 635 of 635 in 91 s; the slowest test 12.1 s, the module update's stalled-write reconnect |
+| React Native package, `npm test` | 71 of 71 in 57 s; the slowest test 38.2 s, the app's check on the recorded sensor |
+
+Two minutes is three times the slowest test. 60 s would have covered the binding's tests five times over, but not
+the React Native package's slowest with room for a slower machine. The scratch tests were in the scratch folder and
+are not part of the change.
+
+## Found, not changed here
 - **C#, `TheHandshakeAndAStreamOverASerialLinkAgainstTheRecordedShimmer3R`** failed once in the 32 loaded
   `SessionTests` runs: "0 samples in 1 s". It streams for a fixed 1 s and expects more than 20 samples. Not
   investigated. It may be one more fixed wait, but no samples at all in a second is more than a slow scheduler
