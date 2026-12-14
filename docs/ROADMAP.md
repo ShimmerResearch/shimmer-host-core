@@ -24,9 +24,9 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
    - C#'s Verisense messages, configuration, data and files classes, and its replay of the vectors
      besides `utilities`.
 5. **Swift:** compiled and run on a Mac at C ABI 39, with its BLE HIL on a Shimmer3 and a Shimmer3R
-   (2026-12-10, `bindings/TESTED.md`). The NeuroLynQ Span (C ABI 40) is written on Windows, and
+   (2026-12-10, `bindings/TESTED.md`). The NeuroLynQ Span (C ABI 41) is written on Windows, and
    still to be compiled and run.
-6. **Dart:** its tests ran on Windows at C ABI 41, with `lib/src/native.dart` regenerated at that
+6. **Dart:** its tests ran on Windows at C ABI 42, with `lib/src/native.dart` regenerated at that
    version, the NeuroLynQ Span included (2026-12-11, `bindings/TESTED.md`). None has run on a Mac
    yet. Still to come: a USB link and a dock session for Dart.
 7. **The Capture apps:** a session's files read as one, and the factory test's report shown test by

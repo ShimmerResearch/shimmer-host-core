@@ -1,4 +1,4 @@
-//! The NeuroLynQ Span's C ABI (ABI 40): `neurolynq::span::SpanProtocol` behind a handle of its own,
+//! The NeuroLynQ Span's C ABI (ABI 41): `neurolynq::span::SpanProtocol` behind a handle of its own,
 //! fed and drained as a protocol is (`span_*`). Its events share the protocol's kinds where they
 //! are the same thing (STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST), with the same
 //! text, and add seven: the Span's settings, a spectrum scan, a node's reading, a node's status,

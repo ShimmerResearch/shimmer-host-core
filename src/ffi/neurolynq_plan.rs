@@ -1,4 +1,4 @@
-//! A NeuroLynQ trial's plan, in the C ABI (ABI 41): the slot arithmetic (`neurolynq_slot_*` and
+//! A NeuroLynQ trial's plan, in the C ABI (ABI 42): the slot arithmetic (`neurolynq_slot_*` and
 //! the rest of `neurolynq::slots`), the window fitted from reply offsets (`slot_fit_*`), the
 //! channels rated and ranked from a spectrum (`neurolynq_channel_*`), a survey of many sweeps
 //! (`spectrum_survey_*`), and the nodes dealt across the Spans (`trial_plan_*`).

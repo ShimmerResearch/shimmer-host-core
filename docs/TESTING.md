@@ -34,8 +34,8 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 41 there are 402 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
-interpreter and each binding below replay them all, each at C ABI 41.
+At C ABI 42 there are 402 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
+interpreter and each binding below replay them all, each at C ABI 42.
 
 | Traces of | Count |
 |---|---|
@@ -63,7 +63,7 @@ A staged trace is one of calls the C ABI carries that not every binding has yet.
 and each binding that has its calls. It moves to `conformance/traces/` once every binding does, as
 the NeuroLynQ Span's eight did.
 
-There are 16 staged traces now, of a NeuroLynQ node over its own link (C ABI 41), in
+There are 16 staged traces now, of a NeuroLynQ node over its own link (C ABI 42), in
 `conformance/staged-traces/node/`. The C ABI's replay, the WebAssembly interpreter and the
 TypeScript binding replay them ([NEUROLYNQ.md](NEUROLYNQ.md#a-node-over-its-own-link)).
 

@@ -888,7 +888,7 @@
  *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
  *   After smart_dock_link_lost the handle is DISCONNECTED for good.
  *
- * The NeuroLynQ Span (ABI 40). A Span is the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ
+ * The NeuroLynQ Span (ABI 41). A Span is the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ
  * and Verisense NeuroLynQ) over an 802.15.4 radio. The host speaks the dock protocol's '$' frames
  * to it at 230400 baud, 8N1, RTS on and DTR off: on an SR9 the FT2232H's second port (the first is
  * its bootloader's), on the nRF52840 Span its one port. A ShimmerSpan (span_new) is fed and drained
@@ -953,7 +953,7 @@
  *   span_link_lost the handle is DISCONNECTED for good: a request made after it produces nothing,
  *   not even a SPAN_RESULT, and span_connect only an ERROR.
  *
- * A NeuroLynQ node over its own link (ABI 41): a ShimmerGQ in its dock (the dock's FT2232H, second
+ * A NeuroLynQ node over its own link (ABI 42): a ShimmerGQ in its dock (the dock's FT2232H, second
  * port, at 115200 baud, 8N1, DTR and RTS on), or a Verisense running NeuroLynQ's node firmware over
  * its USB port. Both answer the dock protocol's '$' frames with one command set; the ShimmerGQ's
  * firmware is the reference for the bytes, and the node firmware's documentation for a node. A
@@ -1028,7 +1028,7 @@
  *         120 s. On a node holding stock Verisense data no host has fetched, this destroys it.
  *   After node_link_lost the handle is DISCONNECTED for good.
  *
- * A NeuroLynQ node's files (ABI 41). A Verisense NeuroLynQ node logs each session into its own
+ * A NeuroLynQ node's files (ABI 42). A Verisense NeuroLynQ node logs each session into its own
  * storage as the files a ShimmerGQ writes to its SD card, and a host downloads them over the node's
  * '$' link into NeuroLynQ's Backup tree, from which NeuroLynQ imports them as it does a GQ's card:
  *   <Backup>/<yyyy-MM-dd_HH.mm.ss>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>
@@ -1080,7 +1080,7 @@
  *     orphaned flag (0x10), stock Verisense data (1), logging (3), formatting or checking (4, 6),
  *     or any state but READY (2) and UNFORMATTED (0).
  *
- * A NeuroLynQ trial's plan (ABI 41), as the NeuroLynQ desktop application makes it when a trial
+ * A NeuroLynQ trial's plan (ABI 42), as the NeuroLynQ desktop application makes it when a trial
  * starts; no handle holds a session, and nothing is sent. A spectrum crosses as 86 doubles, dBm
  * from 2400 MHz in 1 MHz steps, NaN for a point not measured: a SPECTRUM event's values. Channels
  * a selection may use cross as a mask, bit n for channel n (SHIMMER_CHANNELS_ALL for 11 to 26),
@@ -1118,7 +1118,7 @@
  *     one takes no nodes. trial_plan_value, trial_plan_span, trial_plan_node and
  *     trial_plan_node_text read the plan, the nodes in the order given.
  *
- * A serial port's probe (ABI 41): what is at the other end, before anything else speaks to it. A
+ * A serial port's probe (ABI 42): what is at the other end, before anything else speaks to it. A
  * ShimmerPortProbe (port_probe_new, with the port's USB IDs) is fed and drained as a protocol is:
  * port_probe_start once the port is open, port_probe_receive with every chunk read,
  * port_probe_tick at port_probe_next_deadline, and after each, every write (port_probe_next_write).
@@ -1601,7 +1601,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 41
+#define SHIMMER_HOST_CORE_ABI_VERSION 42
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3339,7 +3339,7 @@ const char *shimmer_host_core_recorded_action_text(ShimmerRecordedSensor *sensor
 /* An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action */
 int32_t shimmer_host_core_recorded_action_status(ShimmerRecordedSensor *sensor);
 
-/* The NeuroLynQ Span (ABI 40, above) */
+/* The NeuroLynQ Span (ABI 41, above) */
 typedef struct ShimmerSpan ShimmerSpan;
 
 #define SHIMMER_EVENT_SPAN_SETTINGS 43   /* event_values [channel, group, address, window_ticks] */
@@ -3447,7 +3447,7 @@ const double *shimmer_host_core_span_event_values(ShimmerSpan *span, uint32_t *c
    events, and for a frame with nothing after its AM id (an empty payload) */
 const uint8_t *shimmer_host_core_span_event_bytes(ShimmerSpan *span, uint32_t *len);
 
-/* A NeuroLynQ node over its own link (ABI 41, above) */
+/* A NeuroLynQ node over its own link (ABI 42, above) */
 typedef struct ShimmerNode ShimmerNode;
 
 #define SHIMMER_EVENT_NODE_INFOMEM 50         /* event_values [offset]; node_event_bytes */
@@ -3633,7 +3633,7 @@ const double *shimmer_host_core_node_event_values(ShimmerNode *node, uint32_t *c
    for none, and for other events */
 const uint8_t *shimmer_host_core_node_event_bytes(ShimmerNode *node, uint32_t *len);
 
-/* A NeuroLynQ node's files (ABI 41, above) */
+/* A NeuroLynQ node's files (ABI 42, above) */
 typedef struct ShimmerGqFile ShimmerGqFile;
 typedef struct ShimmerNodeBackupPlan ShimmerNodeBackupPlan;
 
@@ -3713,7 +3713,7 @@ const char *shimmer_host_core_node_backup_plan_verify(ShimmerNodeBackupPlan *pla
    library */
 const char *shimmer_host_core_node_storage_refusal(uint32_t state, uint32_t flags);
 
-/* A NeuroLynQ trial's plan (ABI 41, above) */
+/* A NeuroLynQ trial's plan (ABI 42, above) */
 typedef struct ShimmerSlotFit ShimmerSlotFit;
 typedef struct ShimmerSpectrumSurvey ShimmerSpectrumSurvey;
 typedef struct ShimmerTrialPlan ShimmerTrialPlan;
@@ -3835,7 +3835,7 @@ double shimmer_host_core_trial_plan_node(ShimmerTrialPlan *plan, uint32_t node, 
 /* Why a node was not placed; NULL for one placed */
 const char *shimmer_host_core_trial_plan_node_text(ShimmerTrialPlan *plan, uint32_t node);
 
-/* A serial port's probe (ABI 41, above) */
+/* A serial port's probe (ABI 42, above) */
 typedef struct ShimmerPortProbe ShimmerPortProbe;
 
 /* usb_port_kind's */

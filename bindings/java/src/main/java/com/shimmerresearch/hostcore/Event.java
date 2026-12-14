@@ -150,7 +150,7 @@ public final class Event {
 		 */
 		AUDIO_STATUS,
 		/**
-		 * A NeuroLynQ Span's radio settings (C ABI 40), from {@link SpanProtocol#connect},
+		 * A NeuroLynQ Span's radio settings (C ABI 41), from {@link SpanProtocol#connect},
 		 * {@link SpanProtocol#readSettings} and {@link SpanProtocol#writeSettings}; see
 		 * {@link #spanSettings}.
 		 */

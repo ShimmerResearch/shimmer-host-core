@@ -133,7 +133,7 @@ namespace ShimmerResearch.HostCore
     }
 
     /// <summary>
-    /// The NeuroLynQ Span (C ABI 40): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
+    /// The NeuroLynQ Span (C ABI 41): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
     /// Verisense NeuroLynQ) over an 802.15.4 radio, as the Java Span driver the NeuroLynQ desktop
     /// application runs speaks to it. The dock protocol's '$' frames, at 230400 baud, 8N1, RTS on and
     /// DTR off: its settings, a spectrum scan, and radio commands to one node or to every node.

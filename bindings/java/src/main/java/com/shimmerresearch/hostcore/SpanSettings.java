@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * A NeuroLynQ Span's radio settings (C ABI 40, SPAN_SETTINGS and span_settings): its 802.15.4
+ * A NeuroLynQ Span's radio settings (C ABI 41, SPAN_SETTINGS and span_settings): its 802.15.4
  * channel (11 to 26), its group (the PAN identifier), its own address (0 for a Span), and the window
  * each node's slot lasts, in ticks of 32768 Hz. The firmware holds them so (SR9_SPAN
  * shimmer_span.h); a Span sends them as seven bytes, the words big-endian.

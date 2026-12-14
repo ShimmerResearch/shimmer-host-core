@@ -68,7 +68,7 @@ const IF820_HEADER = "shimmer-host-core-if820-trace\t1";
 const RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
 const DOCK_HEADER = "shimmer-host-core-dock-trace\t1";
 const SMART_DOCK_HEADER = "shimmer-host-core-smart-dock-trace\t1";
-/** A NeuroLynQ Span's (C ABI 40). */
+/** A NeuroLynQ Span's (C ABI 41). */
 const SPAN_HEADER = "shimmer-host-core-span-trace\t1";
 const NODE_HEADER = "shimmer-host-core-node-trace\t1";
 const SD_SESSION_HEADER = "shimmer-host-core-sd-session-trace\t1";

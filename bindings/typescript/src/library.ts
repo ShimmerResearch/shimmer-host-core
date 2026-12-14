@@ -82,7 +82,7 @@ export class LogAndStream {
    * passkey, the names of the files it syncs, its charger status and firmware version as text. */
   readonly verisenseUtilities: VerisenseUtilities;
 
-  /** A NeuroLynQ trial's plan (C ABI 41): the slot each node answers in, the channels a spectrum
+  /** A NeuroLynQ trial's plan (C ABI 42): the slot each node answers in, the channels a spectrum
    * ranks and a survey of sweeps, and the nodes dealt across the Spans. `probePort` says what is at
    * the other end of a port first. */
   readonly neurolynqPlanner: NeuroLynqPlanner;
@@ -251,7 +251,7 @@ export class LogAndStream {
     return readFileRecords(this.core, this.core.audioFingerprintFileParse(bytes));
   }
 
-  /** A GQ-format file, whole, checked from its bytes (C ABI 41): a NeuroLynQ node's, or a
+  /** A GQ-format file, whole, checked from its bytes (C ABI 42): a NeuroLynQ node's, or a
    * ShimmerGQ's SD file. Its header against itself and against `mac`, the MAC the device answered
    * over `$`; its length against its blocks; every record's timestamp against the one before.
    * `recordBytes` is the record size for a file whose header does not give it (a ShimmerGQ's: 13
@@ -262,13 +262,13 @@ export class LogAndStream {
     return checkGqFile(this.core, bytes, opts);
   }
 
-  /** Every record of a node's file, each whole block's in order (C ABI 41). Throws for a file that
+  /** Every record of a node's file, each whole block's in order (C ABI 42). Throws for a file that
    * is not a node's, a ShimmerGQ's own included, or that `checkGqFile` would throw for. */
   nodeRecords(bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
     return nodeRecords(this.core, bytes, opts);
   }
 
-  /** Where each file a NeuroLynQ node listed goes below NeuroLynQ's Backup root (C ABI 41):
+  /** Where each file a NeuroLynQ node listed goes below NeuroLynQ's Backup root (C ABI 42):
    * `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, for the device whose
    * MAC is `macId` (as `$ MAC` answered it) and the import stamp `stamp` (this host's local time,
    * yyyy-MM-dd_HH.mm.ss, by default now). Throws `NodeStorageError` for a MAC that is not six bytes
@@ -283,7 +283,7 @@ export class LogAndStream {
   }
 
   /** Checks file `index` of a plan, downloaded whole, before it is staged for publishing (C ABI
-   * 41): its own header and blocks, the device it came off (`deviceMac`, as `$ MAC` answered it),
+   * 42): its own header and blocks, the device it came off (`deviceMac`, as `$ MAC` answered it),
    * and the trial and session it was listed under. Throws `NodeStorageError`, its path from
    * `data/` on and every problem, for a file that is not to be published; then nothing staged is
    * to be published. */
@@ -292,7 +292,7 @@ export class LogAndStream {
   }
 
   /** Why a NeuroLynQ node's storage cannot be downloaded in the state and flags its INFO gives (C
-   * ABI 41): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
+   * ABI 42): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
    * but READY and UNFORMATTED; null for a state a download runs in. */
   nodeStorageRefusal(state: number, flags: number): string | null {
     return this.core.nodeStorageRefusal(state, flags);

@@ -1,4 +1,4 @@
-//! A NeuroLynQ node's files' C ABI (ABI 41), called as a C host would: a GQ-format file checked and
+//! A NeuroLynQ node's files' C ABI (ABI 42), called as a C host would: a GQ-format file checked and
 //! its node records read in columns, a download planned and each file verified, and the state a
 //! download refuses; the codes the header gives are the library's; and every function the header
 //! declares for them is the library's.

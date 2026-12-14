@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * How a {@link SpanProtocol} request ended (C ABI 40, SPAN_RESULT): each request,
+ * How a {@link SpanProtocol} request ended (C ABI 41, SPAN_RESULT): each request,
  * {@link SpanProtocol#readSettings} to {@link SpanProtocol#sync}, ends with exactly one, in the order
  * the requests were made.
  */

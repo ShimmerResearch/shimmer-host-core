@@ -812,7 +812,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult:
             // A Verisense session's own, which a protocol, a reader and a dock never make.
             lines += verisenseEventLines(e, nil)
-        // A Span's (C ABI 40), each from its typed fields, so that their reading is checked too.
+        // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
         case .spanSettings:
             lines.append("event\tspansettings\t\(e.spanSettings!.values.map(bits).joined(separator: " "))")
         case .spectrum:
@@ -841,7 +841,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
 /// The core's quiet NaN, as a trace writes a spectrum's point not measured.
 let quietNaN = double(bits: "7ff8000000000000")
 
-// MARK: - The NeuroLynQ Span (C ABI 40)
+// MARK: - The NeuroLynQ Span (C ABI 41)
 
 func spanCall(_ s: SpanProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a: [String]) throws -> Output? {
     func n(_ i: Int) -> UInt32 { UInt32(a[i])! }

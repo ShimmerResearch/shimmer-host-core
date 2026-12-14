@@ -1,5 +1,5 @@
 /**
- * A NeuroLynQ trial's plan through NeuroLynqPlanner and SpectrumAccumulator (C ABI 41): the slot
+ * A NeuroLynQ trial's plan through NeuroLynqPlanner and SpectrumAccumulator (C ABI 42): the slot
  * arithmetic and the window fitted from replies, the channels a spectrum rates and ranks, a survey of
  * 201 sweeps captured from a Span (tests/data/neurolynq_channel_survey.txt), and the nodes dealt
  * across the Spans; the same inputs and results as the library's own tests (tests/neurolynq_plan.rs);

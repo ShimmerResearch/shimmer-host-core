@@ -3128,7 +3128,7 @@ impl Drop for TracedReconnector {
     }
 }
 
-// --- The NeuroLynQ Span (ABI 40) ---------------------------------------------------------------
+// --- The NeuroLynQ Span (ABI 41) ---------------------------------------------------------------
 
 pub const SPAN_TRACE_HEADER: &str = "shimmer-host-core-span-trace\t1";
 
@@ -3427,7 +3427,7 @@ impl Drop for TracedSpan {
     }
 }
 
-// --- A NeuroLynQ node over its own link (ABI 41) ------------------------------------------------
+// --- A NeuroLynQ node over its own link (ABI 42) ------------------------------------------------
 
 pub const NODE_TRACE_HEADER: &str = "shimmer-host-core-node-trace\t1";
 

@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * A NeuroLynQ node's status (C ABI 40, NODE_STATUS, from an RSP_STATUS): its status bits, its
+ * A NeuroLynQ node's status (C ABI 41, NODE_STATUS, from an RSP_STATUS): its status bits, its
  * battery as the ADC reads it, its charger's byte, and the KiB its sessions hold, or null if it sent
  * none. The GQ fills the last four bytes from GetFreeKB (SR56_GQ_802154 main.c), which despite its
  * name returns the used space, as a Verisense NeuroLynQ node does; a node's oldest firmware sends no

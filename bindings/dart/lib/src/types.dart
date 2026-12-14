@@ -184,7 +184,7 @@ enum EventType {
   /// How a [VerisenseSession] operation ended; see [Event.verisenseOperationResult].
   verisenseOperationResult(41),
 
-  /// A Span's radio settings, as it read them (C ABI 40); see [Event.spanSettings].
+  /// A Span's radio settings, as it read them (C ABI 41); see [Event.spanSettings].
   spanSettings(43),
 
   /// A Span's spectrum scan; see [Event.spectrum].
@@ -1061,7 +1061,7 @@ final class Event {
     return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
   }
 
-  /// SPAN_SETTINGS's (C ABI 40).
+  /// SPAN_SETTINGS's (C ABI 41).
   SpanSettings? get spanSettings => type == EventType.spanSettings ? SpanSettings.fromValues(values) : null;
 
   /// SPECTRUM's: one point a MHz from 2400 MHz, in dBm, null where the Span measured none.

@@ -7,7 +7,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 
 /**
- * The NeuroLynQ Span (C ABI 40): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
+ * The NeuroLynQ Span (C ABI 41): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
  * Verisense NeuroLynQ) over an 802.15.4 radio, as the Java Span driver the NeuroLynQ desktop
  * application runs speaks to it, and the Span's firmware (shimmerGQ-firmware SR9_SPAN) where that
  * driver is silent or wrong. The dock protocol's '$' frames, at 230400 baud, 8N1, RTS on and DTR off:

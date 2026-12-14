@@ -1,4 +1,4 @@
-// The NeuroLynQ Span (C ABI 40): the USB dongle through which a host polls NeuroLynQ's nodes over an
+// The NeuroLynQ Span (C ABI 41): the USB dongle through which a host polls NeuroLynQ's nodes over an
 // 802.15.4 radio.
 
 import 'dart:ffi';
@@ -336,7 +336,7 @@ final class NodeStatus {
       '${usedKib == null ? 'no used space sent' : '$usedKib KiB used'})';
 }
 
-/// The NeuroLynQ Span (C ABI 40): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
+/// The NeuroLynQ Span (C ABI 41): the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and
 /// Verisense NeuroLynQ) over an 802.15.4 radio, as the Java Span driver the NeuroLynQ desktop
 /// application runs speaks to it. The dock protocol's `$` frames, at 230400 baud, 8N1, RTS on and
 /// DTR off (bindings/HOST.md): its settings, a spectrum scan, and radio commands to one node or to

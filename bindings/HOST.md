@@ -251,7 +251,7 @@ the Shimmer's UART is that slot's Shimmer's: the host opens it, if not open yet,
 port. Neither protocol sees the other's port, so the order of a slot's dock requests between two
 slot changes is the host's to keep.
 
-### A NeuroLynQ Span's link (C ABI 40)
+### A NeuroLynQ Span's link (C ABI 41)
 
 A Span is the USB dongle through which a NeuroLynQ host polls its nodes over an 802.15.4 radio.
 The library's `SpanProtocol` (`shimmer_host_core_span_*`) speaks to it over one serial port:
@@ -282,7 +282,7 @@ with `$`, 0x24, which a Verisense reads as the header of a write to its operatio
 ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort`). A port that gives
 no USB ids may be a Span's.
 
-**Finding out what is on a port** (C ABI 41). The library's port probe (`shimmer_host_core_port_probe_*`)
+**Finding out what is on a port** (C ABI 42). The library's port probe (`shimmer_host_core_port_probe_*`)
 asks before anything else speaks: a host gives it the port's USB ids, opens the port, and feeds it
 as it feeds a protocol. On Nordic's vendor ID, and on a port with no ids, it sends the Verisense's
 own READ STATUS (`11 00 00`), a read, first, and READ VER (`$`) only once that has gone unanswered;
@@ -301,7 +301,7 @@ the answers (`span_set_sweep`) is the window the host has set on its nodes, in t
 and its highest node address; by default 131 ticks (4 ms, the NeuroLynQ application's) and 50
 nodes.
 
-### A NeuroLynQ node's own link (C ABI 41)
+### A NeuroLynQ node's own link (C ABI 42)
 
 A NeuroLynQ node is reached over the radio through a Span, and also over its own link, which is how
 a host reads its battery, sets its clock, and reads or writes its radio settings and InfoMem

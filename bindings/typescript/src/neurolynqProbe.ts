@@ -1,4 +1,4 @@
-/** A serial port's probe (C ABI 41), from the shimmer-host-core library through its C ABI. */
+/** A serial port's probe (C ABI 42), from the shimmer-host-core library through its C ABI. */
 
 import { check } from "./core.ts";
 import type { LogAndStream } from "./library.ts";
@@ -129,7 +129,7 @@ export function isShimmerBridge(lib: LogAndStream, usb: UsbHint | undefined): bo
 
 /**
  * What is at the other end of a port, before anything else speaks to it: the library's probe
- * (C ABI 41) over `link`, which this opens, and closes once the probe has decided. Open the port
+ * (C ABI 42) over `link`, which this opens, and closes once the probe has decided. Open the port
  * again afterwards with the link its role calls for (`SpanSerialLink` for a Span).
  *
  * The order is a matter of safety, and the library's: `$` (0x24) is a write of a Verisense's

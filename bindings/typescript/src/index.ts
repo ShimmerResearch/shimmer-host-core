@@ -46,7 +46,7 @@
  * checks each file before it is published there, and `nodeStorageRefusal` says why a node's storage
  * cannot be downloaded in the state it is in.
  *
- * A trial's plan is the library's too (C ABI 41): `LogAndStream.neurolynqPlanner` gives each node its
+ * A trial's plan is the library's too (C ABI 42): `LogAndStream.neurolynqPlanner` gives each node its
  * slot, surveys the band (`SpectrumAccumulator`), ranks the channels and deals the nodes across the
  * Spans; and `probePort` says what is at the other end of a port (a Span, a node, a Verisense, its
  * bootloader) before anything else speaks to it, never sending `$` to a Verisense first.

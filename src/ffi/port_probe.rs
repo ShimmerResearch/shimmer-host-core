@@ -1,4 +1,4 @@
-//! What is at the other end of a serial port, in the C ABI (ABI 41): `neurolynq::probe::PortProbe`
+//! What is at the other end of a serial port, in the C ABI (ABI 42): `neurolynq::probe::PortProbe`
 //! behind a handle of its own, fed and drained as a protocol is (`port_probe_*`), and what a
 //! port's USB IDs say about it (`usb_port_kind`).
 

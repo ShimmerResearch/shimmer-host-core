@@ -579,7 +579,7 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
-**The NeuroLynQ Span** (C ABI 40): `lib.span()` is a `SpanProtocol`, the USB dongle that polls
+**The NeuroLynQ Span** (C ABI 41): `lib.span()` is a `SpanProtocol`, the USB dongle that polls
 NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
 (`spanVersion`, `settings`: a SPAN_SETTINGS event); `readSettings()`, `writeSettings({ channel,
@@ -624,7 +624,7 @@ await span.close();
 `test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
 checks the port's settings and the refusal.
 
-**A NeuroLynQ node over its own link** (C ABI 41): `lib.node()` is a `NodeProtocol`, a ShimmerGQ in
+**A NeuroLynQ node over its own link** (C ABI 42): `lib.node()` is a `NodeProtocol`, a ShimmerGQ in
 its dock or a Verisense running NeuroLynQ's node firmware over USB, driven as `SpanProtocol` is
 (`bindings/HOST.md`, the node's own link). `connect()` identifies the node and reads its MAC, its
 identity page and its stored radio settings (`kind`, a `NodeKind`; `nodeVersion`, `mac`, `board`,
@@ -661,7 +661,7 @@ await node.close();
 `test/nodeSession.test.ts` runs a session over a scripted GQ answering with captured bytes, and
 checks the port's settings and the Verisense check.
 
-**A Verisense node's storage** (C ABI 41) is read over the same link. `NodeProtocol`'s
+**A Verisense node's storage** (C ABI 42) is read over the same link. `NodeProtocol`'s
 `readStorageInfo()`, `readStorageSession(index)`, `readStorageFiles(handle)` and `listStorage()`
 say what it holds (NODE_STORAGE_INFO, NODE_STORAGE_SESSION, NODE_STORAGE_FILES);
 `readStorageWindow(handle, file, offset, length)` is one READ burst (NODE_STORAGE_WINDOW, losses
@@ -692,7 +692,7 @@ if (download.result.complete) {
 A host that would rather stage each file as it comes takes the NODE_STORAGE_FILE events from the
 session's `onEvent`.
 
-**A NeuroLynQ node's files** (C ABI 41). A Verisense NeuroLynQ node logs each session as the files a
+**A NeuroLynQ node's files** (C ABI 42). A Verisense NeuroLynQ node logs each session as the files a
 ShimmerGQ writes to its SD card, and a host downloads them into NeuroLynQ's Backup tree,
 `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, from which NeuroLynQ
 imports them. `lib.checkGqFile(bytes, { mac, recordBytes })` checks one from its bytes: the header
@@ -718,7 +718,7 @@ for (const [i, f] of plan.files.entries()) {
 `test/neurolynqFiles.test.ts` checks a real ShimmerGQ file, the node firmware's golden files and
 files built here, the plan and its refusals.
 
-**A NeuroLynQ trial's plan** (C ABI 41): `lib.neurolynqPlanner` works out what the NeuroLynQ
+**A NeuroLynQ trial's plan** (C ABI 42): `lib.neurolynqPlanner` works out what the NeuroLynQ
 application works out when a trial starts, and sends nothing. Slots: a node answers a broadcast
 (low byte of its address - 1) x window after it (`slotIndex`, `expectedSlotOffsetMs`,
 `windowMsFromTicks`, `ticksFromWindowMs`, `sweepDurationMs`, `addressesCollide`), and
@@ -736,7 +736,7 @@ address free on its Span's channel (1 to 99), and says why a node was not placed
 `UnpairedReason`); `planTrial(spectrum, spanIds, nodeIds)` does both, a Span given no channel taking
 no nodes.
 
-**What is at the other end of a port** (C ABI 41): `probePort(lib, link, { usb })` opens the link,
+**What is at the other end of a port** (C ABI 42): `probePort(lib, link, { usb })` opens the link,
 asks, and closes it once the library has decided: a `"span"`, a `"gq"` or a
 `"verisense-neurolynq"` node by its READ VER reply, `"unknown"` for another reply,
 `"verisense-native"` for a standard Verisense, `"verisense-dfu"` for its bootloader (sent nothing),
@@ -829,10 +829,10 @@ C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
 
-C ABI 41: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
+C ABI 42: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
 
-C ABI 40: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
+C ABI 41: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
 
-C ABI 41: a NeuroLynQ trial's plan (`lib.neurolynqPlanner`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
+C ABI 42: a NeuroLynQ trial's plan (`lib.neurolynqPlanner`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.

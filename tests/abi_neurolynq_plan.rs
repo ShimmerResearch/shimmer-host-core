@@ -1,4 +1,4 @@
-//! A NeuroLynQ trial's plan and a serial port's probe through the C ABI (ABI 41), called as a C
+//! A NeuroLynQ trial's plan and a serial port's probe through the C ABI (ABI 42), called as a C
 //! host would: each answer the same as the library's own (`tests/neurolynq_plan.rs`,
 //! `tests/neurolynq_probe.rs`), to the last bit; the codes the header gives are the library's; and
 //! every function the header declares for them is the library's.

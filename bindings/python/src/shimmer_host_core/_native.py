@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 41
+ABI_VERSION = 42
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -63,7 +63,7 @@ EVENT_VERISENSE_PAYLOAD_CRC_ERRORS = 38
 EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39
 EVENT_VERISENSE_FACTORY_TEST_REPORT = 40
 EVENT_VERISENSE_OPERATION_RESULT = 41
-EVENT_SPAN_SETTINGS = 43  # a NeuroLynQ Span's (ABI 40)
+EVENT_SPAN_SETTINGS = 43  # a NeuroLynQ Span's (ABI 41)
 EVENT_SPECTRUM = 44
 EVENT_NODE_DATA = 45
 EVENT_NODE_STATUS = 46
@@ -798,7 +798,7 @@ _SIGNATURES = {
     "shimmer_host_core_smart_dock_event_state": (c_int32, [_SMART_DOCK]),
     "shimmer_host_core_smart_dock_event_text": (c_char_p, [_SMART_DOCK]),
     "shimmer_host_core_smart_dock_event_values": (POINTER(c_double), [_SMART_DOCK, POINTER(c_uint32)]),
-    # The NeuroLynQ Span (ABI 40)
+    # The NeuroLynQ Span (ABI 41)
     "shimmer_host_core_span_new": (_SPAN, []),
     "shimmer_host_core_span_free": (None, [_SPAN]),
     "shimmer_host_core_span_connect": (c_int32, [_SPAN, *_TIME]),

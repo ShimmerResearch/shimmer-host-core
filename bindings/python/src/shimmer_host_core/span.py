@@ -1,4 +1,4 @@
-"""The NeuroLynQ Span (C ABI 40): the USB dongle through which a host polls NeuroLynQ's nodes over an
+"""The NeuroLynQ Span (C ABI 41): the USB dongle through which a host polls NeuroLynQ's nodes over an
 802.15.4 radio, as the NeuroLynQ application's Span driver speaks to it."""
 
 from __future__ import annotations

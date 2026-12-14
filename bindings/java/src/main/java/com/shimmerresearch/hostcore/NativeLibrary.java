@@ -1227,7 +1227,7 @@ interface NativeLibrary extends Library {
 	int shimmer_host_core_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
 			int sdLoggingAfter);
 
-	// The NeuroLynQ Span (ABI 40): a handle per Span's port (SpanProtocol).
+	// The NeuroLynQ Span (ABI 41): a handle per Span's port (SpanProtocol).
 
 	Pointer shimmer_host_core_span_new();
 
@@ -1301,9 +1301,9 @@ interface NativeLibrary extends Library {
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
 	// The streaming keep-alive (ABI 39).
-	// The NeuroLynQ Span (ABI 40): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
+	// The NeuroLynQ Span (ABI 41): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
 	// on a handle of its own, its seven events, and how each of its requests ended.
-	int ABI_VERSION = 41;
+	int ABI_VERSION = 42;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1360,7 +1360,7 @@ interface NativeLibrary extends Library {
 	int EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39;
 	int EVENT_VERISENSE_FACTORY_TEST_REPORT = 40;
 	int EVENT_VERISENSE_OPERATION_RESULT = 41;
-	/** The NeuroLynQ Span's own (ABI 40). */
+	/** The NeuroLynQ Span's own (ABI 41). */
 	int EVENT_SPAN_SETTINGS = 43;
 	int EVENT_SPECTRUM = 44;
 	int EVENT_NODE_DATA = 45;
@@ -1369,7 +1369,7 @@ interface NativeLibrary extends Library {
 	int EVENT_POWER_ON_RESET = 48;
 	int EVENT_SPAN_RESULT = 49;
 
-	/** span_settings's items (ABI 40). */
+	/** span_settings's items (ABI 41). */
 	int SPAN_SETTING_CHANNEL = 0;
 	int SPAN_SETTING_GROUP = 1;
 	int SPAN_SETTING_ADDRESS = 2;

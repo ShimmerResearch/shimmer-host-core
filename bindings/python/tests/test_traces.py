@@ -79,7 +79,7 @@ VERISENSE_SESSION_HEADER = "shimmer-host-core-verisense-session-trace\t1"
 VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1"
 BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1"
 RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1"
-# A NeuroLynQ Span's (C ABI 40).
+# A NeuroLynQ Span's (C ABI 41).
 SPAN_HEADER = "shimmer-host-core-span-trace\t1"
 
 

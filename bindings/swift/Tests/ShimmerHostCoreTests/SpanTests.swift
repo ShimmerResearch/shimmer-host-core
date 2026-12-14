@@ -1,4 +1,4 @@
-// The NeuroLynQ Span (C ABI 40) through SpanProtocol, with bytes captured from a Span and its nodes:
+// The NeuroLynQ Span (C ABI 41) through SpanProtocol, with bytes captured from a Span and its nodes:
 // the typed fields of its events (the staged traces check them line by line; here each is checked by
 // name), its queries, a call refused unsent, and a value that does not fit; and each of the Span's
 // codes and functions as the header defines them, which the traces cannot see.

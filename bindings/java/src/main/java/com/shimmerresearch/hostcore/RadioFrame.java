@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * A radio frame addressed to a NeuroLynQ Span, as it received it (C ABI 40): NODE_DATA's,
+ * A radio frame addressed to a NeuroLynQ Span, as it received it (C ABI 41): NODE_DATA's,
  * NODE_STATUS's and RADIO_FRAME's first seven values and their bytes. The Span sends each as an
  * RX_DATA: the two addresses, the radio payload (its AM id first) and the RSSI byte (SR9_SPAN
  * main.c).

@@ -123,7 +123,7 @@ class EventType(enum.Enum):
     ``audio_status``, and ``message`` for a summary."""
     SPAN_SETTINGS = _native.EVENT_SPAN_SETTINGS
     """A NeuroLynQ Span's radio settings, from ``SpanProtocol.connect``, ``read_settings`` and
-    ``write_settings`` (C ABI 40); see ``span_settings``."""
+    ``write_settings`` (C ABI 41); see ``span_settings``."""
     SPECTRUM = _native.EVENT_SPECTRUM
     """The energy a Span measured on each MHz from 2400 (``SpanProtocol.spectrum_scan``); see
     ``spectrum``."""

@@ -929,7 +929,7 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
           EventType.verisenseFactoryTestReport ||
           EventType.verisenseOperationResult:
         fail("a Verisense session's event from a LogAndStream protocol: ${e.type}");
-      // A Span's (C ABI 40), each from its typed fields, so that their reading is checked too.
+      // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
       case EventType.spanSettings:
         lines.add('event\tspansettings\t${e.spanSettings!.values.map(bits).join(' ')}');
       case EventType.spectrum:
@@ -963,7 +963,7 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
 /// The core's quiet NaN, as a trace writes a spectrum's point not measured.
 final quietNaN = double_('7ff8000000000000');
 
-// The NeuroLynQ Span (C ABI 40)
+// The NeuroLynQ Span (C ABI 41)
 
 Output? spanCall(SpanProtocol s, String op, int m, int w, List<String> a) {
   int n(int i) => int.parse(a[i]);

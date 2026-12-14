@@ -1,4 +1,4 @@
-/** A NeuroLynQ node over its own link (C ABI 41), from the shimmer-host-core library through its C
+/** A NeuroLynQ node over its own link (C ABI 42), from the shimmer-host-core library through its C
  * ABI. */
 
 import { check, type Core, type Handle } from "./core.ts";

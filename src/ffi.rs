@@ -52,20 +52,20 @@
 //! (`config_apply_firmware_rules`), and the paths of the files written beside a data file
 //! (`sd_companion_*`).
 //!
-//! And one for the NeuroLynQ Span (ABI 40), the 802.15.4 dongle that polls its nodes: fed and
+//! And one for the NeuroLynQ Span (ABI 41), the 802.15.4 dongle that polls its nodes: fed and
 //! drained as a protocol is (`span_*`, in `ffi::span`).
 //!
-//! And one for a NeuroLynQ node over its own link (ABI 41), a ShimmerGQ in its dock or a Verisense
+//! And one for a NeuroLynQ node over its own link (ABI 42), a ShimmerGQ in its dock or a Verisense
 //! running NeuroLynQ's node firmware over USB: fed and drained as the Span is (`node_*`, in
 //! `ffi::node`).
 //!
-//! And two for a NeuroLynQ node's files (ABI 41, in `ffi::neurolynq_files`): a GQ-format file,
+//! And two for a NeuroLynQ node's files (ABI 42, in `ffi::neurolynq_files`): a GQ-format file,
 //! checked once from its bytes, its header and check read as named fields and a node's records in
 //! columns (`gq_file_*`); and the plan of a node's download into NeuroLynQ's Backup tree, built from
 //! what the node listed, with each downloaded file checked against it (`node_backup_plan_*`). With
 //! them, why a node's storage cannot be downloaded in the state it is in (`node_storage_refusal`).
 //!
-//! And a NeuroLynQ trial's plan (ABI 41, in `ffi::neurolynq_plan`), as the desktop application
+//! And a NeuroLynQ trial's plan (ABI 42, in `ffi::neurolynq_plan`), as the desktop application
 //! makes it when a trial starts: the slot arithmetic (`neurolynq_*`), the window fitted from
 //! replies (`slot_fit_*`), a channel survey (`spectrum_survey_*`) and the channels it ranks, and
 //! the nodes dealt across the Spans (`trial_plan_*`). With it, what is at the other end of a serial
@@ -240,7 +240,7 @@ pub use span::*;
 /// GQ-format file checked (gq_file_*), the plan of a node's download (node_backup_plan_*) and why its
 /// storage cannot be downloaded (node_storage_refusal); and a trial's plan (neurolynq_*, slot_fit_*,
 /// spectrum_survey_*, trial_plan_*) and the port probe (usb_port_kind, port_probe_*).
-pub const ABI_VERSION: u32 = 41;
+pub const ABI_VERSION: u32 = 42;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

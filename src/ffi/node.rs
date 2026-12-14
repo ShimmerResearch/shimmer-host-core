@@ -1,4 +1,4 @@
-//! A NeuroLynQ node's C ABI (ABI 41): `neurolynq::node::NodeProtocol` behind a handle of its own,
+//! A NeuroLynQ node's C ABI (ABI 42): `neurolynq::node::NodeProtocol` behind a handle of its own,
 //! fed and drained as the Span's is (`node_*`). Its events share the protocol's kinds where they
 //! are the same thing (STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST, BATTERY,
 //! REAL_TIME_CLOCK) and the Span's power-on notice (POWER_ON_RESET), with the same values and

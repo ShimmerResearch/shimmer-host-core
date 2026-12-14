@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * A NeuroLynQ node's reading (C ABI 40, NODE_DATA, from an RSP_DATA): its GSR range (0 to 3) and
+ * A NeuroLynQ node's reading (C ABI 41, NODE_DATA, from an RSP_DATA): its GSR range (0 to 3) and
  * ADC value, and its heart rate in beats a minute, or null if it has none. The node sends the GSR
  * word little-endian, its top two bits the range, then the heart rate, 0xFF for none (SR56_GQ_802154
  * main.c).

@@ -53,7 +53,7 @@ drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives 
 A multi-slot dock (a Base6 or a Base15) is driven through its command port by
 ``SmartDockProtocol``; the slot it selects is then a ``DockProtocol``'s, on the base's other port.
 
-A NeuroLynQ Span (C ABI 40), the USB dongle through which a host polls NeuroLynQ's nodes over an
+A NeuroLynQ Span (C ABI 41), the USB dongle through which a host polls NeuroLynQ's nodes over an
 802.15.4 radio, is driven over its serial port by ``SpanProtocol``: its radio settings, a spectrum
 scan, and commands to one node or to every node (``SPAN_BROADCAST``), whose answers come as
 NODE_DATA, NODE_STATUS and RADIO_FRAME events.

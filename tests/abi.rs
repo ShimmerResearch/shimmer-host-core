@@ -1266,7 +1266,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 41);
+    assert_eq!(shimmer_host_core_abi_version(), 42);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -7557,7 +7557,7 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
     unsafe { shimmer_host_core_free(p) };
 }
 
-// --- The NeuroLynQ Span (ABI 40) ---------------------------------------------------------------
+// --- The NeuroLynQ Span (ABI 41) ---------------------------------------------------------------
 
 unsafe fn span_values(s: *mut ShimmerSpan) -> Vec<f64> {
     let mut count = 0;
@@ -7788,7 +7788,7 @@ fn the_span_refuses_values_that_do_not_fit() {
     unsafe { shimmer_host_core_span_free(std::ptr::null_mut()) };
 }
 
-// --- A NeuroLynQ node over its own link (ABI 41) ------------------------------------------------
+// --- A NeuroLynQ node over its own link (ABI 42) ------------------------------------------------
 
 unsafe fn node_values(n: *mut ShimmerNode) -> Vec<f64> {
     let mut count = 0;

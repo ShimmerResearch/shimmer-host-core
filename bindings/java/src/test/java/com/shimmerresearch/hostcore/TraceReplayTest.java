@@ -47,7 +47,7 @@ public class TraceReplayTest {
 	static final String VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1";
 	static final String BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1";
 	static final String RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
-	/** A NeuroLynQ Span's (C ABI 40). */
+	/** A NeuroLynQ Span's (C ABI 41). */
 	static final String SPAN_HEADER = "shimmer-host-core-span-trace\t1";
 
 	/** conformance/traces: where the shimmer.traces property says, else the checkout's. */
@@ -941,7 +941,7 @@ public class TraceReplayTest {
 		}
 	}
 
-	/** Replays a Span trace (C ABI 40) through one {@link SpanProtocol}. */
+	/** Replays a Span trace (C ABI 41) through one {@link SpanProtocol}. */
 	static void replaySpan(String name, List<String> lines) {
 		try (SpanProtocol s = new SpanProtocol()) {
 			int i = 1;
@@ -1734,7 +1734,7 @@ public class TraceReplayTest {
 			case BASE_RESULT:
 				lines.add("event\tbaseresult\t" + bits(e.base.values()) + "\t" + e.base.message);
 				break;
-			// A Span's (C ABI 40), each from its typed fields, so that their reading of the values is
+			// A Span's (C ABI 41), each from its typed fields, so that their reading of the values is
 			// checked too.
 			case SPAN_SETTINGS:
 				lines.add("event\tspansettings\t" + bits(e.spanSettings.values()));

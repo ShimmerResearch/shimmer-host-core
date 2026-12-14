@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 41;
+export const ABI_VERSION = 42;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -660,7 +660,7 @@ export interface Core {
   smartDockEventText(b: Handle): string | null;
   /** Empty for an event without values. */
   smartDockEventValues(b: Handle): Float64Array;
-  /** The NeuroLynQ Span (ABI 40): a handle per Span's port, fed and drained as a dock is. */
+  /** The NeuroLynQ Span (ABI 41): a handle per Span's port, fed and drained as a dock is. */
   spanNew(): Handle;
   spanFree(s: Handle): void;
   spanConnect(s: Handle, monotonicMs: number, wallMs: number): number;
@@ -703,7 +703,7 @@ export interface Core {
   /** A radio event's payload after its AM id; null for another event. */
   spanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null;
 
-  // A NeuroLynQ node over its own link (ABI 41)
+  // A NeuroLynQ node over its own link (ABI 42)
   nodeNew(): Handle;
   nodeFree(n: Handle): void;
   nodeConnect(n: Handle, monotonicMs: number, wallMs: number): number;
@@ -729,7 +729,7 @@ export interface Core {
   ): number;
   nodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number;
   nodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
-  /** A Verisense node's storage (ABI 41): NOT_SENT to a ShimmerGQ. */
+  /** A Verisense node's storage (ABI 42): NOT_SENT to a ShimmerGQ. */
   nodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number;
   nodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number;
   nodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number;
@@ -767,7 +767,7 @@ export interface Core {
   nodeEventText(n: Handle): string | null;
   nodeEventValues(n: Handle): Float64Array;
   nodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null;
-  /** A NeuroLynQ node's files (ABI 41): a GQ-format file checked from its bytes, its header and
+  /** A NeuroLynQ node's files (ABI 42): a GQ-format file checked from its bytes, its header and
    * check read as named fields and a node's records in columns; a node's download planned and each
    * file verified; and the state a download refuses. `recordBytes` 0 takes a node's record size
    * from its header; `mac` "" checks no MAC. */
@@ -804,7 +804,7 @@ export interface Core {
   nodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null;
   /** Null for a state a download runs in. */
   nodeStorageRefusal(state: number, flags: number): string | null;
-  /** A NeuroLynQ trial's plan (ABI 41): slots, channels, a survey and the nodes dealt across the
+  /** A NeuroLynQ trial's plan (ABI 42): slots, channels, a survey and the nodes dealt across the
    * Spans. A spectrum is 86 dBm from 2400 MHz, NaN for a point not measured; `allowed` a mask, bit
    * n for channel n. */
   neurolynqSlotIndex(address: number): number;
@@ -850,7 +850,7 @@ export interface Core {
   trialPlanSpan(p: Handle, span: number, item: number): number;
   trialPlanNode(p: Handle, node: number, item: number): number;
   trialPlanNodeText(p: Handle, node: number): string | null;
-  /** A serial port's probe (ABI 41): fed and drained as a protocol is. USB ids 0 for one not
+  /** A serial port's probe (ABI 42): fed and drained as a protocol is. USB ids 0 for one not
    * known; nativeFirst 1, 0, or -1 by the ids. */
   usbPortKind(vendor: number, product: number): number;
   portProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;

@@ -2151,7 +2151,7 @@ function reconnectReplay(name, trace) {
   }
 }
 
-// --- The NeuroLynQ Span (C ABI 40) -------------------------------------------------------------
+// --- The NeuroLynQ Span (C ABI 41) -------------------------------------------------------------
 
 const SPAN_EVENTS = {
   43: "spansettings",
@@ -2265,7 +2265,7 @@ function spanReplay(name, trace) {
   }
 }
 
-// --- A NeuroLynQ node over its own link (C ABI 41), in staged-traces/node/ ----------------------
+// --- A NeuroLynQ node over its own link (C ABI 42), in staged-traces/node/ ----------------------
 
 const NODE_EVENTS = {
   50: "nodeinfomem",

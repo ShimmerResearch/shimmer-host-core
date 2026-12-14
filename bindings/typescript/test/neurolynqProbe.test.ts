@@ -1,5 +1,5 @@
 /**
- * A serial port's probe through probePort (C ABI 41), over a link that answers as each device does:
+ * A serial port's probe through probePort (C ABI 42), over a link that answers as each device does:
  * the test that exists for safety rather than correctness, that no `$` reaches a Verisense before
  * READ STATUS (`11 00 00`) has gone unanswered; a Span, a ShimmerGQ and a Verisense NeuroLynQ node
  * found by READ VER, behind an FTDI bridge and on Nordic's vendor ID; a power-on reset and a relayed

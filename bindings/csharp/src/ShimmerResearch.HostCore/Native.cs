@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 41;
+        public const uint Version = 42;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -271,7 +271,7 @@ namespace ShimmerResearch.HostCore.Interop
         public const int StreamResumeStartStreaming = 1;
         public const int StreamResumeStartStreamingAndLogging = 2;
 
-        // The NeuroLynQ Span (ABI 40): its seven events
+        // The NeuroLynQ Span (ABI 41): its seven events
         /// <summary>[channel, group, address, window_ticks]</summary>
         public const int EventSpanSettings = 43;
         /// <summary>86 values, dBm from 2400 MHz in 1 MHz steps; NaN: not measured</summary>
@@ -1112,7 +1112,7 @@ namespace ShimmerResearch.HostCore.Interop
         // Before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status)
         [DllImport(Lib)] public static extern int shimmer_host_core_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
 
-        // The NeuroLynQ Span (ABI 40): fed and drained as a protocol is; after each call, every write,
+        // The NeuroLynQ Span (ABI 41): fed and drained as a protocol is; after each call, every write,
         // then every event
         [DllImport(Lib)] public static extern SpanHandle shimmer_host_core_span_new();
         [DllImport(Lib)] public static extern void shimmer_host_core_span_free(IntPtr s);

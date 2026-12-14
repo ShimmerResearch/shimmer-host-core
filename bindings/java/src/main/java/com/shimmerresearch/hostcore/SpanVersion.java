@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore;
 
 /**
- * A NeuroLynQ Span's version, as it answers READ VER (C ABI 40, span_version): the hardware, the
+ * A NeuroLynQ Span's version, as it answers READ VER (C ABI 41, span_version): the hardware, the
  * firmware identifier and the firmware's major, minor and internal versions. The library keeps it
  * only from a Span, so the hardware is always {@link #HARDWARE} and the identifier
  * {@link #FIRMWARE_IDENTIFIER}.

@@ -197,7 +197,7 @@ public enum EventType: Int32, Sendable {
     /// How a `VerisenseSession` operation ended (C ABI 23); each ends with exactly one, the state
     /// left as it was. See `Event.verisenseOperationResult`.
     case verisenseOperationResult = 41
-    /// A Span's radio settings, as it read them (C ABI 40); see `Event.spanSettings`.
+    /// A Span's radio settings, as it read them (C ABI 41); see `Event.spanSettings`.
     case spanSettings = 43
     /// A Span's spectrum scan; see `Event.spectrum`.
     case spectrum = 44
@@ -670,7 +670,7 @@ public struct Event: Equatable, Sendable {
         type == .baseResult ? BaseResult(values: values, message: message ?? "") : nil
     }
 
-    /// SPAN_SETTINGS's (C ABI 40).
+    /// SPAN_SETTINGS's (C ABI 41).
     public var spanSettings: SpanSettings? {
         type == .spanSettings ? SpanSettings(values: values) : nil
     }

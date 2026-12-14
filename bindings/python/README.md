@@ -801,7 +801,7 @@ loaded).
 
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
 
-**The NeuroLynQ Span** (C ABI 40): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
+**The NeuroLynQ Span** (C ABI 41): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
 over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
 (`span_version`, `settings`: a SPAN_SETTINGS event, `span_settings`); `read_settings()`,

@@ -1,5 +1,5 @@
 /**
- * A NeuroLynQ node's files (C ABI 41), from the shimmer-host-core library through its C ABI: the
+ * A NeuroLynQ node's files (C ABI 42), from the shimmer-host-core library through its C ABI: the
  * GQ-format file a Verisense NeuroLynQ node writes (a ShimmerGQ's SD file, byte for byte), checked
  * from its bytes, with a node's records; the plan of a node's download into NeuroLynQ's Backup
  * tree, and each downloaded file checked against it before it is published; and the storage states

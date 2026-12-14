@@ -1,4 +1,4 @@
-/** A NeuroLynQ trial's plan (C ABI 41), from the shimmer-host-core library through its C ABI. */
+/** A NeuroLynQ trial's plan (C ABI 42), from the shimmer-host-core library through its C ABI. */
 
 import { ERROR_ARGUMENT, check, type Core, type Handle } from "./core.ts";
 
@@ -191,7 +191,7 @@ function whole(value: number, low: number, high: number, what: string): number {
 
 /**
  * A NeuroLynQ trial's plan, worked out by the library as the NeuroLynQ application works it out when
- * a trial starts (C ABI 41): the slot each node answers a broadcast in, the window fitted from
+ * a trial starts (C ABI 42): the slot each node answers a broadcast in, the window fitted from
  * replies, the channels a spectrum rates and ranks, and the nodes dealt across the Spans and
  * numbered. `LogAndStream.neurolynqPlanner`. Each call stands alone and sends nothing.
  *

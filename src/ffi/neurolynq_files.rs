@@ -1,4 +1,4 @@
-//! A NeuroLynQ node's files' C ABI (ABI 41): what a binding needs of them without a node at hand.
+//! A NeuroLynQ node's files' C ABI (ABI 42): what a binding needs of them without a node at hand.
 //! A GQ-format file checked from its bytes (`neurolynq::gq_file`), behind a handle read once as a
 //! file's records are (`gq_file_*`), with a node's records in columns; the plan of a node's
 //! download into NeuroLynQ's Backup tree, built from what the node listed, and each file checked
