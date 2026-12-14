@@ -220,7 +220,10 @@ cycle:
 3. Copy `rig.example.toml` to `rig.toml` (git-ignored), or keep it anywhere and set `HIL_RIG`.
    It is the firmware HIL's format (log-and-stream-common `Test/hil`): units named by their MAC,
    never by COM number. This suite's own keys are `transports`, `data_rate_kib_s`,
-   `accel_tolerance_ms2`, `known_issues`, `ble_address` and `usb_port`. On macOS, scan with
+   `accel_tolerance_ms2`, `known_issues`, `ble_address`, `ble_short_interval` and `usb_port`.
+   `ble_short_interval = false` keeps a Windows BLE link from asking for a 15 ms interval, so the
+   link keeps Windows' own interval and has no early change of it, as on a Mac: for reproducing
+   on Windows a fault seen on a Mac. On macOS, scan with
    Bleak and set `ble_address` to the CoreBluetooth UUID for each unit; the Bluetooth MAC is
    still used for the unit's identity and report. A `known_issues` entry skips that combination, so leave it
    out when intentionally reproducing the issue.
