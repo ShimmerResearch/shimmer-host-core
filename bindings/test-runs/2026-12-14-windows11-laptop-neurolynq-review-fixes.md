@@ -61,6 +61,8 @@ run of its own.
 | React Native, `node scripts/generate-core.mjs --check` and `npm test` | the generated core is what the header makes; 71 of 71 |
 | Java, `gradlew --no-daemon cleanTest cleanCaptureTest test checkJar captureTest` (JDK 21 by `-Dorg.gradle.java.home`) | 554 passed; checkJar passed (the jar's library loads, at ABI 42); Capture's tests 101 passed |
 | Python 3.10.11, `python -m pytest -q` | 702 passed, 7 skipped (the Capture window tests, which need PySide6) |
+| The same, later, at `126dfcf0`, with PySide6 6.12.1 and pyqtgraph 0.14.0 installed (the binding's `capture` extra) and `QT_QPA_PLATFORM=offscreen` | 709 passed, the 7 window tests among them. `126dfcf0` changes nothing the Python binding reaches: it merges `main`'s `hil/` changes and fixes the Swift Capture example |
+| `examples/capture --self-test`, the same | the window's controls drove the recorded sensor |
 | C#, `dotnet test` | library 532, Capture 55, Capture UI 7: all passed |
 | Dart 3.13.7, `dart test` against a GNU build of the core (the build hook and `rust-toolchain.toml` pointed at the GNU host for the run, then restored) | 547 of 547 |
 | Dart, `dart analyze --fatal-infos` | no issues |
@@ -74,6 +76,10 @@ firmware sends (`gq_dock_storage.c`, `nlq_store.c`, the Spans' `span_protocol.c`
 
 ## Not run
 
-- Swift: there is no Swift toolchain here. CI's macOS job builds and tests it.
+- Swift: there is no Swift toolchain here. CI's macOS job ran it instead. Its first run, at `ad1b1bb3` (this change with
+  `main`'s `hil/` changes merged), built the binding and passed its tests, but the Swift Capture example did not
+  compile: its event switch did not name the Span's seven events. `126dfcf0` names them, and there CI's Swift job
+  passed: the binding's 93 tests (409 of 409 traces), its iOS and iOS Simulator builds, the CoreBluetooth HIL runner's
+  build, and Shimmer Capture's 31 tests, iOS build and Xcode project.
 - The Android AAR on a device or emulator, and React Native on a device.
 - A node or a Span over a link, in any binding.
