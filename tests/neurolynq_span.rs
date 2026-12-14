@@ -14,6 +14,7 @@ use shimmer_host_core::neurolynq::radio::{
 };
 use shimmer_host_core::neurolynq::span::{
     SpanEvent, SpanOutcome, SpanOutput, SpanProtocol, SpanRequest, REPLY_TIMEOUT_MS, RETRIES,
+    SEND_REFUSAL_MS,
 };
 use shimmer_host_core::protocol::{State, Time};
 
@@ -577,7 +578,73 @@ fn radio_commands_carry_their_arguments() {
     );
     let o = span.send(0x0004, &[0xA1, 0], at(now));
     assert_eq!(o.writes, vec![radio::send_raw_frame(4, &[0xA1, 0])]);
+    assert!(o.events.is_empty());
+    let o = span.tick(at(now + SEND_REFUSAL_MS));
     assert_eq!(one_result(&o).2, "send: UART_COMMAND sent to node 0x0004");
+}
+
+/// A node's slot is its address's low byte, so nodes up to an address past 255 fill every slot:
+/// the sweep is 255 windows, not the low byte's.
+#[test]
+fn a_sweep_to_an_address_past_255_waits_for_every_slot() {
+    assert_eq!(radio::sweep_ms(131, 256), radio::sweep_ms(131, 255));
+    assert_eq!(radio::sweep_ms(131, 0xFFFF), radio::sweep_ms(131, 255));
+    assert_eq!(
+        radio::sweep_ms(131, 255),
+        (131u64 * 255 * 1000).div_ceil(32768)
+    );
+    assert_eq!(radio::sweep_ms(131, 0), 0);
+    let mut span = ready();
+    span.set_sweep(131, 256);
+    span.request_status(BROADCAST, at(1000));
+    assert_eq!(span.next_deadline(), Some(1000 + radio::sweep_ms(131, 255)));
+}
+
+/// The Span answers a SEND_RAW_CMD only to refuse it: BAD_CRC for a frame damaged on the way.
+/// A `send` to one node, which nothing else ends, waits `SEND_REFUSAL_MS` for that before the
+/// next frame is written, so a refusal ends the send, and not the request after it.
+#[test]
+fn a_refused_send_fails_the_send_and_not_the_request_after_it() {
+    let mut span = ready();
+    let o = span.send(0x0004, &[0xA1, 0], at(1000));
+    assert_eq!(o.writes, vec![radio::send_raw_frame(4, &[0xA1, 0])]);
+    assert!(o.events.is_empty());
+    assert_eq!(span.next_deadline(), Some(1000 + SEND_REFUSAL_MS));
+    // Not written while the send may yet be refused.
+    assert!(span.request_status(0x0001, at(1001)).writes.is_empty());
+    let o = span.receive(&unhex(RX_BAD_CRC), at(1010));
+    let (request, outcome, _) = one_result(&o);
+    assert_eq!((request, outcome), (SpanRequest::Send, SpanOutcome::BadCrc));
+    assert_eq!(
+        o.writes,
+        vec![radio::send_raw_frame(1, &radio::get_status())]
+    );
+    let o = span.receive(&unhex(RX_STATUS_NODE_1), at(1020));
+    let (request, outcome, _) = one_result(&o);
+    assert_eq!(
+        (request, outcome),
+        (SpanRequest::RequestStatus, SpanOutcome::Complete)
+    );
+}
+
+/// A send no one refuses ends COMPLETE once its window is over, and the next frame goes then.
+#[test]
+fn a_send_not_refused_ends_complete_at_the_end_of_its_window() {
+    let mut span = ready();
+    span.send(0x0004, &[0xA1, 0], at(1000));
+    span.request_status(0x0001, at(1001));
+    assert!(span.tick(at(1000 + SEND_REFUSAL_MS - 1)).is_empty());
+    let o = span.tick(at(1000 + SEND_REFUSAL_MS));
+    let (request, outcome, text) = one_result(&o);
+    assert_eq!(
+        (request, outcome),
+        (SpanRequest::Send, SpanOutcome::Complete)
+    );
+    assert_eq!(text, "send: UART_COMMAND sent to node 0x0004");
+    assert_eq!(
+        o.writes,
+        vec![radio::send_raw_frame(1, &radio::get_status())]
+    );
 }
 
 #[test]
@@ -646,7 +713,11 @@ fn a_call_not_sent_while_another_is_under_way_ends_in_its_turn() {
         r[1].2,
         "test command: not sent; test command 6 is not one a node takes (1 to 5)"
     );
-    assert_eq!(out.writes, vec![unhex(TX_GET_SETTINGS)], "then the next call goes");
+    assert_eq!(
+        out.writes,
+        vec![unhex(TX_GET_SETTINGS)],
+        "then the next call goes"
+    );
     // Queued behind that one, and the link lost: still NOT_SENT, not UNFINISHED.
     span.test_command(BROADCAST, 6, 0, at(1005));
     let out = span.link_lost("unplugged", at(1006));
@@ -913,6 +984,12 @@ fn trace_node_commands() {
     span.receive(&unhex(RX_STATUS_NODE_1), now + 5);
     now += 10;
     span.send(0x0004, &[am::UART_COMMAND, 0], now);
+    now += SEND_REFUSAL_MS;
+    span.tick(now);
+    // Refused by the Span: the send ends BAD_CRC, and the call after it is untouched.
+    span.send(0x0004, &[am::UART_COMMAND, 1], now);
+    span.receive(&unhex(RX_BAD_CRC), now + 5);
+    now += 10;
     span.send(BROADCAST, &[am::UART_COMMAND; 116], now + 1);
     now += 10;
     span.tick(now);

@@ -243,7 +243,8 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the
         /// Span's radio transmit buffer; another length is not sent), to <paramref name="destination"/>. To one
-        /// node it ends once written; to every node, with the sweep.</summary>
+        /// node it ends 100 ms after it is written, or sooner with the Span's refusal (BAD_CRC); to every
+        /// node, with the sweep.</summary>
         public Output Send(uint destination, byte[] payload, long? monotonicMs = null, long? wallMs = null) =>
             Call((s, m, w) => Native.shimmer_host_core_span_send(s, destination, payload, (uint)payload.Length, m, w), monotonicMs, wallMs);
 

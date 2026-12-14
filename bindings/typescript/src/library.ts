@@ -272,8 +272,9 @@ export class LogAndStream {
    * `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, for the device whose
    * MAC is `macId` (as `$ MAC` answered it) and the import stamp `stamp` (this host's local time,
    * yyyy-MM-dd_HH.mm.ss, by default now). Throws `NodeStorageError` for a MAC that is not six bytes
-   * of hex, and for a folder name the node should never have sent: one a host's folder cannot have,
-   * or that is not `<trialName>_<n>` and `<shimmerName>-<NNN>`. */
+   * of hex; a stamp that is not one folder's name; a folder name the node should never have sent:
+   * one a host's folder cannot have, one longer than 24 bytes, or one that is not
+   * `<trialName>_<n>` and `<shimmerName>-<NNN>`; and two files with one path, case aside. */
   planNodeBackup<S extends NodeBackupSession>(
     macId: string,
     listed: readonly { session: S; files: readonly NodeBackupFileEntry[] }[],

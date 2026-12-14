@@ -21,8 +21,9 @@
 //!   command draws, or `REPLY_TIMEOUT_MS` without one. Never sent again, as the Java host never
 //!   retries an instruction to a node. A node answers GET_DATA with RSP_DATA (or RSP_STATUS while
 //!   it starts sensing), SYNC with SYNC only while recording with time sync on, and GET_STATUS,
-//!   STARTSTOP and TEST_COMMAND with RSP_STATUS (GQ main.c:2943-3127); `send` to one node, whose
-//!   answer this object cannot know, ends once written.
+//!   STARTSTOP and TEST_COMMAND with RSP_STATUS (GQ main.c:2943-3127). `send` to one node, whose
+//!   answer this object cannot know, ends `SEND_REFUSAL_MS` after it is written, or sooner with the
+//!   Span's refusal; the next frame waits for it, so that a refusal is not taken for its reply.
 //! - **A broadcast**: the sweep, the time the nodes' slots take (`radio::sweep_ms`, for the window
 //!   and highest address `set_sweep` gives), as the Java host waits that long after each broadcast
 //!   before it sends anything else (SpanComms.processInstruction). Its result counts the nodes that
@@ -67,6 +68,12 @@ use crate::protocol::{State, Time};
 pub const REPLY_TIMEOUT_MS: u64 = 2000;
 /// How many times a request to the Span is sent again (SpanComms.NUMBER_OF_COMMAND_RETRIES).
 pub const RETRIES: u32 = 3;
+/// How long `send` to one node waits, once written, for the Span to refuse it before the next
+/// frame is written. The Span answers SEND_RAW_CMD only to refuse it, at once: BAD_CRC for a frame
+/// damaged on the way, BAD_ARG for a payload too long (nRF52840 `span_protocol.c`; the MSP430
+/// Span answers nothing, `main.c:374`). Written straight after, the next request would take that
+/// refusal as its own reply.
+pub const SEND_REFUSAL_MS: u64 = 100;
 
 /// What each call asks for; each code is fixed, for the C ABI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,7 +239,7 @@ enum Awaits {
     Node { node: u16, ams: [u8; 2] },
     /// The broadcast's sweep, this long.
     Sweep(u64),
-    /// Nothing: done once written.
+    /// Nothing but the Span's refusal: done `SEND_REFUSAL_MS` after it is written without one.
     Nothing,
 }
 
@@ -495,9 +502,10 @@ impl SpanProtocol {
         self.request(SpanRequest::SpectrumScan, vec![scan], None, now)
     }
 
-    /// Sends any radio payload (AM id first) to `destination`: SEND_RAW_CMD. Ends once written, or
-    /// for a broadcast once the sweep is over. A payload that is empty or longer than
-    /// `radio::MAX_RADIO_PAYLOAD` is not sent.
+    /// Sends any radio payload (AM id first) to `destination`: SEND_RAW_CMD. To one node it ends
+    /// `SEND_REFUSAL_MS` after it is written, or sooner with the Span's refusal; to every node,
+    /// once the sweep is over. A payload that is empty or longer than `radio::MAX_RADIO_PAYLOAD` is
+    /// not sent.
     pub fn send(&mut self, destination: u16, payload: &[u8], now: Time) -> SpanOutput {
         self.radio_command(SpanRequest::Send, destination, payload.to_vec(), None, now)
     }
@@ -627,6 +635,12 @@ impl SpanProtocol {
                         answered.len(),
                         ms
                     );
+                    self.exchange_done(text, now, &mut out);
+                }
+                Awaits::Nothing => {
+                    let am = exchange.payload.get(2).copied().unwrap_or(0);
+                    let dest = u16::from_be_bytes([exchange.payload[0], exchange.payload[1]]);
+                    let text = format!("{} sent to {}", radio::am_text(am), address_text(dest));
                     self.exchange_done(text, now, &mut out);
                 }
                 Awaits::Node { node, .. } => {
@@ -773,13 +787,7 @@ impl SpanProtocol {
             );
             out.writes.push(frame);
             match exchange.awaits {
-                Awaits::Nothing => {
-                    let am = exchange.payload.get(2).copied().unwrap_or(0);
-                    let dest = u16::from_be_bytes([exchange.payload[0], exchange.payload[1]]);
-                    let text = format!("{} sent to {}", radio::am_text(am), address_text(dest));
-                    self.exchange_done(text, now, out);
-                    return;
-                }
+                Awaits::Nothing => self.deadline = Some(now.monotonic_ms + SEND_REFUSAL_MS),
                 Awaits::Sweep(_) => {
                     let ms = radio::sweep_ms(self.sweep_window_ticks, self.sweep_highest_address);
                     exchange.awaits = Awaits::Sweep(ms);

@@ -14,13 +14,13 @@ use super::{
     bytes, c_string, with, Handle, SHIMMER_ERROR_ARGUMENT, SHIMMER_ERROR_INTERNAL, SHIMMER_OK,
 };
 use crate::neurolynq::channels::{
-    assign_channels, is_any_channel_rated, rank_channels, survey_channels, ChannelMetric,
-    ChannelSelection, ChannelSurveyEntry, Spectrum, SpectrumAccumulator,
+    assign_channels, is_any_channel_rated, is_percentile, rank_channels, survey_channels,
+    ChannelMetric, ChannelSelection, ChannelSurveyEntry, Spectrum, SpectrumAccumulator,
 };
 use crate::neurolynq::pairing::{
     max_nodes_per_span, plan_pairing, plan_trial, PairingOptions, PairingPlan,
 };
-use crate::neurolynq::radio::SPECTRUM_POINTS;
+use crate::neurolynq::radio::{CHANNEL_MAX, CHANNEL_MIN, SPECTRUM_POINTS};
 use crate::neurolynq::slots::{
     addresses_collide, expected_slot_offset_ms, infer_window_ms, slot_index, sweep_duration_ms,
     ticks_from_window_ms, window_ms_from_ticks, SlotObservation,
@@ -340,8 +340,9 @@ pub unsafe extern "C" fn shimmer_host_core_neurolynq_channel_rated(
 }
 
 /// The channel the Span at `span` (from 0) gets when Spans pick in turn, each the next of the
-/// ranking: -1 once it runs out, for every Span when the spectrum rates no channel, and for a
-/// metric that is not a SHIMMER_CHANNEL_METRIC_. Span 0's is the quietest channel.
+/// ranking: -1 once it runs out (from span 16 at the latest, as there are 16 channels), for every
+/// Span when the spectrum rates no channel, and for a metric that is not a
+/// SHIMMER_CHANNEL_METRIC_. Span 0's is the quietest channel.
 ///
 /// # Safety
 /// `spectrum` must point at 86 readable doubles.
@@ -355,7 +356,12 @@ pub unsafe extern "C" fn shimmer_host_core_neurolynq_channel_assigned(
     let (Some(s), Some(selection)) = (self::spectrum(spectrum), selection(allowed, metric)) else {
         return -1;
     };
-    assign_channels(&s, span as usize + 1, &selection)
+    // Past the channels, before a ranking that long is made.
+    let channels = usize::from(CHANNEL_MAX - CHANNEL_MIN + 1);
+    let Some(span) = usize::try_from(span).ok().filter(|&s| s < channels) else {
+        return -1;
+    };
+    assign_channels(&s, span + 1, &selection)
         .pop()
         .flatten()
         .map_or(-1, |e| i32::from(e.channel))
@@ -378,12 +384,15 @@ impl Handle for ShimmerSpectrumSurvey {
 
 /// A survey that completes after more than `samples_to_get` sweeps and reduces each frequency to
 /// its `percentile`: SHIMMER_SURVEY_SAMPLES_TO_GET and SHIMMER_SURVEY_PERCENTILE for the
-/// application's.
+/// application's. Null for a percentile not above 0 and at most 100, NaN included.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_spectrum_survey_new(
     samples_to_get: u32,
     percentile: f64,
 ) -> *mut ShimmerSpectrumSurvey {
+    if !is_percentile(percentile) {
+        return std::ptr::null_mut();
+    }
     Box::into_raw(Box::new(ShimmerSpectrumSurvey {
         survey: SpectrumAccumulator::new(samples_to_get, percentile),
         values: Vec::new(),
@@ -572,7 +581,12 @@ pub extern "C" fn shimmer_host_core_trial_plan_add_id_in_use(
     })
 }
 
+/// The most nodes or Spans a plan takes: a plan has an entry for each, so a count near `u32::MAX`
+/// would be billions of them.
+const PLAN_COUNT_MAX: u32 = 0xFFFF;
+
 /// Deals `nodes` nodes across Spans on these channels, one byte each, in order (`plan_pairing`).
+/// More than 65535 nodes is SHIMMER_ERROR_ARGUMENT.
 ///
 /// # Safety
 /// `channels` must point at `len` readable bytes (it may be null if `len` is 0).
@@ -586,7 +600,7 @@ pub unsafe extern "C" fn shimmer_host_core_trial_plan_pair(
     let Some(channels) = bytes(channels, len) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
-    if p.is_null() {
+    if p.is_null() || nodes > PLAN_COUNT_MAX {
         return SHIMMER_ERROR_ARGUMENT;
     }
     with(p, SHIMMER_ERROR_INTERNAL, |p| {
@@ -599,7 +613,8 @@ pub unsafe extern "C" fn shimmer_host_core_trial_plan_pair(
 
 /// A trial's start, whole (`plan_trial`): each of `spans` Spans given a channel from the
 /// spectrum, the allowed channels ranked by `metric`, then `nodes` nodes dealt across those that
-/// got one. A metric that is not a SHIMMER_CHANNEL_METRIC_ is SHIMMER_ERROR_ARGUMENT.
+/// got one. A metric that is not a SHIMMER_CHANNEL_METRIC_, or more than 65535 Spans or nodes, is
+/// SHIMMER_ERROR_ARGUMENT.
 ///
 /// # Safety
 /// `spectrum` must point at 86 readable doubles.
@@ -615,7 +630,7 @@ pub unsafe extern "C" fn shimmer_host_core_trial_plan_plan(
     let (Some(s), Some(selection)) = (self::spectrum(spectrum), selection(allowed, metric)) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
-    if p.is_null() {
+    if p.is_null() || spans > PLAN_COUNT_MAX || nodes > PLAN_COUNT_MAX {
         return SHIMMER_ERROR_ARGUMENT;
     }
     with(p, SHIMMER_ERROR_INTERNAL, |p| {
@@ -631,7 +646,7 @@ pub unsafe extern "C" fn shimmer_host_core_trial_plan_plan(
 }
 
 /// A SHIMMER_TRIAL_ item of the last plan: MAX_NODES_PER_SPAN, PLAN_WINDOW_MS, SWEEP_DURATION_MS
-/// (the busiest Span's), SPAN_COUNT, NODE_COUNT, PAIRED_COUNT; NaN before a plan, or for another
+/// (the slowest Span's), SPAN_COUNT, NODE_COUNT, PAIRED_COUNT; NaN before a plan, or for another
 /// item.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_trial_plan_value(p: *mut ShimmerTrialPlan, item: i32) -> f64 {

@@ -36,7 +36,7 @@ use std::fmt;
 
 use crate::neurolynq::gq_file::{check_gq_file, GqFileCheck};
 use crate::neurolynq::storage::{
-    StorageFileEntry, StorageSession, FLAG_ORPHANED, STATE_CHECKING, STATE_FORMATTING,
+    StorageFileEntry, StorageSession, FLAG_ORPHANED, NAME_MAX, STATE_CHECKING, STATE_FORMATTING,
     STATE_LOGGING, STATE_READY, STATE_STOCK_DATA, STATE_UNFORMATTED,
 };
 use crate::sd_transfer::{name_problem, DATA_ROOT};
@@ -54,6 +54,14 @@ pub enum NodeStorageError {
     /// The node named a trial folder that is not `<trialName>_<configTime>`, or a session folder
     /// that is not `<shimmerName>-<NNN>`.
     FolderName(String),
+    /// The node named a folder longer than a node's names are (`storage::NAME_MAX`).
+    FolderTooLong { what: &'static str, name: String },
+    /// An import stamp that is not one folder's name (`sd_transfer::name_problem`).
+    UnsafeStamp(String),
+    /// Two files the plan would write to one path, comparing paths without regard to case, as
+    /// Windows and macOS do: a file or a session listed twice, or folders alike but for case. The
+    /// second would overwrite the first.
+    PathTwice(String),
     /// INFO's orphaned flag: the node lost its session directory over data it wrote.
     Orphaned,
     /// INFO's STOCK_DATA.
@@ -84,6 +92,20 @@ impl fmt::Display for NodeStorageError {
                 write!(f, "the node named a {} {:?}, not a folder name", what, name)
             }
             NodeStorageError::FolderName(why) => f.write_str(why),
+            NodeStorageError::FolderTooLong { what, name } => write!(
+                f,
+                "the node named a {} {:?} of {} bytes; a node's are {} at most",
+                what,
+                name,
+                name.len(),
+                NAME_MAX
+            ),
+            NodeStorageError::UnsafeStamp(stamp) => {
+                write!(f, "the import stamp {:?} is not a folder name", stamp)
+            }
+            NodeStorageError::PathTwice(path) => {
+                write!(f, "two files would be written to {}", path)
+            }
             NodeStorageError::Orphaned => f.write_str(
                 "the node has lost its session directory over data it wrote: nothing can be \
                  listed until it is formatted, which destroys that data",
@@ -213,14 +235,19 @@ pub struct NodeBackupPlan {
 /// `mac_id` (as `$ MAC` answered it, in any case and with any separators) and the import stamp
 /// `stamp` (the host's local time, `yyyy-MM-dd_HH.mm.ss`). Refused for a MAC that is not six bytes
 /// of hex, and for a folder name the node should never have sent: one a host's folder cannot
-/// have, or that is not `<trialName>_<n>` and `<shimmerName>-<NNN>`. The first refusal is the one
-/// given: the MAC, then each session in the order listed.
+/// have, longer than a node's are, or that is not `<trialName>_<n>` and `<shimmerName>-<NNN>`; for
+/// a stamp that is not one folder's name; and for two files that would be written to one path,
+/// whatever the case of its letters. The first refusal is the one given: the MAC, the stamp, each
+/// session in the order listed, then the paths.
 pub fn plan_node_backup(
     mac_id: &str,
     listed: &[ListedSession],
     stamp: &str,
 ) -> Result<NodeBackupPlan, NodeStorageError> {
     let mac = mac_folder_name(mac_id).ok_or_else(|| NodeStorageError::NotAMac(mac_id.into()))?;
+    if name_problem(stamp).is_some() {
+        return Err(NodeStorageError::UnsafeStamp(stamp.to_string()));
+    }
     let mut files = Vec::new();
     for (index, l) in listed.iter().enumerate() {
         let trial = safe_folder(&l.session.trial_folder, "trial folder")?;
@@ -244,6 +271,13 @@ pub fn plan_node_backup(
             });
         }
     }
+    let mut paths = std::collections::HashSet::new();
+    for f in &files {
+        let path = f.path();
+        if !paths.insert(path.to_lowercase()) {
+            return Err(NodeStorageError::PathTwice(path));
+        }
+    }
     let bytes = files.iter().map(|f| u64::from(f.size)).sum();
     Ok(NodeBackupPlan {
         stamp: stamp.to_string(),
@@ -255,13 +289,19 @@ pub fn plan_node_backup(
 }
 
 fn safe_folder<'a>(name: &'a str, what: &'static str) -> Result<&'a str, NodeStorageError> {
-    match name_problem(name) {
-        None => Ok(name),
-        Some(_) => Err(NodeStorageError::UnsafeFolder {
+    if name_problem(name).is_some() {
+        return Err(NodeStorageError::UnsafeFolder {
             what,
             name: name.to_string(),
-        }),
+        });
     }
+    if name.len() > NAME_MAX {
+        return Err(NodeStorageError::FolderTooLong {
+            what,
+            name: name.to_string(),
+        });
+    }
+    Ok(name)
 }
 
 /// Whether a file agrees with where the node listed it: its header's configuration time is the

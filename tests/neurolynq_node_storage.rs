@@ -24,7 +24,8 @@ use shimmer_host_core::neurolynq::storage::{
     StorageSession, COMPONENT_STORAGE, END_EOF, END_NAND_ERR, END_OK, ERASE_ALL, ERASE_ONE,
     ERASE_TIMEOUT_MS, ERASE_UP_TO, FORMAT_FULL, FORMAT_QUICK, PROPERTY_END, PROPERTY_ERASE,
     PROPERTY_FILES, PROPERTY_FORMAT, PROPERTY_INFO, PROPERTY_READ, PROPERTY_SESSION, READ_MAX,
-    READ_STALL_MS, READ_WINDOW_BYTES, STATE_CHECKING, STATE_FORMATTING, STATE_LOGGING, STATE_READY,
+    READ_STALL_MS, READ_WINDOW_BYTES, STATE_CHECKING, STATE_FORMATTING, STATE_LOGGING,
+    STATE_NAND_ERROR, STATE_READY, STATE_STOCK_DATA, STATE_UNFORMATTED,
 };
 use shimmer_host_core::protocol::{State, Time};
 
@@ -174,12 +175,18 @@ struct Node {
     size_lie: Option<u32>,
     /// INFO answers FORMATTING (then CHECKING) this many times after a FORMAT.
     formatting: usize,
+    /// The next this many INFOs are answered with nothing at all, as a node busy erasing may.
+    info_silent: usize,
     /// An END of an earlier READ, sent before the next READ's frames.
     stale_end_first: bool,
     /// SESSION refused (BAD_ARG) for every index.
     refuse_sessions: bool,
     /// FILES answers for this handle instead.
     files_for: Option<u16>,
+    /// FILES gives this total, whatever the session holds (and lists that many at most).
+    files_total: Option<u8>,
+    /// FILES numbers its entries from this, not from the first asked for.
+    files_numbered_from: Option<u16>,
     /// Requests seen: (command, property, args).
     seen: Vec<(u8, u8, Vec<u8>)>,
     /// A write, then no reply at all.
@@ -236,6 +243,10 @@ impl Node {
         let le32 = |i: usize| u32::from_le_bytes([args[i], args[i + 1], args[i + 2], args[i + 3]]);
         match (command, property) {
             (READ, PROPERTY_INFO) => {
+                if self.info_silent > 0 {
+                    self.info_silent -= 1;
+                    return Vec::new();
+                }
                 let i = self.info();
                 vec![data_response(
                     COMPONENT_STORAGE,
@@ -262,20 +273,24 @@ impl Node {
                 let Some(h) = self.held.iter().find(|h| h.session.handle == handle) else {
                     return vec![unhex(RX_BAD_ARG)];
                 };
+                let total = self.files_total.unwrap_or(h.files.len() as u8);
                 let files: Vec<StorageFileEntry> = h
                     .files
                     .iter()
                     .enumerate()
+                    .take(total as usize)
                     .skip(first)
                     .take(max)
                     .map(|(i, f)| StorageFileEntry {
-                        file: i as u16,
+                        file: self
+                            .files_numbered_from
+                            .map_or(i as u16, |from| from + (i - first) as u16),
                         size: f.len() as u32,
                     })
                     .collect();
                 let page = StorageFiles {
                     handle: self.files_for.unwrap_or(handle),
-                    total: h.files.len() as u8,
+                    total,
                     first: first as u8,
                     files,
                 };
@@ -1252,6 +1267,50 @@ fn a_download_refuses_a_file_that_is_not_the_nodes() {
     assert_eq!(s.count(|e| matches!(e, NodeEvent::StorageFile { .. })), 2);
 }
 
+/// FILES is checked against itself and against SESSION before a byte is read: a closed session
+/// SESSION says holds files, which FILES lists none of, is not a download with nothing to do.
+/// A fault given the scripted node, with what it is and the text it must produce.
+type ListingFault = (&'static str, fn(&mut Node), &'static str);
+
+#[test]
+fn a_listing_that_disagrees_with_itself_or_its_session_fails_the_download() {
+    let cases: [ListingFault; 4] = [
+        (
+            "FILES total 0",
+            |n| n.files_total = Some(0),
+            "where SESSION gave 2 file(s)",
+        ),
+        (
+            "FILES one short",
+            |n| n.files_total = Some(1),
+            "where SESSION gave 2 file(s)",
+        ),
+        (
+            "SESSION's bytes",
+            |n| n.held[0].session.total_bytes += 1,
+            "FILES lists 2 file(s) of",
+        ),
+        (
+            "entries misnumbered",
+            |n| n.files_numbered_from = Some(1),
+            "entry 0 is file 1, not 0",
+        ),
+    ];
+    for (what, fault, expected) in cases {
+        let mut p = ready_node();
+        let mut node = Node::with(STATE_READY, two_sessions());
+        fault(&mut node);
+        let s = {
+            let first = p.download_storage(STAMP, at(100));
+            serve(&mut p, &mut node, first, 100)
+        };
+        let (_, outcome, text) = s.result();
+        assert_eq!(outcome, NodeOutcome::MalformedReply, "{what}: {text}");
+        assert!(text.contains(expected), "{what}: {text}");
+        assert!(node.reads().is_empty(), "{what}: nothing read");
+    }
+}
+
 #[test]
 fn a_download_refuses_a_folder_name_it_cannot_lay_out() {
     let mut sessions = two_sessions();
@@ -1448,6 +1507,62 @@ fn a_format_still_running_at_its_deadline_fails() {
         "storage format: the node was still FORMATTING after 120 s"
     );
     assert!(s.t >= 101 + FORMAT_TIMEOUT_MS);
+}
+
+/// A format that leaves the store in any state but READY did not do what it was asked: it ends
+/// NOT_STORED, however the node acknowledged it.
+#[test]
+fn a_format_that_does_not_end_ready_is_not_stored() {
+    for end in [
+        STATE_UNFORMATTED,
+        STATE_NAND_ERROR,
+        STATE_STOCK_DATA,
+        STATE_LOGGING,
+    ] {
+        let mut p = ready_node();
+        let mut node = Node::with(end, vec![]);
+        let first = p.format_storage(FORMAT_QUICK, at(100));
+        let out = p.receive(&node.answer(&first.writes[0])[0], at(110));
+        let s = serve(&mut p, &mut node, out, 110);
+        let (request, outcome, text) = s.result();
+        assert_eq!(request, NodeRequest::FormatStorage);
+        assert_eq!(outcome, NodeOutcome::NotStored, "{text}");
+        assert!(text.contains("after the format, not READY"), "{text}");
+    }
+}
+
+/// A poll the node does not answer, busy as it may be with a full format's erases, is made again
+/// until the format's own deadline, not taken as the format's failure.
+#[test]
+fn a_format_poll_the_node_misses_is_made_again() {
+    let mut p = ready_node();
+    let mut node = Node::with(STATE_READY, vec![]);
+    let first = p.format_storage(FORMAT_FULL, at(100));
+    let out = p.receive(&node.answer(&first.writes[0])[0], at(110));
+    node.info_silent = 2;
+    let s = serve(&mut p, &mut node, out, 110);
+    let (_, outcome, text) = s.result();
+    assert_eq!(outcome, NodeOutcome::Complete, "{text}");
+    let polls = node
+        .seen
+        .iter()
+        .filter(|(c, property, _)| *c == READ && *property == PROPERTY_INFO)
+        .count();
+    assert_eq!(polls, 2 + 4);
+}
+
+/// A node that answers no poll at all still fails the format, at its deadline.
+#[test]
+fn a_format_whose_polls_all_go_unanswered_fails_at_its_deadline() {
+    let mut p = ready_node();
+    let mut node = Node::with(STATE_READY, vec![]);
+    let first = p.format_storage(FORMAT_QUICK, at(100));
+    let out = p.receive(&node.answer(&first.writes[0])[0], at(110));
+    node.info_silent = usize::MAX;
+    let s = serve(&mut p, &mut node, out, 110);
+    let (_, outcome, text) = s.result();
+    assert_eq!(outcome, NodeOutcome::Unanswered, "{text}");
+    assert!(s.t >= 110 + FORMAT_TIMEOUT_MS, "{}", s.t);
 }
 
 #[test]

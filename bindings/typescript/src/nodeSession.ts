@@ -312,7 +312,8 @@ export class NodeSession {
     return this.request(() => this.protocol.eraseStorage(scope, handle));
   }
 
-  /** Formats the store and waits, up to 120 s, until it is done, into `storage`. */
+  /** Formats the store and waits, up to 120 s, until it is done, into `storage`; NOT_STORED unless
+   * the store is then READY. */
   formatStorage(mode: NodeStorageFormat): Promise<NodeReply> {
     return this.request(() => this.protocol.formatStorage(mode));
   }

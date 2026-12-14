@@ -56,11 +56,12 @@ then its settings: the channel, group, address and window. Then, from READY:
   settings write at once and stores it, and the library reads it back (NOT_APPLIED if they differ;
   a channel outside 11 to 26 is not sent). A scan gives 86 readings in dBm, from 2400 MHz in 1 MHz
   steps.
-- **To the nodes:** radio commands, which the Span sends on the air (SEND_RAW_CMD) and never answers
-  on its port. They are `request_data` (GET_DATA), `request_status` (GET_STATUS), `start_recording`,
-  `stop_recording` and `stop_all` (STARTSTOP), `test_command` (TEST_COMMAND), `sync` (SYNC, the
-  host's time) and `send` (any payload, 1 to 116 bytes, what both Spans' radio transmit buffers hold). Each goes to one node, by its address, or
-  to every node (0xFFFF). The Span's own address, 0x0000, is not sent.
+- **To the nodes:** radio commands, which the Span sends on the air (SEND_RAW_CMD) and answers on
+  its port only to refuse one (BAD_CRC for a frame damaged on the way). They are `request_data`
+  (GET_DATA), `request_status` (GET_STATUS), `start_recording`, `stop_recording` and `stop_all`
+  (STARTSTOP), `test_command` (TEST_COMMAND), `sync` (SYNC, the host's time) and `send` (any
+  payload, 1 to 116 bytes, what both Spans' radio transmit buffers hold). Each goes to one node, by
+  its address, or to every node (0xFFFF). The Span's own address, 0x0000, is not sent.
 
 One request is in flight at a time. Calls made meanwhile wait their turn, and each call ends with
 exactly one SPAN_RESULT, in the order made. What ends a request:
@@ -70,6 +71,9 @@ exactly one SPAN_RESULT, in the order made. What ends a request:
 - **A command to one node:** the node's answer, or UNANSWERED 2000 ms on. It is never sent again,
   as the Java driver never resends a command to a node. A node answers SYNC only while recording
   with time sync on.
+- **`send` to one node,** whose answer the library cannot know: 100 ms after it is written, or
+  sooner with the Span's refusal. The next request waits for it, so that a refusal is not taken
+  for that request's reply.
 - **A command to every node:** the sweep, the time the nodes' reply slots take. A node answers a
   broadcast in its slot, `(low byte of its address - 1) x window` after it, the window in ticks of
   the 32768 Hz slot clock. By default that is 50 slots of 131 ticks, 200 ms; `set_sweep` sets the
@@ -167,17 +171,21 @@ and its dock has no storage component. So every one of these calls is NOT_SENT t
 - **`erase_storage`**: one session, every session up to one, or all of them. The node may take
   2000 ms, and refuses a session open for logging.
 - **`format_storage`**: a quick or full format, then INFO every 250 ms until it is done, or
-  UNANSWERED after 120 s. On a node holding stock Verisense data no host has fetched, a format
-  destroys that data.
+  UNANSWERED after 120 s. A poll the node misses, busy erasing, is made again. A format ends
+  NOT_STORED unless the store is then READY. On a node holding stock Verisense data no host has
+  fetched, a format destroys that data.
 
 **How a file is read.** A window is up to 512 KiB. The host listens until its END, a gap of 1000 ms
 between frames, or the window's budget: 5000 ms, plus 1 ms for every 100 bytes asked for.
 The bytes that came in order are kept however the burst ended. The next window asks from the first
 byte not yet held, so a lost frame costs only a re-read. A window whose END counts every byte that
-came but whose CRC-32 is not theirs is thrown away whole. Reading stops with READ_FAILED if the END
-gives another size than the listing did, or if six windows in a row bring nothing usable. The
-result says which: no data, a CRC-32 that never agreed, or a page the node could not read. While
-the node logs, it refuses to list or read.
+came but whose CRC-32 is not theirs is thrown away whole. The bytes before a gap are kept on each
+frame's own CRC-16 alone: the END's CRC-32 covers everything the node sent, which that window does
+not hold, so only a window that arrives whole is checked end to end. A downloaded file is checked
+again against its own header and blocks before it is published. Reading stops with READ_FAILED
+if the END gives another size than the listing did, or if six windows in a row bring nothing
+usable. The result says which: no data, a CRC-32 that never agreed, or a page the node could not
+read. While the node logs, it refuses to list or read.
 
 *Added in C ABI 42 (DEV-1726), in TypeScript (`NodeSession`). Tests:
 `tests/neurolynq_storage.rs` (the bytes) and `tests/neurolynq_node_storage.rs` (the calls), against
@@ -203,9 +211,12 @@ Backup tree and erases nothing on the node:
 
 1. **Refuse a state** the store cannot be downloaded in (`node_storage_refusal`): stock Verisense
    data, logging, formatting or checking, the orphaned flag, or any state but READY and
-   UNFORMATTED. Then list every session and plan where each file goes (`NodeBackupPlan`). The plan
-   refuses a folder name that could climb out of the Backup tree, or that NeuroLynQ would split
-   wrongly.
+   UNFORMATTED. Then list every session and plan where each file goes (`NodeBackupPlan`). The
+   listing is checked first: FILES numbers each entry from the first asked for, and a closed
+   session's files are as many, and as many bytes, as SESSION gave. The plan refuses a stamp that
+   is not one folder's name, and a folder name that could climb out of the Backup tree, is longer
+   than a node's 24 bytes, or that NeuroLynQ would split wrongly. It refuses two files that would
+   be written to one path too, without regard to case, as on Windows and macOS.
 2. **Stage** every file, read whole.
 3. **Verify** each file against its own header, the device it came off, and the trial and session
    it was listed under. One file wrong and nothing is published.
@@ -222,7 +233,8 @@ problem is any of these:
 - a sync field whose sign byte is not 0 or 1;
 - a first record more than a second after the header's initial timestamp;
 - a record stamped the same as the one before, or more than half the 24-bit range after it. The
-  importer reads such a step back as a wrap, and adds 512 s to everything after it.
+  importer reads such a step back as a wrap, and adds 512 s to everything after it. The first ten
+  such records are named, and the rest counted in one problem.
 
 A node's record size follows from its header: 5 bytes for an SR61, which logs GSR, and 9, 12 or 15
 for an SR68, which adds a 24-bit count per PPG channel and the heart rate. A ShimmerGQ's own files

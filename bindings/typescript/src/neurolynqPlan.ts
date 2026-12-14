@@ -135,7 +135,8 @@ export interface PairingPlan {
   /** How many nodes one Span polls at this window and rate. */
   readonly maxNodesPerSpan: number;
   readonly windowMs: number;
-  /** How long the busiest Span's sweep takes. */
+  /** How long the slowest Span's sweep takes: its highest slot in use, plus one, times the
+   * window. */
   readonly sweepDurationMs: number;
 }
 
@@ -464,7 +465,11 @@ export class SpectrumAccumulator {
   constructor(core: Core, options: { samplesToGet?: number; percentile?: number } = {}) {
     this.core = core;
     this.samplesToGet = whole(options.samplesToGet ?? SPECTRUM_SURVEY_DEFAULTS.SAMPLES_TO_GET, 0, 0xffffffff, "samplesToGet");
-    this.percentile = options.percentile ?? SPECTRUM_SURVEY_DEFAULTS.PERCENTILE;
+    const percentile = options.percentile ?? SPECTRUM_SURVEY_DEFAULTS.PERCENTILE;
+    if (typeof percentile !== "number" || !(percentile > 0 && percentile <= 100)) {
+      throw new RangeError(`percentile ${percentile}: a percentile is above 0 and at most 100`);
+    }
+    this.percentile = percentile;
     this.s = core.spectrumSurveyNew(this.samplesToGet, this.percentile);
   }
 

@@ -60,6 +60,9 @@ pub const PPG_MASK: u8 = 0x07;
 
 /// Spacing past half the 24-bit range: a step back, or a pause a host cannot tell from one.
 const STEP_BACK_TICKS: u32 = 0x80_0000;
+/// The records a check names a timestamp problem of; any more are counted in one line, so that a
+/// large corrupt file does not make a string per record.
+const RECORD_PROBLEMS_NAMED: usize = 10;
 /// The 24-bit timestamp's range.
 const WRAP: u32 = 0x100_0000;
 
@@ -320,7 +323,8 @@ pub struct GqFileCheck {
 /// not 0 or 1 (§3.3); a first record more than a second after the header's initial timestamp (a
 /// GQ stamps its file a little before its first record, a node at it); and a record stamped the
 /// same as the one before (the host drops the second) or more than half the 24-bit range after it
-/// (a step back, which the host takes for a wrap).
+/// (a step back, which the host takes for a wrap): the first ten such records each, and the rest
+/// counted in one line.
 pub fn check_gq_file(
     bytes: &[u8],
     record_bytes: Option<usize>,
@@ -342,6 +346,7 @@ pub fn check_gq_file(
     };
     let header = &check.header;
     let mut problems = Vec::new();
+    let (mut records_named, mut records_unnamed) = (0usize, 0usize);
     if let Some(mac) = mac {
         if mac.to_lowercase() != header.mac {
             problems.push(format!(
@@ -425,12 +430,17 @@ pub fn check_gq_file(
                     check.max_spacing_ticks =
                         Some(check.max_spacing_ticks.map_or(spacing, |m| m.max(spacing)));
                     let n = k * layout.records_per_block + i;
-                    if spacing == 0 {
+                    let wrong = spacing == 0 || spacing >= STEP_BACK_TICKS;
+                    if wrong && records_named == RECORD_PROBLEMS_NAMED {
+                        records_unnamed += 1;
+                    } else if spacing == 0 {
+                        records_named += 1;
                         problems.push(format!(
                             "record {}: the same timestamp as the one before",
                             n
                         ));
                     } else if spacing >= STEP_BACK_TICKS {
+                        records_named += 1;
                         problems.push(format!(
                             "record {}: {} ticks after the one before - a step back",
                             n, spacing
@@ -440,6 +450,12 @@ pub fn check_gq_file(
             }
             last = Some(ts);
         }
+    }
+    if records_unnamed > 0 {
+        problems.push(format!(
+            "and {} more records the same or a step back",
+            records_unnamed
+        ));
     }
     check.last_timestamp = last;
     check.problems = problems;

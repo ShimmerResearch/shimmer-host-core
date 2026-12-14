@@ -384,7 +384,7 @@ hiding it:
 | `node_read_storage_file` | A file whole: windows of up to 512 KiB, each from the first byte not yet held, until every byte has come. It fails (READ_FAILED) if the node gives another size, or if six windows running bring nothing usable: no data, a CRC-32 the bytes contradict, or a page the node cannot read |
 | `node_download_storage` | Every session into NeuroLynQ's Backup tree under a stamp the host gives (`yyyy-MM-dd_HH.mm.ss`, its local time): INFO, refused (REFUSED) in a state a download may not run in; the listing; the plan (NODE_STORAGE_PLAN), refused for a folder name it cannot lay out; then each file read whole and checked against the plan before its NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes |
 | `node_erase_storage` | ERASE: one session, every session up to one, or all; the node may take 2 s |
-| `node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s. On a node holding stock Verisense data no host has fetched, this destroys it |
+| `node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s; a poll the node misses is made again. NOT_STORED if the store is then in any state but READY. On a node holding stock Verisense data no host has fetched, this destroys it |
 
 A host stages each NODE_STORAGE_FILE and publishes them only when the download ends COMPLETE; on
 any other result it discards what it staged, and the node still holds everything. Erasing is the

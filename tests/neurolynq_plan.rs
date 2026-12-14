@@ -461,6 +461,23 @@ fn each_span_gets_a_different_channel_best_first() {
     assert_eq!(short[2], None);
 }
 
+/// Past the rated channels, a Span gets one the survey could not rate, as the application walks
+/// its whole ranking (SpanManager.internalAssignBestChannelsToSpans); its entry says so, with no
+/// rating. Only a spectrum that rates no channel at all leaves every Span without one.
+#[test]
+fn past_the_rated_channels_a_span_gets_an_unrated_one() {
+    // Only channel 15's centre (2425 MHz) and the points 1 MHz either side were measured.
+    let mut points = vec![None; SPECTRUM_POINTS];
+    points[24..=26].fill(Some(-90.0));
+    let scan = Spectrum::from_dbm(&points).unwrap();
+    let got = assign_channels(&scan, 2, &all());
+    let first = got[0].as_ref().unwrap();
+    assert_eq!((first.channel, first.occupied_dbm.is_some()), (15, true));
+    let second = got[1].as_ref().unwrap();
+    assert_ne!(second.channel, 15);
+    assert_eq!(second.occupied_dbm, None);
+}
+
 #[test]
 fn the_captured_scan_rates_every_channel_and_avoids_its_interferer() {
     let scan = captured();
@@ -495,6 +512,21 @@ fn the_percentile_is_apache_commons_maths_legacy_one() {
     );
     assert_eq!(percentile_legacy(&[7.0], 99.0), 7.0);
     assert!(percentile_legacy(&[], 99.0).is_nan());
+}
+
+/// A percentile Commons Math refuses (outside 0 to 100, 0 itself, or NaN) gives NaN, and never
+/// panics: a panic is a trap in WebAssembly.
+#[test]
+fn a_percentile_outside_0_to_100_gives_nan() {
+    let values = [1.0, 2.0, 3.0, 4.0, 5.0];
+    for p in [f64::NAN, 0.0, -1.0, 100.5, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(percentile_legacy(&values, p).is_nan(), "{p}");
+        assert!(
+            percentile_legacy(&values[..1], p).is_nan(),
+            "{p}, one value"
+        );
+    }
+    assert_eq!(percentile_legacy(&values, 100.0), 5.0);
 }
 
 #[test]
@@ -1005,6 +1037,20 @@ fn a_sweep_lasts_as_long_as_the_busiest_span_takes() {
     let plan = plan_pairing(9, &spans(3), &PairingOptions::default());
     assert_eq!(plan.paired.len(), 9);
     close(plan.sweep_duration_ms, 3.0 * plan.window_ms, 1e-6);
+}
+
+/// The sweep runs to the highest slot in use, not the count of addresses: with address 50 in use
+/// and one node more at address 1, node 50 answers 49 windows after the broadcast.
+#[test]
+fn a_sweep_runs_to_the_highest_address_in_use_not_the_count_of_them() {
+    let channel = spans(1)[0];
+    let options = PairingOptions {
+        ids_in_use: BTreeMap::from([(channel, BTreeSet::from([50u16]))]),
+        ..PairingOptions::default()
+    };
+    let plan = plan_pairing(1, &[channel], &options);
+    assert_eq!(plan.paired[0].radio_address, 1);
+    close(plan.sweep_duration_ms, 50.0 * plan.window_ms, 1e-6);
 }
 
 #[test]

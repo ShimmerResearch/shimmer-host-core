@@ -235,7 +235,7 @@ pub enum NodeOutcome {
     /// which.
     NotSent = 8,
     /// The node acknowledged a write, but reads back something else: the radio settings InfoMem
-    /// holds, or the LED's state.
+    /// holds, the LED's state, or a store in any state but READY once a format is over.
     NotStored = 9,
     /// A download that may not run, or a file it read that is not to be published: the storage's
     /// state, a folder name the node gave, or a file that fails its check (`backup`). The text
@@ -916,7 +916,7 @@ impl NodeProtocol {
             if self.in_flight().is_some_and(Exchange::is_storage_read) {
                 self.deadline = None;
                 self.storage_window_over(now, &mut out);
-            } else {
+            } else if !self.storage_format_poll_missed(now, &mut out) {
                 let (name, ms) = self
                     .in_flight()
                     .map(|e| (e.name(), e.timeout_ms))

@@ -232,6 +232,20 @@ fn the_survey_reduces_as_the_library_does() {
     }
 }
 
+/// A percentile outside 0 to 100, or NaN, makes no survey.
+#[test]
+fn a_survey_of_a_percentile_outside_0_to_100_is_not_made() {
+    for p in [f64::NAN, 0.0, -1.0, 100.5, f64::INFINITY] {
+        assert!(
+            shimmer_host_core_spectrum_survey_new(200, p).is_null(),
+            "{p}"
+        );
+    }
+    let s = shimmer_host_core_spectrum_survey_new(200, 100.0);
+    assert!(!s.is_null());
+    unsafe { shimmer_host_core_spectrum_survey_free(s) };
+}
+
 #[test]
 fn a_survey_completes_after_its_threshold_and_reduces_nothing_before_a_sweep() {
     let s = shimmer_host_core_spectrum_survey_new(3, 99.0);
@@ -411,10 +425,70 @@ fn the_ranking_and_the_assignment_are_the_librarys() {
     }
 }
 
+/// A Span past the 16 channels gets none, at once: no ranking as long as the Span's number is
+/// made, and no sum that overflows a 32-bit `usize`, as in WebAssembly.
+#[test]
+fn a_span_past_the_sixteen_channels_is_assigned_none() {
+    let flat = vec![-95.0; SPECTRUM_POINTS];
+    unsafe {
+        // Span 15 still gets the last of the 16.
+        assert!(
+            shimmer_host_core_neurolynq_channel_assigned(
+                flat.as_ptr(),
+                SHIMMER_CHANNELS_ALL,
+                0,
+                15
+            ) >= 11
+        );
+        for span in [16, 1000, u32::MAX] {
+            assert_eq!(
+                shimmer_host_core_neurolynq_channel_assigned(
+                    flat.as_ptr(),
+                    SHIMMER_CHANNELS_ALL,
+                    0,
+                    span
+                ),
+                -1,
+                "{span}"
+            );
+        }
+    }
+}
+
 // --- The trial plan ----------------------------------------------------------------------------
 
 fn node(p: *mut ShimmerTrialPlan, n: u32, item: i32) -> f64 {
     shimmer_host_core_trial_plan_node(p, n, item)
+}
+
+/// More than 65535 nodes or Spans is refused before a plan that size is made: at `u32::MAX` it
+/// would be billions of entries.
+#[test]
+fn a_plan_of_more_than_65535_nodes_or_spans_is_refused() {
+    let p = shimmer_host_core_trial_plan_new();
+    let channels = [11u8];
+    let flat = vec![-95.0; SPECTRUM_POINTS];
+    unsafe {
+        for n in [65536, u32::MAX] {
+            assert_eq!(
+                shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, n),
+                SHIMMER_ERROR_ARGUMENT
+            );
+            assert_eq!(
+                shimmer_host_core_trial_plan_plan(p, flat.as_ptr(), SHIMMER_CHANNELS_ALL, 0, n, 1),
+                SHIMMER_ERROR_ARGUMENT
+            );
+            assert_eq!(
+                shimmer_host_core_trial_plan_plan(p, flat.as_ptr(), SHIMMER_CHANNELS_ALL, 0, 1, n),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        assert_eq!(
+            shimmer_host_core_trial_plan_pair(p, channels.as_ptr(), 1, 65535),
+            SHIMMER_OK
+        );
+        shimmer_host_core_trial_plan_free(p);
+    }
 }
 
 #[test]

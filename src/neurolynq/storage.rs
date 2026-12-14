@@ -27,28 +27,30 @@
 //!    to 40 `{file, size}` an answer. The answer names its handle and first file, which must be
 //!    those asked for, and the session's file count (`total`). Ask again from the count held
 //!    until it reaches `total`; an answer with no files before then is a fault, not the end.
-//! 4. **READ** (READ `read_args(handle, file, offset, length)`), one window at a time, the length
-//!    at most INFO's maximum READ (`READ_MAX`) and by default `READ_WINDOW_BYTES`. The node
+//! 4. **READ** (READ `read_args(handle, file, offset, length)`), one window at a time, the
+//!    length at most INFO's maximum READ (`READ_MAX`) and by default `READ_WINDOW_BYTES`. The node
 //!    answers with a burst: data frames (property READ, `StorageReadFrame`), each carrying its
 //!    absolute offset in the file and up to 245 bytes, in order with no frame between them but a
 //!    power-on reset's (§7 READ rule 1); then one END frame (property END, `StorageReadEnd`) with
 //!    the count and CRC-32 of the bytes sent and how the burst ended (`END_*`). A host allows a
-//!    stall of 1 s between two frames (`READ_STALL_MS`), and the window as a whole 5 s and 1 ms
-//!    for every 100 bytes asked for (a floor of 100 kB/s, under a third of the 329 kB/s the
-//!    storage spec's §5.1 takes for the node's USB link). `ReadWindow` collects one window: it
-//!    keeps the bytes that arrive in order from the window's offset, up to the first gap, and
-//!    checks them against the END. A frame lost leaves a gap, and the burst runs on to its END regardless: the host then
-//!    asks again from the first byte it does not hold (§7, READ rule 5). A file is whole once
-//!    every byte has arrived in order, whether or not the last window's END did: each frame
+//!    stall of 1 s between two frames (`READ_STALL_MS`), and the window as a whole 5 s and 1 ms for
+//!    every 100 bytes asked for (a floor of 100 kB/s, under a third of the 329 kB/s the storage
+//!    spec's §5.1 takes for the node's USB link). `ReadWindow` collects one window: it keeps the
+//!    bytes that arrive in order from the window's offset, up to the first gap, and checks them
+//!    against the END. A frame lost leaves a gap, and the burst runs on to its END regardless: the
+//!    host then asks again from the first byte it does not hold (§7, READ rule 5). A file is whole
+//!    once every byte has arrived in order, whether or not the last window's END did: each frame
 //!    carries its place in the file and a `$` CRC of its own. A window whose END counts every byte
 //!    that arrived but whose CRC-32 is not theirs is thrown away whole and asked for again. The
-//!    END's file size must be the size FILES gave. An offset past the end is BAD_ARG; one at the
-//!    end answers END EOF with no data. A new request, a NACK or the port closing ends a burst
-//!    early, with END ABORTED where the node can still send it, so an END for an earlier window
-//!    (its handle, file and request offset are not this window's) is ignored. A host gives up on
-//!    a file once six windows in a row have brought nothing, saying whether the node could not
-//!    read a page (END NAND_ERR) or the CRC-32 never agreed. While the node logs, FILES and READ
-//!    answer BAD_ARG.
+//!    END's file size must be the size FILES gave. The bytes before a gap are kept on their frames'
+//!    `$` CRC-16s alone: the END's CRC-32 covers everything sent, which such a window does not
+//!    hold, so only a window that arrives whole is checked end to end. An offset past the end is
+//!    BAD_ARG; one at the end answers END EOF with no data. A new request, a NACK or the port
+//!    closing ends a burst early, with END ABORTED where the node can still send it, so an END for
+//!    an earlier window (its handle, file and request offset are not this window's) is ignored. A
+//!    host gives up on a file once six windows in a row have brought nothing, saying whether the
+//!    node could not read a page (END NAND_ERR) or the CRC-32 never agreed. While the node logs,
+//!    FILES and READ answer BAD_ARG.
 //! 5. **ERASE** (WRITE `erase_args(scope, handle)`; 2 s): ACK, or BAD_ARG, as for a session open
 //!    for logging. Scope ONE is the one session, UP_TO every session up to and including it,
 //!    ALL every session. It only edits the directory, so it is quick.

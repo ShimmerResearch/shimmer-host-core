@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::channels::{assign_channels, ChannelSelection, ChannelSurveyEntry, Spectrum};
 use super::radio::{slot_index, window_ms_from_ticks, CHANNEL_MIN, WINDOW_TICKS_NEUROLYNQ};
+use super::slots::sweep_duration_ms;
 
 /// The first address the allocator gives, slot 0 (SpanManager.java:1107).
 pub const FIRST_RADIO_ID: u16 = 1;
@@ -118,8 +119,9 @@ pub struct PairingPlan {
     /// Each Span's capacity at this window and polling rate.
     pub max_nodes_per_span: u32,
     pub window_ms: f64,
-    /// How long a broadcast's answers take on the busiest Span: the addresses in use on its
-    /// channel times the window. The Spans poll in parallel, each on its own channel.
+    /// How long a broadcast's answers take on the slowest Span: the highest slot in use on its
+    /// channel, plus one, times the window (`slots::sweep_duration_ms`), however many addresses
+    /// below it are in use. The Spans poll in parallel, each on its own channel.
     pub sweep_duration_ms: f64,
 }
 
@@ -196,17 +198,21 @@ pub fn plan_pairing(
             slot_offset_ms: f64::from(slot) * window_ms,
         });
     }
-    let busiest = span_channels
+    let sweep_duration_ms = span_channels
         .iter()
-        .map(|&c| load(&in_use, c))
-        .max()
-        .unwrap_or(0);
+        .map(|c| {
+            let ids: Vec<u16> = in_use
+                .get(c)
+                .map_or(Vec::new(), |ids| ids.iter().copied().collect());
+            sweep_duration_ms(&ids, window_ms)
+        })
+        .fold(0.0, f64::max);
     PairingPlan {
         paired,
         unpaired,
         max_nodes_per_span: per_span,
         window_ms,
-        sweep_duration_ms: busiest as f64 * window_ms,
+        sweep_duration_ms,
     }
 }
 

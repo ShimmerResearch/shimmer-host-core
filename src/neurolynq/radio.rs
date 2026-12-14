@@ -11,8 +11,8 @@
 //! two disagree, the item says so. The nRF52840 Span and the Verisense NeuroLynQ node speak the
 //! same bytes (`verisense-firmware` `SR9_SPAN_NRF52840/`, `ASM_NeuroLynQ/`).
 //!
-//! **The radio frame.** Every over-the-air payload starts with its AM id (`am`), then the
-//! command's arguments. The Span sends one with SEND_RAW_CMD, which it never answers on the UART,
+//! **The radio frame.** Every over-the-air payload starts with its AM id (`am`), then the command's
+//! arguments. The Span sends one with SEND_RAW_CMD, which it answers on the UART only to refuse it,
 //! and hands each frame it receives to the host as RX_DATA: the destination and source addresses,
 //! big-endian, the payload, and the CC2420's RSSI byte (`RxFrame`).
 //!
@@ -235,9 +235,10 @@ pub fn addresses_collide(a: u16, b: u16) -> bool {
 /// How long a broadcast's answers take: the last slot's start plus one window, for nodes up to
 /// `highest_address`, in whole milliseconds rounded up. The Java host waits `window x highest
 /// device id` after each broadcast before it sends anything else (SpanComms.processInstruction,
-/// delayForShimmerResponse), which is the same time.
+/// delayForShimmerResponse), which is the same time. A slot is an address's low byte, so nodes up
+/// to an address past 255 may fill all 255 slots, and the sweep waits for every one.
 pub fn sweep_ms(window_ticks: u16, highest_address: u16) -> u64 {
-    let slots = slot_index(highest_address).map_or(0, |i| i as u64 + 1);
+    let slots = u64::from(highest_address.min(255));
     (window_ticks as u64 * slots * 1000).div_ceil(SLOT_CLOCK_HZ as u64)
 }
 

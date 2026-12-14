@@ -922,8 +922,8 @@
  *       span_spectrum_scan: READ SPECTRUM_SCAN; a SPECTRUM first.
  *     A request to the Span waits 2000 ms for its reply and is sent again up to 3 times, as the
  *     Java driver does; BAD_CMD, BAD_ARG and BAD_CRC end a try too, and the last try's ends the
- *     call. The rest are radio commands, sent with SEND_RAW_CMD, which the Span never answers on
- *     its port. Each goes to one node (its address) or to every node (0xFFFF); 0x0000, the Span's
+ *     call. The rest are radio commands, sent with SEND_RAW_CMD, which the Span answers on its
+ *     port only to refuse one (BAD_CRC for a damaged frame). Each goes to one node (its address) or to every node (0xFFFF); 0x0000, the Span's
  *     own address, is not sent. To one node, a command ends with the node's answer, or UNANSWERED
  *     2000 ms on, and is never sent again, as the Java driver never sends one again. To every
  *     node, it ends once the nodes' slots are over (the sweep: by default 50 slots of 131 ticks,
@@ -941,7 +941,9 @@
  *         clock of the call that sends it. A node answers SYNC only while recording with time
  *         sync on.
  *       span_send: any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun
- *         the MSP430 Span's radio transmit buffer, and the nRF52840 Span refuses it); to one node it ends once written.
+ *         the MSP430 Span's radio transmit buffer, and the nRF52840 Span refuses it). To one node
+ *         it ends 100 ms after it is written, or sooner with the Span's refusal; the next request
+ *         waits for it, so that a refusal is not taken for that request's reply.
  *   Every radio frame the Span receives addressed to it (its settings' address) is an event as it
  *   comes: NODE_DATA for a node's reading, NODE_STATUS for its status, RADIO_FRAME for any other.
  *   Each one's event_values start [destination, source, am, rssi_raw, rssi_dbm, monotonic_ms,
@@ -1014,7 +1016,9 @@
  *       node_read_storage_file: a file whole, in windows of up to 512 KiB, each from the first byte
  *         not yet held; a NODE_STORAGE_PROGRESS after each, then a NODE_STORAGE_DATA. READ_FAILED
  *         if the END gives another size, or six windows running bring nothing usable (no data, a
- *         CRC-32 the bytes contradict, a page the node cannot read); the text says which.
+ *         CRC-32 the bytes contradict, a page the node cannot read); the text says which. Only a
+ *         window that arrives whole is checked by its END's CRC-32; the bytes before a gap are
+ *         kept on their frames' own CRC-16s.
  *       node_download_storage: every session into the Backup tree (below) under the host's stamp.
  *         INFO, REFUSED in a state node_storage_refusal names; the listing; the plan
  *         (node_backup_plan_*, a NODE_STORAGE_PLAN), REFUSED for a folder name it cannot lay out;
@@ -1025,8 +1029,9 @@
  *       node_erase_storage: ERASE (SHIMMER_NODE_STORAGE_ERASE_ONE, _UP_TO, _ALL); the node may take
  *         2000 ms, and refuses (BAD_ARGUMENT) a session open for logging.
  *       node_format_storage: FORMAT (SHIMMER_NODE_STORAGE_FORMAT_QUICK, _FULL), then INFO every
- *         250 ms, a NODE_STORAGE_INFO each, until past FORMATTING and CHECKING; UNANSWERED after
- *         120 s. On a node holding stock Verisense data no host has fetched, this destroys it.
+ *         250 ms, a NODE_STORAGE_INFO each, until past FORMATTING and CHECKING; a poll unanswered
+ *         is made again. UNANSWERED after 120 s; NOT_STORED if the store is then in any state but
+ *         READY. On a node holding stock Verisense data no host has fetched, this destroys it.
  *   After node_link_lost the handle is DISCONNECTED for good.
  *
  * A NeuroLynQ node's files (ABI 42). A Verisense NeuroLynQ node logs each session into its own
@@ -1059,7 +1064,8 @@
  *     itself, no record size, bytes past the last whole block, no whole block, a sync field whose
  *     sign byte is not 0 or 1, a first record more than a second after the header's initial
  *     timestamp, and a record stamped the same as the one before or more than half the 24-bit range
- *     after it (a step back, which NeuroLynQ takes for a wrap, moving everything after it 512 s).
+ *     after it (a step back, which NeuroLynQ takes for a wrap, moving everything after it 512 s):
+ *     the first ten such records each, and the rest counted in one problem.
  *     A node's file has its records decoded too, every whole block's, each column of them in bulk
  *     (gq_file_records, SHIMMER_GQ_RECORD_*): the timestamp, the GSR word, the heart rate (255 for
  *     none, NaN on an SR61) and each PPG channel the file logs, in green, IR, red order.
@@ -1067,10 +1073,12 @@
  *     listed in the order it listed them (node_backup_plan_add_session, with SESSION's handle,
  *     session number and folder names), each followed by its files (node_backup_plan_add_file,
  *     with FILES's number and size); then node_backup_plan_make with the device's MAC and the
- *     import stamp, which refuses a MAC that is not six bytes of hex, and a folder name the node
- *     should never have sent: one a host's folder cannot have (it could climb out of the Backup
- *     tree), or that is not <trialName>_<n> and <shimmerName>-<NNN> as NeuroLynQ splits them, at
- *     the last '_' and the last '-'. The plan gives each file's path below the Backup root and the
+ *     import stamp, which refuses a MAC that is not six bytes of hex; a stamp that is not one
+ *     folder's name; a folder name the node should never have sent: one a host's folder cannot
+ *     have (it could climb out of the Backup tree), one longer than a node's 24 bytes, or one that
+ *     is not <trialName>_<n> and <shimmerName>-<NNN> as NeuroLynQ splits them, at the last '_'
+ *     and the last '-'; and two files that would be written to one path, without regard to case
+ *     (a file or a session listed twice, or folders alike but for case). The plan gives each file's path below the Backup root and the
  *     handle and number READ takes for it. node_backup_plan_verify checks each file once it is
  *     downloaded whole, before it is staged: gq_file_check's problems with the device's MAC and
  *     the record size the node's header gives, and its header's configuration time and session
@@ -1101,7 +1109,8 @@
  *     rating after every one with and a tie to 15, 20, 25 or 26 and then the lower channel,
  *     neurolynq_channel_rated whether any channel is rated (none when no real reading came back,
  *     and then no channel is assigned), and neurolynq_channel_assigned the channel each Span gets
- *     as the Spans pick in turn, each a different one; span 0's is the quietest.
+ *     as the Spans pick in turn, each a different one; span 0's is the quietest. Past the rated
+ *     channels a Span gets an unrated one, as the application's does.
  *   The survey: the application ranks not one sweep but more than 200, each frequency reduced to
  *     its 99th percentile (Apache Commons Math's legacy estimation), a near-peak that a bursty
  *     neighbour reaches and one sweep mostly misses. A ShimmerSpectrumSurvey
@@ -3444,7 +3453,8 @@ int32_t shimmer_host_core_span_test_command(ShimmerSpan *span, uint32_t destinat
 int32_t shimmer_host_core_span_sync(ShimmerSpan *span, uint32_t destination,
                                     uint64_t monotonic_ms, uint64_t wall_ms);
 /* The window the nodes hold, in ticks, and the highest node address, for a broadcast's sweep;
-   131 and 50 by default. Sends nothing. */
+   131 and 50 by default. A slot is an address's low byte, so one past 255 waits for all 255
+   slots. Sends nothing. */
 int32_t shimmer_host_core_span_set_sweep(ShimmerSpan *span, uint32_t window_ticks,
                                          uint32_t highest_address);
 /* Queries */
@@ -3526,7 +3536,8 @@ typedef struct ShimmerNode ShimmerNode;
 #define SHIMMER_NODE_MALFORMED_REPLY 6
 #define SHIMMER_NODE_UNFINISHED 7
 #define SHIMMER_NODE_NOT_SENT 8
-#define SHIMMER_NODE_NOT_STORED 9      /* a write acknowledged, read back otherwise */
+#define SHIMMER_NODE_NOT_STORED 9      /* a write acknowledged, read back otherwise; a format
+                                          not READY */
 #define SHIMMER_NODE_REFUSED 10        /* a download that may not run, or a file not to publish */
 #define SHIMMER_NODE_READ_FAILED 11    /* a file that could not be read whole */
 /* node_erase_storage's scopes and node_format_storage's modes */
@@ -3763,7 +3774,7 @@ typedef struct ShimmerTrialPlan ShimmerTrialPlan;
 /* trial_plan_value's items */
 #define SHIMMER_TRIAL_MAX_NODES_PER_SPAN 0
 #define SHIMMER_TRIAL_PLAN_WINDOW_MS 1
-#define SHIMMER_TRIAL_SWEEP_DURATION_MS 2  /* the busiest Span's: its addresses x the window */
+#define SHIMMER_TRIAL_SWEEP_DURATION_MS 2  /* the slowest Span's: (highest slot + 1) x window */
 #define SHIMMER_TRIAL_SPAN_COUNT 3
 #define SHIMMER_TRIAL_NODE_COUNT 4
 #define SHIMMER_TRIAL_PAIRED_COUNT 5
@@ -3817,6 +3828,7 @@ int32_t shimmer_host_core_neurolynq_channel_assigned(const double *spectrum, uin
                                                      int32_t metric, uint32_t span);
 
 /* The survey */
+/* NULL for a percentile not above 0 and at most 100, NaN included */
 ShimmerSpectrumSurvey *shimmer_host_core_spectrum_survey_new(uint32_t samples_to_get,
                                                              double percentile);
 void shimmer_host_core_spectrum_survey_free(ShimmerSpectrumSurvey *survey); /* NULL is ignored */
@@ -3841,10 +3853,11 @@ int32_t shimmer_host_core_trial_plan_set(ShimmerTrialPlan *plan, int32_t option,
 /* SHIMMER_ERROR_ARGUMENT: a channel over 255, an address over 0xFFFF */
 int32_t shimmer_host_core_trial_plan_add_id_in_use(ShimmerTrialPlan *plan, uint32_t channel,
                                                    uint32_t id);
-/* channels: each Span's, one byte each, in order */
+/* channels: each Span's, one byte each, in order. SHIMMER_ERROR_ARGUMENT: more than 65535
+   nodes */
 int32_t shimmer_host_core_trial_plan_pair(ShimmerTrialPlan *plan, const uint8_t *channels,
                                           uint32_t len, uint32_t nodes);
-/* SHIMMER_ERROR_ARGUMENT: another metric */
+/* SHIMMER_ERROR_ARGUMENT: another metric, or more than 65535 Spans or nodes */
 int32_t shimmer_host_core_trial_plan_plan(ShimmerTrialPlan *plan, const double *spectrum,
                                           uint32_t allowed, int32_t metric, uint32_t spans,
                                           uint32_t nodes);

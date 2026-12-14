@@ -135,6 +135,74 @@ fn a_plan_refuses_a_folder_name_that_could_climb_out_of_the_backup_tree_or_is_no
     );
 }
 
+/// Two files the plan would write to one path: the second would overwrite the first. A file
+/// number listed twice, a session listed twice, and folders that differ only in case, which are
+/// one folder on Windows and macOS, wherever the plan is made.
+#[test]
+fn a_plan_refuses_two_files_with_one_path() {
+    let trial = "trial1_1727000000";
+    let mut twice = listed(trial, "Shimmer_ABCD-003", &[(0, 1)]);
+    twice.session.handle = 4;
+    for (what, sessions) in [
+        (
+            "a file twice",
+            vec![listed(trial, "Shimmer_ABCD-003", &[(0, 1), (0, 2)])],
+        ),
+        (
+            "a session twice",
+            vec![listed(trial, "Shimmer_ABCD-003", &[(0, 1)]), twice],
+        ),
+        (
+            "folders alike but for case",
+            vec![
+                listed(trial, "Shimmer_ABCD-003", &[(0, 1)]),
+                listed(trial, "shimmer_abcd-003", &[(0, 1)]),
+            ],
+        ),
+    ] {
+        let why = plan_node_backup("000666abcdef", &sessions, STAMP).unwrap_err();
+        assert!(
+            why.to_string().contains("two files would be written to "),
+            "{}: {}",
+            what,
+            why
+        );
+    }
+    // Apart, they are planned.
+    plan_node_backup(
+        "000666abcdef",
+        &[
+            listed(trial, "Shimmer_ABCD-003", &[(0, 1)]),
+            listed(trial, "Shimmer_ABCD-004", &[(0, 1)]),
+        ],
+        STAMP,
+    )
+    .unwrap();
+}
+
+/// The stamp is a folder too: one that is not a folder's name, or that names more than one, is
+/// refused, as is a folder name longer than a node gives (`storage::NAME_MAX`).
+#[test]
+fn a_plan_refuses_a_stamp_that_is_not_one_folder_and_a_name_too_long() {
+    let one = [listed("trial1_1727000000", "Shimmer_ABCD-003", &[(0, 1)])];
+    for stamp in ["", "..", "a/b", "a\\b", "C:", "x."] {
+        let why = plan_node_backup("000666abcdef", &one, stamp).unwrap_err();
+        assert!(
+            why.to_string().starts_with("the import stamp "),
+            "{:?}: {}",
+            stamp,
+            why
+        );
+    }
+    let long = listed("trial1_1727000000", "Shimmer_ABCDEFGHIJKLMN-003", &[(0, 1)]);
+    let why = plan_node_backup("000666abcdef", &[long], STAMP).unwrap_err();
+    assert_eq!(
+        why.to_string(),
+        "the node named a session folder \"Shimmer_ABCDEFGHIJKLMN-003\" of 26 bytes; a node's \
+         are 24 at most"
+    );
+}
+
 #[test]
 fn a_plan_refuses_a_mac_no_folder_can_be_named_by() {
     let why = plan_node_backup("0006", &[], STAMP).unwrap_err();

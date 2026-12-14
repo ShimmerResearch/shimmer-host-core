@@ -177,11 +177,15 @@ pub fn channel_scan_index(channel: u8) -> usize {
 /// The percentile as Apache Commons Math's `Percentile` takes it in its default LEGACY estimation,
 /// which `DescriptiveStatistics.getPercentile` uses: `pos = p x (n + 1) / 100`; the least value
 /// when `pos` is under 1, the greatest when it is `n` or more, and otherwise the values at
-/// `floor(pos)` and the one after it (counted from 1) interpolated. NaN for no values. At the
-/// application's 201 sweeps, `pos` is 199.98: one loud sweep among them never reaches the result,
-/// and two do.
+/// `floor(pos)` and the one after it (counted from 1) interpolated. NaN for no values, and for a
+/// `p` Commons Math refuses: one not above 0 and at most 100, NaN included (`is_percentile`). At
+/// the application's 201 sweeps, `pos` is 199.98: one loud sweep among them never reaches the
+/// result, and two do.
 pub fn percentile_legacy(values: &[f64], p: f64) -> f64 {
     let n = values.len();
+    if !is_percentile(p) {
+        return f64::NAN;
+    }
     match n {
         0 => return f64::NAN,
         1 => return values[0],
@@ -200,6 +204,12 @@ pub fn percentile_legacy(values: &[f64], p: f64) -> f64 {
     let lower = sorted[floor as usize - 1];
     let upper = sorted[floor as usize];
     lower + (pos - floor) * (upper - lower)
+}
+
+/// Whether `p` is a percentile Commons Math takes: above 0 and at most 100 (`Percentile`'s
+/// `setQuantile` refuses any other, NaN included).
+pub fn is_percentile(p: f64) -> bool {
+    p > 0.0 && p <= 100.0
 }
 
 /// Sweeps gathered and reduced as the application does: each frequency's readings kept, a point
@@ -413,8 +423,10 @@ pub fn quietest_channel(
 }
 
 /// A channel for each of `span_count` Spans, in the order they pick: one cursor walks the ranking,
-/// so each Span gets a different channel (`internalAssignBestChannelsToSpans`). A Span gets None
-/// once the ranking runs out, and every Span does when the spectrum rates no channel.
+/// so each Span gets a different channel (`internalAssignBestChannelsToSpans`). The ranking holds
+/// every allowed channel, the ones without a rating last, so past the rated channels a Span gets
+/// an unrated one, as the application's does; its entry has no rating. A Span gets None once the
+/// ranking runs out, and every Span does when the spectrum rates no channel.
 pub fn assign_channels(
     spectrum: &Spectrum,
     span_count: usize,

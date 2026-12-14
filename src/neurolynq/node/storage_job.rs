@@ -23,7 +23,7 @@ use crate::neurolynq::storage::{
     StorageReadFrame, StorageSession, COMPONENT_STORAGE, END_NAND_ERR, ERASE_ALL, ERASE_UP_TO,
     FILES_PER_ANSWER, FORMAT_FULL, PROPERTY_END, PROPERTY_ERASE, PROPERTY_FILES, PROPERTY_FORMAT,
     PROPERTY_INFO, PROPERTY_READ, PROPERTY_SESSION, READ_MAX, READ_STALL_MS, READ_WINDOW_BYTES,
-    STATE_CHECKING, STATE_FORMATTING,
+    SESSION_STATE_OPEN, STATE_CHECKING, STATE_FORMATTING, STATE_READY,
 };
 
 /// How many windows running may bring nothing before reading a file stops: five, so the sixth
@@ -375,6 +375,32 @@ impl NodeProtocol {
         self.request_call(call, now)
     }
 
+    /// A format's INFO poll unanswered: made again `FORMAT_POLL_MS` on while the format's deadline
+    /// has not passed, since a node may be too busy erasing to answer one. True if it was; false
+    /// for any other request, or once the deadline has passed, when the request fails as any
+    /// unanswered one does.
+    pub(super) fn storage_format_poll_missed(&mut self, now: Time, out: &mut NodeOutput) -> bool {
+        let polling = self.calls.front().is_some_and(|c| {
+            c.exchanges
+                .front()
+                .is_some_and(|e| e.is(READ, COMPONENT_STORAGE, PROPERTY_INFO))
+        });
+        let deadline = match self.run() {
+            Some(run) if polling && matches!(run.job, StorageJob::Format) => run.format_deadline,
+            _ => return false,
+        };
+        // Zero until FORMAT is acknowledged: an INFO before that is no poll.
+        if deadline == 0 || now.monotonic_ms >= deadline {
+            return false;
+        }
+        let mut next = Exchange::storage_read(PROPERTY_INFO, Vec::new());
+        next.not_before = now.monotonic_ms + FORMAT_POLL_MS;
+        let call = self.calls.front_mut().expect("a call");
+        call.exchanges.insert(1, next);
+        self.exchange_done(String::new(), now, out);
+        true
+    }
+
     /// The run of the call being served, if it is a storage call.
     fn run(&mut self) -> Option<&mut StorageRun> {
         self.calls.front_mut()?.storage.as_deref_mut()
@@ -444,6 +470,18 @@ impl NodeProtocol {
                             let mut next = Exchange::storage_read(PROPERTY_INFO, Vec::new());
                             next.not_before = now.monotonic_ms + FORMAT_POLL_MS;
                             Ok(Some(next))
+                        } else if info.state != STATE_READY {
+                            // A format leaves the store READY (verisense-firmware
+                            // docs/VERISENSE_NEUROLYNQ_STORAGE.md §5.6); in any other state it
+                            // did not do what it was asked, however the node acknowledged it.
+                            Err((
+                                NodeOutcome::NotStored,
+                                format!(
+                                    "the store is {} after the format, not READY: {}",
+                                    state_name(info.state),
+                                    info_text(&info)
+                                ),
+                            ))
                         } else {
                             run.text = format!("{}, now {}", run.text, info_text(&info));
                             Ok(None)
@@ -497,9 +535,26 @@ impl NodeProtocol {
                         page.handle, page.first, asked_handle, asked_first
                     )));
                 }
+                // Each entry is the file `first` plus its place (gq_dock_storage.c `files`), so a
+                // page that starts where the last ended lists no file twice and skips none.
+                for (i, entry) in page.files.iter().enumerate() {
+                    let expected = u16::from(page.first) + i as u16;
+                    if entry.file != expected {
+                        return Err(malformed(format!(
+                            "entry {} is file {}, not {}",
+                            i, entry.file, expected
+                        )));
+                    }
+                }
                 let run = self.run().expect("a storage call");
                 run.page_files.extend(page.files.iter().cloned());
                 let have = run.page_files.len();
+                if have > page.total as usize {
+                    return Err(malformed(format!(
+                        "{} file(s) listed of a total of {}",
+                        have, page.total
+                    )));
+                }
                 if have < page.total as usize {
                     if page.files.is_empty() {
                         return Err(malformed(format!(
@@ -528,6 +583,25 @@ impl NodeProtocol {
                     return Ok(None);
                 }
                 if let Some(listed) = run.listed.last_mut() {
+                    // A closed session's listing is what SESSION said it holds: the node counts
+                    // and sums its files once, as the session closes (nlq_store.c `measure`). An
+                    // open one is still growing.
+                    let session = &listed.session;
+                    let bytes: u64 = files.iter().map(|f| u64::from(f.size)).sum();
+                    if session.state != SESSION_STATE_OPEN
+                        && (files.len() != usize::from(session.file_count)
+                            || bytes != u64::from(session.total_bytes))
+                    {
+                        return Err(malformed(format!(
+                            "FILES lists {} file(s) of {} bytes for session {}, where SESSION \
+                             gave {} file(s), {} bytes",
+                            files.len(),
+                            bytes,
+                            session.handle,
+                            session.file_count,
+                            session.total_bytes
+                        )));
+                    }
                     listed.files = files;
                 }
                 self.next_listing(now, out)

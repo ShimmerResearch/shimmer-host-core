@@ -149,7 +149,8 @@ class SpanProtocol:
         wall_ms: Optional[int] = None,
     ) -> Output:
         """Any radio payload, its AM id first, 1 to 116 bytes, to ``destination``. To one node it
-        ends once written; to every node, with the sweep."""
+        ends 100 ms after it is written, or sooner with the Span's refusal (BAD_CRC); to every
+        node, with the sweep."""
         payload = bytes(payload)
         return self._call(
             lambda s, m, w: self._lib.shimmer_host_core_span_send(s, destination, payload, len(payload), m, w),

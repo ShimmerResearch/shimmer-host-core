@@ -237,6 +237,13 @@ test("each Span gets a different channel, quietest first, and null once they run
 
 // --- The survey ------------------------------------------------------------------------------
 
+test("a survey of a percentile outside 0 to 100, or NaN, is refused before the core is asked", () => {
+  for (const percentile of [NaN, 0, -1, 100.5, Infinity]) {
+    assert.throws(() => planner.spectrumAccumulator({ percentile }), RangeError, String(percentile));
+  }
+  planner.spectrumAccumulator({ percentile: 100 }).close();
+});
+
 test("a survey completes one sweep after its threshold, not on it, and reports its progress", () => {
   const survey = planner.spectrumAccumulator({ samplesToGet: 3 });
   try {

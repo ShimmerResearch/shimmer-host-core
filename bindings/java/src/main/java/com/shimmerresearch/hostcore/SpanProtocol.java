@@ -28,7 +28,7 @@ import com.sun.jna.ptr.IntByReference;
  * A request to the Span itself ({@link #readSettings}, {@link #writeSettings},
  * {@link #spectrumScan}) waits {@link #REPLY_TIMEOUT_MS} for its reply and is sent again up to
  * {@link #RETRIES} times, as the Java Span driver does. The rest are radio commands, which the Span
- * never answers on its port. Each goes to one node (its address) or to every node
+ * answers on its port only to refuse one. Each goes to one node (its address) or to every node
  * ({@link #BROADCAST}); 0x0000, the Span's own address, is not sent. To one node, a command ends with
  * the node's answer, or {@link SpanResult.Outcome#UNANSWERED} {@link #REPLY_TIMEOUT_MS} on, and is
  * never sent again; to every node, it ends once the nodes' slots are over ({@link #setSweep}), its
@@ -141,8 +141,8 @@ public final class SpanProtocol implements AutoCloseable {
 
 	/**
 	 * Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
-	 * radio transmit buffer), to {@code destination}. To one node it ends once written; to every node, with
-	 * the sweep.
+	 * radio transmit buffer), to {@code destination}. To one node it ends 100 ms after it is written, or
+	 * sooner with the Span's refusal (BAD_CRC); to every node, with the sweep.
 	 *
 	 * @throws IllegalArgumentException for a destination past 0xFFFF
 	 */

@@ -219,6 +219,27 @@ fn a_timestamp_that_steps_back_or_repeats_is_refused() {
     );
 }
 
+/// A file whose every record is wrong names the first ten, and counts the rest in one line, so
+/// that a large corrupt file does not make millions of strings.
+#[test]
+fn a_file_of_bad_records_names_the_first_ten_and_counts_the_rest() {
+    let frozen = NodeFile::new(61, 3).spacing(|_| 0).build();
+    let c = check_gq_file(&frozen, None, None).unwrap();
+    assert_eq!(c.problems.len(), 11, "{:?}", c.problems);
+    assert_eq!(
+        c.problems[0],
+        "record 1: the same timestamp as the one before"
+    );
+    assert_eq!(
+        c.problems[9],
+        "record 10: the same timestamp as the one before"
+    );
+    assert_eq!(
+        c.problems[10],
+        "and 295 more records the same or a step back"
+    );
+}
+
 #[test]
 fn a_node_header_that_contradicts_itself_is_refused() {
     let no_mask = NodeFile::new(68, 1).mask(0).build();
