@@ -25,7 +25,7 @@
 - **The first `sd.abort` runs on a Mac.** It has passed only on Windows: on Shimmer3R-10E0 (v1.01.029)
   over BLE and Classic, and on Shimmer3R-2F31 (v1.01.031) over BLE.
 - **Both runs failed the same way.** One abort ended as it should (the closing frame first in one run,
-  the ACK first in the other). Then, at the next abort's result, the unit answered nothing more: no
+  the ACK first in the other). Then, at the next abort's result, nothing more came back: no
   status reply within 6 s, and the following download got no ACK to `SD_FILE_READ`. Between the runs
   the unit answered a new connection normally, with no power cycle.
 - **The same sitting saw the unit miss single commands at other changes of state,** all over BLE from
@@ -54,8 +54,11 @@
   | 15:34, run 2's second abort | failed | 3.1 s before the abort, after the first abort |
   | 15:42, run 3's first abort | failed | 0.47 s before the abort |
 
-  So the read alone does no harm to an idle unit. It goes with a unit that stops answering when it
-  lands just after a logging start, a log's stop or an SD window. That is DEV-1622's fault on macOS,
+  So the read alone does no harm to an idle unit. It goes wrong when it lands just after a logging
+  start, a log's stop or an SD window, while the unit is busy. As `set_first_stream_quiet`'s doc
+  says of the same read at a stream start: a busy Shimmer3R often never answers it, and macOS then
+  holds every later write behind it. That fits the link staying up and a new link working: the
+  abort and the status reads most likely never left the Mac. That is DEV-1622's fault on macOS,
   which the first stream's wait works round only at a stream start. Windows makes no such read, and
   `sd.abort` passed there on the same firmware. Not yet shown: which side drops the reply (the radio
   module or the MCU), which needs the unit's own debug output or its UART.
