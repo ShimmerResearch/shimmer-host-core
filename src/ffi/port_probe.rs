@@ -79,9 +79,10 @@ fn probe_input(p: *mut ShimmerPortProbe, f: impl FnOnce(&mut PortProbe) -> Vec<V
 }
 
 /// A probe of a port with these USB IDs (0 for one the host does not have), waiting `timeout_ms`
-/// for each answer (0: SHIMMER_PROBE_TIMEOUT_MS). native_first 1 sends READ STATUS before `$`, 0
-/// does not, -1 (or another) leaves it to the IDs: first unless the port is an FTDI bridge. On
-/// Nordic's vendor ID it goes first whatever native_first says.
+/// for each answer (0: SHIMMER_PROBE_TIMEOUT_MS), and SHIMMER_PROBE_TIMEOUT_MS at least for READ
+/// STATUS. native_first 1 sends READ STATUS before `$`, 0 does not, -1 (or another) leaves it to
+/// the IDs: first unless the port is an FTDI bridge. On Nordic's vendor ID it goes first whatever
+/// native_first says, and with the product ID 0 `$` is never sent.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_port_probe_new(
     usb_vendor: u32,

@@ -339,8 +339,8 @@ public final class SpanProtocol {
         try call(monotonicMs, wallMs) { shimmer_host_core_span_spectrum_scan($0, $1, $2) }
     }
 
-    /// Any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun the Span's
-    /// receive buffer; another length is not sent), to `destination`. To one node it ends once
+    /// Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
+    /// radio transmit buffer; another length is not sent), to `destination`. To one node it ends once
     /// written; to every node, with the sweep.
     public func send(_ destination: UInt32, _ payload: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil)
         throws -> Output

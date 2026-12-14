@@ -572,9 +572,10 @@ pub extern "C" fn shimmer_host_core_node_backup_plan_file_size(
 /// (`NodeBackupPlan::verify`): its own header and blocks, the device it came off (`device_mac`, as
 /// `$ MAC` answered it), and the trial and session it was listed under. Null for a file that may be
 /// published; otherwise why not, its path from `data/` on and every problem, valid until the next
-/// call of this function on the handle. Also a text for no such file, and before a plan is made;
-/// null for a null handle, a null pointer with a length, or a `device_mac` that is null or not
-/// UTF-8.
+/// call of this function on the handle. Also a text for no such file, and before a plan is made.
+/// A file that could not be checked is never one that may be published: a null or failed handle,
+/// a null pointer with a length, or a `device_mac` that is null or not UTF-8 is a text beginning
+/// "not checked: ", which lasts as long as the library.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0); `device_mac` must be
@@ -587,10 +588,13 @@ pub unsafe extern "C" fn shimmer_host_core_node_backup_plan_verify(
     len: u32,
     device_mac: *const c_char,
 ) -> *const c_char {
-    let (Some(file), Some(device_mac)) = (bytes(data, len), host_str(device_mac)) else {
-        return ptr::null();
+    let Some(file) = bytes(data, len) else {
+        return c"not checked: a null pointer with a length".as_ptr();
     };
-    with(plan, ptr::null(), |p| {
+    let Some(device_mac) = host_str(device_mac) else {
+        return c"not checked: the device's MAC is null or not UTF-8".as_ptr();
+    };
+    with(plan, c"not checked: a null or failed handle".as_ptr(), |p| {
         let verdict = match &p.plan {
             None => Some("no plan has been made".to_string()),
             Some(made) => made
@@ -607,12 +611,12 @@ pub unsafe extern "C" fn shimmer_host_core_node_backup_plan_verify(
 
 /// Why a node's storage cannot be downloaded in the state and flags its INFO gives
 /// (`storage_state_refusal`): null in READY, and in UNFORMATTED (nothing to fetch) unless the
-/// orphaned flag is set; otherwise the text, which lasts as long as the library. Null too for a
-/// state or flags over 0xFF.
+/// orphaned flag is set; otherwise the text, which lasts as long as the library. A state or flags
+/// over 0xFF, which no INFO gives, is refused too, with a text beginning "not checked: ".
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_node_storage_refusal(state: u32, flags: u32) -> *const c_char {
     let (Ok(state), Ok(flags)) = (u8::try_from(state), u8::try_from(flags)) else {
-        return ptr::null();
+        return c"not checked: a state or flags over 0xFF is not one a node's INFO gives".as_ptr();
     };
     let Some(why) = storage_state_refusal(state, flags) else {
         return ptr::null();

@@ -642,15 +642,18 @@ replays.
 and each command resolves with a `NodeReply` (`result`, and what it read: `battery`,
 `realTimeClockMs`, `infoMem`, `settings` and `stored`). In a browser the link is `/web`'s
 `NodeSerialLink`: `requestNodePort()` asks for a GQ dock's ports or a Verisense's (on a dock, choose
-the second). On a Verisense's port it sends the Verisense's own status read first and refuses to
-open if it is answered, since a stock Verisense would read a node request as a write to its
-configuration.
+the second). It runs the library's probe (`probePort`'s) on the port before the session speaks, and
+opens only for a ShimmerGQ or a Verisense running NeuroLynQ's node firmware. On a Verisense's port,
+and on one with no USB ids, the Verisense's own status read goes first, for `PROBE_TIMEOUT_MS` at
+least, and the link refuses to open if it is answered, since a stock Verisense would read a node
+request as a write to its configuration. A Verisense's bootloader is sent nothing, and a Span, a
+silent port and any other device are refused; a refused port is closed.
 
 ```ts
 import { NodeLed, NodeSession } from "@shimmerresearch/host-core";
 import { NodeSerialLink, requestNodePort } from "@shimmerresearch/host-core/web";
 
-const node = new NodeSession(lib, new NodeSerialLink(await requestNodePort()));
+const node = new NodeSession(lib, new NodeSerialLink(lib, await requestNodePort()));
 await node.start(); // node.identity: "ShimmerGQ, hardware 57, firmware 1.1.1, MAC ..."
 const { battery } = await node.readBattery();
 await node.setRealTimeClock();

@@ -16,7 +16,9 @@
  * library frames whatever chunks arrive.
  */
 
+import type { LogAndStream } from "./library.ts";
 import type { Link } from "./link.ts";
+import { startProbe, type ProbeResult, type ProbeRun } from "./neurolynqProbe.ts";
 
 /** Bluetooth Classic's serial port profile (SPP), the service both devices offer. */
 export const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";
@@ -223,6 +225,11 @@ export class SerialLink implements Link {
     return this.writer.write(bytes);
   }
 
+  /** The port's USB ids, as Web Serial gives them (`usbHintOf` takes this link). */
+  getInfo(): { usbVendorId?: number; usbProductId?: number; bluetoothServiceClassId?: string | number } {
+    return this.port.getInfo?.() ?? {};
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -376,11 +383,15 @@ export const SPAN_SERIAL_REQUEST_OPTIONS = {
  * Why `port` is not a Span's, or null if it may be one. A port on Nordic's vendor ID with another
  * product ID is a Verisense's (its application, 1915:520F, or its bootloader, 1915:521F), and a '$'
  * sent to a Verisense reads as a write to its operational configuration; so that is refused before
- * anything is sent. A Bluetooth port is not a Span's either. A port that gives no ids may be one.
+ * anything is sent. A Bluetooth port is not a Span's either, and nor is a port that gives no USB
+ * ids: a Span is always on USB, and such a port may be a Verisense's.
  */
 export function notASpanPort(port: SerialPortLike): string | null {
   const info = port.getInfo?.() ?? {};
   if (info.bluetoothServiceClassId !== undefined) return "a Bluetooth serial port is not a Span's";
+  if (info.usbVendorId === undefined || info.usbProductId === undefined) {
+    return "the port gives no USB ids, and a Span's always has them: it may be a Verisense's, which would read a Span's request as a write to its configuration";
+  }
   const nordic = SPAN_USB_IDS.NRF52840;
   if (info.usbVendorId === nordic.usbVendorId && info.usbProductId !== nordic.usbProductId) {
     const product = info.usbProductId?.toString(16).toUpperCase().padStart(4, "0") ?? "????";
@@ -458,14 +469,6 @@ export const NODE_SERIAL_REQUEST_OPTIONS = {
   filters: [NODE_USB_IDS.GQ_DOCK, NODE_USB_IDS.VERISENSE],
 } as const;
 
-/** How long a Verisense port is listened to after the native status read before '$' is sent: a
- * stock Verisense answers it within this, a node never answers it. */
-export const NODE_NATIVE_PROBE_MS = 300;
-
-/** The Verisense's own status read (command 0x11, no payload): harmless to a stock Verisense, and
- * unanswered by the node firmware, which speaks only the dock protocol. */
-const VERISENSE_NATIVE_STATUS_READ = new Uint8Array([0x11, 0x00, 0x00]);
-
 /** Opens the browser's chooser for a node's port (`NODE_SERIAL_REQUEST_OPTIONS`); on a ShimmerGQ's
  * dock, pick the second of its two. Call it from a click. */
 export function requestNodePort(
@@ -475,46 +478,79 @@ export function requestNodePort(
   return serial.requestPort(NODE_SERIAL_REQUEST_OPTIONS);
 }
 
+/** Why a probe's result is not a node, or null for a node: a ShimmerGQ, or a Verisense running
+ * NeuroLynQ's node firmware. */
+function notANode(result: ProbeResult): string | null {
+  switch (result.role) {
+    case "gq":
+    case "verisense-neurolynq":
+      return null;
+    case "verisense-native":
+      return "this Verisense answered its own status read, so it runs the Verisense firmware, not NeuroLynQ's node firmware, and would read a node request as a write to its configuration";
+    case "verisense-dfu":
+      return "USB 1915:521F is a Verisense's bootloader, which is sent nothing";
+    case "span":
+      return "a NeuroLynQ Span answered, not a node (open it with SpanSerialLink)";
+    case "silent":
+      return "nothing answered: no node is on this port (on a ShimmerGQ's dock, choose the second of its two ports)";
+    case "unknown":
+      return `a device that is not a NeuroLynQ node answered (${result.steps.at(-1)?.note ?? "no READ VER reply"})`;
+  }
+}
+
 /**
  * A NeuroLynQ node's port, as a `Link` for `NodeSession` (bindings/HOST.md, the node's link):
- * `DOCK_SERIAL_OPTIONS` with DTR and RTS asserted. On a Verisense's port (Nordic's vendor ID) it
- * first sends the Verisense's own status read and listens for `NODE_NATIVE_PROBE_MS`: a stock
- * Verisense answers, and would read the dock protocol's '$' as a write to its configuration, so the
- * link refuses to open; the node firmware stays silent, and the link opens (verisense-firmware
- * `docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`, §1). A Bluetooth port is refused.
+ * `DOCK_SERIAL_OPTIONS` with DTR and RTS asserted. Before it opens for the session, it runs the
+ * library's probe (`probePort`'s, C ABI 42) on the port, and opens only for a ShimmerGQ or a
+ * Verisense running NeuroLynQ's node firmware. On Nordic's vendor ID, and on a port with no ids,
+ * the Verisense's own status read goes first, for `PROBE_TIMEOUT_MS` at least: a stock Verisense
+ * answers it, and would read the dock protocol's '$' as a write to its configuration, so the link
+ * refuses to open; the node firmware stays silent, and READ VER follows (verisense-firmware
+ * `docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`, §1). A node's power-on frame as the port opens is
+ * passed over. A Verisense's bootloader is sent nothing, and a Span, a silent port and any other
+ * device are refused. A refused port is closed, as is one whose write fails or is not taken within
+ * `PROBE_WRITE_MS`. A Bluetooth port is refused unopened.
  */
 export class NodeSerialLink extends SerialLink {
   override readonly description: string = "USB";
+  private readonly lib: LogAndStream;
   private readonly nodePort: SerialPortLike;
-  private probing = false;
 
-  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+  constructor(lib: LogAndStream, port: SerialPortLike, options: SerialOpenOptions = {}) {
     super(port, { name: options.name ?? "node", timeoutMs: options.timeoutMs ?? 5000 });
+    this.lib = lib;
     this.nodePort = port;
   }
 
   override async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     const info = this.nodePort.getInfo?.() ?? {};
     if (info.bluetoothServiceClassId !== undefined) throw new Error("not opened: a Bluetooth serial port is not a node's");
-    const verisense = info.usbVendorId === NODE_USB_IDS.VERISENSE.usbVendorId;
-    let answered = 0;
-    this.probing = verisense;
+    let probe: ProbeRun | null = null;
+    let probing = true;
+    let lostFirst: string | null = null;
     await super.open(
       (bytes) => {
-        if (this.probing) answered += bytes.length;
+        if (probing) probe?.receive(bytes);
         else onBytes(bytes);
       },
-      onLost,
+      (reason) => {
+        if (!probing) onLost(reason);
+        else if (probe) probe.lost(reason);
+        else lostFirst = reason;
+      },
     );
-    if (!verisense) return;
-    await this.write(VERISENSE_NATIVE_STATUS_READ);
-    await new Promise((resolve) => setTimeout(resolve, NODE_NATIVE_PROBE_MS));
-    this.probing = false;
-    if (answered > 0) {
+    try {
+      if (lostFirst !== null) throw new Error(`the port went: ${lostFirst}`);
+      probe = startProbe(this.lib, (bytes) => this.write(bytes), {
+        usb: { vendorId: info.usbVendorId, productId: info.usbProductId },
+      });
+      const why = notANode(await probe.result);
+      if (why !== null) throw new Error(why);
+    } catch (e) {
       await this.close();
-      throw new Error(
-        `not opened: this Verisense answered its own status read (${answered} byte(s)), so it runs the Verisense firmware, not NeuroLynQ's node firmware, and would read a node request as a write to its configuration`,
-      );
+      throw new Error(`not opened: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    } finally {
+      probing = false;
     }
   }
 

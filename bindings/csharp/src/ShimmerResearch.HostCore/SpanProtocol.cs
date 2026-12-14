@@ -241,8 +241,8 @@ namespace ShimmerResearch.HostCore
         public Output SpectrumScan(long? monotonicMs = null, long? wallMs = null) =>
             Call(Native.shimmer_host_core_span_spectrum_scan, monotonicMs, wallMs);
 
-        /// <summary>Any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun the
-        /// Span's receive buffer; another length is not sent), to <paramref name="destination"/>. To one
+        /// <summary>Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the
+        /// Span's radio transmit buffer; another length is not sent), to <paramref name="destination"/>. To one
         /// node it ends once written; to every node, with the sweep.</summary>
         public Output Send(uint destination, byte[] payload, long? monotonicMs = null, long? wallMs = null) =>
             Call((s, m, w) => Native.shimmer_host_core_span_send(s, destination, payload, (uint)payload.Length, m, w), monotonicMs, wallMs);

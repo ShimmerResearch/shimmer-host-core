@@ -59,7 +59,7 @@ then its settings: the channel, group, address and window. Then, from READY:
 - **To the nodes:** radio commands, which the Span sends on the air (SEND_RAW_CMD) and never answers
   on its port. They are `request_data` (GET_DATA), `request_status` (GET_STATUS), `start_recording`,
   `stop_recording` and `stop_all` (STARTSTOP), `test_command` (TEST_COMMAND), `sync` (SYNC, the
-  host's time) and `send` (any payload, 1 to 124 bytes). Each goes to one node, by its address, or
+  host's time) and `send` (any payload, 1 to 116 bytes, what both Spans' radio transmit buffers hold). Each goes to one node, by its address, or
   to every node (0xFFFF). The Span's own address, 0x0000, is not sent.
 
 One request is in flight at a time. Calls made meanwhile wait their turn, and each call ends with
@@ -278,8 +278,14 @@ same FTDI FT2232H (0403:6010). So the IDs narrow the choice, and `PortProbe` dec
 **The order matters for safety.** `$` (0x24) is a write of the operational configuration to a
 stock Verisense. So on Nordic's vendor ID, and on a port whose IDs are not known, the probe sends
 the harmless READ STATUS (`11 00 00`) first, and `$` READ VER only once that has gone unanswered.
-Behind an FTDI bridge, which carries no Verisense, READ VER goes first. A Verisense's bootloader
-(1915:521F) is sent nothing.
+It waits `PROBE_TIMEOUT_MS` (600 ms) for that answer at least, whatever the host asks. A Verisense
+reply that has begun by then keeps `$` from the port, and is found after a node's power-on frame or
+a stray byte as well as at the start. Behind an FTDI bridge, which carries no Verisense, READ VER
+goes first. A Verisense's bootloader (1915:521F) is sent nothing. A Nordic port whose product ID the
+host does not know may be one, so it is never sent `$`.
+
+TypeScript's `NodeSerialLink` runs the probe before a node's session speaks, and opens only for a
+GQ or a Verisense node.
 
 The probe names the port by the reply:
 

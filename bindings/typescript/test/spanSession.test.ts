@@ -198,6 +198,44 @@ test("calls made meanwhile resolve in the order made, a refused one in its turn"
   }
 });
 
+test("a Span call that throws leaves later results with their own calls", async () => {
+  const link = await capturedSpan();
+  const span = new SpanSession(lib, link);
+  try {
+    await span.start();
+    await assert.rejects(async () => span.requestStatus(0x10000), /refused the call/);
+    const read = await Promise.race([span.readSettings(), sleep(3000).then(() => null)]);
+    assert.ok(read !== null, "the settings read resolved");
+    assert.equal(read.result.request, SpanRequest.READ_SETTINGS);
+  } finally {
+    await span.close();
+  }
+});
+
+test("a Span session that fails to start frees its protocol and closes its port", async () => {
+  const link = new ScriptedSpan((w) => (w === TX_GET_VER ? [RX_VER_NOT_A_SPAN] : undefined));
+  const span = new SpanSession(lib, link);
+  await assert.rejects(span.start());
+  await sleep(5);
+  assert.ok(link.closed);
+  assert.throws(() => span.protocol.readSettings(), /closed/);
+
+  const unopened = new ScriptedSpan(() => undefined);
+  unopened.open = () => Promise.reject(new Error("in use"));
+  const refused = new SpanSession(lib, unopened);
+  await assert.rejects(refused.start(), /in use/);
+  assert.throws(() => refused.protocol.readSettings(), /closed/);
+});
+
+test("a Span session's close() delivers no events", async () => {
+  const events: Event[] = [];
+  const span = new SpanSession(lib, await capturedSpan(), { onEvent: (e) => events.push(e) });
+  await span.start();
+  const seen = events.length;
+  await span.close();
+  assert.equal(events.length, seen);
+});
+
 test("a device that is not a Span fails start, and the session is over", async () => {
   const link = new ScriptedSpan((w) => (w === TX_GET_VER ? [RX_VER_NOT_A_SPAN] : undefined));
   let ended: string | null = null;
@@ -285,7 +323,13 @@ test("a Span's ports are asked for by their USB ids, and a Verisense's port is r
   ]);
   assert.equal(notASpanPort(fakePort({ usbVendorId: 0x0403, usbProductId: 0x6010 }).port), null);
   assert.equal(notASpanPort(fakePort({ usbVendorId: 0x1915, usbProductId: 0x5210 }).port), null);
-  assert.equal(notASpanPort(fakePort().port), null, "a port that gives no ids may be one");
+  // A Span is always on USB, so a port that gives no ids is not one: it may be a Verisense's.
+  assert.match(notASpanPort(fakePort().port)!, /no USB ids/);
+  {
+    const { port, opened } = fakePort();
+    await assert.rejects(new SpanSerialLink(port).open(() => {}, () => {}), /not opened: .*no USB ids/);
+    assert.equal(opened.options, undefined, "never opened");
+  }
   for (const product of [0x520f, 0x521f]) {
     const { port, opened } = fakePort({ usbVendorId: 0x1915, usbProductId: product });
     await assert.rejects(new SpanSerialLink(port).open(() => {}, () => {}), /not a Span/);

@@ -330,7 +330,7 @@ pub extern "C" fn shimmer_host_core_span_spectrum_scan(
 }
 
 /// Sends a radio payload, AM id first, to `destination` (0xFFFF every node): a SPAN_RESULT once
-/// written, or for a broadcast once its sweep is over. A payload empty or over 124 bytes ends
+/// written, or for a broadcast once its sweep is over. A payload empty or over 116 bytes ends
 /// NOT_SENT. An address over 0xFFFF is SHIMMER_ERROR_ARGUMENT.
 ///
 /// # Safety

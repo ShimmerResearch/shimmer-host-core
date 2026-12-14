@@ -469,8 +469,8 @@ final class SpanProtocol implements Finalizable {
   Output spectrumScan({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (s, m, w) => shimmer_host_core_span_spectrum_scan(s, m, w));
 
-  /// Any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun the Span's
-  /// receive buffer; another length is not sent), to [destination]. To one node it ends once
+  /// Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
+  /// radio transmit buffer; another length is not sent), to [destination]. To one node it ends once
   /// written; to every node, with the sweep.
   Output send(int destination, List<int> payload, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,

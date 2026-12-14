@@ -771,10 +771,16 @@ fn a_silent_nordic_port_is_asked_read_status_then_ver() {
     let p = shimmer_host_core_port_probe_new(0x1915, 0x5210, 50, -1);
     shimmer_host_core_port_probe_start(p, 0);
     assert_eq!(drain(p), vec![read_status()]);
-    assert_eq!(shimmer_host_core_port_probe_next_deadline(p), 50);
+    // READ STATUS is given SHIMMER_PROBE_TIMEOUT_MS at least, however short the wait asked.
+    assert_eq!(
+        shimmer_host_core_port_probe_next_deadline(p),
+        i64::from(SHIMMER_PROBE_TIMEOUT_MS)
+    );
     shimmer_host_core_port_probe_tick(p, 50);
+    assert!(drain(p).is_empty());
+    shimmer_host_core_port_probe_tick(p, 600);
     assert_eq!(drain(p), vec![ver_request()]);
-    shimmer_host_core_port_probe_tick(p, 100);
+    shimmer_host_core_port_probe_tick(p, 650);
     assert!(drain(p).is_empty());
     assert_eq!(shimmer_host_core_port_probe_role(p), SHIMMER_PROBE_SILENT);
     assert_eq!(shimmer_host_core_port_probe_step_count(p), 2);

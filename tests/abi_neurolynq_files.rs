@@ -391,7 +391,68 @@ fn the_state_a_download_refuses_is_the_librarys() {
         shimmer_host_core_node_storage_refusal(3, 0),
         shimmer_host_core_node_storage_refusal(3, 0)
     );
-    assert_eq!(text(shimmer_host_core_node_storage_refusal(256, 0)), None);
+    // A state or flags no INFO gives is refused, never null: null lets the download go.
+    for (state, flags) in [(256, 0), (0, 256), (u32::MAX, u32::MAX)] {
+        assert_eq!(
+            text(shimmer_host_core_node_storage_refusal(state, flags)).as_deref(),
+            Some("not checked: a state or flags over 0xFF is not one a node's INFO gives"),
+            "state {state}, flags {flags}"
+        );
+    }
+}
+
+/// A file that could not be checked is never one that may be published: null is that answer
+/// alone, and every error has a text of its own.
+#[test]
+fn a_file_that_could_not_be_checked_is_not_published() {
+    let file = NodeFile::new(68, 3).session_number(5).build();
+    let mac = c("000666ABCDEF");
+    let not_checked = |out: *const std::ffi::c_char| {
+        let t = text(out);
+        assert!(
+            t.as_deref().is_some_and(|t| t.starts_with("not checked: ")),
+            "{t:?}"
+        );
+    };
+    unsafe {
+        // A null handle.
+        not_checked(shimmer_host_core_node_backup_plan_verify(
+            ptr::null_mut(),
+            0,
+            file.as_ptr(),
+            file.len() as u32,
+            mac.as_ptr(),
+        ));
+    }
+    let p = shimmer_host_core_node_backup_plan_new();
+    unsafe {
+        // A null pointer with a length.
+        not_checked(shimmer_host_core_node_backup_plan_verify(
+            p,
+            0,
+            ptr::null(),
+            12,
+            mac.as_ptr(),
+        ));
+        // A null MAC.
+        not_checked(shimmer_host_core_node_backup_plan_verify(
+            p,
+            0,
+            file.as_ptr(),
+            file.len() as u32,
+            ptr::null(),
+        ));
+        // A MAC that is not UTF-8.
+        let bad = [0xFFu8, 0xFE, 0];
+        not_checked(shimmer_host_core_node_backup_plan_verify(
+            p,
+            0,
+            file.as_ptr(),
+            file.len() as u32,
+            bad.as_ptr().cast(),
+        ));
+        shimmer_host_core_node_backup_plan_free(p);
+    }
 }
 
 /// Every code the header gives a node's files is the library's.

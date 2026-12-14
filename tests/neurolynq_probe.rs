@@ -456,3 +456,74 @@ fn steps_read_as_the_bytes_were() {
     assert_eq!(ProbeRole::Span.name(), "span");
     assert_eq!(ProbeRole::VerisenseNeuroLynq.name(), "verisense-neurolynq");
 }
+
+/// No `$` while anything a Verisense might be saying is still coming: a reply that has begun when
+/// READ STATUS's deadline passes is a Verisense's, not silence (review of DEV-1726).
+#[test]
+fn a_native_reply_begun_at_the_deadline_keeps_dollar_from_the_port() {
+    let mut probe = PortProbe::new(options(hint(USB_APPLICATION_PORT)));
+    let first = probe.start(1000);
+    assert_eq!(first, vec![read_status()]);
+    let deadline = probe.next_deadline().unwrap();
+    // Two bytes of the reply come in at the deadline, the rest not yet.
+    let reply = status_reply();
+    let out = probe.receive(&reply[..2], deadline);
+    assert!(out.iter().all(|f| !f.contains(&b'$')), "{out:?}");
+    let out = probe.tick(deadline + 1);
+    assert!(out.iter().all(|f| !f.contains(&b'$')), "{out:?}");
+    assert_eq!(probe.role(), Some(ProbeRole::VerisenseNative));
+}
+
+/// A reply after a node's power-on frame, or after a stray byte, is still found: the check passes
+/// over whole `$` frames and bytes that start no reply.
+#[test]
+fn a_native_reply_after_a_power_on_frame_or_a_stray_byte_is_found() {
+    for lead in [por(), vec![0x00], unhex(CAPTURED_RX_DATA)] {
+        let mut probe = PortProbe::new(options(hint(USB_APPLICATION_PORT)));
+        probe.start(1000);
+        let mut bytes = lead.clone();
+        bytes.extend(status_reply());
+        let out = probe.receive(&bytes, 1005);
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(
+            probe.role(),
+            Some(ProbeRole::VerisenseNative),
+            "after {}",
+            hex_text(&lead)
+        );
+    }
+    // A power-on frame alone is a node's: `$` follows once READ STATUS goes unanswered.
+    let mut probe = PortProbe::new(options(hint(USB_APPLICATION_PORT)));
+    probe.start(1000);
+    assert!(probe.receive(&por(), 1005).is_empty());
+    let deadline = probe.next_deadline().unwrap();
+    assert_eq!(probe.tick(deadline), vec![ver_request()]);
+}
+
+/// However short a host asks the wait to be, READ STATUS is given `PROBE_TIMEOUT_MS` before `$`.
+#[test]
+fn the_wait_for_a_native_reply_has_a_floor() {
+    for usb in [hint(USB_APPLICATION_PORT), UsbHint::default()] {
+        let mut probe = PortProbe::new(ProbeOptions {
+            usb,
+            timeout_ms: 1,
+            native_first: None,
+        });
+        probe.start(1000);
+        assert_eq!(probe.next_deadline(), Some(1000 + PROBE_TIMEOUT_MS));
+        assert!(probe.tick(1001).is_empty());
+    }
+}
+
+/// On Nordic's vendor ID with the product unknown, the port may be a Verisense's bootloader: it is
+/// sent READ STATUS, never `$`.
+#[test]
+fn a_nordic_port_whose_product_is_unknown_is_never_sent_dollar() {
+    let mut probe = PortProbe::new(options(UsbHint {
+        vendor: Some(USB_APPLICATION_PORT.vendor),
+        product: None,
+    }));
+    let written = run(&mut probe, |_| Vec::new(), 64);
+    assert!(!all_bytes(&written).contains(&b'$'), "{written:?}");
+    assert_eq!(probe.role(), Some(ProbeRole::Silent));
+}

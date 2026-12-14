@@ -18,13 +18,13 @@ import {
   NodeOutcome,
   NodeRequest,
   NodeSession,
+  PROBE_TIMEOUT_MS,
   State,
   type Link,
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   DOCK_SERIAL_OPTIONS,
-  NODE_NATIVE_PROBE_MS,
   NODE_SERIAL_REQUEST_OPTIONS,
   NodeSerialLink,
   type SerialPortLike,
@@ -37,6 +37,7 @@ const wasm =
 const lib = await loadWasm(await readFile(wasm));
 
 const unhex = (text: string) => Uint8Array.from(text.split(" "), (b) => parseInt(b, 16));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
 
 // Captured from a docked ShimmerGQ (SR56, firmware 1.1.1).
@@ -237,18 +238,23 @@ test("the port lost ends the request under way UNFINISHED", async () => {
   await assert.rejects(node.readBattery(), /unplugged/);
 });
 
-/** A port as Web Serial gives one, recording how it was opened and what was written. */
-function fakePort(info: { usbVendorId?: number; usbProductId?: number }, reply?: Uint8Array): SerialPortLike & {
+/** A port as Web Serial gives one, recording how it was opened and what was written: `onOpen`
+ * arrives as it opens, as a node's power-on frame does, and each write is answered by `answer`
+ * after `delayMs`. `refuseWrites` has every write fail. */
+function fakePort(
+  info: { usbVendorId?: number; usbProductId?: number },
+  script: { onOpen?: string; answer?: (written: string) => string[]; delayMs?: number; refuseWrites?: boolean } = {},
+): SerialPortLike & {
   opened: unknown;
   signals: unknown;
-  written: Uint8Array[];
+  written: string[];
   isClosed: boolean;
 } {
   let push: ((chunk: Uint8Array) => void) | null = null;
   const port = {
     opened: null as unknown,
     signals: null as unknown,
-    written: [] as Uint8Array[],
+    written: [] as string[],
     isClosed: false,
     readable: new ReadableStream<Uint8Array>({
       start(controller) {
@@ -257,13 +263,16 @@ function fakePort(info: { usbVendorId?: number; usbProductId?: number }, reply?:
     }),
     writable: new WritableStream<Uint8Array>({
       write(chunk) {
-        port.written.push(chunk);
-        if (reply) push?.(reply);
+        if (script.refuseWrites) throw new Error("the device refused the write");
+        const w = hex(chunk);
+        port.written.push(w);
+        for (const reply of script.answer?.(w) ?? []) setTimeout(() => push?.(unhex(reply)), script.delayMs ?? 2);
       },
     }),
     getInfo: () => info,
     async open(options: unknown) {
       port.opened = options;
+      if (script.onOpen) setTimeout(() => push?.(unhex(script.onOpen!)), 1);
     },
     async setSignals(s: unknown) {
       port.signals = s;
@@ -275,13 +284,24 @@ function fakePort(info: { usbVendorId?: number; usbProductId?: number }, reply?:
   return port as unknown as ReturnType<typeof fakePort>;
 }
 
-test("NodeSerialLink opens a dock's port at 115200 with DTR and RTS, sending nothing first", async () => {
-  const port = fakePort({ usbVendorId: 0x0403, usbProductId: 0x6010 });
-  const link = new NodeSerialLink(port);
+const READ_STATUS = "11 00 00";
+const READ_VER = "24 03 02 01 03 ca dc";
+const NATIVE_STATUS = "31 08 00 00 00 00 00 00 00 00 00";
+// Built as the firmware builds them: a Verisense NeuroLynQ node's READ VER reply (hardware 61,
+// firmware 9), and the power-on frame a node sends as its port opens.
+const NODE_VER = "24 02 09 01 03 3D 09 00 01 00 00 00 5D 74";
+const POR = "24 02 03 01 08 00 D5 DC";
+const VERISENSE = { usbVendorId: 0x1915, usbProductId: 0x520f };
+const answering = (to: string, ...replies: string[]) => (w: string) => (w === to ? replies : []);
+
+test("NodeSerialLink opens a dock's port at 115200 with DTR and RTS once a ShimmerGQ answers READ VER", async () => {
+  const port = fakePort({ usbVendorId: 0x0403, usbProductId: 0x6010 }, { answer: (w) => ANSWERS[w] ?? [] });
+  const link = new NodeSerialLink(lib, port);
   await link.open(() => {}, () => {});
   assert.deepEqual(port.opened, DOCK_SERIAL_OPTIONS);
   assert.deepEqual(port.signals, { dataTerminalReady: true, requestToSend: true });
-  assert.equal(port.written.length, 0);
+  // Behind the FTDI bridge, which carries no Verisense, READ VER goes first.
+  assert.deepEqual(port.written, [READ_VER]);
   assert.deepEqual(NODE_SERIAL_REQUEST_OPTIONS.filters, [
     { usbVendorId: 0x0403, usbProductId: 0x6010 },
     { usbVendorId: 0x1915, usbProductId: 0x520f },
@@ -289,20 +309,93 @@ test("NodeSerialLink opens a dock's port at 115200 with DTR and RTS, sending not
   await link.close();
 });
 
-test("NodeSerialLink refuses a stock Verisense, which answers its own status read", async () => {
-  const port = fakePort({ usbVendorId: 0x1915, usbProductId: 0x520f }, new Uint8Array([0x31, 0x0a, 0x00]));
-  const link = new NodeSerialLink(port);
+test("NodeSerialLink refuses a stock Verisense, which answers its own status read, and closes the port", async () => {
+  const port = fakePort(VERISENSE, { answer: answering(READ_STATUS, NATIVE_STATUS) });
+  const link = new NodeSerialLink(lib, port);
   await assert.rejects(link.open(() => {}, () => {}), /runs the Verisense firmware, not NeuroLynQ's node firmware/);
-  assert.deepEqual(Array.from(port.written[0]!), [0x11, 0x00, 0x00]);
-  assert.equal(port.written.length, 1);
+  assert.deepEqual(port.written, [READ_STATUS]);
+  assert.ok(port.isClosed);
 });
 
-test("NodeSerialLink opens a Verisense that stays silent: a node", async () => {
-  const port = fakePort({ usbVendorId: 0x1915, usbProductId: 0x520f });
-  const link = new NodeSerialLink(port);
+test("NodeSerialLink opens a Verisense node that sends its power-on frame as the port opens", async () => {
+  const port = fakePort(VERISENSE, { onOpen: POR, answer: answering(READ_VER, NODE_VER) });
+  const link = new NodeSerialLink(lib, port);
   const started = Date.now();
   await link.open(() => {}, () => {});
-  assert.ok(Date.now() - started >= NODE_NATIVE_PROBE_MS - 5);
-  assert.deepEqual(Array.from(port.written[0]!), [0x11, 0x00, 0x00]);
+  // READ STATUS is given the probe's full wait before READ VER.
+  assert.ok(Date.now() - started >= PROBE_TIMEOUT_MS - 5);
+  assert.deepEqual(port.written, [READ_STATUS, READ_VER]);
   await link.close();
+});
+
+test("NodeSerialLink gives READ STATUS the probe's full wait: a Verisense answering late is still refused", async () => {
+  const port = fakePort(VERISENSE, { answer: answering(READ_STATUS, NATIVE_STATUS), delayMs: 450 });
+  await assert.rejects(new NodeSerialLink(lib, port).open(() => {}, () => {}), /runs the Verisense firmware/);
+  assert.deepEqual(port.written, [READ_STATUS]);
+});
+
+test("NodeSerialLink asks a port with no ids READ STATUS first, as it may be a Verisense", async () => {
+  const port = fakePort({}, { answer: answering(READ_STATUS, NATIVE_STATUS) });
+  await assert.rejects(new NodeSerialLink(lib, port).open(() => {}, () => {}), /runs the Verisense firmware/);
+  assert.deepEqual(port.written, [READ_STATUS]);
+  assert.ok(port.isClosed);
+});
+
+test("NodeSerialLink sends a Verisense's bootloader nothing, and refuses it", async () => {
+  const port = fakePort({ usbVendorId: 0x1915, usbProductId: 0x521f });
+  await assert.rejects(new NodeSerialLink(lib, port).open(() => {}, () => {}), /bootloader/);
+  assert.deepEqual(port.written, []);
+  assert.ok(port.isClosed);
+});
+
+test("NodeSerialLink refuses a Span", async () => {
+  const port = fakePort(
+    { usbVendorId: 0x0403, usbProductId: 0x6010 },
+    { answer: answering(READ_VER, "24 02 09 01 03 07 0B 00 02 00 01 00 33 FD") },
+  );
+  await assert.rejects(new NodeSerialLink(lib, port).open(() => {}, () => {}), /a NeuroLynQ Span/);
+  assert.ok(port.isClosed);
+});
+
+test("NodeSerialLink closes the port when its first write is refused", async () => {
+  const port = fakePort(VERISENSE, { refuseWrites: true });
+  await assert.rejects(new NodeSerialLink(lib, port).open(() => {}, () => {}), /refused the write/);
+  assert.ok(port.isClosed);
+});
+
+test("a node call that throws leaves later results with their own calls", async () => {
+  const node = new NodeSession(lib, capturedGq());
+  try {
+    await node.start();
+    await assert.rejects(async () => node.readInfoMem(0x10000, 1), /refused the call/);
+    const battery = await Promise.race([node.readBattery(), sleep(3000).then(() => null)]);
+    assert.ok(battery !== null, "the battery read resolved");
+    assert.equal(battery.result.request, NodeRequest.READ_BATTERY);
+  } finally {
+    await node.close();
+  }
+});
+
+test("a node session that fails to start frees its protocol and closes its port", async () => {
+  const link = new ScriptedNode(() => ["24 02 09 01 03 07 0B 00 02 00 01 00 33 FD"]);
+  const node = new NodeSession(lib, link);
+  await assert.rejects(node.start());
+  await sleep(5);
+  assert.ok(link.closed);
+  assert.throws(() => node.protocol.readBattery(), /closed/);
+
+  const unopened = capturedGq();
+  unopened.open = () => Promise.reject(new Error("in use"));
+  const refused = new NodeSession(lib, unopened);
+  await assert.rejects(refused.start(), /in use/);
+  assert.throws(() => refused.protocol.readBattery(), /closed/);
+});
+
+test("close() delivers no events", async () => {
+  const events: unknown[] = [];
+  const node = new NodeSession(lib, capturedGq(), { onEvent: (e) => events.push(e) });
+  await node.start();
+  const seen = events.length;
+  await node.close();
+  assert.equal(events.length, seen);
 });

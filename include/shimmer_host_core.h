@@ -940,8 +940,8 @@
  *       span_sync: SYNC, the host's time as ticks of 32768 Hz since 1970, stamped with the wall
  *         clock of the call that sends it. A node answers SYNC only while recording with time
  *         sync on.
- *       span_send: any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun
- *         the Span's receive buffer); to one node it ends once written.
+ *       span_send: any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun
+ *         the MSP430 Span's radio transmit buffer, and the nRF52840 Span refuses it); to one node it ends once written.
  *   Every radio frame the Span receives addressed to it (its settings' address) is an event as it
  *   comes: NODE_DATA for a node's reading, NODE_STATUS for its status, RADIO_FRAME for any other.
  *   Each one's event_values start [destination, source, am, rssi_raw, rssi_dbm, monotonic_ms,
@@ -1130,9 +1130,12 @@
  * (1915:521F), sent nothing, and SILENT. The order is a matter of safety: `$` (0x24) is a write
  * of the operational configuration to a Verisense, so on Nordic's vendor ID (whatever native_first
  * says) and on a port with no IDs, READ STATUS (11 00 00) goes first and `$` READ VER only once
- * that has gone unanswered; behind an FTDI bridge (0403:6010 a Span or a dock, 0403:6011 a base)
- * READ VER goes first. A power-on reset and a relayed RX_DATA are never the answer, and bytes that
- * start no frame are passed over. port_probe_version gives the READ VER reply's items,
+ * that has gone unanswered, for SHIMMER_PROBE_TIMEOUT_MS at least whatever timeout_ms says; a
+ * Verisense reply that has begun by then, after any whole `$` frame or stray byte, keeps `$` from
+ * the port (VERISENSE_NATIVE), and a Nordic port whose product ID is 0 (not known), which may be
+ * a bootloader, is never sent `$` (SILENT if READ STATUS goes unanswered). Behind an FTDI bridge
+ * (0403:6010 a Span or a dock, 0403:6011 a base) READ VER goes first. A power-on reset and a
+ * relayed RX_DATA are never the answer, and bytes that start no frame are passed over. port_probe_version gives the READ VER reply's items,
  * port_probe_step_count and port_probe_step_text the steps taken, the evidence for the role.
  * usb_port_kind says what a port's IDs alone say about it.
  *
@@ -3722,14 +3725,15 @@ int32_t shimmer_host_core_node_backup_plan_file_number(ShimmerNodeBackupPlan *pl
 int64_t shimmer_host_core_node_backup_plan_file_size(ShimmerNodeBackupPlan *plan, uint32_t i);
 /* File i, downloaded whole, checked before it is staged: NULL if it may be published, otherwise
    why not ("<path from data/>: <problem>; ..."), valid until the next verify. Also a text before
-   a plan is made, or for no such file; NULL for a NULL handle, a NULL pointer with a length, or
-   a device_mac that is NULL or not UTF-8 */
+   a plan is made, or for no such file. NULL is that answer alone: a NULL or failed handle, a NULL
+   pointer with a length, or a device_mac that is NULL or not UTF-8 is a text beginning
+   "not checked: " that lasts as long as the library */
 const char *shimmer_host_core_node_backup_plan_verify(ShimmerNodeBackupPlan *plan, uint32_t i,
                                                       const uint8_t *data, uint32_t len,
                                                       const char *device_mac);
 /* Why a node's storage cannot be downloaded in INFO's state and flags; NULL in READY, and in
-   UNFORMATTED without the orphaned flag, and for a state or flags past 255. Lasts as long as the
-   library */
+   UNFORMATTED without the orphaned flag. A state or flags past 255 is refused ("not checked: ...").
+   Lasts as long as the library */
 const char *shimmer_host_core_node_storage_refusal(uint32_t state, uint32_t flags);
 
 /* A NeuroLynQ trial's plan (ABI 42, above) */
@@ -3878,8 +3882,9 @@ typedef struct ShimmerPortProbe ShimmerPortProbe;
 
 /* vendor, product: 0 for one not known */
 int32_t shimmer_host_core_usb_port_kind(uint32_t vendor, uint32_t product);
-/* usb_vendor, usb_product 0 for one not known; timeout_ms 0: SHIMMER_PROBE_TIMEOUT_MS;
-   native_first 1, 0, or -1 by the IDs (on Nordic's vendor ID, always first) */
+/* usb_vendor, usb_product 0 for one not known; timeout_ms 0: SHIMMER_PROBE_TIMEOUT_MS, and READ
+   STATUS waits that long at least; native_first 1, 0, or -1 by the IDs (on Nordic's vendor ID,
+   always first) */
 ShimmerPortProbe *shimmer_host_core_port_probe_new(uint32_t usb_vendor, uint32_t usb_product,
                                                    uint32_t timeout_ms, int32_t native_first);
 void shimmer_host_core_port_probe_free(ShimmerPortProbe *probe); /* NULL is ignored */

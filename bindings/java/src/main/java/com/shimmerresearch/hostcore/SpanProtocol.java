@@ -140,8 +140,8 @@ public final class SpanProtocol implements AutoCloseable {
 	}
 
 	/**
-	 * Any radio payload, its AM id first, 1 to 124 bytes (a longer one would overrun the Span's
-	 * receive buffer), to {@code destination}. To one node it ends once written; to every node, with
+	 * Any radio payload, its AM id first, 1 to 116 bytes (a longer one would overrun the Span's
+	 * radio transmit buffer), to {@code destination}. To one node it ends once written; to every node, with
 	 * the sweep.
 	 *
 	 * @throws IllegalArgumentException for a destination past 0xFFFF

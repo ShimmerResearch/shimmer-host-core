@@ -600,9 +600,9 @@ fn arguments_a_node_or_the_span_does_not_take_are_not_sent() {
         "test command 6",
     );
     check(
-        span.send(BROADCAST, &[0u8; 125], at(1000)),
+        span.send(BROADCAST, &[0u8; 117], at(1000)),
         SpanRequest::Send,
-        "125 byte(s); a Span sends 1 to 124",
+        "117 byte(s); a Span sends 1 to 116",
     );
     check(
         span.send(BROADCAST, &[], at(1000)),
@@ -614,9 +614,12 @@ fn arguments_a_node_or_the_span_does_not_take_are_not_sent() {
         SpanRequest::RequestData,
         "the Span's own address",
     );
-    // The longest payload goes, and stays inside the Span's safe LEN.
-    let out = span.send(BROADCAST, &[0xA1; 124], at(1000));
-    assert_eq!(out.writes[0][2] as usize, radio::SPAN_SAFE_MAX_LEN);
+    // The longest payload goes: 116 bytes, what both Spans' radio transmit buffers hold, inside
+    // the Span's safe LEN.
+    let out = span.send(BROADCAST, &[0xA1; 116], at(1000));
+    assert_eq!(out.writes[0][2] as usize, 116 + 4);
+    assert!(out.writes[0][2] as usize <= radio::SPAN_SAFE_MAX_LEN);
+    assert_eq!(radio::MAX_RADIO_PAYLOAD, 116);
     assert_eq!(span.state(), State::Ready);
 }
 
@@ -910,7 +913,7 @@ fn trace_node_commands() {
     span.receive(&unhex(RX_STATUS_NODE_1), now + 5);
     now += 10;
     span.send(0x0004, &[am::UART_COMMAND, 0], now);
-    span.send(BROADCAST, &[am::UART_COMMAND; 124], now + 1);
+    span.send(BROADCAST, &[am::UART_COMMAND; 116], now + 1);
     now += 10;
     span.tick(now);
     // Not sent.

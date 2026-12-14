@@ -127,6 +127,121 @@ export function isShimmerBridge(lib: LogAndStream, usb: UsbHint | undefined): bo
   return usbPortKind(lib, usb) === UsbPortKind.SHIMMER_BRIDGE;
 }
 
+/** How long the port may take each of the probe's writes. One that has not taken it by then may
+ * never: the probe fails rather than wait on it. */
+export const PROBE_WRITE_MS = 2000;
+
+/** `promise`, or a rejection with `why` once `ms` have passed. */
+function within<T>(promise: Promise<T>, ms: number, why: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(why)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/** @internal A probe under way on a port that is open (`startProbe`). */
+export interface ProbeRun {
+  /** Every chunk read from the port, in order. */
+  receive(bytes: Uint8Array): void;
+  /** The port went. */
+  lost(reason: string): void;
+  /** Settles once the probe has decided and its writes have gone, or rejects if a write failed,
+   * the port took one for longer than `PROBE_WRITE_MS`, or the port went. */
+  readonly result: Promise<ProbeResult>;
+}
+
+/**
+ * @internal The library's probe (C ABI 42) on a port the host has opened, started at once: its
+ * writes go through `write`, each given `PROBE_WRITE_MS`, and the host passes every chunk it reads
+ * to `receive`. The probe's handle is freed once it settles. `probePort` and `/web`'s
+ * `NodeSerialLink` run their probes through this.
+ */
+export function startProbe(
+  lib: LogAndStream,
+  write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
+  options: ProbeOptions = {},
+): ProbeRun {
+  const core = lib.core;
+  const usb = options.usb ?? null;
+  const nativeFirst = options.nativeFirst === undefined ? -1 : options.nativeFirst ? 1 : 0;
+  const p = core.portProbeNew(usb?.vendorId ?? 0, usb?.productId ?? 0, options.timeoutMs ?? 0, nativeFirst);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  let writes: Promise<void> = Promise.resolve();
+  let decide!: (role: number) => void;
+  let fail!: (e: unknown) => void;
+  const decided = new Promise<number>((resolve, reject) => {
+    decide = (role) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      writes.then(() => resolve(role), reject);
+    };
+    fail = (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(e instanceof Error ? e : new Error(String(e)));
+    };
+  });
+  const step = (input: (now: number) => number) => {
+    if (done) return;
+    try {
+      check(input(monotonicMs()), "port probe");
+      for (let w = core.portProbeNextWrite(p); w !== null; w = core.portProbeNextWrite(p)) {
+        const bytes = w;
+        writes = writes.then(() =>
+          within(write(bytes), PROBE_WRITE_MS, `the port did not take a write within ${PROBE_WRITE_MS / 1000} s`),
+        );
+        writes.catch(fail);
+      }
+      clearTimeout(timer);
+      const r = core.portProbeRole(p);
+      if (r >= 0) {
+        decide(r);
+        return;
+      }
+      const deadline = core.portProbeNextDeadline(p);
+      if (deadline >= 0) {
+        timer = setTimeout(() => step((now) => core.portProbeTick(p, now)), Math.max(0, deadline - monotonicMs()));
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const result = decided
+    .then((role) => {
+      const version = [1, 2, 3, 4, 5].map((item) => core.portProbeVersion(p, item));
+      const [hardware, firmwareIdentifier, major, minor, internal] = version;
+      const steps: ProbeStep[] = [];
+      for (let i = 0; i < core.portProbeStepCount(p); i++) {
+        const text = (item: number) => core.portProbeStepText(p, i, item) ?? "";
+        steps.push({ sent: text(Step.SENT), received: text(Step.RECEIVED), note: text(Step.NOTE) });
+      }
+      const read = version.every((v) => v >= 0);
+      return {
+        role: ROLES[role]!,
+        deviceVer: read ? hardware! : null,
+        version: read
+          ? { hardware: hardware!, firmwareIdentifier: firmwareIdentifier!, major: major!, minor: minor!, internal: internal! }
+          : null,
+        steps,
+        usb,
+      };
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      core.portProbeFree(p);
+    });
+  step((now) => core.portProbeStart(p, now));
+  return {
+    receive: (bytes) => step((now) => core.portProbeReceive(p, bytes, now)),
+    lost: (reason) => fail(new Error(`the port went during the probe: ${reason}`)),
+    result,
+  };
+}
+
 /**
  * What is at the other end of a port, before anything else speaks to it: the library's probe
  * (C ABI 42) over `link`, which this opens, and closes once the probe has decided. Open the port
@@ -134,80 +249,29 @@ export function isShimmerBridge(lib: LogAndStream, usb: UsbHint | undefined): bo
  *
  * The order is a matter of safety, and the library's: `$` (0x24) is a write of a Verisense's
  * operational configuration, so on Nordic's vendor ID, and on a port with no ids, READ STATUS
- * (`11 00 00`) goes first and `$` READ VER only once that has gone unanswered; behind an FTDI bridge
- * READ VER goes first. A Verisense's bootloader is sent nothing. Rejects if the link fails to open,
- * a write fails, or the port goes.
+ * (`11 00 00`) goes first, for `PROBE_TIMEOUT_MS` at least, and `$` READ VER only once that has gone
+ * unanswered; behind an FTDI bridge READ VER goes first. A Verisense's bootloader is sent nothing.
+ * Without `options.usb`, the ids are the link's port's when it has one (a `/web` serial link), so
+ * that a bootloader is known. Rejects if the link fails to open, a write fails or is not taken
+ * within `PROBE_WRITE_MS`, or the port goes.
  *
  *     const port = await requestSpanPort();
- *     const result = await probePort(lib, new UsbSerialLink(port), { usb: usbHintOf(port) });
+ *     const result = await probePort(lib, new UsbSerialLink(port));
  */
 export async function probePort(lib: LogAndStream, link: Link, options: ProbeOptions = {}): Promise<ProbeResult> {
-  const core = lib.core;
-  const usb = options.usb ?? null;
-  const nativeFirst = options.nativeFirst === undefined ? -1 : options.nativeFirst ? 1 : 0;
-  const p = core.portProbeNew(usb?.vendorId ?? 0, usb?.productId ?? 0, options.timeoutMs ?? 0, nativeFirst);
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const withInfo = link as { getInfo?(): { usbVendorId?: number; usbProductId?: number } };
+  const usb = options.usb ?? (withInfo.getInfo ? usbHintOf(withInfo) : undefined);
+  let run: ProbeRun | null = null;
+  let lostFirst: string | null = null;
   try {
-    const role = await new Promise<number>((resolve, reject) => {
-      let done = false;
-      let writes: Promise<void> = Promise.resolve();
-      const fail = (e: unknown) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        reject(e instanceof Error ? e : new Error(String(e)));
-      };
-      const step = (input: (now: number) => number) => {
-        if (done) return;
-        try {
-          check(input(monotonicMs()), "port probe");
-          for (let w = core.portProbeNextWrite(p); w !== null; w = core.portProbeNextWrite(p)) {
-            const bytes = w;
-            writes = writes.then(() => link.write(bytes));
-            writes.catch(fail);
-          }
-          clearTimeout(timer);
-          const r = core.portProbeRole(p);
-          if (r >= 0) {
-            done = true;
-            writes.then(() => resolve(r), reject);
-            return;
-          }
-          const deadline = core.portProbeNextDeadline(p);
-          if (deadline >= 0) {
-            timer = setTimeout(() => step((now) => core.portProbeTick(p, now)), Math.max(0, deadline - monotonicMs()));
-          }
-        } catch (e) {
-          fail(e);
-        }
-      };
-      link
-        .open(
-          (bytes) => step((now) => core.portProbeReceive(p, bytes, now)),
-          (reason) => fail(new Error(`the port went during the probe: ${reason}`)),
-        )
-        .then(() => step((now) => core.portProbeStart(p, now)), fail);
-    });
-    const version = [1, 2, 3, 4, 5].map((item) => core.portProbeVersion(p, item));
-    const [hardware, firmwareIdentifier, major, minor, internal] = version;
-    const steps: ProbeStep[] = [];
-    for (let i = 0; i < core.portProbeStepCount(p); i++) {
-      const text = (item: number) => core.portProbeStepText(p, i, item) ?? "";
-      steps.push({ sent: text(Step.SENT), received: text(Step.RECEIVED), note: text(Step.NOTE) });
-    }
-    const read = version.every((v) => v >= 0);
-    return {
-      role: ROLES[role]!,
-      deviceVer: read ? hardware! : null,
-      version: read
-        ? { hardware: hardware!, firmwareIdentifier: firmwareIdentifier!, major: major!, minor: minor!, internal: internal! }
-        : null,
-      steps,
-      usb,
-    };
+    await link.open(
+      (bytes) => run?.receive(bytes),
+      (reason) => (run ? run.lost(reason) : (lostFirst = reason)),
+    );
+    if (lostFirst !== null) throw new Error(`the port went during the probe: ${lostFirst}`);
+    run = startProbe(lib, (bytes) => link.write(bytes), { ...options, usb });
+    return await run.result;
   } finally {
-    clearTimeout(timer);
-    core.portProbeFree(p);
     await link.close().catch(() => undefined);
   }
 }

@@ -114,6 +114,7 @@ export {
 } from "./neurolynqPlan.ts";
 export {
   PROBE_TIMEOUT_MS,
+  PROBE_WRITE_MS,
   PortProbeRole,
   UsbPortKind,
   isNordicVid,

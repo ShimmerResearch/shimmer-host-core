@@ -24,7 +24,7 @@ import {
   type Link,
   type UsbHint,
 } from "../src/index.ts";
-import type { SerialPortLike } from "../src/serial.ts";
+import { UsbSerialLink, type SerialPortLike } from "../src/serial.ts";
 import { loadWasm } from "../src/wasm.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -193,6 +193,37 @@ test("a bootloader is sent nothing at all", async () => {
   assert.deepEqual(port.written, []);
   assert.equal(result.steps.length, 1);
   assert.equal(result.steps[0]!.sent, "");
+});
+
+test("probePort reads a serial link's port ids when it is not given them: a bootloader is sent nothing", async () => {
+  const written: Uint8Array[] = [];
+  let closed = false;
+  const port: SerialPortLike = {
+    readable: new ReadableStream<Uint8Array>(),
+    writable: new WritableStream<Uint8Array>({ write: (chunk) => void written.push(chunk) }),
+    getInfo: () => ({ usbVendorId: 0x1915, usbProductId: 0x521f }),
+    open: async () => {},
+    close: async () => void (closed = true),
+  };
+  const result = await probePort(lib, new UsbSerialLink(port));
+  assert.equal(result.role, "verisense-dfu");
+  assert.deepEqual(result.usb, DFU);
+  assert.deepEqual(written, []);
+  assert.ok(closed);
+});
+
+test("a write the port never takes fails the probe in time, and the link is closed", async () => {
+  const port = new FakePort(() => []);
+  port.write = () => new Promise<void>(() => {});
+  const outcome = await Promise.race([
+    probePort(lib, port, { usb: FTDI }).then(
+      () => "resolved",
+      (e: Error) => e.message,
+    ),
+    new Promise<string>((r) => setTimeout(() => r("still waiting"), 4000)),
+  ]);
+  assert.match(outcome, /did not take/);
+  assert.equal(port.closed, 1);
 });
 
 test("a link that fails to open rejects, and is closed", async () => {

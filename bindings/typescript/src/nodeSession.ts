@@ -3,7 +3,7 @@
  * `NodeProtocol.receive`, its writes to the port in order, `tick` at its deadlines, and the port's
  * loss reported. Each command resolves with its result and what it read, as `SpanSession`'s do.
  *
- *     const node = new NodeSession(lib, new NodeSerialLink(port));
+ *     const node = new NodeSession(lib, new NodeSerialLink(lib, port));
  *     await node.start();                         // its version, MAC, board and stored settings
  *     const { battery } = await node.readBattery();
  *     const image = (await node.readInfoMem(0, 384)).infoMem;
@@ -176,8 +176,9 @@ export class NodeSession {
   }
 
   /** Opens the port, then identifies the node and reads its stored radio settings: resolves once
-   * READY. Rejects if the port does not open (a `NodeSerialLink` refuses a stock Verisense's), the
-   * protocol fails (another device answered, or none did), or not READY within 5 s. */
+   * READY. Rejects if the port does not open (a `NodeSerialLink` refuses any port its probe does not
+   * find a node on, a stock Verisense's among them), the protocol fails (another device answered, or
+   * none did), or not READY within 5 s; then the port is closed and the session over. */
   async start(): Promise<void> {
     if (this.ended !== null) throw new Error(this.ended);
     if (this.closed || this.started) throw new Error("a session is started once");
@@ -193,6 +194,8 @@ export class NodeSession {
       );
     } catch (e) {
       this.ended = `the port did not open: ${e instanceof Error ? e.message : String(e)}`;
+      this.closed = true;
+      this.protocol.close();
       throw new Error(this.ended, { cause: e });
     }
     const ready = new Promise<void>((resolve, reject) => {
@@ -206,7 +209,13 @@ export class NodeSession {
       };
     });
     this.apply(this.protocol.connect());
-    return ready;
+    try {
+      await ready;
+    } catch (e) {
+      // Not started: the port is closed and the protocol freed, whatever ended it.
+      await this.close();
+      throw e;
+    }
   }
 
   readBattery(): Promise<NodeReply> {
@@ -325,6 +334,14 @@ export class NodeSession {
   private request(call: () => Output): Promise<NodeReply> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
+    // The call first: one that throws (an argument the library refuses) has nothing awaiting its
+    // result, so the results after it stay with their own calls.
+    let out: Output;
+    try {
+      out = call();
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
     const reply = new Promise<NodeReply>((resolve, reject) =>
       this.pending.push({
         resolve,
@@ -343,7 +360,7 @@ export class NodeSession {
         downloaded: [],
       }),
     );
-    this.apply(call());
+    this.apply(out);
     return reply;
   }
 
@@ -410,7 +427,8 @@ export class NodeSession {
         if (p) p.downloaded.push({ index: e.index, handle: e.handle, file: e.file, path: e.path, bytes: e.bytes });
         break;
     }
-    this.handlers.onEvent?.(e, this);
+    // Nothing is heard of a session once it is closed.
+    if (!this.closed) this.handlers.onEvent?.(e, this);
     switch (e.type) {
       case EventType.NODE_RESULT: {
         const done = this.pending.shift();

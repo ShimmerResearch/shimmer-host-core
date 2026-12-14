@@ -300,15 +300,19 @@ filtered on them lists both; on an SR9 the Span's is the second of the two. **A 
 Nordic's vendor ID too** (its application 520F, its bootloader 521F), and a Span's frame starts
 with `$`, 0x24, which a Verisense reads as the header of a write to its operational configuration
 (Write, 0x20, with ConfigOper, 0x04). So a host sends nothing to a Nordic port with another product
-ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort`). A port that gives
-no USB ids may be a Span's.
+ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort`). Nor does it
+open a port that gives no USB ids: a Span is always on USB, so such a port is not one, and it may
+be a Verisense's.
 
 **Finding out what is on a port** (C ABI 42). The library's port probe (`shimmer_host_core_port_probe_*`)
 asks before anything else speaks: a host gives it the port's USB ids, opens the port, and feeds it
 as it feeds a protocol. On Nordic's vendor ID, and on a port with no ids, it sends the Verisense's
-own READ STATUS (`11 00 00`), a read, first, and READ VER (`$`) only once that has gone unanswered;
-behind an FTDI bridge it sends READ VER first; to a Verisense's bootloader (1915:521F) it sends
-nothing. It names a Span, a ShimmerGQ or a Verisense NeuroLynQ node by its reply, and a standard
+own READ STATUS (`11 00 00`), a read, first, and READ VER (`$`) only once that has gone unanswered
+for `SHIMMER_PROBE_TIMEOUT_MS`, 600 ms, however short a wait the host asks for. A Verisense reply
+that has begun by then, even after a node's power-on frame or a stray byte, keeps `$` from the port.
+Behind an FTDI bridge it sends READ VER first; to a Verisense's bootloader (1915:521F) it sends
+nothing, and to a Nordic port whose product ID the host does not give, which may be one, it never
+sends `$`. It names a Span, a ShimmerGQ or a Verisense NeuroLynQ node by its reply, and a standard
 Verisense by its answer to READ STATUS. A host then opens the port again as its role calls for.
 
 **The protocol.** Driven as the dock's is (open, `connect`, every chunk to `receive`, each write
@@ -342,8 +346,11 @@ the same USB ids, and a stock Verisense reads a `$` frame as a write to its oper
 configuration. So a host first sends the Verisense's own status read, `11 00 00`, and listens: a
 stock Verisense answers it, and the host does not go on; NeuroLynQ's node firmware speaks only the
 dock protocol and leaves it unanswered (`verisense-firmware`
-`docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`). The TypeScript binding's `NodeSerialLink` listens for
-300 ms. A GQ's dock port needs no such check.
+`docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`). The library's port probe (below) makes that check, on a
+port with no ids too, and the TypeScript binding's `NodeSerialLink` runs it before the session
+speaks: it opens only for a ShimmerGQ or a Verisense node, so a node's power-on frame as the port
+opens, a Verisense's bootloader, a Span and a silent port are each told apart. A GQ's dock port
+needs no such check, and the probe sends it READ VER first.
 
 **The protocol.** Driven as the Span's is. `connect` reads the node's version, which must name a
 node (firmware identifier 9 with one of the hardware versions above), then its MAC, its identity

@@ -148,7 +148,7 @@ class SpanProtocol:
         monotonic_ms: Optional[int] = None,
         wall_ms: Optional[int] = None,
     ) -> Output:
-        """Any radio payload, its AM id first, 1 to 124 bytes, to ``destination``. To one node it
+        """Any radio payload, its AM id first, 1 to 116 bytes, to ``destination``. To one node it
         ends once written; to every node, with the sweep."""
         payload = bytes(payload)
         return self._call(

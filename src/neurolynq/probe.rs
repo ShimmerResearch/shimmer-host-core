@@ -14,8 +14,11 @@
 //! is taken for a configuration write. So on a Nordic vendor ID, and on a port whose IDs are not
 //! known, the harmless READ STATUS (`11 00 00`, `verisense::message::read_status`) goes first,
 //! and `$` only once that has gone unanswered; a Nordic vendor ID always takes that order,
-//! whatever the host asks. Behind the FTDI bridges, which carry no Verisense, `$` goes first. A
-//! bootloader (1915:521F) is sent nothing at all.
+//! whatever the host asks. READ STATUS is given `PROBE_TIMEOUT_MS` at least, whatever wait the host
+//! asks for, and `$` never follows a Verisense reply that has begun but not finished. Behind the
+//! FTDI bridges, which carry no Verisense, `$` goes first. A bootloader (1915:521F) is sent nothing
+//! at all, and a Nordic port whose product ID the host does not know, which may be one, is never
+//! sent `$`.
 //!
 //! **Classification is by READ VER** (`radio::SpanVersion`): a Span answers hardware 7 with
 //! firmware identifier 11 (shimmerGQ-firmware `SR9_SPAN/shimmer_span.h:48-49`; the nRF52840 Span
@@ -62,7 +65,8 @@ pub const USB_SPAN_NRF52840: UsbId = UsbId {
 /// bootloader (`USB_DFU_PORT`), a Verisense NeuroLynQ node, the nRF52840 Span.
 pub const NORDIC_VENDOR_ID: u16 = USB_APPLICATION_PORT.vendor;
 
-/// How long each step waits for its answer, by default.
+/// How long each step waits for its answer, by default; and the least READ STATUS is given before
+/// `$`, whatever the host asks.
 pub const PROBE_TIMEOUT_MS: u64 = 600;
 
 /// A port's USB IDs, as far as the host knows them.
@@ -105,6 +109,11 @@ impl UsbHint {
     /// Whether its vendor is Nordic: a device that may speak the Verisense protocol.
     pub fn is_nordic(&self) -> bool {
         self.vendor == Some(NORDIC_VENDOR_ID)
+    }
+
+    /// Whether it may be a Verisense's bootloader: Nordic's vendor ID with the product not known.
+    fn may_be_verisense_dfu(&self) -> bool {
+        self.is_verisense_dfu() || (self.is_nordic() && self.product.is_none())
     }
 
     /// Whether it is one of the FTDI bridges a Span or a dock sits behind.
@@ -215,6 +224,10 @@ enum Stage {
 const NOTE_NATIVE_ANSWERED: &str =
     "answered the Verisense native protocol: a standard Verisense, not a NeuroLynQ build";
 const NOTE_NATIVE_UNANSWERED: &str = "no native reply: safe to try the $ protocol";
+const NOTE_NATIVE_BEGUN: &str = "the start of a Verisense native reply: a standard Verisense, not \
+     a NeuroLynQ build; $ not sent";
+const NOTE_PRODUCT_UNKNOWN: &str = "no native reply, but on Nordic's vendor ID with the product \
+     ID not known the port may be a Verisense bootloader: $ not sent";
 const NOTE_DOLLAR_UNANSWERED: &str = "no $ reply either";
 const NOTE_NOT_VER: &str = "a $ frame, but not a VER response";
 
@@ -279,7 +292,7 @@ impl PortProbe {
         match self.stage {
             Stage::Native { .. } => {
                 self.rx.extend_from_slice(bytes);
-                if is_native_reply(&self.rx) {
+                if native_reply(&self.rx) == NativeReply::Whole {
                     self.steps.push(ProbeStep {
                         sent: read_status(),
                         received: self.rx.clone(),
@@ -305,9 +318,29 @@ impl PortProbe {
     pub fn tick(&mut self, now_ms: u64) -> Vec<Vec<u8>> {
         match self.stage {
             Stage::Native { deadline } if now_ms >= deadline => {
+                if native_reply(&self.rx) != NativeReply::None {
+                    // A reply has begun: whatever is still to come, the port speaks the Verisense
+                    // protocol, and `$` is not sent.
+                    self.steps.push(ProbeStep {
+                        sent: read_status(),
+                        received: self.rx.clone(),
+                        note: NOTE_NATIVE_BEGUN.to_string(),
+                    });
+                    self.conclude(ProbeRole::VerisenseNative);
+                    return Vec::new();
+                }
+                if self.options.usb.may_be_verisense_dfu() {
+                    self.steps.push(ProbeStep {
+                        sent: read_status(),
+                        received: self.rx.clone(),
+                        note: NOTE_PRODUCT_UNKNOWN.to_string(),
+                    });
+                    self.conclude(ProbeRole::Silent);
+                    return Vec::new();
+                }
                 self.steps.push(ProbeStep {
                     sent: read_status(),
-                    received: Vec::new(),
+                    received: self.rx.clone(),
                     note: NOTE_NATIVE_UNANSWERED.to_string(),
                 });
                 self.send(false, now_ms)
@@ -354,14 +387,16 @@ impl PortProbe {
     }
 
     /// Clears what was received, and sends READ STATUS (`native`) or READ VER, its answer due
-    /// `timeout_ms` after `now_ms`.
+    /// `timeout_ms` after `now_ms`, and READ STATUS's never sooner than `PROBE_TIMEOUT_MS`.
     fn send(&mut self, native: bool, now_ms: u64) -> Vec<Vec<u8>> {
-        let deadline = now_ms.saturating_add(self.options.timeout_ms);
         self.rx.clear();
         if native {
+            let wait = self.options.timeout_ms.max(PROBE_TIMEOUT_MS);
+            let deadline = now_ms.saturating_add(wait);
             self.stage = Stage::Native { deadline };
             vec![read_status()]
         } else {
+            let deadline = now_ms.saturating_add(self.options.timeout_ms);
             self.stage = Stage::Dollar { deadline };
             vec![ver_request()]
         }
@@ -433,13 +468,33 @@ fn describe_hardware(hardware: u8) -> &'static str {
     }
 }
 
-/// Whether the bytes start with a Verisense reply: three bytes at least, the first a header whose
-/// command is a response, an ACK or a NACK. Loose on purpose: the question is whether something
+/// How much of a Verisense reply the bytes hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NativeReply {
+    /// None has begun.
+    None,
+    /// One has begun: a reply's header, with fewer than three bytes from it on.
+    Begun,
+    /// Three bytes at least from a reply's header on.
+    Whole,
+}
+
+/// Whether the bytes hold a Verisense reply: a header whose command is a response, an ACK or a
+/// NACK, and three bytes from it on for a whole one. Whole `$` frames are passed over (a node's
+/// power-on reset, a Span's RX_DATA), and so is any byte that is no reply's header, so that a
+/// reply after either is still found. Loose on purpose: the question is whether something
 /// speaking that protocol is there, not what it said.
-fn is_native_reply(rx: &[u8]) -> bool {
-    rx.len() >= 3
-        && matches!(
-            Command::of_header(rx[0]),
+fn native_reply(rx: &[u8]) -> NativeReply {
+    let mut rest = rx;
+    while let Some(&first) = rest.first() {
+        if first == b'$' {
+            if let Front::Frame(_, size) = front(rest) {
+                rest = &rest[size..];
+                continue;
+            }
+        }
+        let reply = matches!(
+            Command::of_header(first),
             Some(
                 Command::Response
                     | Command::Ack
@@ -447,7 +502,17 @@ fn is_native_reply(rx: &[u8]) -> bool {
                     | Command::NackBadHeaderCommand
                     | Command::NackBadHeaderProperty
             )
-        )
+        );
+        if reply {
+            return if rest.len() >= 3 {
+                NativeReply::Whole
+            } else {
+                NativeReply::Begun
+            };
+        }
+        rest = &rest[1..];
+    }
+    NativeReply::None
 }
 
 /// The first whole `$` frame whose CRC holds and that is neither a power-on reset nor RX_DATA,

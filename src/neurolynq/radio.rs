@@ -55,11 +55,14 @@ pub const SPECTRUM_START_MHZ: u16 = 2400;
 /// The longest LEN a host may send a Span. Its receive state machine (`uartCb`, main.c:178-232)
 /// takes LEN as it comes and stores that many bytes into a buffer of 138 before any CRC check can
 /// refuse the frame, so a longer LEN overruns it. A SEND_RAW_CMD's LEN is its radio payload plus
-/// four (the component, the property and the address), so this bounds the payload to
-/// `MAX_RADIO_PAYLOAD`.
+/// four (the component, the property and the address); `MAX_RADIO_PAYLOAD` keeps it shorter still.
 pub const SPAN_SAFE_MAX_LEN: usize = 0x80;
-/// The longest radio payload a SEND_RAW_CMD may carry: `SPAN_SAFE_MAX_LEN` less four.
-pub const MAX_RADIO_PAYLOAD: usize = SPAN_SAFE_MAX_LEN - 4;
+/// The longest radio payload a SEND_RAW_CMD may carry: 116 bytes, what the radio transmit buffer
+/// holds on both Spans. The MSP430 Span copies the payload into `pTxBuffer[BASIC_RF_MAX_PAYLOAD_SIZE]`
+/// (main.c:70, :369-371), 127 less 11 bytes of frame overhead (SR7/sr7.h:57-58), with no check of
+/// its own, so a longer one overruns it; the nRF52840 Span answers a longer one BAD_ARG
+/// (span_protocol.h:83 `SPAN_RADIO_PAYLOAD_MAX`, span_protocol.c:253).
+pub const MAX_RADIO_PAYLOAD: usize = 116;
 
 /// The `$` frame that sends `payload` over the air to `destination` (SEND_RAW_CMD).
 pub fn send_raw_frame(destination: u16, payload: &[u8]) -> Vec<u8> {

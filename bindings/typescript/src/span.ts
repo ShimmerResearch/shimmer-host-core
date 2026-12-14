@@ -117,7 +117,7 @@ export class SpanProtocol {
     return this.call((s, m, w) => this.core.spanSpectrumScan(s, m, w), t);
   }
 
-  /** Any radio payload, its AM id first, 1 to 124 bytes, to `destination`. To one node it ends once
+  /** Any radio payload, its AM id first, 1 to 116 bytes, to `destination`. To one node it ends once
    * written; to every node, with the sweep. */
   send(destination: number, payload: Uint8Array, ...t: Times): Output {
     return this.call((s, m, w) => this.core.spanSend(s, destination, payload, m, w), t);

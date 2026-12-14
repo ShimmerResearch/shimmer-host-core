@@ -124,7 +124,7 @@ export class SpanSession {
 
   /** Opens the port, then identifies the Span and reads its settings: resolves once READY. Rejects
    * if the port does not open, the protocol fails (another device answered, or none did), or not
-   * READY within 20 s. */
+   * READY within 20 s; then the port is closed and the session over. */
   async start(): Promise<void> {
     if (this.ended !== null) throw new Error(this.ended);
     if (this.closed || this.started) throw new Error("a session is started once");
@@ -140,6 +140,8 @@ export class SpanSession {
       );
     } catch (e) {
       this.ended = `the port did not open: ${e instanceof Error ? e.message : String(e)}`;
+      this.closed = true;
+      this.protocol.close();
       throw new Error(this.ended, { cause: e });
     }
     const ready = new Promise<void>((resolve, reject) => {
@@ -153,7 +155,13 @@ export class SpanSession {
       };
     });
     this.apply(this.protocol.connect());
-    return ready;
+    try {
+      await ready;
+    } catch (e) {
+      // Not started: the port is closed and the protocol freed, whatever ended it.
+      await this.close();
+      throw e;
+    }
   }
 
   /** Reads the Span's radio settings into `settings`. */
@@ -172,7 +180,7 @@ export class SpanSession {
     return this.request(() => this.protocol.spectrumScan());
   }
 
-  /** Any radio payload, its AM id first, 1 to 124 bytes, to a node or to every node. */
+  /** Any radio payload, its AM id first, 1 to 116 bytes, to a node or to every node. */
   send(destination: number, payload: Uint8Array): Promise<SpanReply> {
     return this.request(() => this.protocol.send(destination, payload));
   }
@@ -238,10 +246,18 @@ export class SpanSession {
   private request(call: () => Output): Promise<SpanReply> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
+    // The call first: one that throws (an argument the library refuses) has nothing awaiting its
+    // result, so the results after it stay with their own calls.
+    let out: Output;
+    try {
+      out = call();
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
     const reply = new Promise<SpanReply>((resolve, reject) =>
       this.pending.push({ resolve, reject, frames: [], sentMs: null }),
     );
-    this.apply(call());
+    this.apply(out);
     return reply;
   }
 
@@ -289,7 +305,8 @@ export class SpanSession {
         this.pending[0]?.frames.push(e);
         break;
     }
-    this.handlers.onEvent?.(e, this);
+    // Nothing is heard of a session once it is closed.
+    if (!this.closed) this.handlers.onEvent?.(e, this);
     switch (e.type) {
       case EventType.SPAN_RESULT: {
         const p = this.pending.shift();
