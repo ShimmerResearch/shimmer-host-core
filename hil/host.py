@@ -12,6 +12,7 @@ import asyncio
 import time
 
 from checks import Stream
+import links
 from links import BLE, CLASSIC, Target, make_link
 from shimmer_host_core import EventType, Format, LogAndStreamProtocol, State, monotonic_ms
 
@@ -57,6 +58,10 @@ class Host:
         takes one link at a time; and a Shimmer3R's Classic port, free and advertising, can time out
         once and open on the next try. Then the handshake."""
         loop = asyncio.get_running_loop()
+        # The interval request is the Capture links' setting; one unit is driven at a time.
+        links.short_ble_interval = self.unit.ble_short_interval
+        if self.transport == "ble" and not self.unit.ble_short_interval:
+            self.say("link: no short-interval request (ble_short_interval = false)")
         for attempt in range(1, attempts + 1):
             self.link = make_link(self.target(), lambda m: self.say(f"link: {m}"))
             try:
