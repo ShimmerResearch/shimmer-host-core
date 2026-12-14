@@ -108,6 +108,12 @@ the Jira key.
 
 ## Licence
 
-The 3-clause BSD licence (`BSD-3-Clause`), as the Shimmer Android API has it: see `LICENSE`. Every
-package here declares it (Cargo, npm, PyPI, NuGet, CocoaPods). The dependencies a binding ships
-with keep their own licences.
+Source-available under the Shimmer Hardware Licence (`LicenseRef-Shimmer-Hardware`): see `LICENSE`.
+It is the 3-clause BSD licence with two conditions added:
+
+- the library, its bindings and packages may be used only with Shimmer hardware. Developing and
+  testing without a device, and reading data a Shimmer device recorded, are allowed anywhere;
+- a part supplied only as a binary must not be reverse engineered.
+
+It is not an open-source licence in the OSI's sense. Every package here declares it (Cargo, npm,
+PyPI, NuGet, CocoaPods). The dependencies a binding ships with keep their own licences.

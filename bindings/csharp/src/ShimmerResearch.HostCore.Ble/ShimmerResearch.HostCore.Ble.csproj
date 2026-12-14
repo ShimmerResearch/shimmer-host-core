@@ -17,12 +17,17 @@
     <PackageId>ShimmerResearch.HostCore.Ble</PackageId>
     <Version>0.1.0</Version>
     <Authors>Shimmer Research</Authors>
-    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <Description>A Shimmer3 or Shimmer3R over BLE for ShimmerResearch.HostCore's session, with the Shimmer3R's Bluetooth module update channel; Windows' Bluetooth stack included.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../ShimmerResearch.HostCore/ShimmerResearch.HostCore.csproj" />
+  </ItemGroup>
+
+  <!-- The Shimmer Hardware Licence, packed at the package's root for PackageLicenseFile. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../../../LICENSE" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 
 </Project>

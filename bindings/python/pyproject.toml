@@ -8,10 +8,9 @@ version = "0.1.0"
 description = "The Shimmer LogAndStream protocol and device model, from the library every language shares"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "BSD-3-Clause" }
+license = { text = "LicenseRef-Shimmer-Hardware: the Shimmer Hardware Licence, in the repository's LICENSE" }
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
-    "License :: OSI Approved :: BSD License",
 ]
 dependencies = []
 

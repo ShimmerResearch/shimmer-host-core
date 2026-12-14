@@ -7,7 +7,7 @@ Pod::Spec.new do |s|
   s.version      = package["version"]
   s.summary      = package["description"]
   s.homepage     = "https://github.com/ShimmerResearch/shimmer-host-core"
-  s.license      = { :type => "BSD-3-Clause" }
+  s.license      = { :type => "LicenseRef-Shimmer-Hardware" }
   s.authors      = "Shimmer Research"
 
   s.platforms    = { :ios => min_ios_version_supported }
