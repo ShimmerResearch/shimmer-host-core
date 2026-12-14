@@ -10,7 +10,7 @@ report is that suite's format, in `hil/out/<time>-csharp/report.json`, with a lo
 ```
 cargo build --release                                                    # the core, once and when it changes
 dotnet run --project hil/csharp -- --transport ble --unit Shimmer3R-2F31  # the routine run: short, writes nothing
-dotnet run --project hil/csharp -- --transport classic --unit E8CBED5A2F31
+dotnet run --project hil/csharp -- --transport classic --unit E747AA7D2F31
 dotnet run --project hil/csharp -- --transport classic --unit COM7 --items classic.idle_start
 dotnet run --project hil/csharp -- --transport ble --unit Shimmer3R-2F31 --write  # adds config.sampling_rate
 dotnet run --project hil/csharp -- --transport classic --unit Shimmer3-3E36 --long --accel-tolerance 2  # adds stream.rollover
