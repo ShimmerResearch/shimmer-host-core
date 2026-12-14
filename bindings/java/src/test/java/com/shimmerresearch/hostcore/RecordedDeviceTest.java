@@ -129,6 +129,26 @@ public class RecordedDeviceTest {
 	}
 
 	@Test
+	public void writesAreAnsweredInTheOrderTheyWereMade() throws Exception {
+		// GET_SHIMMER_VERSION twice, then GET_FW_VERSION, all made before a reply has come: answered in
+		// that order, as a device answers, though GET_FW_VERSION's reply was recorded sooner after its
+		// write (DEV-1741). The later two come from reporting the sends before them.
+		RecordedDevice device = device("shimmer3r_session");
+		Heard heard = new Heard();
+		RecordedDevice.Link link = open(device, heard);
+		link.write(new byte[] { 0x3F });
+		link.write(new byte[] { 0x3F });
+		link.write(new byte[] { 0x2E });
+		String expected = "ff250a" + "ff250a" + "ff2f030001000110";
+		StringBuilder all = new StringBuilder();
+		while (all.length() < expected.length()) {
+			all.append(heard.next());
+		}
+		assertEquals(expected, all.toString());
+		link.close();
+	}
+
+	@Test
 	public void theHooksHoldAWritesAnswersFailTheNextPushAndDropTheLink() throws Exception {
 		RecordedDevice device = device("shimmer3r_session");
 		Heard heard = new Heard();

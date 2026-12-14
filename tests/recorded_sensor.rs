@@ -1,10 +1,12 @@
 //! The recorded sensor (`recorded`), through its own interface: answered as recorded, a stream
 //! stopped after the packet in flight, and the device's state a replay cannot give: the link's
 //! checksum mode followed, memory written then read back, the clock, the red LED and the module's
-//! version after its update; and the test hooks.
+//! version after its update; the test hooks; and writes answered in the order they were made
+//! (DEV-1741), down to a handshake whose first command is sent again while its reply is held up.
 
 use shimmer_host_core::crc::crc;
 use shimmer_host_core::if820_update::crc32;
+use shimmer_host_core::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
 use shimmer_host_core::recorded::{Action, Answers, RecordedSensor, Setting};
 
 fn trace(name: &str) -> String {
@@ -39,13 +41,14 @@ impl Host {
         Host { sensor, now: 1000 }
     }
 
-    /// The bytes the actions send, each reported sent.
+    /// The bytes the actions send, each reported sent, and what reporting it sends.
     fn deliver(&mut self, actions: Vec<Action>) -> Vec<u8> {
         let mut out = Vec::new();
-        for a in actions {
+        let mut actions = std::collections::VecDeque::from(actions);
+        while let Some(a) = actions.pop_front() {
             if let Action::Send { id, bytes, .. } = a {
                 out.extend(bytes);
-                self.sensor.sent(id);
+                actions.extend(self.sensor.sent(id));
             }
         }
         out
@@ -91,13 +94,11 @@ fn answers_each_write_as_recorded() {
 
 #[test]
 fn replies_keep_their_recorded_chunks_and_times() {
-    let mut sensor = RecordedSensor::new();
-    sensor.add_trace(&trace("traces/shimmer3r_session")).unwrap();
-    sensor.open(0);
+    let mut h = Host::new(SESSION);
     for w in ["3f", "2e", "660300", "8b01"] {
-        sensor.write(&unhex(w), 0).unwrap();
+        h.write(w);
     }
-    let actions = sensor.write(&unhex("8e800000"), 0).unwrap();
+    let actions = h.sensor.write(&unhex("8e800000"), h.now).unwrap();
     let sends: Vec<(u64, usize)> = actions
         .iter()
         .filter_map(|a| match a {
@@ -497,4 +498,290 @@ fn the_setting_commands_of_a_running_device_are_acknowledged_and_change_nothing_
         assert_eq!(hex(&h.write(&command.replace(' ', ""))), "fff4", "{command}");
     }
     assert_eq!(h.write("01"), before, "the inquiry is as recorded");
+}
+
+/// The sends among the actions: each one's id, delay and bytes.
+fn sends(actions: &[Action]) -> Vec<(u32, u64, Vec<u8>)> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Send { id, after_ms, bytes } => Some((*id, *after_ms, bytes.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_write_made_while_a_reply_is_on_its_way_is_answered_once_every_reply_before_it_is_delivered() {
+    let mut h = Host::new(SESSION);
+    // GET_SHIMMER_VERSION twice and GET_FW_VERSION, none answered yet: only the first is answered now.
+    let first = sends(&h.sensor.write(&[0x3F], h.now).unwrap());
+    assert_eq!(first.len(), 1);
+    assert_eq!((first[0].1, hex(&first[0].2).as_str()), (31, "ff250a"));
+    assert!(h.sensor.write(&[0x3F], h.now).unwrap().is_empty(), "the second waits for the first");
+    assert!(h.sensor.write(&[0x2E], h.now).unwrap().is_empty(), "GET_FW_VERSION waits for both");
+    // Each comes as the reply before it is delivered, at its recorded time from then.
+    let second = sends(&h.sensor.sent(first[0].0));
+    assert_eq!(second.len(), 1);
+    assert_eq!((second[0].1, hex(&second[0].2).as_str()), (31, "ff250a"));
+    let third = sends(&h.sensor.sent(second[0].0));
+    assert_eq!(third.len(), 1);
+    assert_eq!((third[0].1, hex(&third[0].2).as_str()), (18, "ff2f030001000110"));
+    assert!(h.sensor.sent(third[0].0).is_empty());
+    // Nothing on its way: answered at once again.
+    assert_eq!(hex(&h.write("660300")), "ff6503300801");
+}
+
+#[test]
+fn a_reply_in_chunks_is_waited_for_to_its_last_chunk_and_a_write_unanswered_waits_for_nothing() {
+    let mut h = Host::new(SESSION);
+    h.handshake();
+    // A configuration read answered in two chunks (20 and 142 ms).
+    let page = sends(&h.sensor.write(&unhex("8e800000"), h.now).unwrap());
+    assert_eq!(page.len(), 2);
+    assert!(h.sensor.write(&[0x72], h.now).unwrap().is_empty());
+    assert!(h.sensor.sent(page[0].0).is_empty(), "the page's second chunk is still on its way");
+    let status = sends(&h.sensor.sent(page[1].0));
+    assert_eq!(hex(&status[0].2[..3]), "ff8a71");
+    h.deliver(status.into_iter().map(|(id, after_ms, bytes)| Action::Send { id, after_ms, bytes }).collect());
+    // A write nothing recorded goes unanswered, and holds nothing up.
+    assert!(h.sensor.write(&[0xD0], h.now).unwrap().is_empty());
+    assert_eq!(hex(&h.write("660300")), "ff65033008017f", "with the handshake's checksum byte");
+}
+
+#[test]
+fn a_command_made_while_streaming_waits_for_the_start_s_ack_alone_and_is_answered_among_the_packets() {
+    let mut h = Host::new(SESSION);
+    h.handshake();
+    h.now += 100;
+    let stream = sends(&h.sensor.write(&[0x07], h.now).unwrap());
+    assert!(stream.len() > 10, "the ACK and the stream's chunks");
+    let last_ms = stream.last().unwrap().1;
+    // A status read before the START's ACK has been delivered waits for the ACK, and no more.
+    assert!(h.sensor.write(&[0x72], h.now).unwrap().is_empty());
+    let status = sends(&h.sensor.sent(stream[0].0));
+    assert_eq!(status.len(), 1, "answered once the ACK is delivered");
+    assert!(status[0].1 < last_ms, "its reply falls among the packets still to come");
+    // With the ACK delivered, a read is answered at once, among the packets, the stream on its way.
+    h.sensor.sent(stream[1].0);
+    h.sensor.sent(status[0].0);
+    let battery = sends(&h.sensor.write(&[0x95], h.now).unwrap());
+    assert!(!battery.is_empty());
+    assert!(battery[0].1 < last_ms);
+}
+
+#[test]
+fn a_stop_cancels_the_answers_waiting_with_every_send_on_its_way() {
+    let mut h = Host::new(SESSION);
+    h.handshake();
+    let status = sends(&h.sensor.write(&[0x72], h.now).unwrap());
+    assert!(h.sensor.write(&[0x95], h.now).unwrap().is_empty(), "the battery read waits for the status");
+    let stop = h.sensor.write(&[0x20], h.now).unwrap();
+    assert_eq!(stop.first(), Some(&Action::Cancel));
+    let acked = sends(&stop);
+    assert_eq!(hex(&acked.last().unwrap().2), "fff4", "the stop's ACK, at once");
+    // The status was cancelled, never delivered, and the battery read with it.
+    assert!(h.sensor.sent(status[0].0).is_empty());
+    assert!(h.sensor.sent(acked[0].0).is_empty());
+    assert_eq!(hex(&h.write("660300")), "ff65033008017f", "with the handshake's checksum byte");
+}
+
+#[test]
+fn a_held_write_released_is_answered_after_the_replies_on_their_way_and_a_new_link_starts_with_none() {
+    let mut h = Host::new(SESSION);
+    h.handshake();
+    let hold = h.sensor.hold(&[0x72]);
+    assert!(h.sensor.write(&[0x72], h.now).unwrap().is_empty());
+    // A held write holds nothing else up.
+    let battery = sends(&h.sensor.write(&[0x95], h.now).unwrap());
+    assert!(!battery.is_empty());
+    assert!(h.sensor.release(hold, h.now).is_empty(), "released behind the battery's reply");
+    let status: Vec<_> = battery.iter().flat_map(|b| sends(&h.sensor.sent(b.0))).collect();
+    assert_eq!(hex(&status[0].2[..3]), "ff8a71");
+    // What waits when the link ends is never sent, and a new link waits for none of it.
+    assert!(h.sensor.write(&[0x95], h.now).unwrap().is_empty());
+    h.sensor.close();
+    h.sensor.open(h.now);
+    assert!(h.sensor.sent(status[0].0).is_empty());
+    assert_eq!(hex(&h.write("3f")), "ff250a");
+}
+
+/// Where the device's thread stalls in `Wire`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stall {
+    /// Before the first reply to GET_SHIMMER_VERSION is reported sent: the thread does not run.
+    BeforeItIsSent,
+    /// Once it is reported sent, before the host has it: the thread is held handing it over, as a
+    /// slow reader holds it.
+    AfterItIsSent,
+}
+
+/// A host's protocol and the recorded sensor on one clock, as a binding runs them: the device's
+/// sends delivered on one thread, one at a time, in the order they fall due (and, at the same
+/// time, the order they were made), each reported sent before the host has it, and whatever that
+/// report returns carried out. The device's thread stalls at the first reply to
+/// GET_SHIMMER_VERSION (0x3F) until the host has sent 0x3F again, as a machine under load stalls
+/// it for over the command's 2 s.
+struct Wire {
+    sensor: RecordedSensor,
+    protocol: LogAndStreamProtocol,
+    stall: Stall,
+    now: u64,
+    order: u64,
+    /// The sends on their way: when each falls due, the order it was made, its id and bytes.
+    due: Vec<(u64, u64, u32, Vec<u8>)>,
+    /// The stall's state: not yet, stalled (with the bytes held, after they are sent), or over.
+    stalled: Option<Option<Vec<u8>>>,
+    stall_over: bool,
+    shimmer_versions_asked: usize,
+    /// The wire, in order: what each side sent, and when.
+    log: Vec<String>,
+    events: Vec<Event>,
+}
+
+impl Wire {
+    fn new(stall: Stall) -> Self {
+        let mut sensor = RecordedSensor::new();
+        sensor.add_trace(&trace("traces/shimmer3r_session")).unwrap();
+        sensor.open(0);
+        Wire {
+            sensor,
+            protocol: LogAndStreamProtocol::new(),
+            stall,
+            now: 0,
+            order: 0,
+            due: Vec::new(),
+            stalled: None,
+            stall_over: false,
+            shimmer_versions_asked: 0,
+            log: Vec::new(),
+            events: Vec::new(),
+        }
+    }
+
+    fn time(&self) -> Time {
+        Time::new(self.now, 1_790_960_000_000 + self.now)
+    }
+
+    fn carry_out(&mut self, actions: Vec<Action>) {
+        for a in actions {
+            match a {
+                Action::Send { id, after_ms, bytes } => {
+                    self.order += 1;
+                    self.due.push((self.now + after_ms, self.order, id, bytes));
+                }
+                Action::Cancel => self.due.clear(),
+                _ => {}
+            }
+        }
+    }
+
+    /// What the host's protocol did: its writes made to the device, its events kept.
+    fn host(&mut self, out: Output) {
+        self.events.extend(out.events);
+        for w in out.writes {
+            self.log.push(format!("{:5} ms  host writes {}", self.now, hex(&w)));
+            if w == [0x3F] {
+                self.shimmer_versions_asked += 1;
+            }
+            let actions = self.sensor.write(&w, self.now).unwrap();
+            self.carry_out(actions);
+        }
+    }
+
+    fn receive(&mut self, bytes: Vec<u8>) {
+        self.log.push(format!("{:5} ms  device sends {}", self.now, hex(&bytes)));
+        let out = self.protocol.receive(&bytes, self.time());
+        self.host(out);
+    }
+
+    /// The first send due, if it is due by `self.now`.
+    fn first_due(&self) -> Option<usize> {
+        (0..self.due.len())
+            .min_by_key(|&i| (self.due[i].0, self.due[i].1))
+            .filter(|&i| self.due[i].0 <= self.now)
+    }
+
+    /// Runs until the handshake ends, one way or the other: its result.
+    fn handshake(&mut self) -> Result<(), String> {
+        let out = self.protocol.connect(self.time());
+        self.host(out);
+        while self.now < 60_000 {
+            if let Some(e) = self.events.iter().find_map(|e| match e {
+                Event::Error(e) => Some(e.clone()),
+                _ => None,
+            }) {
+                return Err(e);
+            }
+            if self.events.iter().any(|e| matches!(e, Event::Initialised(_))) {
+                return Ok(());
+            }
+            // The stall ends once the host has asked again.
+            if self.stalled.is_some() && self.shimmer_versions_asked >= 2 {
+                self.stall_over = true;
+                if let Some(Some(held)) = self.stalled.take() {
+                    self.receive(held);
+                }
+                continue;
+            }
+            if self.stalled.is_none() {
+                if let Some(i) = self.first_due() {
+                    let first_reply = !self.stall_over && self.due[i].3.starts_with(&[0xFF, 0x25]);
+                    if first_reply && self.stall == Stall::BeforeItIsSent {
+                        self.log.push(format!("{:5} ms  first 0x25 due: the device's thread stalls", self.now));
+                        self.stalled = Some(None);
+                        continue;
+                    }
+                    let (_, _, id, bytes) = self.due.remove(i);
+                    let after = self.sensor.sent(id);
+                    self.carry_out(after);
+                    if first_reply {
+                        self.log.push(format!("{:5} ms  first 0x25 sent: held handing it over", self.now));
+                        self.stalled = Some(Some(bytes));
+                        continue;
+                    }
+                    self.receive(bytes);
+                    continue;
+                }
+            }
+            let deadline = self.protocol.next_deadline();
+            if deadline.is_some_and(|d| d <= self.now) {
+                let out = self.protocol.tick(self.time());
+                self.host(out);
+                if self.protocol.next_deadline().is_some_and(|d| d <= self.now) {
+                    self.now += 1;
+                }
+                continue;
+            }
+            // Nothing due now: on to the next deadline or send.
+            let next_send = if self.stalled.is_none() { self.due.iter().map(|d| d.0).min() } else { None };
+            match [deadline, next_send].into_iter().flatten().min() {
+                Some(next) => self.now = next.max(self.now + 1),
+                None => return Err(format!("nothing left to happen at {} ms", self.now)),
+            }
+        }
+        Err("no end to the handshake in 60 s".into())
+    }
+}
+
+/// DEV-1741: a real device answers in the order it was written to, and the protocol relies on it.
+/// GET_SHIMMER_VERSION goes 2 s unanswered and is sent again; the first reply then comes, and
+/// GET_FW_VERSION is written at once. Its reply must not overtake the second GET_SHIMMER_VERSION's,
+/// which the protocol drops while GET_FW_VERSION waits.
+#[test]
+fn a_late_reply_to_a_command_sent_again_does_not_let_the_next_reply_overtake_the_second() {
+    let mut failed = Vec::new();
+    for stall in [Stall::BeforeItIsSent, Stall::AfterItIsSent] {
+        let mut wire = Wire::new(stall);
+        let result = wire.handshake();
+        if result.is_err() || wire.shimmer_versions_asked != 2 || wire.protocol.state() != State::Ready {
+            failed.push(format!(
+                "{stall:?}: {result:?}, GET_SHIMMER_VERSION sent {} times, {:?}\n{}",
+                wire.shimmer_versions_asked,
+                wire.protocol.state(),
+                wire.log.join("\n")
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }

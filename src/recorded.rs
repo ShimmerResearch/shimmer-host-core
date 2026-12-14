@@ -42,12 +42,23 @@
 //! that matches with a given reply (a NACK, a reply cut short), send bytes unasked (a status push),
 //! and drop the link, whatever the protocol.
 //!
+//! A device answers the writes made to it in the order they were made, and so does the recorded
+//! sensor (DEV-1741). Each reply is timed from the write it answers, as recorded, so a later
+//! write's reply, recorded sooner after its write, could otherwise overtake an earlier one still
+//! on its way: when the host sends a command again after its reply is late, say. So a write made
+//! while replies to earlier writes have not all been delivered is answered once they have, each of
+//! its replies at its recorded time from then, as a device that takes one command at a time. A
+//! START's stream is no reply to wait for, only its first send, the ACK: a command made while
+//! streaming is answered among the packets, as the firmware answers it. A stop cancels what waits
+//! with every send still on its way.
+//!
 //! Nothing here keeps time or calls back. Each call takes the host's monotonic time and returns
 //! what the device does, as actions: bytes to send after a delay, the link dropped, and the module
 //! update channel's news. The host reports each send as it delivers it (`sent`), which is how a
-//! STOP knows where the stream it ends had got to.
+//! STOP knows where the stream it ends had got to, and which hands over the answers to the writes
+//! that waited for it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::crc::crc;
 use crate::event_channel::{self, FrameLength};
@@ -131,7 +142,8 @@ pub enum Answers {
 /// What the device does, for the host to carry out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Send these bytes to the host after `after_ms`, then report them sent (`sent(id)`).
+    /// Send these bytes to the host after `after_ms`, then report them sent (`sent(id)`) and
+    /// carry out what that returns.
     Send { id: u32, after_ms: u64, bytes: Vec<u8> },
     /// Cancel every Send not yet delivered.
     Cancel,
@@ -784,6 +796,12 @@ pub struct RecordedSensor {
     next_id: u32,
     stream: Option<Stream>,
     min_reply_ms: u64,
+    /// The replies handed to the host and not yet delivered: their sends' ids, a START's stream
+    /// aside.
+    on_their_way: Vec<u32>,
+    /// The answers to writes made while earlier replies were on their way, in order: each write's
+    /// actions and its replies' ids, handed over once everything before it has been delivered.
+    waiting: VecDeque<(Vec<Action>, Vec<u32>)>,
 
     // The device's state, across links.
     crc_mode: u8,
@@ -836,6 +854,8 @@ impl RecordedSensor {
             next_id: 0,
             stream: None,
             min_reply_ms: DEFAULT_MIN_REPLY_MS,
+            on_their_way: Vec::new(),
+            waiting: VecDeque::new(),
             crc_mode: 0,
             memories: Default::default(),
             clock: None,
@@ -991,9 +1011,12 @@ impl RecordedSensor {
     }
 
     /// The link has ended, and the stream with it: the firmware stops streaming when the host
-    /// disconnects (ShimBt_handleBtRfCommStateChange), and logging carries on.
+    /// disconnects (ShimBt_handleBtRfCommStateChange), and logging carries on. Nothing still on its
+    /// way, or waiting, is delivered.
     fn end_link(&mut self) {
         self.stream = None;
+        self.on_their_way.clear();
+        self.waiting.clear();
         self.streaming = false;
         self.sensing_changed();
     }
@@ -1041,13 +1064,15 @@ impl RecordedSensor {
                 content
             };
             self.send(&mut out, sent, 0);
-            return Ok(out);
+            return Ok(self.in_turn(out));
         }
-        Ok(self.answer(bytes, now_ms))
+        let out = self.answer(bytes, now_ms);
+        Ok(self.in_turn(out))
     }
 
-    /// The host delivered the send with this id.
-    pub fn sent(&mut self, id: u32) {
+    /// The host delivered the send with this id. What the device then sends: once every reply on
+    /// its way has been delivered, the answers to the writes that waited for them.
+    pub fn sent(&mut self, id: u32) -> Vec<Action> {
         if let Some(s) = self.stream.as_mut() {
             if let Some(i) = s.replies.iter().position(|(rid, _)| *rid == id) {
                 if i >= s.next {
@@ -1057,6 +1082,45 @@ impl RecordedSensor {
                     s.next = i + 1;
                 }
             }
+        }
+        self.on_their_way.retain(|&on_its_way| on_its_way != id);
+        let mut out = Vec::new();
+        while self.on_their_way.is_empty() {
+            let Some((actions, replies)) = self.waiting.pop_front() else {
+                break;
+            };
+            out.extend(actions);
+            self.on_their_way = replies;
+        }
+        out
+    }
+
+    /// A write's answer, in the order the device answers: handed over now if no earlier reply is
+    /// still on its way, and otherwise once they all have been delivered (`sent`). Its replies are
+    /// every send but a START's stream after its first, which a command made while streaming does
+    /// not wait for. A stop's CANCEL cancels what waits, with every send on its way.
+    fn in_turn(&mut self, out: Vec<Action>) -> Vec<Action> {
+        if out.contains(&Action::Cancel) {
+            self.on_their_way.clear();
+            self.waiting.clear();
+        }
+        if out.is_empty() {
+            return out;
+        }
+        let stream = self.stream.as_ref().map_or(&[][..], |s| s.replies.get(1..).unwrap_or_default());
+        let replies: Vec<u32> = out
+            .iter()
+            .filter_map(|a| match a {
+                Action::Send { id, .. } if !stream.iter().any(|(sid, _)| sid == id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        if self.on_their_way.is_empty() && self.waiting.is_empty() {
+            self.on_their_way = replies;
+            out
+        } else {
+            self.waiting.push_back((out, replies));
+            Vec::new()
         }
     }
 
@@ -1414,8 +1478,8 @@ impl RecordedSensor {
         self.holds.iter().find(|h| h.id == hold).map_or(0, |h| h.queue.len())
     }
 
-    /// Ends a hold, answering each write it held, in order, as if it had just been made, unless its
-    /// link has since ended.
+    /// Ends a hold, answering each write it held, in order, as if it had just been made (after the
+    /// replies still on their way), unless its link has since ended.
     pub fn release(&mut self, hold: u32, now_ms: u64) -> Vec<Action> {
         let Some(at) = self.holds.iter().position(|h| h.id == hold) else {
             return Vec::new();
@@ -1424,7 +1488,8 @@ impl RecordedSensor {
         let mut out = Vec::new();
         for (link, w) in held.queue {
             if self.open && link == self.link {
-                out.extend(self.answer(&w, now_ms));
+                let answer = self.answer(&w, now_ms);
+                out.extend(self.in_turn(answer));
             }
         }
         out
