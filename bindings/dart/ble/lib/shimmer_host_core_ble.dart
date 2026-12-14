@@ -81,9 +81,9 @@ final class BleLink implements Link, KeepAliveLink, FirstStreamQuietLink {
   @override
   bool get keepAlive => false;
 
-  /// On macOS a Shimmer3R's first stream waits for the link's quiet spell: macOS reads the
+  /// On macOS a Shimmer3R's first command waits for the link's quiet spell: macOS reads the
   /// device's name by itself shortly after the app's writes stop, and a Shimmer3R that is
-  /// streaming hard often never answers it, after which no write leaves the Mac. False elsewhere;
+  /// busy often never answers it, after which no write leaves the Mac. False elsewhere;
   /// iOS has not been measured.
   @override
   bool get firstStreamQuiet => defaultTargetPlatform == TargetPlatform.macOS;

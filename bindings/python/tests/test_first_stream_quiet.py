@@ -1,4 +1,4 @@
-"""Which links have a Shimmer3R's first stream wait for the link's quiet spell (C ABI 40,
+"""Which links have a Shimmer3R's first command wait for the link's quiet spell (C ABI 40,
 bindings/HOST.md): a BLE link on macOS, and no other."""
 
 from __future__ import annotations
