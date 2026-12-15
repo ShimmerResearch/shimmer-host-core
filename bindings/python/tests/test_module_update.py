@@ -12,7 +12,7 @@ import zlib
 import pytest
 from trace_link import TraceLink
 
-from shimmer_host_core import Session, SessionError, State
+from shimmer_host_core import State
 from shimmer_host_core.ble import (
     IF820_UPDATE_CONTROL_POINT,
     IF820_UPDATE_DATA,
@@ -21,6 +21,7 @@ from shimmer_host_core.ble import (
     BleLink,
     UpdateChannelError,
 )
+from shimmer_host_core.logandstream import GATT_PROFILES, Session, SessionError
 
 FAST = 0.1
 
@@ -179,7 +180,7 @@ def fake_client(offered, statuses):
 def test_the_channel_finds_either_service_writes_with_response_and_passes_each_status_on() -> None:
     async def go(offered):
         client_class = fake_client(offered, [0])
-        link = BleLink("AA:BB:CC:DD:EE:01", open_s=1.0, client_class=client_class)
+        link = BleLink("AA:BB:CC:DD:EE:01", profiles=GATT_PROFILES, open_s=1.0, client_class=client_class)
         await link.open(lambda _: None, lambda _: None)
         channel = link.module_update()
         got = []
@@ -202,18 +203,18 @@ def test_the_channel_finds_either_service_writes_with_response_and_passes_each_s
 def test_a_device_without_the_service_and_a_second_update_are_refused_not_transient() -> None:
     async def go():
         client_class = fake_client({"65333333-a115-11e2-9e9a-0800200ca100"}, [])
-        link = BleLink("AA:BB:CC:DD:EE:02", open_s=1.0, client_class=client_class)
+        link = BleLink("AA:BB:CC:DD:EE:02", profiles=GATT_PROFILES, open_s=1.0, client_class=client_class)
         await link.open(lambda _: None, lambda _: None)
         with pytest.raises(UpdateChannelError, match="has no Bluetooth module update service") as e:
             await link.module_update().open(lambda _: None, lambda: None)
         assert not e.value.transient
 
         client_class = fake_client({"65333333-a115-11e2-9e9a-0800200ca100", IF820_UPDATE_SERVICE}, [])
-        link = BleLink("AA:BB:CC:DD:EE:03", open_s=1.0, client_class=client_class)
+        link = BleLink("AA:BB:CC:DD:EE:03", profiles=GATT_PROFILES, open_s=1.0, client_class=client_class)
         await link.open(lambda _: None, lambda _: None)
         first = link.module_update()
         await first.open(lambda _: None, lambda: None)
-        other = BleLink("AA:BB:CC:DD:EE:03", open_s=1.0, client_class=client_class)
+        other = BleLink("AA:BB:CC:DD:EE:03", profiles=GATT_PROFILES, open_s=1.0, client_class=client_class)
         await other.open(lambda _: None, lambda _: None)
         with pytest.raises(UpdateChannelError, match="another update") as e:
             await other.module_update().open(lambda _: None, lambda: None)
@@ -229,7 +230,7 @@ def test_a_device_without_the_service_and_a_second_update_are_refused_not_transi
 def test_a_loss_not_asked_for_is_heard_once_and_a_drop_is_not() -> None:
     async def go():
         client_class = fake_client({"65333333-a115-11e2-9e9a-0800200ca100", IF820_UPDATE_SERVICE}, [])
-        link = BleLink("AA:BB:CC:DD:EE:04", open_s=1.0, client_class=client_class)
+        link = BleLink("AA:BB:CC:DD:EE:04", profiles=GATT_PROFILES, open_s=1.0, client_class=client_class)
         await link.open(lambda _: None, lambda _: None)
         lost = []
         channel = link.module_update()

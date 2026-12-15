@@ -16,10 +16,10 @@ duplicate's " (n)"; and ``device_file_tag``, the tag a host puts in a device's f
 Where the library refuses, a call raises ValueError with the library's reason; a number out of its
 field's range raises ValueError too.
 
-    from shimmer_host_core import verisense_utilities
+    from shimmer_host_core.verisense import utilities
 
-    pin = verisense_utilities.pairing_pin("2107150342A9")      # "175169"
-    name = verisense_utilities.parse_advertised_name(advertised)  # None where it is not one
+    pin = utilities.pairing_pin("2107150342A9")      # "175169"
+    name = utilities.parse_advertised_name(advertised)  # None where it is not one
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import ctypes
 from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
-from . import _native
+from .. import _native
 
 BINARY_FILES = _native.VERISENSE_BINARY_FILES_FOLDER
 """The folder under a sensor's that holds its synced binary files."""

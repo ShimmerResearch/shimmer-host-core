@@ -7,24 +7,19 @@ import ctypes
 import math
 from typing import Optional
 
-from . import _native
+from .. import _native
+from ..clock import monotonic_ms, wall_ms
+from ..events import Battery, Event, EventType, Output, State
 from .configuration import Configuration
 from .protocol import (
-    Battery,
     CalibrationWarning,
     DeviceIdentity,
     DockResult,
-    Event,
-    EventType,
     FactoryTestResult,
     NameField,
     NameRecord,
     Names,
-    Output,
     RewrittenRange,
-    State,
-    monotonic_ms,
-    wall_ms,
     _board_values,
     _calibration_warnings,
     _calibrations,

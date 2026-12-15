@@ -7,7 +7,7 @@ import ctypes
 from dataclasses import dataclass
 from typing import Optional
 
-from . import _native
+from .. import _native
 
 STEP_NONE = 0
 STEP_OPEN = 1

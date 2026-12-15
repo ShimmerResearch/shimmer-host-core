@@ -14,7 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from shimmer_host_core import AbandonReason, ReconnectOutcome, ReconnectPolicy, StreamResumeAction
+from shimmer_host_core import AbandonReason, ReconnectOutcome, ReconnectPolicy
+from shimmer_host_core.logandstream import StreamResumeAction
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))

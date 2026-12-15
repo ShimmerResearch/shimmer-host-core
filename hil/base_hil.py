@@ -271,7 +271,7 @@ class BaseHil:
         self.occupancy: tuple = ()
 
     async def run(self) -> Report:
-        from shimmer_host_core import SmartDockProtocol
+        from shimmer_host_core.smartdock import SmartDockProtocol
 
         r = self.report
         steps = (("base.connect", self.connect), ("base.active_slot", self.active_slot),
@@ -359,7 +359,7 @@ class BaseHil:
     # --- base.select, base.select_sd --------------------------------------------------------
 
     async def select(self) -> Optional[str]:
-        from shimmer_host_core import SlotAccess
+        from shimmer_host_core.smartdock import SlotAccess
 
         held = held_slots(self.occupancy)
         if not held:
@@ -378,7 +378,7 @@ class BaseHil:
         return None
 
     async def select_sd(self) -> Optional[str]:
-        from shimmer_host_core import SlotAccess
+        from shimmer_host_core.smartdock import SlotAccess
 
         held = held_slots(self.occupancy)
         if not held:
@@ -390,7 +390,7 @@ class BaseHil:
     async def _one_slot(self, slot: int, access, read: bool) -> str:
         """Selects ``slot``, connects its Shimmer over the dock protocol (and reads its battery and
         configuration if ``read``), then releases every slot, whatever happened."""
-        from shimmer_host_core import ActiveSlot
+        from shimmer_host_core.smartdock import ActiveSlot
 
         how = "with its SD card" if access.value else "without its SD card"
         note, error = "", None
@@ -438,7 +438,7 @@ class BaseHil:
         refuses, and SDP$ short its $, which it leaves unanswered. Each must be sent again, whole,
         and taken on its second try with the answer a whole command gets. One run per command.
         Ends with every slot released, whatever happened."""
-        from shimmer_host_core import ActiveSlot, SlotAccess
+        from shimmer_host_core.smartdock import ActiveSlot, SlotAccess
 
         r, p = self.report, self.base.p
         if not self.resend_on:
@@ -524,7 +524,7 @@ class BaseHil:
     async def _dock_session(self) -> Port:
         """A new DockProtocol on the Shimmer's UART, for the slot just selected: the UART opened if
         not open yet (bindings/HOST.md, the hand-over)."""
-        from shimmer_host_core import DockProtocol
+        from shimmer_host_core.logandstream import DockProtocol
 
         if self.uart is None:
             self.uart = Port("Shimmer's UART", None, self.uart_link(), self.report.say)

@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, trace_text
 
-from shimmer_host_core import RecordedSensor, Session, SessionError, State, TraceSensor, _native
+from shimmer_host_core import RecordedSensor, State, TraceSensor, _native
+from shimmer_host_core.logandstream import Session, SessionError
 
 FAST = 0.1
 LIBRARY_TRACES = TRACES.parent / "library-traces"

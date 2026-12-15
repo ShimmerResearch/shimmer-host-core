@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from shimmer_host_core import ble
-from shimmer_host_core.ble import SHIMMER3_GATT, SHIMMER3R_GATT, BleLink
+from shimmer_host_core.ble import BleLink
+from shimmer_host_core.logandstream import GATT_PROFILES, SHIMMER3_GATT, SHIMMER3R_GATT
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +64,7 @@ def fake_client(offered=(), mtu=247, max_write=None, flow_fails=False, connects=
 
 
 def open_link(client_class, open_s=1.0, log=None):
-    link = BleLink("AA:BB:CC:DD:EE:FF", log, open_s=open_s, client_class=client_class)
+    link = BleLink("AA:BB:CC:DD:EE:FF", log, profiles=GATT_PROFILES, open_s=open_s, client_class=client_class)
     got, lost = [], []
 
     async def go():
@@ -142,7 +143,7 @@ def test_an_open_given_up_on_from_outside_ends_the_connect_still_pending() -> No
     client_class.connect = never
 
     async def go():
-        link = BleLink("AA:BB:CC:DD:EE:FF", None, open_s=5.0, client_class=client_class)
+        link = BleLink("AA:BB:CC:DD:EE:FF", None, profiles=GATT_PROFILES, open_s=5.0, client_class=client_class)
         opening = asyncio.ensure_future(link.open(lambda _data: None, lambda _why: None))
         await asyncio.sleep(0.05)
         opening.cancel()
@@ -172,7 +173,7 @@ _CYSPP = "65333333-a115-11e2-9e9a-0800200ca100"
 
 
 def test_a_shimmer3r_is_a_shimmer_by_its_name_or_its_service():
-    from shimmer_host_core import is_shimmer
+    from shimmer_host_core.logandstream import is_shimmer
 
     assert is_shimmer("Shimmer3R-86F8-BLE", "Shimmer3R-86F8-BLE", [_CYSPP])
     assert is_shimmer("Shimmer3R-86F8-BLE", None)
@@ -181,7 +182,7 @@ def test_a_shimmer3r_is_a_shimmer_by_its_name_or_its_service():
 
 
 def test_a_shimmer3_advertising_its_stock_ble_name_is_a_shimmer():
-    from shimmer_host_core import is_shimmer
+    from shimmer_host_core.logandstream import is_shimmer
 
     # What a Shimmer3 (RN4678) advertises: its stock BLE name, and no service.
     assert is_shimmer("S3BLE-BE69", "Shimmer3-BE69", [])
@@ -190,7 +191,7 @@ def test_a_shimmer3_advertising_its_stock_ble_name_is_a_shimmer():
 
 
 def test_other_devices_are_not_shimmers():
-    from shimmer_host_core import is_shimmer
+    from shimmer_host_core.logandstream import is_shimmer
 
     assert not is_shimmer("Polar H10 1234", None)
     assert not is_shimmer(None, None)

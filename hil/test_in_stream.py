@@ -12,7 +12,7 @@ VOLTS = (3.0, 4.5)
 @pytest.mark.quick
 @pytest.mark.hil("stream.in_stream")
 def test_in_stream(case, host_run):
-    from shimmer_host_core import LogAndStreamProtocol
+    from shimmer_host_core.logandstream import LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "read_battery"):
         pytest.skip("not_covered: the library under test cannot read the battery or status on demand (DEV-1268)")

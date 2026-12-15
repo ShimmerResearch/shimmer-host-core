@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core.verisense import (
     VerisenseDataFile,
     VerisenseDataStream,
     VerisenseMessages,

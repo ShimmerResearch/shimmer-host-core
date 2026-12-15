@@ -57,7 +57,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shimmer_host_core import CalibrationValues, Configuration, Format, library_version
+from shimmer_host_core import library_version
+from shimmer_host_core.logandstream import CalibrationValues, Configuration, Format
 
 import autoreconnect
 from autoreconnect import Reconnection

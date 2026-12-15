@@ -22,33 +22,41 @@ import pytest
 
 from shimmer_host_core import (
     AbandonReason,
-    ButtonLogging,
-    ButtonMode,
-    Configuration,
-    DockProtocol,
     FactoryTestReport,
     FileRecords,
-    If820Update,
     EventType,
-    Format,
-    LogAndStreamProtocol,
-    NameField,
-    Names,
     Output,
     ReconnectAction,
     ReconnectActionKind,
     ReconnectOutcome,
     ReconnectPolicy,
     Reconnector,
+)
+from shimmer_host_core.if820 import If820Update
+from shimmer_host_core.logandstream import (
+    ButtonLogging,
+    ButtonMode,
+    Configuration,
+    DockProtocol,
+    Format,
+    LogAndStreamProtocol,
+    NameField,
+    Names,
     SdDataFile,
     SdDataFileError,
-    SlotAccess,
-    SmartDockProtocol,
-    SpanProtocol,
-    SpanSettings,
     SdSession,
     StreamResumeAction,
     Timeline,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    plan_stream_resume,
+    split_button_mode,
+    with_press_recording,
+)
+from shimmer_host_core.neurolynq import SpanProtocol, SpanSettings
+from shimmer_host_core.smartdock import SlotAccess, SmartDockProtocol
+from shimmer_host_core.verisense import (
     VerisenseCause,
     VerisenseConnectRetry,
     VerisenseDebugCommand,
@@ -58,12 +66,6 @@ from shimmer_host_core import (
     VerisenseEventType,
     VerisenseOperation,
     VerisenseSession,
-    button_logging_options,
-    can_record_presses_with,
-    join_button_mode,
-    plan_stream_resume,
-    split_button_mode,
-    with_press_recording,
 )
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"

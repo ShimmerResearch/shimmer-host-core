@@ -9,7 +9,7 @@ import random
 from dataclasses import dataclass
 from typing import Optional
 
-from . import _native
+from .. import _native
 
 CHANNELS = ("serial", "control_point", "packet", "buttonless")
 """Where a write goes, by the C ABI's SHIMMER_VERISENSE_DFU_CHANNEL_ codes."""

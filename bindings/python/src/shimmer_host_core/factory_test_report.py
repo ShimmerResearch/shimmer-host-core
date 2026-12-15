@@ -1,12 +1,37 @@
 """The factory test report a Shimmer3, a Shimmer3R or a Verisense printed, read test by test by the
-shimmer-host-core library through its C ABI."""
+shimmer-host-core library through its C ABI; and how a factory test ended (``FactoryTestOutcome``)
+and the report's verdict (``FactoryTestVerdict``), which both families report."""
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from typing import NamedTuple, Optional, Union
 
 from . import _native
+
+
+class FactoryTestOutcome(enum.IntEnum):
+    """How a factory test ended."""
+
+    COMPLETE = 0
+    """The report's TEST END line came."""
+    REFUSED = 1
+    """The device refused the test (a NACK): it does not run it while it is sensing."""
+    UNANSWERED = 2
+    """No ACK within 2 s: the command did not land."""
+    INCOMPLETE = 3
+    """The report did not finish in time, or the protocol failed first."""
+    LINK_LOST = 4
+
+
+class FactoryTestVerdict(enum.IntEnum):
+    """The report's Overall Result line."""
+
+    NONE = 0
+    """No such line: the LED suites print none, nor does a report cut short."""
+    PASS = 1
+    FAIL = 2
 
 
 class FailedTest(NamedTuple):

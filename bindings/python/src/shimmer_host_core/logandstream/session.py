@@ -3,7 +3,7 @@ the handshake, streaming, configuration writes, SD logging, the data-rate test, 
 the battery, the status, the device's clock, its SD card, its event channel and its audio recorder,
 each a call that returns once it is done.
 
-    from shimmer_host_core import Session
+    from shimmer_host_core.logandstream import Session
 
     with Session.ble("E8:CB:ED:5A:2F:31") as s:     # connects; returns once READY
         print(s.identity)                           # e.g. "Shimmer3R GSR+ (SR48-8-1), ..., 51.2 Hz, ..."
@@ -32,33 +32,29 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Optional, Sequence
 
+from ..clock import monotonic_ms
+from ..events import Battery, Event, EventType, Output, State
+from ..if820.update import If820Update, ModuleUpdateResult
 from .configuration import Configuration
-from .if820_update import If820Update, ModuleUpdateResult
 from .protocol import (
     AudioStatus,
     AudioSupport,
-    Battery,
     CalibrationWarning,
     Channel,
     DataRate,
     DeviceIdentity,
     DeviceStatus,
-    Event,
     EventChannelStatus,
     EventStreamResult,
-    EventType,
     FactoryTestResult,
     Format,
     LogAndStreamProtocol,
     Names,
     NamesResult,
-    Output,
     RewrittenRange,
     SdEntry,
     SdResult,
-    State,
     Timeline,
-    monotonic_ms,
 )
 
 HANDSHAKE_S = 30.0
@@ -205,11 +201,12 @@ class Session:
 
     @classmethod
     def ble(cls, device: Any, *, log: Optional[Callable[[str], None]] = None, **kwargs: Any) -> "Session":
-        """A session over BLE (``BleLink``): ``device`` is the address (on macOS, a CoreBluetooth
-        UUID), or a BLEDevice from a bleak scan. Needs bleak."""
-        from .ble import BleLink
+        """A session over BLE (``shimmer_host_core.BleLink``, given ``GATT_PROFILES``): ``device`` is
+        the address (on macOS, a CoreBluetooth UUID), or a BLEDevice from a bleak scan. Needs bleak."""
+        from ..ble import BleLink
+        from .ble import GATT_PROFILES
 
-        return cls(BleLink(device, log), **kwargs)
+        return cls(BleLink(device, log, profiles=GATT_PROFILES), **kwargs)
 
     # --- Steps --------------------------------------------------------------------------------
 

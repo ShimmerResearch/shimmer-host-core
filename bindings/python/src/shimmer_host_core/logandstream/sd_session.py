@@ -6,8 +6,9 @@ from __future__ import annotations
 import ctypes
 from typing import Optional, Sequence
 
-from . import _native
-from .protocol import Channel, Event, EventType, Format
+from .. import _native
+from ..events import Event, EventType
+from .protocol import Channel, Format
 
 
 class SdSession:

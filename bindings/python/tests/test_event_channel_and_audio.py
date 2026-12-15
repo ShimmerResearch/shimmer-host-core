@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core import EventType, FileRecords, State, _native
+from shimmer_host_core.logandstream import (
     AudioStatus,
     AudioSupport,
     Configuration,
@@ -17,14 +18,10 @@ from shimmer_host_core import (
     EventChannelStatus,
     EventRecord,
     EventStreamResult,
-    EventType,
-    FileRecords,
     LogAndStreamProtocol,
     SdCompanionKind,
     SdDataFile,
     SdSession,
-    State,
-    _native,
     audio_mode_records_speech,
     sd_companion_kinds,
 )

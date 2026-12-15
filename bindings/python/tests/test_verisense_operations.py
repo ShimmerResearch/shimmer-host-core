@@ -8,23 +8,23 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core import FactoryTestOutcome, State, _native
+from shimmer_host_core.logandstream import (
     ButtonLogging,
     ButtonMode,
-    FactoryTestOutcome,
-    State,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    split_button_mode,
+    with_press_recording,
+)
+from shimmer_host_core.verisense import (
     VerisenseDebugCommand,
     VerisenseEventType,
     VerisenseOperation,
     VerisensePpgLedTestFailure,
     VerisenseSession,
-    _native,
-    button_logging_options,
-    can_record_presses_with,
-    join_button_mode,
-    split_button_mode,
-    verisense_utilities,
-    with_press_recording,
+    utilities as verisense_utilities,
 )
 
 ROOT = Path(__file__).resolve().parents[3]

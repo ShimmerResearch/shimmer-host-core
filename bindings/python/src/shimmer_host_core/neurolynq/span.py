@@ -6,23 +6,12 @@ from __future__ import annotations
 import ctypes
 import enum
 import math
-from typing import Optional
+from dataclasses import dataclass
+from typing import Optional, Sequence
 
-from . import _native
-from .protocol import (
-    BaseVersion,
-    Event,
-    EventType,
-    NodeData,
-    NodeStatus,
-    Output,
-    RadioFrame,
-    SpanResult,
-    SpanSettings,
-    State,
-    monotonic_ms,
-    wall_ms,
-)
+from .. import _native
+from ..clock import monotonic_ms, wall_ms
+from ..events import Event, EventType, Output, State
 
 SPAN_REPLY_TIMEOUT_MS = 2000
 """How long a request to the Span waits for its reply, and a command to one node for the node's
@@ -51,6 +40,155 @@ class SpanTest(enum.IntEnum):
     """Reset the heart rate algorithm."""
     SET_LED = 5
     """Set the LED: ``led`` follows."""
+
+
+class SpanRequest(enum.IntEnum):
+    """What a ``SpanProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_)."""
+
+    READ_SETTINGS = 0
+    WRITE_SETTINGS = 1
+    SPECTRUM_SCAN = 2
+    SEND = 3
+    REQUEST_DATA = 4
+    REQUEST_STATUS = 5
+    START_RECORDING = 6
+    STOP_RECORDING = 7
+    STOP_ALL = 8
+    TEST_COMMAND = 9
+    SYNC = 10
+
+
+class SpanOutcome(enum.IntEnum):
+    """How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_)."""
+
+    COMPLETE = 0
+    BAD_COMMAND = 1
+    """The Span answered BAD_CMD to the last try."""
+    BAD_ARGUMENT = 2
+    """The Span answered BAD_ARG to the last try."""
+    BAD_CRC = 3
+    """The Span answered BAD_CRC to the last try."""
+    UNANSWERED = 4
+    """No reply to the last try within 2000 ms, or no answer from the node within 2000 ms."""
+    DAMAGED_REPLY = 5
+    """Not used: a damaged frame ends no request."""
+    MALFORMED_REPLY = 6
+    """A reply that does not hold what its property holds."""
+    UNFINISHED = 7
+    """The link was lost, or the protocol failed, first."""
+    NOT_SENT = 8
+    """Called before READY, or with an argument the Span or the nodes do not take: nothing was
+    sent."""
+    NOT_APPLIED = 9
+    """A settings write the Span acknowledged and read back otherwise."""
+
+
+@dataclass(frozen=True)
+class SpanResult:
+    """How a ``SpanProtocol`` request ended: every call but ``connect`` ends with exactly one, in
+    the order the calls were made."""
+
+    request: SpanRequest
+    outcome: SpanOutcome
+    message: str
+    """What was done, or why not."""
+
+    @property
+    def complete(self) -> bool:
+        return self.outcome is SpanOutcome.COMPLETE
+
+    @property
+    def values(self) -> tuple:
+        """The request and the outcome as the C ABI gives them."""
+        return (float(self.request), float(self.outcome))
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "SpanResult":
+        return SpanResult(SpanRequest(int(v[0])), SpanOutcome(int(v[1])), message)
+
+
+@dataclass(frozen=True)
+class SpanSettings:
+    """A Span's radio settings: its 802.15.4 channel (11 to 26), its group (PAN identifier), its own
+    address (0 for a Span), and the window each node's slot lasts, in ticks of 32768 Hz."""
+
+    channel: int
+    group: int
+    address: int
+    window_ticks: int
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "SpanSettings":
+        """From SPAN_SETTINGS's four values, in the C ABI's order."""
+        return SpanSettings(int(v[0]), int(v[1]), int(v[2]), int(v[3]))
+
+
+@dataclass(frozen=True)
+class RadioFrame:
+    """A radio frame addressed to the Span, as it received it."""
+
+    destination: int
+    source: int
+    am: int
+    """The radio payload's first byte: what it is (GET_DATA 0x9A to UART_COMMAND 0xA1)."""
+    rssi_raw: int
+    """The received signal strength as the Span's radio gives it, signed."""
+    rssi_dbm: int
+    """The same in dBm: the raw value less 45, as the NeuroLynQ application reads it."""
+    monotonic_ms: int
+    """When the read that ended the frame was passed in, on each clock."""
+    wall_ms: int
+    payload: bytes
+    """The radio payload after its AM id."""
+
+    @staticmethod
+    def from_values(v: Sequence[float], payload: bytes) -> "RadioFrame":
+        """From a radio event's first seven values and its bytes."""
+        return RadioFrame(*(int(x) for x in v[:7]), payload)
+
+
+@dataclass(frozen=True)
+class NodeData:
+    """A node's reading (RSP_DATA): its GSR range (0 to 3) and ADC value, and its heart rate in
+    beats a minute, or None if it has none."""
+
+    gsr_range: int
+    gsr_adc: int
+    heart_rate: Optional[int]
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "NodeData":
+        """From NODE_DATA's values after the frame's seven."""
+        return NodeData(int(v[7]), int(v[8]), None if v[9] < 0 else int(v[9]))
+
+
+@dataclass(frozen=True)
+class NodeStatus:
+    """A node's status (RSP_STATUS): its status bits, its battery as the ADC reads it, its charger,
+    and the KiB its sessions hold, or None if it sent none. The firmware's name for that field is
+    free space, but both firmwares send the used space."""
+
+    status: int
+    battery_adc: int
+    charger: int
+    used_kib: Optional[int]
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "NodeStatus":
+        """From NODE_STATUS's values after the frame's seven."""
+        return NodeStatus(int(v[7]), int(v[8]), int(v[9]), None if v[10] < 0 else int(v[10]))
+
+
+@dataclass(frozen=True)
+class SpanVersion:
+    """A Span's version, as it answers READ VER: its hardware, firmware identifier and firmware
+    version."""
+
+    hardware: int
+    firmware_identifier: int
+    major: int
+    minor: int
+    internal: int
 
 
 def _text(b: Optional[bytes]) -> Optional[str]:
@@ -241,12 +379,12 @@ class SpanProtocol:
         return None if deadline < 0 else deadline
 
     @property
-    def span_version(self) -> Optional[BaseVersion]:
+    def span_version(self) -> Optional[SpanVersion]:
         """The Span's version as READ VER gave it (hardware 7, firmware identifier 11); None until a
         Span has answered it."""
         s = self._span()
         items = [self._lib.shimmer_host_core_neurolynq_span_version(s, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
-        return None if min(items) < 0 else BaseVersion(*items)
+        return None if min(items) < 0 else SpanVersion(*items)
 
     @property
     def settings(self) -> Optional[SpanSettings]:

@@ -19,6 +19,7 @@ from typing import Callable, Optional
 
 from shimmer_host_core import TraceSensor
 from shimmer_host_core import ble as shimmer_ble
+from shimmer_host_core.logandstream import GATT_PROFILES, is_shimmer
 
 BLE = "BLE"
 CLASSIC = "Classic"
@@ -73,7 +74,7 @@ async def scan_ble(seconds: float) -> list[Target]:
     for device, adv in found.values():
         # Either name (bindings/HOST.md): a Shimmer3 advertises S3BLE-XXXX, its device name is
         # Shimmer3-XXXX; a renamed Shimmer3R still advertises its service.
-        if shimmer_ble.is_shimmer(adv.local_name, device.name, adv.service_uuids):
+        if is_shimmer(adv.local_name, device.name, adv.service_uuids):
             _scanned[device.address] = device
             scanned_names[device.address] = (adv.local_name, device.name)
             name = shimmer_ble.shown_name(adv.local_name, device.name) or device.address
@@ -96,7 +97,7 @@ async def _windows_held_devices() -> list[Target]:
     selector = BluetoothLEDevice.get_device_selector_from_connection_status(BluetoothConnectionStatus.CONNECTED)
     held = []
     for info in await DeviceInformation.find_all_async_aqs_filter(selector):
-        if not shimmer_ble.is_shimmer(None, info.name):
+        if not is_shimmer(None, info.name):
             continue
         try:
             device = await BluetoothLEDevice.from_id_async(info.id)
@@ -119,7 +120,9 @@ class BleLink(shimmer_ble.BleLink):
     transport = BLE
 
     def __init__(self, target: Target, log: Callable[[str], None]):
-        super().__init__(_scanned.get(target.address, target.address), log, short_interval=short_ble_interval)
+        super().__init__(
+            _scanned.get(target.address, target.address), log, profiles=GATT_PROFILES, short_interval=short_ble_interval
+        )
 
 
 # --- Bluetooth Classic -------------------------------------------------------------------------

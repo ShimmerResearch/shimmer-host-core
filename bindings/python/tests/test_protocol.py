@@ -9,19 +9,21 @@ from pathlib import Path
 import pytest
 
 from shimmer_host_core import (
-    DockProtocol,
     EventType,
     FactoryTestOutcome,
     FactoryTestVerdict,
-    LogAndStreamProtocol,
-    SrBoard,
     State,
-    Timeline,
-    TimelineSource,
     library_version,
     monotonic_ms,
-    sr_boards,
     wall_ms,
+)
+from shimmer_host_core.logandstream import (
+    DockProtocol,
+    LogAndStreamProtocol,
+    SrBoard,
+    Timeline,
+    TimelineSource,
+    sr_boards,
 )
 
 MONO = 1000
@@ -243,7 +245,7 @@ def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
 def test_the_base_codes_are_the_header_s() -> None:
     # Each SHIMMER_BASE_REQUEST_, SHIMMER_BASE_, SHIMMER_SLOT_ and base event code, as the C header
     # defines it: a swapped pair would replay the traces unchanged, since it maps both ways.
-    from shimmer_host_core import BaseOutcome, BaseRequest, SlotAccess
+    from shimmer_host_core.smartdock import BaseOutcome, BaseRequest, SlotAccess
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
@@ -269,7 +271,7 @@ def test_the_base_codes_are_the_header_s() -> None:
 def test_the_dock_request_codes_are_the_header_s() -> None:
     # Each SHIMMER_DOCK_REQUEST_ code as the C header defines it, the bootloader's and the board
     # identity's among them.
-    from shimmer_host_core import DockRequest
+    from shimmer_host_core.logandstream import DockRequest
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}

@@ -1,11 +1,14 @@
 # shimmer-host-core for Python
 
-The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
-model behind it, from the shimmer-host-core library: the same implementation as every other language, loaded
-with `ctypes` through its C ABI (`include/shimmer_host_core.h`). No dependencies; Python 3.9 on.
+Shimmer's device protocols and the device models behind them, from the shimmer-host-core library: the
+same implementation as every other language, loaded with `ctypes` through its C ABI
+(`include/shimmer_host_core.h`). No dependencies; Python 3.9 on. The package is laid out by product
+family ([below](#packages-by-product-family)); most of this page is the LogAndStream protocol's (every
+LogAndStream release on a Shimmer3 or Shimmer3R).
 
 ```python
-from shimmer_host_core import EventType, LogAndStreamProtocol
+from shimmer_host_core import EventType, monotonic_ms
+from shimmer_host_core.logandstream import LogAndStreamProtocol
 
 with LogAndStreamProtocol() as p:
     out = p.connect()                    # once the link is open
@@ -22,6 +25,52 @@ with LogAndStreamProtocol() as p:
 Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms` (the device's
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
+
+## Packages by product family
+
+| Product | Package |
+|---|---|
+| Shimmer3 and Shimmer3R (every LogAndStream release), and their single docks | `shimmer_host_core.logandstream` |
+| Consensys Base6 and Base15 docks | `shimmer_host_core.smartdock` |
+| Verisense | `shimmer_host_core.verisense` |
+| NeuroLynQ (its Span) | `shimmer_host_core.neurolynq` |
+| A Shimmer3R's Bluetooth module (IF820) update | `shimmer_host_core.if820` |
+
+`shimmer_host_core` itself holds what more than one family uses, and imports no family: the state,
+events and output every protocol gives (`State`, `Event`, `EventType`, `Output`, `Battery`), the
+clocks (`monotonic_ms`, `wall_ms`), `library_version`, the reconnector (`Reconnector`,
+`ReconnectPolicy`, `ReconnectAction`, `ReconnectActionKind`, `ReconnectOutcome`, `AbandonReason`),
+the recorded sensor (`RecordedSensor`, `TraceSensor`, `HeldReplies`, `RecordedUpdateChannel`), the
+factory test report (`FactoryTestReport`, `TestResult`, `FailedTest`, `FactoryTestOutcome`,
+`FactoryTestVerdict`), `FileRecords`, `Setting` and `SettingOption`, and Bluetooth LE (`BleLink`,
+`GattProfile`, `matches_name`, `shown_name`). Each family's package exports its own names, and no
+name is exported twice:
+
+- `logandstream`: `LogAndStreamProtocol`, `Session` and its results, `Configuration` and the button
+  mode's helpers, `DockProtocol`, `SdDataFile`, `SdSession`, the protocol's event values and
+  calibrations, `plan_stream_resume` and `StreamResumeAction`, and the Shimmer3/3R BLE serial
+  services (`GATT_PROFILES`, `SHIMMER3R_GATT`, `SHIMMER3_GATT`) with `is_shimmer` and
+  `SHIMMER_NAME_PREFIXES`.
+- `smartdock`: `SmartDockProtocol`, `BaseRequest`, `BaseOutcome`, `BaseResult`, `BaseVersion`,
+  `ActiveSlot`, `SlotAccess`.
+- `verisense`: every `Verisense*` name, and the module `utilities` (`verisense_utilities` before).
+- `neurolynq`: `SpanProtocol`, `SpanTest`, `SpanVersion`, the Span's requests, outcomes, settings and
+  node events, and the `SPAN_*` constants.
+- `if820`: `If820Update`, `ModuleUpdateResult`, `UpdateStep`, `update_available`.
+
+```python
+from shimmer_host_core import EventType, Reconnector, State
+from shimmer_host_core.logandstream import LogAndStreamProtocol, Session
+from shimmer_host_core.verisense import VerisenseSession
+```
+
+Every name used to be imported from `shimmer_host_core` itself. A family's name now comes only from
+its family's package: there is no alias under the old name. Two changes go with the move: `BleLink`
+is given the serial services to look for (`BleLink(address, profiles=GATT_PROFILES)`; `Session.ble`
+gives it a Shimmer3's and a Shimmer3R's), and `SpanProtocol.span_version` is a `SpanVersion`, the Span's own, not the
+smart dock's `BaseVersion` (the same five fields).
+
+## The API
 
 A device's configuration is edited with `Configuration`, as the Java driver changes it, then
 written:
@@ -66,7 +115,8 @@ The files the same firmware logs to its SD card are read by `SdDataFile`, as Con
 in chunks so that a long file need not be held in memory:
 
 ```python
-from shimmer_host_core import EventType, SdDataFile, SdDataFileError
+from shimmer_host_core import EventType
+from shimmer_host_core.logandstream import SdDataFile, SdDataFileError
 
 with SdDataFile() as f, open("000", "rb") as file:
     while chunk := file.read(1 << 16):
@@ -102,7 +152,7 @@ reads every payload the same way, as named fields (`parse_payload`: a `Verisense
 operational configuration, on the board and firmware the production configuration gives:
 
 ```python
-from shimmer_host_core import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
+from shimmer_host_core.verisense import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
 
 with VerisenseMessages() as m:
     p = m.parse_payload(VerisensePayloadKind.PRODUCTION_CONFIG, production_payload)
@@ -131,7 +181,7 @@ logged into its `payloads` (each with its `fields` and `blocks`) and its `proble
 before its clock was set their real-world time:
 
 ```python
-from shimmer_host_core import VerisenseDataFile, VerisenseDataStream
+from shimmer_host_core.verisense import VerisenseDataFile, VerisenseDataStream
 
 with VerisenseDataStream(c) as s:
     block = s.decode(stream_payload)               # a STREAMING message's payload
@@ -285,8 +335,8 @@ anyway: close that link); and `FINISHED`, its `outcome` a `ReconnectOutcome`: `C
 is: tries at 1 s, then 2, 4, 8 and every 15 s, each allowed 30 s, a 5 s settle after an abandoned try,
 until cancelled. A `ReconnectPolicy` sets each of those, and `max_attempts` and `max_duration_ms`
 (None for no limit). Times default to now; a reconnector is a context manager, like the protocol.
-Once back, `plan_stream_resume(streaming_before, sd_logging_before, streaming_after=None,
-sd_logging_after=None)` gives a `StreamResumeAction`: `NONE`, `START_STREAMING` or
+Once back, `shimmer_host_core.logandstream.plan_stream_resume(streaming_before, sd_logging_before,
+streaming_after=None, sd_logging_after=None)` gives a `StreamResumeAction`: `NONE`, `START_STREAMING` or
 `START_STREAMING_AND_LOGGING`. The "after" values are the status read once reconnected
 (`DeviceStatus.streaming` and `.sd_logging`), None where unknown. The firmware stops the stream on a
 lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and log only
@@ -361,7 +411,8 @@ has none for the two together (`can_record_presses_with(logging)`); `with_press_
 user_button_enable)` turns recording on in a value; and `button_logging_options()` lists the
 choices with their labels. A value that is not a byte raises `ValueError`.
 
-The module `verisense_utilities` does what a host does around a Verisense as every host does it:
+The module `shimmer_host_core.verisense.utilities` does what a host does around a Verisense as every
+host does it:
 `parse_advertised_name(name)` (a `VerisenseAdvertisedName` of `prefix`, `passkey_id` and
 `unique_id`, None where it is not one), `build_advertised_name`, `mac_id_from_name`,
 `pairing_pin(unique_id)`, `default_passkey_for_id`, `device_file_tag`, the file names
@@ -376,7 +427,7 @@ shimmer-host-core[ble]`; Windows, macOS, Linux). And `Session` runs the whole ho
 code that is not asyncio, such as a test station's script:
 
 ```python
-from shimmer_host_core import Session
+from shimmer_host_core.logandstream import Session
 
 with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBluetooth UUID); returns READY
     print(s.identity)                         # the device, firmware, sampling rate and packet size
@@ -396,9 +447,10 @@ failed, or the step took too long. `on_sample` and `on_event` hear every sample 
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
 
-`BleLink` finds the device's serial service among the services it offers, not from its name: the
-Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as the module
-expects) or the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
+`BleLink` finds the device's serial service among the services it offers, not from its name, by the
+`profiles` it is given: `GATT_PROFILES` (in `shimmer_host_core.logandstream`, which `Session.ble`
+gives it) are the Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as
+the module expects) and the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
 write without response carries (the ATT payload of the link's MTU). While Windows still holds a link
 for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
 it asks for a short connection interval, as Shimmer Capture does (below).
@@ -806,7 +858,7 @@ loaded).
 **The NeuroLynQ Span** (C ABI 41): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
 over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
-(`span_version`, `settings`: a SPAN_SETTINGS event, `span_settings`); `read_settings()`,
+(`span_version`, a `SpanVersion`; `settings`: a SPAN_SETTINGS event, `span_settings`); `read_settings()`,
 `write_settings(SpanSettings(channel, group, address, window_ticks))` and `spectrum_scan()` (a
 SPECTRUM event, `spectrum` in dBm from 2400 MHz, None where unmeasured) go to the Span itself.
 `request_data`, `request_status`, `start_recording`, `stop_recording`, `stop_all`, `test_command`

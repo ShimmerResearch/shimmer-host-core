@@ -7,7 +7,8 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
-from . import _native
+from .. import _native
+from ..setting import Setting, SettingOption
 
 if TYPE_CHECKING:
     from .protocol import LogAndStreamProtocol
@@ -159,30 +160,6 @@ class RateRow:
     hz: float
     covers: bool
     """The sensor takes a sample at least as often as the stream's."""
-
-
-@dataclass(frozen=True)
-class SettingOption:
-    """One value a setting takes, with the Java driver's label for it."""
-
-    value: int
-    label: str
-
-
-@dataclass(frozen=True)
-class Setting:
-    """A setting a configuration has (``Configuration.settings``)."""
-
-    key: str
-    """Its name, e.g. "gyro_range": the same in every release and binding."""
-    label: str
-    """What the Java driver calls it, for display."""
-    is_text: bool
-    """Text (a name: ``get_text``, ``set_text``) rather than a number."""
-    read_only: Optional[str]
-    """Why it can be read but not set; None if it can be set."""
-    options: tuple[SettingOption, ...]
-    """The values it takes where it is a choice; empty for a number or text."""
 
 
 class Configuration:

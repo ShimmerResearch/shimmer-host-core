@@ -12,21 +12,23 @@ import pytest
 from trace_link import START_STREAMING, STOP_STREAMING, TraceLink
 
 from shimmer_host_core import (
-    AudioSupport,
     Battery,
+    EventType,
+    FactoryTestOutcome,
+    FactoryTestVerdict,
+    State,
+)
+from shimmer_host_core.logandstream import (
+    AudioSupport,
     CalibrationWarning,
     CommandResult,
     ConfigurationResult,
     DeviceStatus,
     EventChannelStatus,
     EventStreamResult,
-    EventType,
-    FactoryTestOutcome,
-    FactoryTestVerdict,
     Format,
     Session,
     SessionError,
-    State,
     TimelineSource,
 )
 

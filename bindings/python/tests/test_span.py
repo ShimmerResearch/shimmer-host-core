@@ -9,21 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core import EventType, Output, State
+from shimmer_host_core.neurolynq import (
     SPAN_BROADCAST,
     SPAN_DEFAULT_HIGHEST_ADDRESS,
     SPAN_DEFAULT_WINDOW_TICKS,
-    BaseVersion,
-    EventType,
     NodeData,
     NodeStatus,
-    Output,
     SpanOutcome,
     SpanProtocol,
     SpanRequest,
     SpanSettings,
     SpanTest,
-    State,
+    SpanVersion,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,7 +56,7 @@ def ready() -> SpanProtocol:
 
 def test_connect_identifies_the_span_and_reads_its_settings() -> None:
     with ready() as span:
-        assert span.span_version == BaseVersion(7, 11, 2, 1, 0)
+        assert span.span_version == SpanVersion(7, 11, 2, 1, 0)
         assert span.settings == SpanSettings(channel=19, group=0x9BC8, address=0, window_ticks=820)
         assert span.next_deadline is None
 
