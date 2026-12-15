@@ -30,7 +30,19 @@ mid-transfer; `hil/out` report at this commit), and 30 s after it the same scrip
 | Stop on that link | acknowledged; then status and SD free space unanswered |
 | A new link, about 1.5 min later | READY: not logging, no SD error |
 
-**Not run:** a status read while it logged before the stop; the same on 2F31 after `sd.abort`; the
+**Then the firmware's prediction (below), on EB67:** a session that only listed `data/` (the first
+page, 7 entries; no download, no abort) and disconnected; 5 s later a new session ran the same
+script.
+
+| What | EB67 after a listing only |
+|---|---|
+| Logging start straight after READY | acknowledged, 2.55 s after READY |
+| Logging stop, 12 s later | **no ACK** within 2 s; the status read after it unanswered |
+| A new link, 2 min after the stop | READY: **still logging, with the SD error flag set**; battery 0 % (3.54 V) |
+| Stop on that link | acknowledged; then status and SD free space unanswered |
+| A new link, about 1 min later | READY: not logging, no SD error |
+
+**Not run:** a status read while it logged before the stop; the same on 2F31 after a listing; the
 same from Windows.
 
 ## Notes
@@ -43,10 +55,24 @@ same from Windows.
   handshake's last write, with the unit idle, and the logging start went 0.5 s after. Today EB67's
   link had a second read too, 0.2 s after the handshake, also with the unit idle. So on both days the
   read was answered before the unit was busy.
-- **So the stall follows aborted SD downloads, not the unit or the Mac.** EB67 failed both times
-  its logging start followed `sd.abort` (2026-12-14, and here), and passed when it followed only
-  configuration writes. On the failing link today, as yesterday, macOS's GAP Device Name read came
-  2.0 s after the handshake with the unit idle, its only read, so DEV-1622's read is ruled out.
-  The SD error flag points at the firmware's card state after an aborted transfer, for example a
-  file left open. That is a guess, not read from the firmware. Whether it happens from Windows too
-  has not been tried; nothing in it is Mac-specific.
+- **So the stall follows an SD transfer session on an earlier link, not the unit or the Mac.** EB67
+  failed all three times its logging start followed one (two `sd.abort` runs and a listing alone),
+  and passed when it followed only configuration writes, as 2F31 did. On every failing link,
+  macOS's GAP Device Name read came 2.0 s after the handshake with the unit idle, its only read, so
+  DEV-1622's read is ruled out. Nothing in it is Mac-specific; it has not been tried from Windows.
+- **The firmware (`log-and-stream-common` at `b0577d8`, and the Shimmer3R's `hal_Board.c`), as read,
+  not yet changed or tested with a fix:**
+  - Every SD transfer command (listing, download, stat, free space, delete) passes
+    `sdFtAccessCheck()`, which brings a powered-down card up in full with `Board_sd2Mcu()`
+    (unmount, SDMMC reset, power cycle, re-initialise, mount).
+  - When the link drops, `ShimSdFileTransfer_reset()` cuts the card's power with no unmount
+    (`Comms/shimmer_sd_file_transfer.c`), and its comment says only a full bring-up is safe after
+    that.
+  - A logging start's `ShimSdDataFile_fileInit()` (`SDCard/shimmer_sd_data_file.c`) powers a card
+    that is off with `Board_setSdPower(1)`, which on a Shimmer3R only switches the rail. The SDMMC
+    peripheral and FatFs still take the card as mounted, so the file's writes stall in the card
+    driver, which would leave Bluetooth unanswered, and fail, setting `sdBadFile`, the status's SD
+    error bit. The stop closes the file, a write again.
+  - The configuration file and calibration writes power the card the same way.
+  - So the fix is likely a full bring-up wherever the card is powered from off. Related: DEV-966,
+    moving the release out of the interrupt path.
