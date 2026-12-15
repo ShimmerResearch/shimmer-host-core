@@ -109,10 +109,10 @@ enum EventType {
   activeSlot(22),
 
   /// The base restarted, and sent its start banner.
-  baseRestarted(23),
+  smartDockRestarted(23),
 
-  /// How a base request ended; see `Event.base`.
-  baseResult(24),
+  /// How a base request ended; see `Event.smartDock`.
+  smartDockResult(24),
 
   /// A `VerisenseSession`'s bootstrap read the production and operational configurations (C ABI
   /// 20): `VerisenseSession.production` and `VerisenseSession.operational` give them.

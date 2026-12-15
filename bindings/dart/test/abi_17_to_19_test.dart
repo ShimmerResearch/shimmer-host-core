@@ -59,7 +59,7 @@ void main() {
     test('before connect, it has no version and no slots', () {
       final b = SmartDockProtocol();
       expect(b.state, State.disconnected);
-      expect(b.baseVersion, isNull);
+      expect(b.smartDockVersion, isNull);
       expect(b.slotCount, 0);
       b.dispose();
     });
@@ -68,7 +68,7 @@ void main() {
       expect(Event(EventType.activeSlot, values: [3, 1]).activeSlot, const ActiveSlot(3, SlotAccess.withSdCard));
       expect(Event(EventType.activeSlot, values: [0, -1]).activeSlot, isNull);
       expect(Event(EventType.occupancy, values: [1, 0, 1]).occupancy, [true, false, true]);
-      expect(BaseResult.fromValues([2, 4], 'slot 4')?.outcome, BaseOutcome.otherSlot);
+      expect(SmartDockResult.fromValues([2, 4], 'slot 4')?.outcome, SmartDockOutcome.otherSlot);
     });
   });
 

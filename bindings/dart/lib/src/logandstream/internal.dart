@@ -17,7 +17,7 @@ List<Channel> readChannels(
 ) => List.generate(count, (i) {
   final f = format(i);
   if (f != SHIMMER_LOGANDSTREAM_FORMAT_CALIBRATED && f != SHIMMER_LOGANDSTREAM_FORMAT_RAW) {
-    throw LogAndStreamException.refusedCall(f);
+    throw ShimmerLibraryException.refusedCall(f);
   }
   return Channel(
     name: string(name(i)) ?? '',

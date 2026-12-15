@@ -327,7 +327,7 @@ final class Configuration implements Finalizable {
   /// A SHIMMER_BUTTON_LOGGING_* the core returned.
   static ButtonLogging _logging(int code) {
     core.check(code);
-    return ButtonLogging.fromCode(code) ?? (throw LogAndStreamException.refusedCall(code));
+    return ButtonLogging.fromCode(code) ?? (throw ShimmerLibraryException.refusedCall(code));
   }
 
   /// A change's outcome: a refusal throws with the core's reason, read at once.

@@ -87,7 +87,7 @@ A host imports the common library and its products' libraries: a Shimmer3R app i
 module. An event's values come with its family's library. `Event.battery` and
 `Event.realTimeClockMs` are common, and each family's library adds its own as an extension on
 `Event`: `LogAndStreamEvent` (`status`, `dataRate`, `sd`, `names`, `dock`, ...), `SmartDockEvent`
-(`occupancy`, `activeSlot`, `base`), `VerisenseEvent` (`verisenseResult`, `verisenseCause`, ...)
+(`occupancy`, `activeSlot`, `smartDock`), `VerisenseEvent` (`verisenseResult`, `verisenseCause`, ...)
 and `NeuroLynqEvent` (`spanSettings`, `nodeData`, `span`, ...). So `e.status` needs
 `logandstream.dart` imported.
 
@@ -150,7 +150,7 @@ whether the PPG needs the algorithm hub (`algo_hub`) on, and `algorithmHubIssues
 configuration leaves the hub sending nothing, or the PPG empty or saturated, each a
 `(key:, message:)` record for the user.
 
-Calls throw a `LogAndStreamException`: `Refused` (a configuration change refused, with the core's
+Calls throw a `ShimmerLibraryException`: `Refused` (a configuration change refused, with the core's
 reason), `InvalidArgument` (an argument it cannot pass on), or `InternalFailure` (the core failing).
 A protocol failure (a timeout, an unsupported device) is not thrown. It is an ERROR event and the
 FAILED state, as in every binding.

@@ -145,7 +145,7 @@ Future<List<String>> runCheck(
         edit.set('button_mode', 5);
         edit.set('ttl_input', 1);
         edit.set('audio_mode', 1);
-      } on LogAndStreamException catch (e) {
+      } on ShimmerLibraryException catch (e) {
         refused = '$e';
       }
       final int changed = changedBytes(edit.bytes, d.deviceConfiguration);

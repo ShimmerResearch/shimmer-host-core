@@ -16,21 +16,21 @@ final _finalizer = NativeFinalizer(
   ).cast(),
 );
 
-/// What a [SmartDockProtocol] call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_).
-enum BaseRequest {
+/// What a [SmartDockProtocol] call asked, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_REQUEST_).
+enum SmartDockRequest {
   readOccupancy(SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY),
   readActiveSlot(SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT),
   selectSlot(SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT),
   disconnectAllSlots(SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS);
 
-  const BaseRequest(this.code);
+  const SmartDockRequest(this.code);
   final int code;
 
-  static BaseRequest? fromCode(int code) => values.where((r) => r.code == code).firstOrNull;
+  static SmartDockRequest? fromCode(int code) => values.where((r) => r.code == code).firstOrNull;
 }
 
-/// How it ended, by the C ABI's fixed codes (SHIMMER_BASE_).
-enum BaseOutcome {
+/// How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_).
+enum SmartDockOutcome {
   complete(SHIMMER_SMARTDOCK_COMPLETE),
 
   /// The base answered `E`.
@@ -48,10 +48,10 @@ enum BaseOutcome {
   /// The link was lost, or the protocol failed, first.
   unfinished(SHIMMER_SMARTDOCK_UNFINISHED);
 
-  const BaseOutcome(this.code);
+  const SmartDockOutcome(this.code);
   final int code;
 
-  static BaseOutcome? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
+  static SmartDockOutcome? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
 }
 
 /// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only the
@@ -80,8 +80,8 @@ final class ActiveSlot {
 }
 
 /// A base's version, as it answers SDV$: hardware 1 is a Base15, 2 a Base6.
-final class BaseVersion {
-  const BaseVersion({
+final class SmartDockVersion {
+  const SmartDockVersion({
     required this.hardware,
     required this.firmwareIdentifier,
     required this.major,
@@ -96,28 +96,28 @@ final class BaseVersion {
   final int internalVersion;
 }
 
-/// How a [SmartDockProtocol] request ended ([Event.base]): every call but [SmartDockProtocol.connect]
-/// ends with exactly one, in the order the calls were made.
-final class BaseResult {
-  const BaseResult(this.request, this.outcome, this.message);
+/// How a [SmartDockProtocol] request ended ([Event.smartDock]): every call but
+/// [SmartDockProtocol.connect] ends with exactly one, in the order the calls were made.
+final class SmartDockResult {
+  const SmartDockResult(this.request, this.outcome, this.message);
 
-  final BaseRequest request;
-  final BaseOutcome outcome;
+  final SmartDockRequest request;
+  final SmartDockOutcome outcome;
 
   /// What was done, or why not.
   final String message;
 
-  bool get complete => outcome == BaseOutcome.complete;
+  bool get complete => outcome == SmartDockOutcome.complete;
 
   /// The request and the outcome as the C ABI gives them.
   List<double> get values => [request.code.toDouble(), outcome.code.toDouble()];
 
-  /// From BASE_RESULT's values and message; null for codes this binding does not know.
-  static BaseResult? fromValues(List<double> v, String message) {
+  /// From SMARTDOCK_RESULT's values and message; null for codes this binding does not know.
+  static SmartDockResult? fromValues(List<double> v, String message) {
     if (v.length < 2) return null;
-    final request = BaseRequest.fromCode(v[0].toInt());
-    final outcome = BaseOutcome.fromCode(v[1].toInt());
-    return request == null || outcome == null ? null : BaseResult(request, outcome, message);
+    final request = SmartDockRequest.fromCode(v[0].toInt());
+    final outcome = SmartDockOutcome.fromCode(v[1].toInt());
+    return request == null || outcome == null ? null : SmartDockResult(request, outcome, message);
   }
 }
 
@@ -131,8 +131,8 @@ final class BaseResult {
 /// Shimmer's UART is that slot's: the host connects a new [DockProtocol] on it, and ends that one
 /// with [DockProtocol.linkLost] before it changes slot again (bindings/HOST.md).
 ///
-/// Driven as [DockProtocol] is. Every request ends with one BASE_RESULT ([Event.base]), in the order
-/// made; one command is in flight at a time. Both clocks default to now.
+/// Driven as [DockProtocol] is. Every request ends with one SMARTDOCK_RESULT ([Event.smartDock]), in
+/// the order made; one command is in flight at a time. Both clocks default to now.
 ///
 /// One object serves one port, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
@@ -223,13 +223,13 @@ final class SmartDockProtocol implements Finalizable {
   }
 
   /// The base's version as SDV$ gave it; null before.
-  BaseVersion? get baseVersion {
+  SmartDockVersion? get smartDockVersion {
     final items = [
       for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_DEVICE_FIRMWARE_INTERNAL; item++)
         shimmer_host_core_smartdock_base(_handle, item),
     ];
     if (items.any((v) => v < 0)) return null;
-    return BaseVersion(
+    return SmartDockVersion(
       hardware: items[0],
       firmwareIdentifier: items[1],
       major: items[2],
@@ -299,6 +299,7 @@ extension SmartDockEvent on Event {
     return access == null ? null : ActiveSlot(values[0].toInt(), access);
   }
 
-  /// BASE_RESULT's; null for codes this binding does not know.
-  BaseResult? get base => type == EventType.baseResult ? BaseResult.fromValues(values, message ?? '') : null;
+  /// SMARTDOCK_RESULT's; null for codes this binding does not know.
+  SmartDockResult? get smartDock =>
+      type == EventType.smartDockResult ? SmartDockResult.fromValues(values, message ?? '') : null;
 }

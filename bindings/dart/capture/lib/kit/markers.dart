@@ -47,7 +47,7 @@ String? audioFlags(DeviceStatus? status, bool? audio) {
 bool keepsRawAudio(Configuration c) {
   try {
     return Configuration.audioModeRecordsSpeech(c.get('audio_mode'));
-  } on LogAndStreamException {
+  } on ShimmerLibraryException {
     return false;
   }
 }

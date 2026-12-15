@@ -79,6 +79,6 @@ Pointer<Char> stringIn(Arena arena, String text) => text.toNativeUtf8(allocator:
 
 /// An input call's outcome.
 void check(int code) {
-  if (code == SHIMMER_ERROR_INTERNAL) throw const LogAndStreamException.internalFailure();
-  if (code < 0) throw LogAndStreamException.refusedCall(code);
+  if (code == SHIMMER_ERROR_INTERNAL) throw const ShimmerLibraryException.internalFailure();
+  if (code < 0) throw ShimmerLibraryException.refusedCall(code);
 }
