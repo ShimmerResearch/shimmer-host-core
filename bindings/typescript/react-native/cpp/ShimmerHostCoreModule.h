@@ -17,7 +17,7 @@ class ShimmerHostCoreModule : public NativeShimmerHostCoreCxxSpec<ShimmerHostCor
   jsi::Object createCore(jsi::Runtime& rt);
 
   /// Whether the app runs on a Mac: an iOS app run there as "Designed for iPad", or Mac Catalyst.
-  /// Always false on Android. A BLE link on a Mac has a Shimmer3R's first stream wait for the
+  /// Always false on Android. A BLE link on a Mac has a Shimmer3R's first command wait for the
   /// link's quiet spell (bindings/HOST.md).
   bool onMac(jsi::Runtime& rt);
 };

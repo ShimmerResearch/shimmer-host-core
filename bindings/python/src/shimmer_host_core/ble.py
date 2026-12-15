@@ -140,9 +140,9 @@ class BleLink:
     """BLE does not slow when it is left quiet: a ``Session`` runs it without the keep-alive."""
 
     first_stream_quiet = sys.platform == "darwin"
-    """Whether a ``Session`` has a Shimmer3R's first stream wait for the link's quiet spell
+    """Whether a ``Session`` has a Shimmer3R's first command wait for the link's quiet spell
     (``LogAndStreamProtocol.set_first_stream_quiet``): on macOS, which reads the device's name by
-    itself and gets no answer from a Shimmer3R that is streaming hard. False elsewhere."""
+    itself and gets no answer from a Shimmer3R that is busy. False elsewhere."""
 
     def __init__(
         self,

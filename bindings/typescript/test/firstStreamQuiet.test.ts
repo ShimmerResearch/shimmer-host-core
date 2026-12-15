@@ -1,5 +1,5 @@
 /**
- * Which BLE links have a Shimmer3R's first stream wait for the link's quiet spell (C ABI 40,
+ * Which BLE links have a Shimmer3R's first command wait for the link's quiet spell (C ABI 40,
  * bindings/HOST.md): those on a Mac, which the browser's platform says.
  */
 

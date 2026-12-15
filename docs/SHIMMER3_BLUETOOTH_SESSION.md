@@ -187,11 +187,11 @@ its HCI log), and BLE has no sniff mode.
 
 *Added in C ABI 39.*
 
-## A Shimmer3R's first stream on a Mac
+## A Shimmer3R's first command on a Mac
 
-On a Mac, a Shimmer3R's first stream over BLE can lose its stop, and the library can hold that
-stream back so that it does not (DEV-1622). The fault is the unit's, and this is a way round it
-until the unit answers.
+On a Mac, a Shimmer3R over BLE can lose every write after the first time it is made busy, and the
+library can hold the link's first command back so that it does not (DEV-1622). The fault is the
+unit's, and this is a way round it until the unit answers.
 
 macOS reads a connected device's GAP Device Name by itself, once the app has written nothing for
 about 1.1 s. On the Mac it was measured on, the read came at most 2.06 s after the app's last
@@ -201,24 +201,38 @@ holds every later write behind the unanswered read. So the stop never leaves the
 streams on, and macOS drops the link 30 s later. An idle unit answers the read every time, and
 macOS reads once per link.
 
+Streaming is not the only way to be busy when the read comes. On Shimmer3R-EB67 (LogAndStream
+v1.01.031, 51.2 Hz), from the same Mac, an SD download's abort failed whenever the read landed just
+after the unit had sent a window of the file. A logging start hung the link the same way. With a
+3 s pause after the handshake, the read came in the pause and was answered, and the same
+download's six aborts all passed
+([bindings/test-runs/2026-12-14-macmini-m4-hil-python-sd-abort.md](../bindings/test-runs/2026-12-14-macmini-m4-hil-python-sd-abort.md)).
+So the wait holds whatever command comes first, rather than a list of the commands that make the
+unit busy.
+
 With `set_first_stream_quiet` on, the library lets the read come and be answered first:
 
-- **The first stream, or data-rate test, of a Shimmer3R's link waits** until the host has written
-  nothing to the device for 2.5 s (`FIRST_STREAM_QUIET_MS`). `start_streaming`,
-  `start_streaming_and_logging` and `start_data_rate_test` go to STARTING, or TESTING, at once. The
-  command is written when the wait ends, and its ACK is timed from then.
+- **The first command after a Shimmer3R's handshake waits,** whichever it is, until the host has
+  written nothing to the device for 2.5 s (`FIRST_STREAM_QUIET_MS`). The call that queues it
+  changes state as it does: `start_streaming` goes to STARTING at once, `start_data_rate_test` to
+  TESTING. The command is written when the wait ends, and its reply is timed from then.
 - **No event says so.** `next_deadline` is when the command goes.
-- **Nothing waits once the link has had such a quiet spell.** A stream started 2.5 s or more after
-  the handshake starts at once, and so does every stream after a link's first.
+- **Nothing waits once the link has had such a quiet spell.** A command made 2.5 s or more after
+  the handshake goes at once, and so does every command after a link's first. The handshake's own
+  commands are never held.
 - **A Shimmer3 is never held,** because its module answers the read.
+
+The setting's name, `first_stream_quiet`, is the first case it covered. Holding every first
+command, not only a stream's start, changed no call, so the C ABI stayed at 40.
 
 It is off by default, and can be changed at any time without sending anything. A host turns it on
 for a BLE link on macOS. Each binding's BLE link says whether it is on a Mac, and its session turns
 the wait on from that ([bindings/HOST.md](../bindings/HOST.md#the-links-every-binding-offers) lists
 them).
 
-*Added in C ABI 40 (DEV-1622), in every binding. Tests: `tests/first_stream_quiet.rs`; 7 traces
-(`first_stream_quiet_*`) carry it to every binding. On Shimmer3R-EB67 (LogAndStream v1.01.031,
+*Added in C ABI 40 (DEV-1622), in every binding; widened from a stream's start to any first command
+at the same ABI. Tests: `tests/first_stream_quiet.rs`; 10 traces (`first_stream_quiet_*`) carry it
+to every binding. On Shimmer3R-EB67 (LogAndStream v1.01.031,
 256 Hz) from a Mac, the Swift BLE HIL's quick group failed 4 of 6 items without it, and passed 6 of
 6 in each of three runs with it. React Native's HIL passed 5 of 5 in each of two runs with it, on
 the same unit and Mac ([bindings/TESTED.md](../bindings/TESTED.md)).*
