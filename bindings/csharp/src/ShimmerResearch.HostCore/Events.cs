@@ -80,9 +80,9 @@ namespace ShimmerResearch.HostCore
         /// <summary>A base's: the slot routed to the Shimmer's UART, or none; see <see cref="SmartDock.ActiveSlot.Of(Event)"/>.</summary>
         ActiveSlot = Abi.EventActiveSlot,
         /// <summary>A base's: it restarted, and routes no slot.</summary>
-        BaseRestarted = Abi.EventBaseRestarted,
-        /// <summary>How a base's request ended; see <see cref="SmartDock.BaseResult.Of(Event)"/>.</summary>
-        BaseResult = Abi.EventBaseResult,
+        SmartDockRestarted = Abi.EventSmartDockRestarted,
+        /// <summary>How a base's request ended; see <see cref="SmartDock.SmartDockResult.Of(Event)"/>.</summary>
+        SmartDockResult = Abi.EventSmartDockResult,
         /// <summary>How an event channel probe, opt-in or opt-out ended; see <see cref="LogAndStream.EventStreamResult.Of(Event)"/>.</summary>
         EventStreamResult = Abi.EventEventStreamResult,
         /// <summary>One event channel record, a button or TTL edge among them; see <see cref="LogAndStream.EventRecord.Of(Event)"/>.</summary>
@@ -171,7 +171,7 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>
         /// The text of Initialised, Error, Discarded, LinkLost, DataRateResult, ConfigurationResult,
-        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult, BaseResult, SpanResult,
+        /// LoggingResult, CommandResult, SdResult, NamesResult, DockResult, SmartDockResult, SpanResult,
         /// EventStreamResult and AudioSupport; Battery's, Status's, EventChannelStatus's and AudioStatus's
         /// summary; what an EventRecord is, in words; FactoryTestResult's report.
         /// </summary>
@@ -205,7 +205,7 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>
         /// The family values it carries, each read through its own type: <c>DeviceStatus.Of(e)</c>
-        /// in ShimmerResearch.HostCore.LogAndStream, <c>BaseResult.Of(e)</c> in .SmartDock,
+        /// in ShimmerResearch.HostCore.LogAndStream, <c>SmartDockResult.Of(e)</c> in .SmartDock,
         /// <c>NodeData.Of(e)</c> in .NeuroLynq, and so on. Null until it carries one.
         /// </summary>
         private object[]? _carried;

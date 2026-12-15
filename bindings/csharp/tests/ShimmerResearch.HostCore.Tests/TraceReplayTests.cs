@@ -185,10 +185,13 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\tcommandresult\t{Bits(e.Values!)}\t{e.Message}");
                         break;
                     case EventType.SdResult:
+                    {
                         // From the typed result, so that its reading of the values is checked too.
-                        lines.Add($"event\tsdresult\t{Bits(SdResult.Of(e)!.Values)}\t{SdResult.Of(e).Message}");
-                        foreach (var entry in SdResult.Of(e).Entries) lines.Add($"sdentry\t{Bits(entry.Values)}\t{entry.Name}");
+                        var result = SdResult.Of(e)!;
+                        lines.Add($"event\tsdresult\t{Bits(result.Values)}\t{result.Message}");
+                        foreach (var entry in result.Entries) lines.Add($"sdentry\t{Bits(entry.Values)}\t{entry.Name}");
                         break;
+                    }
                     case EventType.NamesResult:
                     {
                         var n = NamesResult.Of(e)!;
@@ -963,8 +966,11 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\tmemory\t{Bits((double)e.MemoryOffset!.Value)}\t{Hex(e.Packet!)}");
                         break;
                     case EventType.DockResult:
-                        lines.Add($"event\tdockresult\t{Bits(DockResult.Of(e)!.Values)}\t{DockResult.Of(e).Message}");
+                    {
+                        var result = DockResult.Of(e)!;
+                        lines.Add($"event\tdockresult\t{Bits(result.Values)}\t{result.Message}");
                         break;
+                    }
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
                         break;
@@ -1030,12 +1036,15 @@ namespace ShimmerResearch.HostCore.Tests
                     case EventType.ActiveSlot:
                         lines.Add($"event\tactiveslot\t{Bits(ActiveSlot.ValuesOf(ActiveSlot.Of(e)))}");
                         break;
-                    case EventType.BaseRestarted:
+                    case EventType.SmartDockRestarted:
                         lines.Add("event\trestarted");
                         break;
-                    case EventType.BaseResult:
-                        lines.Add($"event\tbaseresult\t{Bits(BaseResult.Of(e)!.Values)}\t{BaseResult.Of(e).Message}");
+                    case EventType.SmartDockResult:
+                    {
+                        var result = SmartDockResult.Of(e)!;
+                        lines.Add($"event\tbaseresult\t{Bits(result.Values)}\t{result.Message}");
                         break;
+                    }
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
                         break;
@@ -1082,7 +1091,7 @@ namespace ShimmerResearch.HostCore.Tests
                     {
                         if (f[1] == "base")
                         {
-                            var v = b.BaseVersion;
+                            var v = b.SmartDockVersion;
                             var version = v == null ? "none" : string.Join("\t", v.Hardware, v.FirmwareIdentifier, v.Major, v.Minor, v.Internal);
                             got.Add($"base\t{version}\t{b.SlotCount}");
                         }
@@ -1180,8 +1189,11 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add("event\tpoweronreset");
                         break;
                     case EventType.SpanResult:
-                        lines.Add($"event\tspanresult\t{Bits(SpanResult.Of(e)!.Values)}\t{SpanResult.Of(e).Message}");
+                    {
+                        var result = SpanResult.Of(e)!;
+                        lines.Add($"event\tspanresult\t{Bits(result.Values)}\t{result.Message}");
                         break;
+                    }
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
                         break;
