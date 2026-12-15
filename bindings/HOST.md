@@ -181,13 +181,15 @@ the unit streams on, and macOS drops the link 30 s after the read. Seen on about
 through the Swift link and one in two through the Python one (LogAndStream v1.01.031); a stream
 started once the link is 8 to 10 s old was not affected.
 
-So a BLE link on a Mac has the protocol hold a Shimmer3R's first stream until the host has written
-nothing to it for 2.5 s (`set_first_stream_quiet`, C ABI 40;
-[the rule](../docs/SHIMMER3_BLUETOOTH_SESSION.md#a-shimmer3rs-first-stream-on-a-mac)). macOS sends
+The same happens to an SD download's abort, and to a logging start, when the read lands just after
+the unit has been made busy. So a BLE link on a Mac has the protocol hold the first command after a
+Shimmer3R's handshake, whichever it is, until the host has written nothing to it for 2.5 s
+(`set_first_stream_quiet`, C ABI 40, named for the first case it covered;
+[the rule](../docs/SHIMMER3_BLUETOOTH_SESSION.md#a-shimmer3rs-first-command-on-a-mac)). macOS sends
 its read within about 2 s of the app's last write, so by then it has come and been answered. A
-start made 2.5 s or more after the handshake is not held, nor is any stream after a link's first,
-nor a Shimmer3. Each binding's BLE link says whether it is on a Mac, and its session, or the host
-that drives the protocol itself, turns the wait on from that:
+command made 2.5 s or more after the handshake is not held, nor is any command after a link's
+first, nor a Shimmer3. Each binding's BLE link says whether it is on a Mac, and its session, or the
+host that drives the protocol itself, turns the wait on from that:
 
 | Binding | Where the link says so | On for |
 |---|---|---|

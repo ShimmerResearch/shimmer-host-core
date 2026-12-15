@@ -49,7 +49,8 @@ class Host:
             return Target(name, BLE, address)
         port = self.unit.classic_port()
         if port is None:
-            raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows")
+            raise HostError(f"no Bluetooth serial port for {self.unit.mac}: pair the unit in Windows, "
+                            "or set the rig's classic_port (macOS, Linux)")
         return Target(name, CLASSIC, port)
 
     async def open(self, timeout_s: float = 45, attempts: int = 3, retry_after_s: float = 3) -> None:
@@ -75,7 +76,7 @@ class Host:
                     raise HostError(f"the {self.transport} link did not open in {attempts} tries: {e}") from e
                 self.say(f"the link did not open ({e}); again in {retry_after_s:g} s")
                 await asyncio.sleep(retry_after_s)
-        # On a Mac, a Shimmer3R's first stream over BLE waits for the link's quiet spell (HOST.md).
+        # On a Mac, a Shimmer3R's first command over BLE waits for the link's quiet spell (HOST.md).
         if hasattr(self.p, "set_first_stream_quiet"):  # an older library under test has none
             self.p.set_first_stream_quiet(getattr(self.link, "first_stream_quiet", False))
         await self.apply(self.p.connect())

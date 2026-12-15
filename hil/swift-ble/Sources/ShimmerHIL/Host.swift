@@ -100,7 +100,7 @@ final class Host {
                 try await Task.sleep(nanoseconds: UInt64(retryAfterS * 1e9))
             }
         }
-        // On a Mac, a Shimmer3R's first stream waits for the link's quiet spell (HOST.md).
+        // On a Mac, a Shimmer3R's first command waits for the link's quiet spell (HOST.md).
         p.firstStreamQuiet = BleLink.firstStreamQuiet
         try apply(p.connect())
         guard try await run(seconds: 30, until: { try self.p.state == .ready }) else {

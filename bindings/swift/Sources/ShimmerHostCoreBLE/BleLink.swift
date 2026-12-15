@@ -175,7 +175,7 @@ public final class BleLink: NSObject, @unchecked Sendable {
 
     /// Whether a host turns `LogAndStreamProtocol.firstStreamQuiet` on for a link of this kind:
     /// true on macOS, an iOS app run on a Mac included. macOS reads a connected device's name by
-    /// itself, and a Shimmer3R that is streaming hard often never answers it, after which no write
+    /// itself, and a Shimmer3R that is busy often never answers it, after which no write
     /// leaves the Mac (`firstStreamQuiet` has the whole of it). False on iOS itself, where it has
     /// not been measured.
     public static var firstStreamQuiet: Bool {
