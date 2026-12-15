@@ -75,7 +75,7 @@ class Host:
                     raise HostError(f"the {self.transport} link did not open in {attempts} tries: {e}") from e
                 self.say(f"the link did not open ({e}); again in {retry_after_s:g} s")
                 await asyncio.sleep(retry_after_s)
-        # On a Mac, a Shimmer3R's first stream over BLE waits for the link's quiet spell (HOST.md).
+        # On a Mac, a Shimmer3R's first command over BLE waits for the link's quiet spell (HOST.md).
         if hasattr(self.p, "set_first_stream_quiet"):  # an older library under test has none
             self.p.set_first_stream_quiet(getattr(self.link, "first_stream_quiet", False))
         await self.apply(self.p.connect())

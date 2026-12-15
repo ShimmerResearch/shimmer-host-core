@@ -293,7 +293,7 @@ test("it gives up after its attempts, and an attempt that failed leaves the devi
   assert.equal(fake.connected, false);
 });
 
-test("a link told it is on a Mac has a Shimmer3R's first stream wait, and no other does", () => {
+test("a link told it is on a Mac has a Shimmer3R's first command wait, and no other does", () => {
   assert.equal(new BlePlxLink(new FakePlxShimmer("3r"), { onMac: true }).firstStreamQuiet, true);
   assert.equal(new BlePlxLink(new FakePlxShimmer("3r"), { onMac: false }).firstStreamQuiet, false);
   assert.equal(new BlePlxLink(new FakePlxShimmer("3r")).firstStreamQuiet, false);

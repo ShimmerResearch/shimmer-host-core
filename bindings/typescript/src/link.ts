@@ -36,9 +36,9 @@ export interface Link {
    * true, or absent, for a byte stream (Bluetooth Classic, USB), which slows when left quiet; false
    * for a link that does not, as BLE does not (`GattLink`). */
   readonly keepAlive?: boolean;
-  /** Whether a session has a Shimmer3R's first stream wait for the link's quiet spell
+  /** Whether a session has a Shimmer3R's first command wait for the link's quiet spell
    * (`LogAndStreamProtocol.setFirstStreamQuiet`): true for a BLE link on macOS, which reads the
-   * device's name by itself and gets no answer from a Shimmer3R that is streaming hard; false, or
+   * device's name by itself and gets no answer from a Shimmer3R that is busy; false, or
    * absent, for any other link. */
   readonly firstStreamQuiet?: boolean;
 }

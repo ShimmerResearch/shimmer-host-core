@@ -359,10 +359,11 @@ device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unan
 status read), off by default, for an Android Bluetooth Classic link, which Android puts into sniff
 mode once the phone has written nothing for 5 s.
 
-C ABI 40 is too: `firstStreamQuiet` on `LogAndStreamProtocol`, true to have a Shimmer3R's first
-stream of a link, or its first data-rate test, wait until the host has written nothing to the
+C ABI 40 is too: `firstStreamQuiet` on `LogAndStreamProtocol`, true to have the first command
+after a Shimmer3R's handshake, whichever it is, wait until the host has written nothing to the
 device for 2.5 s; off by default. macOS reads a connected device's name by itself shortly after the
-app's writes stop, and a Shimmer3R that is streaming hard often never answers it, after which no
-write leaves the Mac (DEV-1622). A link says whether its session turns it on
+app's writes stop, once a link, and a Shimmer3R that is busy then (streaming hard, sending an SD
+file, just after a logging start) often never answers it, after which no write leaves the Mac
+(DEV-1622). A link says whether its session turns it on
 (`FirstStreamQuietLink`): the Flutter `BleLink` does on macOS, and `ShimmerSession` takes it from
 its link unless given `firstStreamQuiet`.
