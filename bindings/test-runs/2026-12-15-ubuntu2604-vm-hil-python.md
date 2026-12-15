@@ -73,9 +73,11 @@ two tests that failed on 4 virtual CPUs on 2026-12-14 do.
     and the transparent UART's 128-bit entries began part-way through it. One answer may hold
     entries of one length only. BlueZ sent nothing more, the device's `ServicesResolved` stayed false, bleak returned a
     connected client with no services, and the binding found no serial service to open.
-  - **Not established:** why Windows is not affected (the same unit passed there on 2026-12-09);
-    and whether a smaller MTU (`ExchangeMTU = 23`), at which 21 bytes is all one answer can hold,
-    lets the search finish. That was set up and not run. This is one unit and one module firmware.
+  - **The cause is the width of the search, at an MTU above 23.** Found later the same day with
+    `gatttool`, which does its own search and leaves BlueZ's daemon out
+    ([below](#the-shimmer3s-characteristic-search-by-hand)). A host that searches one service
+    at a time never sends such a request. That would explain why the same unit passed on Windows
+    on 2026-12-09, but Windows' search was not captured. This is one unit and one module firmware.
   - **The unit's state.** Before the `-m quick` run it advertised as `RN4678-3E36`, the module's
     own name. After the attempts above it stopped advertising until it was power cycled. It then
     advertised as `Shimmer3-3E36`, and a connection ended the same way.
@@ -86,11 +88,44 @@ two tests that failed on 4 virtual CPUs on 2026-12-14 do.
   firmware loaded. With 1 the adapter came up in 2 of 5 attempts, both with it attached to a
   guest that had booted and gone idle. The guest froze when the adapter was attached at boot, on a
   restart of `bluetooth.service`, and once when attached idle. VirtualBox's USB 3 controller
-  panicked the guest at boot with nothing attached. Every run above is from the two spells in
+  panicked the guest at boot with nothing attached. The HIL runs above are from the two spells in
   which the adapter was up.
+- **`ExchangeMTU = 23` and the guest's freezes went together.** Later the same day, with that
+  line in `/etc/bluetooth/main.conf`, the guest froze as BlueZ's daemon started on the adapter:
+  5 of 5, on attaching the adapter or on a restart of `bluetooth.service`. With the line
+  commented out again the adapter came up 2 of 2. The cause was not looked for, and it is not
+  known whether a Linux machine that is not a VM does the same. So the binding was never run
+  against the Shimmer3 at MTU 23.
+
+## The Shimmer3's characteristic search, by hand
+
+`gatttool` (BlueZ 5.85) against Shimmer3-3E36, the adapter LE only, `btmon` capturing. It asks for
+characteristics with the same request BlueZ's daemon uses, over a handle range it is given.
+
+| MTU | Range asked for | The unit's answers |
+|---|---|---|
+| 23 (no exchange) | `0x0001`-`0xffff` | **well formed:** four answers of 7-byte entries (3, 3, 3 and 2: the eleven characteristics of `0x1800` and `0x180a`), then six answers of one 21-byte entry each (the transparent UART's six). All 17 listed |
+| 160 | `0x0030`-`0x0040`, the transparent UART alone | **well formed:** one answer, 127 bytes, six 21-byte entries |
+| 160 | `0x0001`-`0x0020`, the two 16-bit services | **well formed:** one answer, 78 bytes, eleven 7-byte entries |
+| 160 | `0x0001`-`0x0040`, all three | **malformed:** one answer, 141 bytes, its entry length given as 21, holding the eleven 7-byte entries and then three 21-byte ones. `gatttool` reports an I/O error |
+
+So the module answers correctly at an MTU of 23, and at 160 when one request covers entries of one
+size. At 160 it joins the 7-byte and the 21-byte entries in one answer, which the length byte
+cannot describe. BlueZ's daemon agrees a large MTU and asks across every service at once, so it
+always gets the last row.
+
+**What follows for a Linux host:**
+
+- The library and the binding have nothing to change: the search is BlueZ's, before the binding
+  sees the link.
+- `ExchangeMTU = 23` in `/etc/bluetooth/main.conf` should make the daemon's search the first row.
+  It is a setting for the whole machine, it was not run through the binding here (above), and
+  the throughput at that MTU was not measured.
+- `ControllerMode = le` is needed as well, for the first cause.
 
 ## Not run
 
 - **Bluetooth Classic**, on either unit: the suite cannot find a Classic port on Linux at this tag.
-- **The Shimmer3's items**: no link opened.
+- **The Shimmer3's items**: no link opened. Not run at an MTU of 23 either: the guest froze with
+  that setting.
 - **The web binding in Chrome on Linux**: the VM has no desktop.
