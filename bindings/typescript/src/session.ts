@@ -71,7 +71,7 @@ export interface SessionOptions extends SessionHandlers {
    * (`LogAndStreamProtocol.setKeepAlive`, C ABI 38). The link's own `keepAlive` if not given: off
    * for a BLE link, on for a byte stream. */
   keepAlive?: boolean;
-  /** Whether a Shimmer3R's first stream waits until nothing has been written to it for 2.5 s
+  /** Whether a Shimmer3R's first command waits until nothing has been written to it for 2.5 s
    * (`LogAndStreamProtocol.setFirstStreamQuiet`, C ABI 40). The link's own `firstStreamQuiet` if
    * not given: on for a BLE link on macOS, off for any other. */
   firstStreamQuiet?: boolean;

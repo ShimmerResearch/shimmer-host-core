@@ -51,3 +51,7 @@
     whose link stays at 30 ms.
   - Shimmer3R-2F31 on this Mac: separates the board from the Mac.
 
+- **Later, 2026-12-15:** the same item passed on this unit over BLE from this Mac once the library
+  held the first command after the handshake, so that macOS's name read came, and was answered,
+  before the rate write ([2026-12-15-macmini-m4-hil-python-config-eb67.md](2026-12-15-macmini-m4-hil-python-config-eb67.md)).
+  It also passed on Shimmer3R-2F31, and a rate write over USB was followed by no silence.

@@ -1,19 +1,21 @@
-//! A Shimmer3R's first stream waits for the host's side of the link to be quiet (C ABI 40). macOS
-//! reads a connected device's GAP Device Name by itself, shortly after the app's writes stop. A
-//! Shimmer3R that is streaming hard when that read arrives often never answers it, and the host's
-//! Bluetooth stack then holds every later write behind the unanswered read: the stop never leaves
-//! the host. With `set_first_stream_quiet` on, the first stream or data-rate test of a Shimmer3R's
-//! link is written once the host has written nothing for FIRST_STREAM_QUIET_MS, so that the read
-//! has come and been answered while the unit was idle. It is off by default, a Shimmer3 is never
-//! held, and nothing waits once the link has had its quiet spell. Both recorded sessions leave
-//! checksums on (one byte).
+//! The first command after a Shimmer3R's handshake waits for the host's side of the link to be
+//! quiet (C ABI 40). macOS reads a connected device's GAP Device Name by itself, once a link,
+//! shortly after the app's writes stop. A Shimmer3R that is busy when that read arrives (streaming
+//! hard, in the data-rate test, sending an SD file, just after a logging start) often never answers
+//! it, and the host's Bluetooth stack then holds every later write behind the unanswered read:
+//! what the host sends never leaves the host. With `set_first_stream_quiet` on, the first command
+//! after a Shimmer3R's handshake, whichever it is, is written once the host has written nothing for
+//! FIRST_STREAM_QUIET_MS, so that the read has come and been answered while the unit was idle. It
+//! is off by default, a Shimmer3 is never held, and nothing waits once the link has had its quiet
+//! spell. Both recorded sessions leave checksums on (one byte).
 
 mod common;
 
 use common::*;
+use shimmer_host_core::crc::crc;
 use shimmer_host_core::protocol::{
     Event, Output, State, DEFAULT_TIMEOUT_MS, FIRST_STREAM_QUIET_MS, SET_DATA_RATE_TEST,
-    START_STREAMING_COMMAND,
+    SET_RWC_COMMAND, START_STREAMING_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -129,3 +131,65 @@ fn a_link_lost_while_a_start_is_held_writes_nothing() {
     assert_eq!(p.state(), State::Disconnected);
     assert!(p.tick(until).writes.is_empty());
 }
+
+/// What a call writes at once with the wait off, and how long its reply is waited for: what the
+/// held call writes once it goes, and its timeout from then.
+fn unheld(call: fn(&mut Traced, u64) -> Output, name: &str) -> (Vec<Vec<u8>>, u64) {
+    let mut p = Traced::untraced();
+    let t0 = ready(&mut p, SHIMMER3R_SESSION, (1, 1, 31), false);
+    let writes = call(&mut p, t0).writes;
+    assert!(!writes.is_empty(), "{name}: written at once with the wait off");
+    (writes, p.next_deadline().expect("its reply's deadline") - t0)
+}
+
+/// The first command after the handshake is held, whichever it is, and goes once the host has
+/// written nothing for FIRST_STREAM_QUIET_MS: the same bytes it writes at once with the wait off.
+fn held_then_written(call: fn(&mut Traced, u64) -> Output, name: &str) -> (Traced, u64) {
+    let (expected, timeout_ms) = unheld(call, name);
+    let mut p = Traced::new(name);
+    let t0 = ready(&mut p, SHIMMER3R_SESSION, (1, 1, 31), true);
+    assert!(call(&mut p, t0).writes.is_empty(), "{name}: held");
+    let until = p.next_deadline().expect("the hold's end");
+    assert!(until > t0 && until <= t0 + QUIET, "{} after READY", until - t0);
+    assert!(p.tick(until - 1).writes.is_empty(), "{name}: not yet");
+    // The same commands; a clock set (before a logging start) is stamped when it is written.
+    let commands = |w: &[Vec<u8>]| w.iter().map(|c| (c[0], c.len())).collect::<Vec<_>>();
+    let written = p.tick(until).writes;
+    assert_eq!(commands(&written), commands(&expected), "{name}: written once the link is quiet");
+    if expected[0][0] != SET_RWC_COMMAND {
+        assert_eq!(written, expected, "{name}: the same bytes");
+    }
+    assert_eq!(p.next_deadline(), Some(until + timeout_ms), "its reply timed from the write");
+    (p, until)
+}
+
+/// An SD listing sends the unit's card down the link: the first one waits as a stream does.
+#[test]
+fn a_shimmer3rs_first_sd_listing_waits_too() {
+    held_then_written(
+        |p, t| p.sd_list_directory("data", 0, t),
+        "first_stream_quiet_sd_listing_held",
+    );
+}
+
+/// A logging start leaves the unit sensing and writing its card: the first one waits too.
+#[test]
+fn a_shimmer3rs_first_logging_start_waits_too() {
+    held_then_written(|p, t| p.start_logging(t), "first_stream_quiet_logging_start_held");
+}
+
+/// Even a read that leaves the unit idle waits, when it is the first command: the wait holds
+/// whatever comes first, not a list of busy commands. Once it has gone, the link has had its quiet
+/// spell, and the next command, a stream's start, goes at once.
+#[test]
+fn a_first_battery_read_waits_and_what_follows_does_not() {
+    let (mut p, until) =
+        held_then_written(|p, t| p.read_battery(t), "first_stream_quiet_battery_read_held");
+    // The battery's ACK and reply (ADC 2700, charger 0xC0), with the session's one-byte checksum.
+    let reply = [0xFF, 0x8A, 0x94, 0x8C, 0x0A, 0xC0];
+    p.receive(&[&reply[..], &crc(&reply)[..1]].concat(), until + 30);
+    assert_eq!(p.state(), State::Ready);
+    let out = p.start_streaming(until + 40);
+    assert_eq!(out.writes, vec![vec![START_STREAMING_COMMAND]], "at once");
+}
+

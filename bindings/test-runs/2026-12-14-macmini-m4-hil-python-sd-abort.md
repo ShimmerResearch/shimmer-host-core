@@ -65,3 +65,11 @@
 - Earlier the same day `sd.abort` was not covered twice: with USB plugged in (the card unavailable),
   and with no file of 64 KiB to 1 MiB under `data/` (before the button log).
 
+- **An experiment after these runs, at 16:52, not a gate run:** `sd.abort` at `430af68` with one
+  local change, a 3 s pause with no host write after READY, before the first SD listing (the report
+  names the commit `430af68+dirty`; the change was not committed). Same unit, firmware, file and
+  link. **Passed:** six aborts, the closing frame first in 4 and an ACK first in 2. bluetoothd's
+  log: the handshake's last write at 16:52:28.790, the name read at 16:52:30.791, inside the pause
+  with the unit idle, and no other name read on the link through all six downloads and aborts. So
+  answering the read before the unit is first made busy is enough, which is why the wait was
+  widened to hold the first command after the handshake, whichever it is.
