@@ -10,15 +10,12 @@
 // the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-/// The checkout's traces; `dart test` runs from the package's root, bindings/dart.
-final traces = Directory('../../conformance/traces');
 const header = 'shimmer-host-core-trace\t1';
 const sdHeader = 'shimmer-host-core-sd-trace\t1';
 const if820Header = 'shimmer-host-core-if820-trace\t1';
@@ -34,8 +31,8 @@ const reconnectHeader = 'shimmer-host-core-reconnect-trace\t1';
 const spanHeader = 'shimmer-host-core-span-trace\t1';
 
 void main() {
-  final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
-    ..sort();
+  final files = {for (final f in allTraceFiles()) f.uri.pathSegments.last: f};
+  final names = files.keys.toList();
 
   test('there are traces, of every kind', () {
     expect(names.length, greaterThanOrEqualTo(20));
@@ -65,7 +62,7 @@ void main() {
   });
 
   for (final name in names) {
-    test(name, () => replay(File('${traces.path}/$name').readAsLinesSync()));
+    test(name, () => replay(files[name]!.readAsLinesSync()));
   }
 }
 

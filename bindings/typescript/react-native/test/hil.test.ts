@@ -25,6 +25,7 @@ import { MAX_LINE_BYTES, REPORT_PREFIX, Results, reportLine, utf8Length, type Re
 import { Hil, ITEMS, NOT_COVERED } from "../example/src/hil/runner.ts";
 // @ts-expect-error: a script, with no types
 import { finish, findReport, outDir, parse, progressLines } from "../example/scripts/hil-android.mjs";
+import { traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 
@@ -251,7 +252,7 @@ test("the runner on the recorded sensor: smoke.quick passes through ShimmerSessi
   const lib = await loadWasm(await readFile(wasm));
   const traces = await Promise.all(
     ["shimmer3r_session", "battery_read_on_demand_while_ready"].map((n) =>
-      readFile(new URL(`conformance/traces/${n}.trace`, root), "utf8"),
+      readFile(traceUrl(n), "utf8"),
     ),
   );
   const lines: string[] = [];

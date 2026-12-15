@@ -10,7 +10,7 @@ import pytest
 
 from shimmer_host_core import Configuration, LogAndStreamProtocol, Setting
 
-TRACE = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "config_bytes_unchanged.trace"
+TRACE = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/config_bytes_unchanged.trace"
 
 
 def handshake(p: LogAndStreamProtocol) -> bytes:

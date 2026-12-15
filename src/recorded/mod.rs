@@ -1552,8 +1552,9 @@ fn device_of(exchanges: &[Exchange]) -> TraceDevice {
 mod tests {
     use super::*;
 
+    /// A Shimmer3's and Shimmer3R's traces, which the recorded sensor answers as a protocol.
     fn traces_dir() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance").join("traces")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces/logandstream")
     }
 
     /// Every exchange recorded with the link's checksum on splits into frames whose checksums check

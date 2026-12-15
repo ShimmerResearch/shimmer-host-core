@@ -23,13 +23,14 @@ import {
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, bleLinkFactory, type BleDevice } from "../src/web.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Waits until `done` holds, checking every 20 ms, for up to `ms`: the recorded sensor's first
  * samples come about 300 ms after a stream starts, so a fixed wait of that length is a race. */

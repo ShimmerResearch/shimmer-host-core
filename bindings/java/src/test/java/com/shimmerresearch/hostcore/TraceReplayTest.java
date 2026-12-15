@@ -55,12 +55,34 @@ public class TraceReplayTest {
 		return new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
 	}
 
+	/** Every trace, through the family folders of conformance/traces, in the order of their names. */
+	static File[] allTraces() {
+		List<File> found = new ArrayList<File>();
+		File[] families = tracesDir().listFiles(File::isDirectory);
+		for (File family : families == null ? new File[0] : families) {
+			File[] files = family.listFiles((d, name) -> name.endsWith(".trace"));
+			found.addAll(Arrays.asList(files == null ? new File[0] : files));
+		}
+		File[] files = found.toArray(new File[0]);
+		Arrays.sort(files, (a, b) -> a.getName().compareTo(b.getName()));
+		return files;
+	}
+
+	/** A trace by its name alone, from whichever family's folder of conformance/traces holds it. */
+	static File trace(String name) {
+		for (File f : allTraces()) {
+			if (f.getName().equals(name + ".trace")) {
+				return f;
+			}
+		}
+		throw new AssertionError("no trace " + name + " in " + tracesDir().getAbsolutePath());
+	}
+
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
 		File dir = tracesDir();
-		File[] files = dir.listFiles((d, name) -> name.endsWith(".trace"));
-		assertTrue("no traces in " + dir.getAbsolutePath(), files != null && files.length > 0);
-		Arrays.sort(files);
+		File[] files = allTraces();
+		assertTrue("no traces in " + dir.getAbsolutePath(), files.length > 0);
 		List<Object[]> traces = new ArrayList<Object[]>();
 		int spans = 0;
 		for (File f : files) {

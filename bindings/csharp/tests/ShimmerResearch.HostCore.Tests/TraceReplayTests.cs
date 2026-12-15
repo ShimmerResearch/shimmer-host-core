@@ -53,8 +53,13 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         public static IEnumerable<object[]> AllTraces() =>
-            Directory.GetFiles(Traces, "*.trace").OrderBy(p => p, StringComparer.Ordinal)
-                .Select(p => new object[] { Path.GetFileNameWithoutExtension(p) });
+            Directory.GetFiles(Traces, "*.trace", SearchOption.AllDirectories)
+                .Select(p => Path.GetFileNameWithoutExtension(p)).OrderBy(n => n, StringComparer.Ordinal)
+                .Select(n => new object[] { n });
+
+        /// <summary>A trace's file by its name alone, from whichever family's folder of conformance/traces holds it.</summary>
+        internal static string TracePath(string name) =>
+            Directory.GetFiles(Traces, name + ".trace", SearchOption.AllDirectories).Single();
 
         /// <summary>A trace's lines, without the empty one after its last LF.</summary>
         private static string[] TraceLines(string path)
@@ -92,7 +97,7 @@ namespace ShimmerResearch.HostCore.Tests
         [MemberData(nameof(AllTraces))]
         public void ReplaysIdentically(string trace)
         {
-            var lines = TraceLines(Path.Combine(Traces, trace + ".trace"));
+            var lines = TraceLines(TracePath(trace));
             switch (lines[0])
             {
                 case SdHeader: ReplaySdDataFile(lines); return;

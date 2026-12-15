@@ -81,7 +81,7 @@ void main() {
     }
 
     test("the event channel's probe, status and records read as their fields", () {
-      final (p, events) = afterTrace('event_channel_status_read.trace');
+      final (p, events) = afterTrace('logandstream/event_channel_status_read.trace');
       expect(
         events.where((e) => e.type == EventType.discarded).map((e) => e.message),
         contains(
@@ -109,7 +109,7 @@ void main() {
       expect(events.first.eventChannelStatus, isNull);
       p.dispose();
 
-      final (q, idle) = afterTrace('event_channel_records_while_idle.trace');
+      final (q, idle) = afterTrace('logandstream/event_channel_records_while_idle.trace');
       final optIn = idle.firstWhere((e) => e.type == EventType.eventStreamResult).eventStream!;
       expect((optIn.complete, optIn.enabled), (true, true));
       final records = idle.map((e) => e.eventRecord).nonNulls;
@@ -123,7 +123,7 @@ void main() {
     });
 
     test("the audio probe and the recorder's status read as their fields", () {
-      final (p, events) = afterTrace('audio_status_read.trace');
+      final (p, events) = afterTrace('logandstream/audio_status_read.trace');
       expect(
         events.where((e) => e.type == EventType.discarded).map((e) => e.message),
         contains('read_audio_status() not sent; the device has not said whether it records audio (probe_audio)'),
@@ -142,7 +142,7 @@ void main() {
       p.dispose();
 
       // Silence for a second says no, and leaves the link READY.
-      final (q, unanswered) = afterTrace('audio_probe_unanswered.trace');
+      final (q, unanswered) = afterTrace('logandstream/audio_probe_unanswered.trace');
       final no = unanswered.firstWhere((e) => e.type == EventType.audioSupport).audioSupport!;
       expect(no.supported, isFalse);
       expect(q.audio, isFalse);
@@ -151,7 +151,7 @@ void main() {
     });
 
     test('a status carries the audio flags, and none where the firmware does not send them', () {
-      final (p, events) = afterTrace('audio_status_pushed_with_its_bits.trace');
+      final (p, events) = afterTrace('logandstream/audio_status_pushed_with_its_bits.trace');
       final statuses = events.map((e) => e.status).nonNulls;
       expect(statuses.map((s) => (s.sdLogging, s.usbPluggedIn, s.audioRecording, s.audioFault)), [
         (false, false, false, false),
@@ -162,7 +162,7 @@ void main() {
       p.dispose();
 
       // A Shimmer3 sends one status byte: none of the three flags of the second.
-      final (q, older) = afterTrace('status_read_shimmer3.trace');
+      final (q, older) = afterTrace('logandstream/status_read_shimmer3.trace');
       final shimmer3 = older.map((e) => e.status).nonNulls;
       expect(shimmer3, isNotEmpty);
       expect(shimmer3.map((s) => (s.usbPluggedIn, s.audioRecording, s.audioFault)).toSet(), {(null, null, null)});
@@ -175,14 +175,14 @@ void main() {
       const none = [false, false, false, false, false];
       const cases = [
         // The event channel found, audio never asked about.
-        ('event_channel_probe_answered.trace', true, null, [true, true, true, false, false]),
-        ('event_channel_probe_refused.trace', false, null, none),
-        ('event_channel_not_asked_v1_00_051.trace', false, null, none),
+        ('logandstream/event_channel_probe_answered.trace', true, null, [true, true, true, false, false]),
+        ('logandstream/event_channel_probe_refused.trace', false, null, none),
+        ('logandstream/event_channel_not_asked_v1_00_051.trace', false, null, none),
         // Audio found, the event channel never asked about.
-        ('audio_probe_answered.trace', null, true, [false, false, false, true, true]),
-        ('audio_not_asked_v1_01_026.trace', null, true, [false, false, false, true, true]),
-        ('audio_probe_unanswered.trace', null, false, none),
-        ('audio_not_asked_v1_01_024.trace', null, false, none),
+        ('logandstream/audio_probe_answered.trace', null, true, [false, false, false, true, true]),
+        ('logandstream/audio_not_asked_v1_01_026.trace', null, true, [false, false, false, true, true]),
+        ('logandstream/audio_probe_unanswered.trace', null, false, none),
+        ('logandstream/audio_not_asked_v1_01_024.trace', null, false, none),
       ];
       for (final (trace, eventChannel, audio, settings) in cases) {
         final (p, _) = afterTrace(trace);
@@ -210,7 +210,7 @@ void main() {
     });
 
     test('a Shimmer3 has no microphone: saying it records audio brings nothing in', () {
-      final (p, _) = afterTrace('status_read_shimmer3.trace');
+      final (p, _) = afterTrace('logandstream/status_read_shimmer3.trace');
       expect(p.deviceIdentity!.hardwareVersion, 3);
       final c = p.editConfiguration()!;
       final before = keys(c);
@@ -221,7 +221,7 @@ void main() {
     });
 
     test("the firmware's checks are made on a configuration, for the connected device", () {
-      final (p, _) = afterTrace('event_channel_probe_answered.trace');
+      final (p, _) = afterTrace('logandstream/event_channel_probe_answered.trace');
       final c = p.editConfiguration()!;
       // The device's own configuration needs no correcting twice.
       c.applyFirmwareRules(p);
@@ -326,7 +326,7 @@ void main() {
     });
 
     test("a WAV's header and a fingerprint file read from their bytes", () {
-      final wav = firstCall('file_records_audio_wav_headers.trace');
+      final wav = firstCall('logandstream/file_records_audio_wav_headers.trace');
       final header = FileRecords.parseAudioWavHeader(bytes(wav[3]), fileLength: int.parse(wav[2])).header;
       expect(header.text('mac'), 'CF9B9E3615BC');
       expect(header.number('mode'), 3);
@@ -335,7 +335,7 @@ void main() {
       expect(Configuration.audioModeRecordsSpeech(header.number('mode')!.toInt()), isTrue);
 
       final fingerprint = FileRecords.parseAudioFingerprintFile(
-        bytes(firstCall('file_records_audio_fingerprint_files.trace')[2]),
+        bytes(firstCall('logandstream/file_records_audio_fingerprint_files.trace')[2]),
       );
       expect(fingerprint.header.number('chunks'), 2);
       expect(fingerprint.records.skip(1).map((r) => r.text('kind')), [

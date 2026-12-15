@@ -111,7 +111,7 @@ void main() {
     test('a factory test ends with its report', () {
       // The chips suite after the recorded handshake: the result, its outcome and the report.
       final p = LogAndStreamProtocol();
-      handshake(p, 'factory_test_chips_pass.trace', 'factorytest');
+      handshake(p, 'logandstream/factory_test_chips_pass.trace', 'factorytest');
       // The device's status is read first (C ABI 19); an idle device is then sent the test.
       expect(p.startFactoryTest(2, monotonicMs: 4000, wallMs: 1790960003000).writes, [
         [0x72],
@@ -137,7 +137,7 @@ void main() {
 
     test('a host reads the MAC address after the handshake', () {
       final p = LogAndStreamProtocol();
-      handshake(p, 'bt_version_read.trace', 'readbtversion');
+      handshake(p, 'logandstream/bt_version_read.trace', 'readbtversion');
       expect(p.macAddress, 'E747AA7D2F31');
     });
 
@@ -153,7 +153,7 @@ void main() {
     test('a host reads the configuration and the device it came from', () {
       // In this trace, the handshake's configuration is then written back unchanged.
       final p = LogAndStreamProtocol();
-      final written = handshake(p, 'config_bytes_unchanged.trace', 'writeconfig')!;
+      final written = handshake(p, 'logandstream/config_bytes_unchanged.trace', 'writeconfig')!;
       expect(p.configuration.length, 384);
       expect(p.configuration, bytes(written));
       expect(p.deviceIdentity.toString(), 'hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1');
@@ -176,7 +176,7 @@ void main() {
 
     setUp(() {
       p = LogAndStreamProtocol();
-      held = bytes(handshake(p, 'config_bytes_unchanged.trace', 'writeconfig')!);
+      held = bytes(handshake(p, 'logandstream/config_bytes_unchanged.trace', 'writeconfig')!);
       config = p.editConfiguration()!;
     });
 

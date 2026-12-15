@@ -364,7 +364,7 @@ class RecordedLink(TraceSensor):
         if sensor is not None:
             super().__init__(sensor)
         else:
-            super().__init__([(TRACES / f"{name}.trace").read_text(encoding="utf-8") for name in names],
+            super().__init__([next(TRACES.glob(f"*/{name}.trace")).read_text(encoding="utf-8") for name in names],
                              name=target.name)
         self.transport = self.description = target.transport
 

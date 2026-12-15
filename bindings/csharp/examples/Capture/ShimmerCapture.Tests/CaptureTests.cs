@@ -29,6 +29,11 @@ namespace ShimmerCapture.Tests
             }
         }
 
+        /// <summary>A conformance trace's file by its name, from whichever family's folder holds it.</summary>
+        internal static string ConformanceTrace(string name) =>
+            Directory.GetFiles(Path.Combine(Repository, "conformance", "traces"), name + ".trace",
+                SearchOption.AllDirectories).Single();
+
         [Fact]
         public async Task EveryCommandWorksAgainstTheRecordedSensor()
         {
@@ -166,7 +171,7 @@ namespace ShimmerCapture.Tests
             Assert.Equal("events_and_audio_view", Target.RecordedTraces[0]);
             Assert.Equal(RecordedSensor.CaptureTraces, Target.RecordedTraces.Skip(1));
             foreach (var name in Target.RecordedTraces)
-                Assert.Equal(File.ReadAllBytes(Path.Combine(Repository, "conformance", "traces", name + ".trace")),
+                Assert.Equal(File.ReadAllBytes(ConformanceTrace(name)),
                     File.ReadAllBytes(Path.Combine(Target.TracesDirectory, name + ".trace")));
         }
     }
@@ -456,7 +461,7 @@ namespace ShimmerCapture.Tests
         /// <summary>The bytes of a call in a file-records trace (conformance/traces), its last field's hex decoded as the binding's conformance replay decodes it.</summary>
         internal static byte[] TraceBytes(string trace, int call = 0)
         {
-            var fields = File.ReadLines(Path.Combine(CheckTests.Repository, "conformance", "traces", trace + ".trace"))
+            var fields = File.ReadLines(CheckTests.ConformanceTrace(trace))
                 .Where(l => l.StartsWith("call\t", StringComparison.Ordinal)).ElementAt(call).Split('\t');
             return Convert.FromHexString(fields[fields.Length - 1]);
         }

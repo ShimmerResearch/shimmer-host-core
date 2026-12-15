@@ -70,7 +70,7 @@ public class LogAndStreamProtocolTest {
 	@Test
 	public void aHostReadsTheConfigurationAndTheDeviceItCameFrom() throws Exception {
 		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		List<String> lines = Files.readAllLines(new File(dir, "config_bytes_unchanged.trace").toPath(),
+		List<String> lines = Files.readAllLines(new File(dir, "logandstream/config_bytes_unchanged.trace").toPath(),
 				StandardCharsets.UTF_8);
 		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
 			assertEquals(0, p.getConfiguration().length);
@@ -494,8 +494,7 @@ public class LogAndStreamProtocolTest {
 
 	/** A dock connected to the device a dock trace records: its connect, then each reply it read. */
 	private static DockProtocol docked(String trace) throws Exception {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		List<String> lines = Files.readAllLines(new File(dir, trace + ".trace").toPath(), StandardCharsets.UTF_8);
+		List<String> lines = Files.readAllLines(TraceReplayTest.trace(trace).toPath(), StandardCharsets.UTF_8);
 		DockProtocol d = new DockProtocol();
 		for (String line : lines) {
 			String[] call = line.split("\t", -1);

@@ -11,7 +11,10 @@ import Testing
 
 /// A trace's text, from conformance/traces or another folder of conformance/.
 private func recordedTrace(_ name: String, _ folder: String = "traces") throws -> String {
-    try String(contentsOf: repository.appendingPathComponent("conformance/\(folder)/\(name).trace"), encoding: .utf8)
+    let file = folder == "traces"
+        ? traces.appendingPathComponent(tracePath(name))
+        : repository.appendingPathComponent("conformance/\(folder)/\(name).trace")
+    return try String(contentsOf: file, encoding: .utf8)
 }
 
 /// What the recorded Verisense answers a host from: what a host does on connecting first, then the

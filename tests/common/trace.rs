@@ -312,12 +312,73 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
     }
 }
 
-pub fn trace_path(name: &str) -> PathBuf {
-    trace_path_in("traces", name)
+/// The folders of `conformance/traces`, one for each product family, and one for what more than
+/// one family uses.
+pub const FAMILIES: [&str; 6] = [
+    "common",
+    "if820",
+    "logandstream",
+    "neurolynq",
+    "smartdock",
+    "verisense",
+];
+
+/// The family a trace belongs to, the folder of `conformance/traces` it is in: from its kind (its
+/// header's first field), and for a factory test report, from its name too.
+pub fn family_of(header: &str, name: &str) -> &'static str {
+    match header.split('\t').next().unwrap_or_default() {
+        "shimmer-host-core-trace"
+        | "shimmer-host-core-dock-trace"
+        | "shimmer-host-core-sd-trace"
+        | "shimmer-host-core-sd-session-trace"
+        | "shimmer-host-core-file-records-trace"
+        | "shimmer-host-core-button-mode-trace" => "logandstream",
+        "shimmer-host-core-factory-report-trace"
+            if name.starts_with("factory_report_verisense") =>
+        {
+            "verisense"
+        }
+        "shimmer-host-core-factory-report-trace" => "logandstream",
+        "shimmer-host-core-smart-dock-trace" => "smartdock",
+        "shimmer-host-core-verisense-session-trace" | "shimmer-host-core-verisense-dfu-trace" => {
+            "verisense"
+        }
+        "shimmer-host-core-if820-trace" => "if820",
+        "shimmer-host-core-span-trace" => "neurolynq",
+        "shimmer-host-core-reconnect-trace" => "common",
+        kind => panic!("{name}: no family for the trace kind {kind:?}"),
+    }
 }
 
-/// A trace's file in `conformance/<dir>`: `traces`, which every binding replays, or
-/// `library-traces` for the library's calls the C ABI does not carry yet.
+/// A trace's file in `conformance/traces/<family>/`, which every binding replays.
+pub fn trace_path(header: &str, name: &str) -> PathBuf {
+    trace_path_in(&format!("traces/{}", family_of(header, name)), name)
+}
+
+/// The trace of this name in whichever family's folder holds it.
+pub fn find_trace(name: &str) -> PathBuf {
+    FAMILIES
+        .iter()
+        .map(|f| trace_path_in(&format!("traces/{f}"), name))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| panic!("no trace {name} in any family's folder of conformance/traces"))
+}
+
+/// Every trace in `conformance/traces`, through the family folders, in the order of their names.
+pub fn all_traces() -> Vec<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let mut traces: Vec<PathBuf> = FAMILIES
+        .iter()
+        .flat_map(|f| fs::read_dir(root.join(f)).unwrap())
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "trace"))
+        .collect();
+    traces.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    traces
+}
+
+/// A trace's file in `conformance/<dir>`: `traces/<family>`, which every binding replays,
+/// `library-traces` for the library's calls the C ABI does not carry yet, or `staged-traces/node`.
 pub fn trace_path_in(dir: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("conformance")
@@ -331,7 +392,7 @@ pub fn check_trace(name: &str, lines: &[String]) {
 }
 
 fn check_trace_with_header(header: &str, name: &str, lines: &[String]) {
-    check_file(&trace_path(name), header, lines)
+    check_file(&trace_path(header, name), header, lines)
 }
 
 /// Compares a file of conformance lines (its header, then the lines) with the one committed, or
@@ -2761,7 +2822,10 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path_in(self.dir, &self.name);
+            let path = match self.dir {
+                "traces" => trace_path(VERISENSE_SESSION_TRACE_HEADER, &self.name),
+                dir => trace_path_in(dir, &self.name),
+            };
             check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }
@@ -3165,7 +3229,7 @@ use shimmer_host_core::neurolynq::radio::RadioSettings;
 use shimmer_host_core::neurolynq::span::{Received, SpanEvent, SpanOutput, SpanProtocol};
 
 /// A Span, recording every call and its output (conformance/README.md, "Span traces"); checks the
-/// trace in `conformance/traces/` when dropped (unless the test already failed). Times are
+/// trace in `conformance/traces/neurolynq/` when dropped (unless the test already failed). Times are
 /// wall-clock milliseconds, as in the tests; see `time`.
 pub struct TracedSpan {
     p: SpanProtocol,
@@ -3452,7 +3516,7 @@ impl Deref for TracedSpan {
 impl Drop for TracedSpan {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path(&self.name);
+            let path = trace_path(SPAN_TRACE_HEADER, &self.name);
             check_file(&path, SPAN_TRACE_HEADER, &self.lines);
         }
     }

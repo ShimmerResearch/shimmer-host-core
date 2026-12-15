@@ -29,7 +29,7 @@ const wasm =
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const recordedBase = async () =>
-  new TraceSensor(lib, [await readFile(new URL("conformance/traces/smart_dock_capture_view.trace", root), "utf8")], {
+  new TraceSensor(lib, [await readFile(new URL("conformance/traces/smartdock/smart_dock_capture_view.trace", root), "utf8")], {
     name: "Base6 (recorded)",
   });
 

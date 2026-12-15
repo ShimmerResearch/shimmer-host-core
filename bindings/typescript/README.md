@@ -369,7 +369,7 @@ null for what it does not say, or null for no status). The firmware stops a stre
 and leaves an SD log running (log-and-stream-common `Comms/shimmer_bt_uart.c`,
 `Sensing/shimmer_sensing.c`), so the log is started again only when the status says it ended, and
 never on a guess. `ReconnectingSession` (above) runs both over a session. The reconnect traces
-(`conformance/traces/reconnect_*`) replay through `Reconnector` and `planStreamResume`.
+(`conformance/traces/common/reconnect_*`) replay through `Reconnector` and `planStreamResume`.
 
 A host whose try is its own connect (an app's connect sequence, with its screens) runs the
 `Reconnector` over timers with `startAutoReconnect(lib, { attempt, abandon, onAttemptFailed })`
@@ -592,7 +592,7 @@ the payload). A command to every node ends once the nodes' slots are over: `setS
 highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
 `SpanRequest` and a `SpanOutcome`), in the order the calls were made; one before READY, or with an
 argument not taken, ends NOT_SENT and sends nothing, in its turn if another call is under way. The
-Span traces are in `conformance/traces/`, which this binding replays (`test/traces.test.ts`);
+Span traces are in `conformance/traces/neurolynq/`, which this binding replays (`test/traces.test.ts`);
 `test/span.test.ts` checks the typed events by name.
 
 `SpanSession` runs a `SpanProtocol` over a `Link`, as `SmartDockSession` runs a base: `start()`

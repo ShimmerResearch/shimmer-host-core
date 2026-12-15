@@ -41,13 +41,14 @@ import {
 } from "../src/capture.ts";
 import { EventType, ShimmerSession, State, TraceSensor, type EventRecord, type SdEntry } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const view = await trace("events_and_audio_view");
 /** The recorded sensor, the view's trace first, then the unit as it was recorded. */
 const recorded = async () => new TraceSensor(lib, [view, await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);

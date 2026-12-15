@@ -15,6 +15,7 @@ import { test } from "node:test";
 
 import { RecordedSensor } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -47,7 +48,7 @@ const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const traced = (names: readonly string[]): Promise<string[]> =>
-  Promise.all(names.map((n) => readFile(new URL(`conformance/traces/${n}.trace`, root), "utf8")));
+  Promise.all(names.map((n) => readFile(traceUrl(n), "utf8")));
 const FOLDER = "/documents/Shimmer Capture/image";
 
 /** A device connected to the recorded sensor (on USB: the dock's), the sensor, and what it logged. */

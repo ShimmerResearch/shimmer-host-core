@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from trace_link import trace_path
 
 from shimmer_host_core import (
     AudioStatus,
@@ -56,7 +57,7 @@ def replayed(name: str) -> tuple:
     """A protocol after a trace's calls, and the events they gave: close it when done."""
     p = LogAndStreamProtocol()
     events = []
-    for line in (TRACES / f"{name}.trace").read_text(encoding="utf-8").splitlines():
+    for line in trace_path(name).read_text(encoding="utf-8").splitlines():
         call = line.split("\t")
         if call[0] != "call" or call[1] in QUERIES:
             continue
@@ -402,7 +403,7 @@ def test_an_sd_header_s_button_log_mode_and_audio_mode(name: str, shimmer3r: boo
 
 def calls_of(trace: str) -> list:
     """A file records trace's calls, each its fields after ``call``."""
-    lines = (TRACES / f"{trace}.trace").read_text(encoding="utf-8").splitlines()
+    lines = trace_path(trace).read_text(encoding="utf-8").splitlines()
     return [line.split("\t")[1:] for line in lines if line.startswith("call\t")]
 
 

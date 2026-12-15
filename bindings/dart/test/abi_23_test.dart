@@ -110,7 +110,7 @@ void main() {
     });
 
     test('a calibration read gives the blob, to read as one', () {
-      final (s, events) = afterVerisenseTrace('verisense_session_calibration_read.trace');
+      final (s, events) = afterVerisenseTrace('verisense/verisense_session_calibration_read.trace');
       final read = events.firstWhere((e) => e.type == EventType.verisenseCalibration).verisenseCalibration!;
       expect(read.blocks, 14);
       expect(read.bytes, hasLength(1020));
@@ -132,7 +132,7 @@ void main() {
     });
 
     test('a PPG LED test refused on a board without a MAX86xxx says it is not a fault', () {
-      final (s, events) = afterVerisenseTrace('verisense_session_ppg_led_test_by_board.trace');
+      final (s, events) = afterVerisenseTrace('verisense/verisense_session_ppg_led_test_by_board.trace');
       final failed = events.map((e) => e.verisensePpgLedTestFailed).nonNulls.single;
       expect((failed.failure, failed.hasMax86xxx), (VerisensePpgLedTestFailure.notSupported, false));
       final result = events.map((e) => e.verisenseOperationResult).nonNulls.single;
@@ -147,7 +147,7 @@ void main() {
     });
 
     test('the debug commands end with their results, and the CRC check with its bank indexes', () {
-      final (s, events) = afterVerisenseTrace('verisense_session_debug_commands.trace');
+      final (s, events) = afterVerisenseTrace('verisense/verisense_session_debug_commands.trace');
       final results = events.map((e) => e.verisenseOperationResult).nonNulls.take(11).toList();
       expect(results.map((r) => r.operation).toSet(), {VerisenseOperation.debugCommand});
       expect(results.map((r) => (r.command, r.complete)), [
@@ -174,7 +174,7 @@ void main() {
     });
 
     test("the factory test report's text comes as it is printed, then whole", () {
-      final (s, events) = afterVerisenseTrace('verisense_session_factory_test_report.trace');
+      final (s, events) = afterVerisenseTrace('verisense/verisense_session_factory_test_report.trace');
       final reports = events.map((e) => e.verisenseFactoryTestReport).nonNulls.toList();
       expect(reports.map((r) => r.outcome), [FactoryTestOutcome.complete, FactoryTestOutcome.refused]);
       // The first run's parts, joined, are its report; the degree sign the firmware prints is one

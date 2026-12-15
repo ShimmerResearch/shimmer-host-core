@@ -10,7 +10,10 @@ import 'dart:typed_data';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
-String trace(String name, [String dir = 'traces']) => File('../../conformance/$dir/$name.trace').readAsStringSync();
+import 'trace_format.dart';
+
+String trace(String name, [String dir = 'traces']) =>
+    (dir == 'traces' ? traceFile(name) : File('../../conformance/$dir/$name.trace')).readAsStringSync();
 
 Future<void> sleep(int ms) => Future.delayed(Duration(milliseconds: ms));
 

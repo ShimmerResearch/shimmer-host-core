@@ -60,7 +60,7 @@ library has those calls but the C ABI does not yet, so no binding replays them.
 
 A staged trace is one of calls the C ABI carries that not every binding has yet. It is kept in
 `conformance/staged-traces/`, and replayed by the C ABI's own replay, the WebAssembly interpreter
-and each binding that has its calls. It moves to `conformance/traces/` once every binding does, as
+and each binding that has its calls. It moves to `conformance/traces/<family>/` once every binding does, as
 the NeuroLynQ Span's eight did.
 
 There are 16 staged traces now, of a NeuroLynQ node over its own link (C ABI 42), in

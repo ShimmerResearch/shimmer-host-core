@@ -18,7 +18,7 @@ namespace ShimmerResearch.HostCore.Tests
 {
     public class BleTests
     {
-        private static string Trace(string name) => File.ReadAllText(Path.Combine(TraceReplayTests.Root, "conformance", "traces", name + ".trace"));
+        private static string Trace(string name) => File.ReadAllText(TraceReplayTests.TracePath(name));
 
         private static FakeShimmer Shimmer3R(params string[] traces) =>
             new FakeShimmer(new RecordedSensor((traces.Length == 0 ? new[] { "if820_shimmer3r_v1_01_022", "shimmer3r_session" } : traces).Select(Trace)));

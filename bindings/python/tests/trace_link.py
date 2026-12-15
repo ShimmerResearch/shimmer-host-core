@@ -24,9 +24,16 @@ START_STREAMING = 0x07
 STOP_STREAMING = 0x20
 
 
+def trace_path(name: str) -> Path:
+    """A conformance trace's file by its name alone, from whichever family's folder holds it."""
+    found = list(TRACES.glob(f"*/{name}.trace"))
+    assert len(found) == 1, f"{name}: {len(found)} traces of that name in {TRACES}"
+    return found[0]
+
+
 def trace_text(name: str) -> str:
     """A conformance trace's text, by name."""
-    return (TRACES / f"{name}.trace").read_text(encoding="utf-8")
+    return trace_path(name).read_text(encoding="utf-8")
 
 
 class TraceLink(TraceSensor):

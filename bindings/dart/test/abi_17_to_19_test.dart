@@ -93,7 +93,7 @@ void main() {
     test('a refused file is an ERROR event, and the session goes on', () {
       final s = SdSession();
       final events = <Event>[];
-      for (final line in traceLines('sd_session_a_file_refused.trace')) {
+      for (final line in traceLines('logandstream/sd_session_a_file_refused.trace')) {
         final call = line.split('\t');
         if (call[0] != 'call') continue;
         events.addAll(switch (call[1]) {
@@ -117,7 +117,7 @@ void main() {
   group('factory test reports (C ABI 19)', () {
     test("the factory test's report is read test by test", () {
       final line = traceLines(
-        'factory_test_everything_fail.trace',
+        'logandstream/factory_test_everything_fail.trace',
       ).firstWhere((l) => l.startsWith('event\tfactorytest\t'));
       final report = FactoryTestReport.parse(utf8.decode(bytes(line.split('\t')[3])));
       expect(report.verdict, 'FAIL');

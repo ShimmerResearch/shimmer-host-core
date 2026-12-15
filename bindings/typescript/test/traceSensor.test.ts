@@ -3,7 +3,7 @@
  * VerisenseSession over it; as a Shimmer3R, its ShimmerSession, with the state a replay cannot give.
  *
  * TraceSensor as a Verisense: the binding's VerisenseSession over it, answered from the recorded
- * Verisense's session traces (conformance/traces/verisense_session_*.trace, and the queries'
+ * Verisense's session traces (conformance/traces/verisense/verisense_session_*.trace, and the queries'
  * conformance/library-traces/, which the C ABI does not carry yet); a request answered in turn as
  * recorded and by its kind; a stream started and stopped after the message in flight; and the test
  * hooks (bindings/HOST.md), on a Verisense and on the recorded Shimmer3R.
@@ -24,13 +24,15 @@ import {
   type VerisenseSessionEvent,
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string, dir = "traces") => readFile(new URL(`conformance/${dir}/${name}.trace`, root), "utf8");
+const trace = (name: string, dir = "traces") =>
+  readFile(dir === "traces" ? traceUrl(name) : new URL(`conformance/${dir}/${name}.trace`, root), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const bytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

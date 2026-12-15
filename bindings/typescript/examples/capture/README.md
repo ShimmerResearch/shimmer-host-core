@@ -163,7 +163,7 @@ clock, reads back), so a check that writes to it puts it back for the checks aft
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
 - `vendor/host-core/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
-- `traces/`: `conformance/traces`.
+- `traces/`: each trace by its file name, from `conformance/traces`'s family folders.
 
 ## What is where
 

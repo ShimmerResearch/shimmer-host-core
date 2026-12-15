@@ -350,7 +350,7 @@ with its `Event.frame` (addresses, AM id, RSSI, the times and the payload). A co
 ends once the nodes' slots are over: `setSweep(windowTicks, highestAddress)` says how long. Every
 call but `connect()` ends with one SPAN_RESULT (`Event.span`: a `SpanRequest` and a `SpanOutcome`);
 one before READY, or with an argument not taken, ends NOT_SENT and sends nothing, and a value that
-does not fit its field throws `RefusedCall`. The Span traces are in `conformance/traces/`, which
+does not fit its field throws `RefusedCall`. The Span traces are in `conformance/traces/neurolynq/`, which
 `test/traces_test.dart` replays; `test/span_test.dart` checks the typed events by name. There is no
 Span session or Capture support.
 

@@ -1,9 +1,9 @@
 /**
  * ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
- * session (conformance/traces/shimmer3r_session.trace): the handshake, a stream, a stop, the
+ * session (conformance/traces/logandstream/shimmer3r_session.trace): the handshake, a stream, a stop, the
  * battery and status, the device's clock, a dropped link, a link that does not open, and bytes a
  * byte at a time; the event markers and audio view against the recorded v1.01.026
- * (events_and_audio_view.trace); and BleLink over a stand-in for Web Bluetooth, to
+ * (logandstream/events_and_audio_view.trace); and BleLink over a stand-in for Web Bluetooth, to
  * bindings/HOST.md's rules.
  */
 
@@ -24,13 +24,14 @@ import {
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const sensor = async () =>
   new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

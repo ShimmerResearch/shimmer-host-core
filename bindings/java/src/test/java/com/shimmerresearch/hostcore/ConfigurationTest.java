@@ -27,7 +27,7 @@ public class ConfigurationTest {
 	/** Replays the trace's handshake into {@code p}; the configuration it then writes back unchanged. */
 	static byte[] handshake(LogAndStreamProtocol p) throws IOException {
 		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		List<String> lines = Files.readAllLines(new File(dir, "config_bytes_unchanged.trace").toPath(),
+		List<String> lines = Files.readAllLines(new File(dir, "logandstream/config_bytes_unchanged.trace").toPath(),
 				StandardCharsets.UTF_8);
 		for (String line : lines) {
 			String[] call = line.split("\t", -1);

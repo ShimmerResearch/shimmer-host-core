@@ -820,7 +820,7 @@ fn a_lost_link_ends_every_call() {
 // --- Conformance traces ------------------------------------------------------------------------
 //
 // The cases above through a traced Span (conformance/README.md, "Span traces"), written to
-// `conformance/traces/`, which every binding replays.
+// `conformance/traces/neurolynq/`, which every binding replays.
 
 mod common;
 

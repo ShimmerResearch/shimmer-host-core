@@ -54,7 +54,7 @@ void main() {
   group("a Verisense's factory test report (C ABI 20)", () {
     test('reads into the same shape', () {
       final line = traceLines(
-        'factory_report_verisense_sr68_9_0.trace',
+        'verisense/factory_report_verisense_sr68_9_0.trace',
       ).firstWhere((l) => l.startsWith('call\tverisenseparse\t'));
       final report = FactoryTestReport.parseVerisense(utf8.decode(bytes(line.split('\t')[2])));
       expect(report.fields.text('board'), 'VERISENSE');

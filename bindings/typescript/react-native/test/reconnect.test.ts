@@ -15,6 +15,7 @@ import { after, test } from "node:test";
 
 import { RecordedSensor, type Link, type ReconnectPolicy } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -49,7 +50,7 @@ const lib = await loadWasm(await readFile(wasm));
 const traces: Record<string, string> = Object.fromEntries(
   await Promise.all(
     [...RECORDED_TRACES, ...RECORDED_USB_TRACES].map(
-      async (n: string) => [`${n}.trace`, await readFile(new URL(`conformance/traces/${n}.trace`, root), "utf8")] as const,
+      async (n: string) => [`${n}.trace`, await readFile(traceUrl(n), "utf8")] as const,
     ),
   ),
 );

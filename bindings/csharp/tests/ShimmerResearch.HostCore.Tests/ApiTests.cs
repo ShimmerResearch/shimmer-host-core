@@ -15,7 +15,7 @@ namespace ShimmerResearch.HostCore.Tests
 {
     public class ApiTests
     {
-        private static string Trace(string name) => Path.Combine(TraceReplayTests.Root, "conformance", "traces", name + ".trace");
+        private static string Trace(string name) => TraceReplayTests.TracePath(name);
 
         private static string Sd(string name) => Path.Combine(TraceReplayTests.Root, "tests", "data", "sd", name);
 

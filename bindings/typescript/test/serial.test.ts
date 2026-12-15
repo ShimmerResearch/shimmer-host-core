@@ -17,13 +17,14 @@ import {
   requestSerialPort,
   type SerialPortLike,
 } from "../src/web.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A serial port in front of `device`: what is written goes to it, and what it sends comes out. */

@@ -35,7 +35,11 @@ public class AndroidTraceReplayTest {
 	@Parameters(name = "{0}/{1}")
 	public static Collection<Object[]> traces() throws IOException {
 		List<Object[]> traces = new ArrayList<Object[]>();
-		for (String folder : new String[] { "traces" }) {
+		String[] families = assets().list("traces");
+		assertTrue("no family folders in the test's assets/traces", families != null && families.length > 0);
+		Arrays.sort(families);
+		for (String family : families) {
+			String folder = "traces/" + family;
 			String[] names = assets().list(folder);
 			assertTrue("no traces in the test's assets/" + folder, names != null && names.length > 0);
 			Arrays.sort(names);

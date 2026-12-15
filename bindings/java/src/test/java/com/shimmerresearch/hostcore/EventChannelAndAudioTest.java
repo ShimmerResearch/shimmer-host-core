@@ -27,9 +27,8 @@ public class EventChannelAndAudioTest {
 
 	/** Makes a trace's calls on {@code p}, the queries left out; every event they produced, in order. */
 	static List<Event> replay(LogAndStreamProtocol p, String trace) throws IOException {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
 		List<Event> events = new ArrayList<Event>();
-		for (String line : Files.readAllLines(new File(dir, trace + ".trace").toPath(), StandardCharsets.UTF_8)) {
+		for (String line : Files.readAllLines(TraceReplayTest.trace(trace).toPath(), StandardCharsets.UTF_8)) {
 			String[] call = line.split("\t", -1);
 			if (!call[0].equals("call")) {
 				continue;

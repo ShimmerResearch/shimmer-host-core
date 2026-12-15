@@ -335,7 +335,7 @@ public class ReconnectorTest {
 	/** The reconnect traces are there to replay, each of the reconnect kind. */
 	@Test
 	public void theReconnectTracesAreThere() throws Exception {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		File dir = new File(TraceReplayTest.tracesDir(), "common");
 		File[] files = dir.listFiles((d, name) -> name.startsWith("reconnect_") && name.endsWith(".trace"));
 		assertTrue("no reconnect traces in " + dir.getAbsolutePath(), files != null);
 		assertTrue("only " + files.length + " reconnect traces", files.length >= 5);

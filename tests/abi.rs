@@ -1342,7 +1342,6 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
 
 #[test]
 fn every_trace_replays_identically_through_the_c_abi() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let (mut protocol, mut sd, mut if820, mut docks, mut bases) = (0, 0, 0, 0, 0);
     let (mut sessions, mut reports) = (0, 0);
     let (mut verisense_sessions, mut dfus) = (0, 0);
@@ -1350,8 +1349,7 @@ fn every_trace_replays_identically_through_the_c_abi() {
     let mut button_modes = 0;
     let mut reconnects = 0;
     let mut spans = 0;
-    for entry in fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
+    for path in common::all_traces() {
         if path.extension().is_some_and(|e| e == "trace") {
             let trace = fs::read_to_string(&path).unwrap();
             let name = path.file_name().unwrap().to_str().unwrap();
@@ -1484,7 +1482,7 @@ fn a_factory_test_suite_that_is_not_a_byte_is_an_argument_error() {
 #[test]
 fn a_host_reads_the_configuration_and_the_device_it_came_from() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let trace = fs::read_to_string(dir.join("logandstream/config_bytes_unchanged.trace")).unwrap();
     let p = shimmer_host_core_logandstream_new();
     let device = |item| shimmer_host_core_logandstream_device(p, item);
     let mut len = 7;
@@ -1755,7 +1753,7 @@ fn null_pointers_are_refused_not_dereferenced() {
 #[test]
 fn a_host_edits_a_configuration_as_the_core_does() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let trace = fs::read_to_string(dir.join("logandstream/config_bytes_unchanged.trace")).unwrap();
     let p = shimmer_host_core_logandstream_new();
     let key = |k: &str| CString::new(k).unwrap();
     unsafe {
@@ -5087,7 +5085,7 @@ fn a_dock_refuses_arguments_it_cannot_take() {
 #[test]
 fn a_host_edits_the_docked_device_s_configuration() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("dock_connect_shimmer3r.trace")).unwrap();
+    let trace = fs::read_to_string(dir.join("logandstream/dock_connect_shimmer3r.trace")).unwrap();
     let d = shimmer_host_core_logandstream_dock_new();
     unsafe {
         for line in trace.lines().filter(|l| l.starts_with("call\t")) {
@@ -5611,7 +5609,8 @@ fn an_sd_session_refuses_arguments_it_cannot_take() {
 
         // The good trace's session, read again: its rate once INITIALISED.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-        let trace = fs::read_to_string(dir.join("sd_session_read_in_order.trace")).unwrap();
+        let trace =
+            fs::read_to_string(dir.join("logandstream/sd_session_read_in_order.trace")).unwrap();
         for line in trace
             .lines()
             .filter(|l| l.starts_with("call\tstartfile") || l.starts_with("call\treceive"))
@@ -5780,7 +5779,8 @@ fn a_factory_test_report_refuses_what_it_cannot_read() {
 #[test]
 fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("factory_test_everything_fail.trace")).unwrap();
+    let trace =
+        fs::read_to_string(dir.join("logandstream/factory_test_everything_fail.trace")).unwrap();
     let report = trace
         .lines()
         .find_map(|l| l.strip_prefix("event\tfactorytest\t"))
@@ -7151,29 +7151,41 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
     let cases = [
         // The event channel found, audio never asked about.
         (
-            "event_channel_probe_answered.trace",
+            "logandstream/event_channel_probe_answered.trace",
             [1, -1],
             [true, true, true, false, false],
         ),
-        ("event_channel_probe_refused.trace", [0, -1], [false; 5]),
         (
-            "event_channel_not_asked_v1_00_051.trace",
+            "logandstream/event_channel_probe_refused.trace",
+            [0, -1],
+            [false; 5],
+        ),
+        (
+            "logandstream/event_channel_not_asked_v1_00_051.trace",
             [0, -1],
             [false; 5],
         ),
         // Audio found, the event channel never asked about.
         (
-            "audio_probe_answered.trace",
+            "logandstream/audio_probe_answered.trace",
             [-1, 1],
             [false, false, false, true, true],
         ),
         (
-            "audio_not_asked_v1_01_026.trace",
+            "logandstream/audio_not_asked_v1_01_026.trace",
             [-1, 1],
             [false, false, false, true, true],
         ),
-        ("audio_probe_unanswered.trace", [-1, 0], [false; 5]),
-        ("audio_not_asked_v1_01_024.trace", [-1, 0], [false; 5]),
+        (
+            "logandstream/audio_probe_unanswered.trace",
+            [-1, 0],
+            [false; 5],
+        ),
+        (
+            "logandstream/audio_not_asked_v1_01_024.trace",
+            [-1, 0],
+            [false; 5],
+        ),
     ];
     for (trace, answers, settings) in cases {
         let p = after_trace(trace);
@@ -7245,7 +7257,7 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
     }
 
     // A Shimmer3 has no microphone: saying it records audio brings nothing in.
-    let p = after_trace("status_read_shimmer3.trace");
+    let p = after_trace("logandstream/status_read_shimmer3.trace");
     assert_eq!(
         shimmer_host_core_logandstream_device(p, SHIMMER_DEVICE_HARDWARE_VERSION),
         3
@@ -7277,7 +7289,7 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
 /// device; a null handle is an argument error, and before the handshake only the TCXO goes.
 #[test]
 fn a_host_makes_the_firmwares_checks_on_a_configuration() {
-    let p = after_trace("event_channel_probe_answered.trace");
+    let p = after_trace("logandstream/event_channel_probe_answered.trace");
     let c = shimmer_host_core_logandstream_config_new_from_device(p);
     let null_p: *mut ShimmerLogAndStream = std::ptr::null_mut();
     let null_c: *mut ShimmerLogAndStreamConfiguration = std::ptr::null_mut();
@@ -8139,7 +8151,7 @@ fn the_host_view_calls_refuse_bad_arguments() {
 /// The recorded Shimmer3R's configuration bytes, as its handshake trace reads them.
 fn repo_first_config_hex() -> String {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("config_host_views_gsr.trace")).unwrap();
+    let trace = fs::read_to_string(dir.join("logandstream/config_host_views_gsr.trace")).unwrap();
     let line = trace
         .lines()
         .find(|l| l.starts_with("exgmodes	"))
@@ -8269,7 +8281,7 @@ fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() 
 #[test]
 fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
-    let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
+    let trace = fs::read_to_string(dir.join("logandstream/config_bytes_unchanged.trace")).unwrap();
     let p = shimmer_host_core_logandstream_new();
     let mut at = (0, 0);
     for line in trace.lines().filter(|l| l.starts_with("call\t")) {

@@ -32,9 +32,24 @@ let buttonModeHeader = "shimmer-host-core-button-mode-trace\t1"
 let reconnectHeader = "shimmer-host-core-reconnect-trace\t1"
 let spanHeader = "shimmer-host-core-span-trace\t1"
 
+/// Every trace, as its family's folder and its file name (`logandstream/shimmer3r_session.trace`), in
+/// the order of their file names.
 func traceNames() -> [String] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
-    return names.filter { $0.hasSuffix(".trace") }.sorted()
+    let families = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
+    return families.flatMap { family in
+        ((try? FileManager.default.contentsOfDirectory(atPath: traces.appendingPathComponent(family).path)) ?? [])
+            .filter { $0.hasSuffix(".trace") }.map { "\(family)/\($0)" }
+    }.sorted { fileName($0) < fileName($1) }
+}
+
+/// A trace's file name, without its family's folder.
+func fileName(_ trace: String) -> String {
+    String(trace.split(separator: "/").last ?? Substring(trace))
+}
+
+/// A trace by its name alone, from whichever family's folder holds it.
+func tracePath(_ name: String) -> String {
+    traceNames().first { fileName($0) == "\(name).trace" } ?? "\(name).trace"
 }
 
 /// A trace's lines; the file ends with a newline.
@@ -243,7 +258,7 @@ func replaysIdentically(_ trace: String) throws {
 }
 
 @Test func thereAreTraces() {
-    let names = traceNames()
+    let names = traceNames().map(fileName)
     #expect(names.count >= 20)
     #expect(names.filter { $0.hasPrefix("sd_") }.count >= 7)
     #expect(names.filter { $0.hasPrefix("smart_dock_") }.count >= 20)

@@ -140,7 +140,7 @@ test("streaming frames are counted, not printed, and the line cap says what it h
 });
 
 test("a session over the recorded Shimmer3R runs the same tapped as untapped, and the tap sees its handshake", async () => {
-  const trace = await readFile(new URL("conformance/traces/shimmer3r_session.trace", root), "utf8");
+  const trace = await readFile(new URL("conformance/traces/logandstream/shimmer3r_session.trace", root), "utf8");
   const seen: TapChunk[] = [];
   const tapped = tapLink(new TraceSensor(lib, [trace]), { enabled: true, onChunk: (c) => seen.push(c) });
   const session = new ShimmerSession(lib, tapped);

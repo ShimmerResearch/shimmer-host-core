@@ -17,9 +17,8 @@ namespace ShimmerResearch.HostCore.Tests
 {
     public class SessionTests
     {
-        private static string TracesDirectory => Path.Combine(TraceReplayTests.Root, "conformance", "traces");
 
-        private static string Trace(string name) => File.ReadAllText(Path.Combine(TracesDirectory, name + ".trace"));
+        private static string Trace(string name) => File.ReadAllText(TraceReplayTests.TracePath(name));
 
         private static RecordedSensor Sensor(params string[] traces) =>
             new RecordedSensor((traces.Length == 0 ? new[] { "shimmer3r_session", "status_read_on_demand_while_ready" } : traces).Select(Trace));

@@ -155,7 +155,7 @@ namespace ShimmerCapture.UiTests
                     Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "Open a file...");
 
                     // An event file opened: its header shown, its records in place of the list.
-                    var bytes = Convert.FromHexString(File.ReadLines(Path.Combine(Repository, "conformance", "traces", "file_records_event_files.trace"))
+                    var bytes = Convert.FromHexString(File.ReadLines(Path.Combine(Repository, "conformance", "traces", "logandstream/file_records_event_files.trace"))
                         .First(l => l.StartsWith("call\t", StringComparison.Ordinal)).Split('\t')[2]);
                     var file = Path.Combine(folder, "000");
                     Directory.CreateDirectory(folder);

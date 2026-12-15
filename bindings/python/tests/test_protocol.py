@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+from trace_link import trace_path
 
 from shimmer_host_core import (
     DockProtocol,
@@ -78,7 +79,7 @@ def test_a_factory_test_asked_for_before_the_handshake_is_refused() -> None:
 
 def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
     """The factory_test_everything_fail trace through the protocol: the result read as a whole."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "factory_test_everything_fail.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/factory_test_everything_fail.trace"
     with LogAndStreamProtocol() as p:
         results = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -130,7 +131,7 @@ def test_logging_asked_for_before_the_handshake_is_refused() -> None:
 
 def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
     """The logging_started trace's handshake, then a start: the clock, the start, and the result."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logging_started.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/logging_started.trace"
     with LogAndStreamProtocol() as p:
         results = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -161,7 +162,7 @@ def test_streaming_and_logging_start_and_stop_together() -> None:
     """The streaming_and_logging_started_and_stopped trace: START_SDBT goes as a stream's start
     goes, then STOP_SDBT as its stop; and either asked for before the handshake fails the
     protocol."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "streaming_and_logging_started_and_stopped.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/streaming_and_logging_started_and_stopped.trace"
     with LogAndStreamProtocol() as p:
         states = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -216,7 +217,7 @@ def test_receive_takes_any_bytes_like_object() -> None:
 def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
     """What a host building configuration bytes reads: the device's configuration as the handshake
     read it (in this trace, the bytes then written back unchanged), and the device it came from."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "config_bytes_unchanged.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/config_bytes_unchanged.trace"
     with LogAndStreamProtocol() as p:
         assert p.configuration == b""
         assert p.device_identity is None
@@ -431,7 +432,7 @@ def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
     """The older_configuration_v0_5_3 trace's device: its settings read by their own commands, to
     edit, offering no device name; the GSR range changed goes out as SET_GSR_RANGE alone, then an
     inquiry."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "older_configuration_v0_5_3.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/older_configuration_v0_5_3.trace"
     with LogAndStreamProtocol() as p:
         for line in trace.read_text(encoding="utf-8").splitlines():
             call = line.split("\t")
@@ -457,7 +458,7 @@ def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
 
 def _docked(name: str) -> DockProtocol:
     """A dock connected to the device a dock trace records: its connect, then each reply it read."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / f"{name}.trace"
+    trace = trace_path(name)
     d = DockProtocol()
     for line in trace.read_text(encoding="utf-8").splitlines():
         fields = line.split("\t")
