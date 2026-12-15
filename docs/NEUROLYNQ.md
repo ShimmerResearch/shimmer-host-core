@@ -95,8 +95,9 @@ write, then stopped reading its port at the next radio frame addressed to it. A 
 recovers it, with the new settings kept. Its port then stops taking writes rather than failing
 them, so the TypeScript `SpanSession` ends once the port has not taken a write within 2 s.
 
-*Added in C ABI 41 (DEV-1726), in every binding: TypeScript (`SpanProtocol`, `LogAndStream.span()`,
-`SpanSession`), and Java and Android, Python, C#, Swift and Dart (`SpanProtocol`). Tests:
+*Added in C ABI 41 (DEV-1726), in every binding: TypeScript (`SpanProtocol`, made by
+`new SpanProtocol(lib)` from `@shimmerresearch/host-core/neurolynq`, and `SpanSession`), and Java
+and Android, Python, C#, Swift and Dart (`SpanProtocol`). Tests:
 `tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and writes 8
 traces. Both kinds of Span have been driven live through TypeScript
 ([run](../bindings/test-runs/2026-12-10-windows11-laptop-span-session.md)), and an SR9 has polled a
@@ -143,8 +144,9 @@ ends with one NEUROLYNQ_NODE_RESULT, in the order made, with the Span's rules fo
 - **The power-on notice** comes from a GQ as it starts, if it is docked then, and from a node once
   as its port is opened. Either is a NEUROLYNQ_POWER_ON_RESET whenever it comes.
 
-*Added in C ABI 42 (DEV-1726), in TypeScript (`NodeProtocol`, `LogAndStream.node()`,
-`NodeSession`). Tests: `tests/neurolynq_node.rs` holds it to bytes captured from a docked ShimmerGQ.
+*Added in C ABI 42 (DEV-1726), in TypeScript (`NodeProtocol`, made by `new NodeProtocol(lib)` from
+`@shimmerresearch/host-core/neurolynq`, and `NodeSession`). Tests: `tests/neurolynq_node.rs` holds
+it to bytes captured from a docked ShimmerGQ.
 Its traces are staged ([TESTING.md](TESTING.md#staged-traces)). Run on a docked ShimmerGQ
 ([run](../bindings/test-runs/2026-12-10-windows11-laptop-node-session.md)) and on two Verisense
 nodes ([run](../bindings/test-runs/2026-12-11-windows11-laptop-node-storage-on-a-unit.md)).*
