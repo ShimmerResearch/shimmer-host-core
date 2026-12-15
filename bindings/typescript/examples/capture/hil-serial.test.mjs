@@ -24,6 +24,7 @@ import {
   platformOf,
   reportedPath,
   slotToSelect,
+  unitNameProblem,
   voltsOf,
 } from "./hil-serial.mjs";
 
@@ -86,6 +87,20 @@ test("the platform, from the hardware shown", () => {
   assert.equal(platformOf("Shimmer3 GSR+ (SR48-4-2)"), "shimmer3");
   assert.equal(platformOf("–"), "unknown");
   assert.equal(platformOf(null), "unknown");
+});
+
+test("--unit: a name with the MAC's last four hex digits, or no such digits at all", () => {
+  const mac = "E7E04EC1EB67";
+  assert.equal(unitNameProblem("Shimmer3R-EB67", mac), null);
+  assert.equal(unitNameProblem("Shimmer3R-EB67-BLE", mac), null);
+  assert.equal(unitNameProblem("s3r-eb67", mac), null);
+  assert.equal(unitNameProblem("Shimmer_EB67", mac), null);
+  assert.equal(unitNameProblem(undefined, mac), null);
+  assert.equal(unitNameProblem("bench unit", mac), null);
+  assert.equal(unitNameProblem("Shimmer3R-3B67", mac), "--unit Shimmer3R-3B67 is not this unit: its MAC is E7E04EC1EB67, so its name ends EB67");
+  assert.match(unitNameProblem("Shimmer3-BE69", "00066680be6a"), /its MAC is 00066680BE6A, so its name ends BE6A/);
+  // No MAC read: usb.connect fails on that already.
+  assert.equal(unitNameProblem("Shimmer3R-3B67", null), null);
 });
 
 test("the results: the worst of an item's runs, as the Python HIL ranks them", () => {

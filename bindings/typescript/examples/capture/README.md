@@ -241,7 +241,9 @@ driver's (`Accel_LN_X`). The CSV's layout is chosen on the Record card: `as shim
 connects only once a person picks the device in Chrome's chooser, so the test answers the chooser
 over the DevTools protocol instead. `DeviceAccess.deviceRequestPrompted` lists the devices it
 found, and `DeviceAccess.selectPrompt` picks the unit named. Headless Chrome on Windows has Web
-Bluetooth and the PC's adapter, so no window opens.
+Bluetooth and the PC's adapter, so no window opens. On a Mac, start the runner from Terminal: macOS
+lets a process use Bluetooth only once the app that started it may, and it stops a Chrome started
+from any other process as soon as Chrome asks for Bluetooth.
 
 ```
 npm run hil:capture -- --unit Shimmer3R-2F31            # from bindings/typescript
@@ -424,6 +426,17 @@ ports each pick was, in `hil-serial-ports.json` in the profile. Every later run 
 `requestPort` with the same ports, from `navigator.serial.getPorts()`, with no chooser. Chrome keeps
 a USB serial port's permission in the profile when the device has a USB serial number; if a run
 says a pick is not among the ports the profile allows, allow them again.
+
+**On a Mac, allow the ports from Terminal.** Chrome's port chooser lists Bluetooth serial ports as
+well as USB ones, so opening it asks macOS for Bluetooth. macOS charges that to the app that started
+the bench Chrome, and stops Chrome (a privacy abort) the moment the chooser opens when that app may
+not use Bluetooth. Run `--allow` from Terminal, which may: the bench Chrome it starts is then
+allowed too. Runs after it open no chooser.
+
+**The unit's name.** Over USB, `--unit` names the unit in the report. `usb.connect` fails when the
+name holds a group of four hex digits that is not the end of the MAC it reads ("Shimmer3R-3B67" on
+a unit whose MAC ends EB67), so a run is never credited to another unit. A name with no such group
+is not checked; with no `--unit`, the report names the unit by its MAC.
 
 It prints PASS, FAIL or NOT_COVERED for each item, writes `hil/out/<time>-web-serial/report.json`
 in the Python HIL's format (`hil/README.md`), with the units, their firmware and the commit, and
