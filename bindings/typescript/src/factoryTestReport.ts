@@ -49,7 +49,7 @@ export interface FactoryTestReport {
 /** @internal Use `LogAndStream.parseFactoryTestReport()` or `parseVerisenseFactoryTestReport()`.
  * Reads `text`, a Verisense's report if `verisense`, the report freed after. */
 export function parseFactoryTestReport(core: Core, text: string, verisense = false): FactoryTestReport {
-  const r = verisense ? core.verisenseFactoryTestReportParse(text) : core.factoryTestReportParse(text);
+  const r = verisense ? core.verisenseFactoryTestReportParse(text) : core.logandstreamFactoryTestReportParse(text);
   if (!r) throw new Error("the shimmer-host-core library read no report");
   try {
     const records = Array.from({ length: core.factoryTestReportRecordCount(r) }, (_, i) => readRecord(core, r, i));

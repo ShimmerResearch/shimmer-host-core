@@ -46,8 +46,8 @@ the WebAssembly `Core` on React Native too, with nothing else changed. Throughpu
 to measure, now waits for the native module: S2 measures it.
 
 `Core` (`src/core.ts`) is the C ABI one to one, with values where it has pointers: each function
-named without its `shimmer_host_core_` prefix (`protocolNew`, `receive`, `nextWrite`,
-`configGet`, `sdDataFileReceive`), returning the code, handle or number C returns, and, where C
+named without its `shimmer_host_core_` prefix (`logandstreamNew`, `logandstreamReceive`, `logandstreamNextWrite`,
+`logandstreamConfigGet`, `logandstreamSdDataFileReceive`), returning the code, handle or number C returns, and, where C
 fills a buffer or an out-parameter, the value itself: bytes and doubles as copies, strings decoded,
 null for NULL. Times are numbers (milliseconds, well inside 2^53), not BigInts, so that neither
 engine converts. `WasmCore` (`src/wasm.ts`) holds the pointer work (copies in and out, the scratch

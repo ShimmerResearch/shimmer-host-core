@@ -50,18 +50,18 @@ export class Configuration {
 
   /** The bytes as edited so far, to write with `LogAndStreamProtocol.writeConfiguration`; a copy. */
   get bytes(): Uint8Array<ArrayBuffer> {
-    return this.core.configBytes(this.handle()) ?? new Uint8Array(0);
+    return this.core.logandstreamConfigBytes(this.handle()) ?? new Uint8Array(0);
   }
 
   /** The sampling rate the bytes hold, in Hz. */
   get samplingRate(): number {
-    return this.core.configSamplingRate(this.handle());
+    return this.core.logandstreamConfigSamplingRate(this.handle());
   }
 
   /** Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
    * to, and every sensor's own rate re-derived from it. */
   setSamplingRate(rateHz: number): void {
-    this.check(this.core.configSetSamplingRate(this.handle(), rateHz));
+    this.check(this.core.logandstreamConfigSetSamplingRate(this.handle(), rateHz));
   }
 
   /** The settings this device has, as they stand: read them again after an edit. */
@@ -69,19 +69,19 @@ export class Configuration {
     const core = this.core;
     const c = this.handle();
     const settings: Setting[] = [];
-    for (let i = 0, n = core.configSettingCount(c); i < n; i++) {
+    for (let i = 0, n = core.logandstreamConfigSettingCount(c); i < n; i++) {
       const options: SettingOption[] = [];
-      for (let j = 0, m = core.configSettingOptionCount(c, i); j < m; j++) {
+      for (let j = 0, m = core.logandstreamConfigSettingOptionCount(c, i); j < m; j++) {
         options.push({
-          value: core.configSettingOptionValue(c, i, j),
-          label: core.configSettingOptionLabel(c, i, j) ?? "",
+          value: core.logandstreamConfigSettingOptionValue(c, i, j),
+          label: core.logandstreamConfigSettingOptionLabel(c, i, j) ?? "",
         });
       }
       settings.push({
-        key: core.configSettingKey(c, i) ?? "",
-        label: core.configSettingLabel(c, i) ?? "",
-        isText: core.configSettingIsText(c, i) === 1,
-        readOnly: core.configSettingReadOnly(c, i),
+        key: core.logandstreamConfigSettingKey(c, i) ?? "",
+        label: core.logandstreamConfigSettingLabel(c, i) ?? "",
+        isText: core.logandstreamConfigSettingIsText(c, i) === 1,
+        readOnly: core.logandstreamConfigSettingReadOnly(c, i),
         options,
       });
     }
@@ -91,7 +91,7 @@ export class Configuration {
   /** A number setting's value: an option's value, or the number itself. Throws for a setting this
    * configuration does not have, or a text one. */
   get(key: string): number {
-    const [code, value] = this.core.configGet(this.handle(), key);
+    const [code, value] = this.core.logandstreamConfigGet(this.handle(), key);
     this.check(code);
     return value;
   }
@@ -99,33 +99,33 @@ export class Configuration {
   /** Sets a number setting as the Java driver sets it. Throws a RangeError with why for a setting
    * this configuration does not have, one that is read-only, or a value it does not take. */
   set(key: string, value: number): void {
-    this.check(this.core.configSet(this.handle(), key, value));
+    this.check(this.core.logandstreamConfigSet(this.handle(), key, value));
   }
 
   /** A text setting's value. Throws for a setting this configuration does not have, or a number
    * one. */
   getText(key: string): string {
-    const text = this.core.configGetText(this.handle(), key);
+    const text = this.core.logandstreamConfigGetText(this.handle(), key);
     if (text === null) throw new RangeError(`no text setting ${key}`);
     return text;
   }
 
   /** Sets a text setting as the Java driver sets it. Throws a RangeError with why, as `set`. */
   setText(key: string, text: string): void {
-    this.check(this.core.configSetText(this.handle(), key, text));
+    this.check(this.core.logandstreamConfigSetText(this.handle(), key, text));
   }
 
   /** The sensors this device can turn on, by name (e.g. "gyro", "gsr"). */
   get sensors(): string[] {
     const c = this.handle();
     const sensors: string[] = [];
-    for (let i = 0, n = this.core.configSensorCount(c); i < n; i++) sensors.push(this.core.configSensorKey(c, i) ?? "");
+    for (let i = 0, n = this.core.logandstreamConfigSensorCount(c); i < n; i++) sensors.push(this.core.logandstreamConfigSensorKey(c, i) ?? "");
     return sensors;
   }
 
   /** Whether a sensor is on. Throws for a sensor this device does not have. */
   sensorEnabled(key: string): boolean {
-    const on = this.core.configSensorEnabled(this.handle(), key);
+    const on = this.core.logandstreamConfigSensorEnabled(this.handle(), key);
     if (on < 0) throw new RangeError(`this device has no sensor ${key}`);
     return on === 1;
   }
@@ -135,9 +135,9 @@ export class Configuration {
    * sensor this device does not have. */
   setSensorEnabled(key: string, on: boolean): string[] {
     const c = this.handle();
-    this.check(this.core.configSetSensorEnabled(c, key, on));
+    this.check(this.core.logandstreamConfigSetSensorEnabled(c, key, on));
     const notes: string[] = [];
-    for (let i = 0, n = this.core.configNoteCount(c); i < n; i++) notes.push(this.core.configNote(c, i) ?? "");
+    for (let i = 0, n = this.core.logandstreamConfigNoteCount(c); i < n; i++) notes.push(this.core.logandstreamConfigNote(c, i) ?? "");
     return notes;
   }
 
@@ -147,7 +147,7 @@ export class Configuration {
    * on, which turns the other off, and is not held here. A name the library has no sensor of gets
    * its own reason. */
   sensorUnavailable(key: string): string | null {
-    return this.core.configSensorUnavailable(this.handle(), key);
+    return this.core.logandstreamConfigSensorUnavailable(this.handle(), key);
   }
 
   /** The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration, three
@@ -155,15 +155,15 @@ export class Configuration {
   get exgModes(): ExgMode[] {
     const c = this.handle();
     const modes: ExgMode[] = [];
-    for (let i = 0, n = this.core.configExgModeCount(c); i < n; i++) {
-      modes.push({ label: this.core.configExgModeLabel(c, i) ?? "", sensor: this.core.configExgModeSensor(c, i) ?? "" });
+    for (let i = 0, n = this.core.logandstreamConfigExgModeCount(c); i < n; i++) {
+      modes.push({ label: this.core.logandstreamConfigExgModeLabel(c, i) ?? "", sensor: this.core.logandstreamConfigExgModeSensor(c, i) ?? "" });
     }
     return modes;
   }
 
   /** The index in `exgModes` of the mode the chips are in; -1 for none. */
   get exgMode(): number {
-    return this.core.configExgMode(this.handle());
+    return this.core.logandstreamConfigExgMode(this.handle());
   }
 
   /** Puts the ExG chips in mode `i` of `exgModes`, or off for -1: the mode's preset registers and the
@@ -175,9 +175,9 @@ export class Configuration {
       throw new RangeError(`this device has no ExG mode ${i}`);
     }
     const c = this.handle();
-    this.check(this.core.configSetExgMode(c, i));
+    this.check(this.core.logandstreamConfigSetExgMode(c, i));
     const notes: string[] = [];
-    for (let j = 0, n = this.core.configNoteCount(c); j < n; j++) notes.push(this.core.configNote(c, j) ?? "");
+    for (let j = 0, n = this.core.logandstreamConfigNoteCount(c); j < n; j++) notes.push(this.core.logandstreamConfigNote(c, j) ?? "");
     return notes;
   }
 
@@ -187,8 +187,8 @@ export class Configuration {
   get rateRows(): RateRow[] {
     const c = this.handle();
     const rows: RateRow[] = [];
-    for (let i = 0, n = this.core.configRateRowCount(c); i < n; i++) {
-      const [code, sensor, hz, covers] = this.core.configRateRow(c, i);
+    for (let i = 0, n = this.core.logandstreamConfigRateRowCount(c); i < n; i++) {
+      const [code, sensor, hz, covers] = this.core.logandstreamConfigRateRow(c, i);
       this.check(code);
       rows.push({ sensor: sensor ?? "", hz, covers: covers === 1 });
     }
@@ -200,7 +200,7 @@ export class Configuration {
    * Shimmer3 (no microphone) and on a Shimmer3R until the device has said it records audio, and
    * "tcxo", which is no setting here, always: the firmware clears it on every write. */
   settingGate(key: string): string | null {
-    return this.core.configSettingGate(this.handle(), key);
+    return this.core.logandstreamConfigSettingGate(this.handle(), key);
   }
 
   /** What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
@@ -208,7 +208,7 @@ export class Configuration {
   get problems(): string[] {
     const c = this.handle();
     const problems: string[] = [];
-    for (let i = 0, n = this.core.configProblemCount(c); i < n; i++) problems.push(this.core.configProblem(c, i) ?? "");
+    for (let i = 0, n = this.core.logandstreamConfigProblemCount(c); i < n; i++) problems.push(this.core.logandstreamConfigProblem(c, i) ?? "");
     return problems;
   }
 
@@ -216,13 +216,13 @@ export class Configuration {
    * byte 232's settings in or takes them out (C ABI 22): for bytes read some other way than from a
    * connected device, whose own answer its configuration has. Read `settings` again after. */
   setEventChannel(on: boolean): void {
-    this.check(this.core.configSetEventChannel(this.handle(), on));
+    this.check(this.core.logandstreamConfigSetEventChannel(this.handle(), on));
   }
 
   /** The same for audio recording and configuration byte 233's settings (C ABI 22); it changes
    * nothing on a Shimmer3, which has no microphone. */
   setAudio(on: boolean): void {
-    this.check(this.core.configSetAudio(this.handle(), on));
+    this.check(this.core.logandstreamConfigSetAudio(this.handle(), on));
   }
 
   /** Makes on the bytes the checks the connected device's firmware will make when it takes them,
@@ -240,7 +240,7 @@ export class Configuration {
   /** Frees the core's configuration. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.c) {
-      this.core.configFree(this.c);
+      this.core.logandstreamConfigFree(this.c);
       this.c = 0;
     }
   }
@@ -259,7 +259,7 @@ export class Configuration {
   /** A change's outcome: a refusal throws with the core's reason, read at once. */
   private check(code: number): void {
     if (code === ERROR_REFUSED) {
-      throw new RangeError(this.core.configMessage(this.handle()) ?? "refused");
+      throw new RangeError(this.core.logandstreamConfigMessage(this.handle()) ?? "refused");
     }
     if (code === ERROR_INTERNAL) {
       throw new Error("the shimmer-host-core library failed internally; this Configuration can no longer be used");

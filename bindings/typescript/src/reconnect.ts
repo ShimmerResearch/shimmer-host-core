@@ -250,7 +250,7 @@ const RESUMES: Record<number, StreamResume> = {
 export function planStreamResume(lib: LogAndStream | Core, before: ActivityAtDrop, after: StatusAfter | null): StreamResume {
   const core = "core" in lib ? lib.core : lib;
   const known = (v: boolean | null | undefined): number => (v === null || v === undefined ? -1 : v ? 1 : 0);
-  const code = core.planStreamResume(
+  const code = core.logandstreamPlanStreamResume(
     before.streaming ? 1 : 0,
     before.sdLogging ? 1 : 0,
     after === null ? -1 : known(after.streaming),

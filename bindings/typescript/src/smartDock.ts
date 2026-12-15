@@ -47,7 +47,7 @@ export class SmartDockProtocol {
   /** @internal Use `LogAndStream.smartDock()`. */
   constructor(core: Core) {
     this.core = core;
-    this.b = core.smartDockNew();
+    this.b = core.smartdockNew();
   }
 
   // --- Calls from the host -------------------------------------------------------------------
@@ -55,33 +55,33 @@ export class SmartDockProtocol {
   /** Call once the command port is open: SDV$ (a Base15's or a Base6's hardware), then SDQ$; an
    * OCCUPANCY, READY and INITIALISED naming the base, or an ERROR and FAILED. */
   connect(...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockConnect(b, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockConnect(b, m, w), t);
   }
 
   /** Bytes read from the command port, in the order they arrived. */
   receive(data: Uint8Array, ...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockReceive(b, data, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockReceive(b, data, m, w), t);
   }
 
   /** Call when `nextDeadline` is due: a command unanswered, a command to send again, or a slot
    * settled. */
   tick(...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockTick(b, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockTick(b, m, w), t);
   }
 
   /** The command port went: every request not yet ended ends unfinished; DISCONNECTED for good. */
   linkLost(reason: string, ...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockLinkLost(b, reason, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockLinkLost(b, reason, m, w), t);
   }
 
   /** SDQ$, as SmartDockUart.getQueryConnectedSlots: an OCCUPANCY, then its result. */
   readOccupancy(...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockReadOccupancy(b, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockReadOccupancy(b, m, w), t);
   }
 
   /** SDP$, as SmartDockUart.getSmartDockActiveSlot: an ACTIVE_SLOT, then its result. */
   readActiveSlot(...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockReadActiveSlot(b, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockReadActiveSlot(b, m, w), t);
   }
 
   /** Routes `slot` (from 1, as the base's labels number them) to the Shimmer's UART, with or
@@ -89,26 +89,26 @@ export class SmartDockProtocol {
    * confirms it and it has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`), an
    * ACTIVE_SLOT and its result. A slot the base does not have fails the protocol. */
   selectSlot(slot: number, access: SlotAccess, ...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockSelectSlot(b, slot, access, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockSelectSlot(b, slot, access, m, w), t);
   }
 
   /** SDD$, routing no slot: an ACTIVE_SLOT of none, then its result. */
   disconnectAllSlots(...t: Times): Output {
-    return this.call((b, m, w) => this.core.smartDockDisconnectAllSlots(b, m, w), t);
+    return this.call((b, m, w) => this.core.smartdockDisconnectAllSlots(b, m, w), t);
   }
 
   // --- Queries -------------------------------------------------------------------------------
 
   /** DISCONNECTED, CONNECTING, READY or FAILED. */
   get state(): State {
-    const code = this.core.smartDockState(this.handle());
+    const code = this.core.smartdockState(this.handle());
     check(code, "base");
     return code as State;
   }
 
   /** When to call `tick()` next, on the monotonic clock; null if nothing is pending. */
   get nextDeadline(): number | null {
-    const deadline = this.core.smartDockNextDeadline(this.handle());
+    const deadline = this.core.smartdockNextDeadline(this.handle());
     return deadline < 0 ? null : deadline;
   }
 
@@ -116,7 +116,7 @@ export class SmartDockProtocol {
   get baseVersion(): BaseVersion | null {
     const b = this.handle();
     const items: number[] = [];
-    for (let item = 1; item <= 5; item++) items.push(this.core.smartDockBase(b, item));
+    for (let item = 1; item <= 5; item++) items.push(this.core.smartdockBase(b, item));
     if (items.some((v) => v < 0)) return null;
     const [hardware, firmwareIdentifier, major, minor, internal] = items;
     return { hardware: hardware!, firmwareIdentifier: firmwareIdentifier!, major: major!, minor: minor!, internal: internal! };
@@ -124,7 +124,7 @@ export class SmartDockProtocol {
 
   /** How many slots the base has: 15 or 6 once identified, else 0. */
   get slotCount(): number {
-    const count = this.core.smartDockSlotCount(this.handle());
+    const count = this.core.smartdockSlotCount(this.handle());
     check(count, "base");
     return count;
   }
@@ -132,7 +132,7 @@ export class SmartDockProtocol {
   /** Frees the core's base. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.b) {
-      this.core.smartDockFree(this.b);
+      this.core.smartdockFree(this.b);
       this.b = 0;
     }
   }
@@ -159,20 +159,20 @@ export class SmartDockProtocol {
   /** Everything the last call produced: every write, then every event. */
   private drain(b: Handle): Output {
     const writes: Uint8Array<ArrayBuffer>[] = [];
-    for (let w = this.core.smartDockNextWrite(b); w; w = this.core.smartDockNextWrite(b)) writes.push(w);
+    for (let w = this.core.smartdockNextWrite(b); w; w = this.core.smartdockNextWrite(b)) writes.push(w);
     const events: Event[] = [];
-    for (let kind = this.core.smartDockNextEvent(b); kind !== 0; kind = this.core.smartDockNextEvent(b)) {
+    for (let kind = this.core.smartdockNextEvent(b); kind !== 0; kind = this.core.smartdockNextEvent(b)) {
       events.push(this.event(b, kind));
     }
     return { writes, events };
   }
 
   private event(b: Handle, kind: number): Event {
-    const message = this.core.smartDockEventText(b) ?? "";
-    const values = this.core.smartDockEventValues(b);
+    const message = this.core.smartdockEventText(b) ?? "";
+    const values = this.core.smartdockEventValues(b);
     switch (kind) {
       case EventType.STATE_CHANGED:
-        return { type: kind, state: this.core.smartDockEventState(b) as State };
+        return { type: kind, state: this.core.smartdockEventState(b) as State };
       case EventType.OCCUPANCY:
         return { type: kind, values, occupancy: Array.from(values, (v) => v !== 0) };
       case EventType.ACTIVE_SLOT:

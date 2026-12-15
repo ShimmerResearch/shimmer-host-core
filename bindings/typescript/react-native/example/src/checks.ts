@@ -64,23 +64,23 @@ const CHECKS: [string, (core: Core) => void | Promise<void>][] = [
   [
     'a freed handle throws, and freeing it again does too',
     (core) => {
-      const p = core.protocolNew();
-      core.protocolFree(p);
-      throws(() => core.state(p), /state: handle \d+ is not open/);
-      throws(() => core.protocolFree(p), /not open/);
+      const p = core.logandstreamNew();
+      core.logandstreamFree(p);
+      throws(() => core.logandstreamState(p), /logandstreamState: handle \d+ is not open/);
+      throws(() => core.logandstreamFree(p), /not open/);
     },
   ],
   [
     'a handle of another kind throws',
     (core) => {
-      const p = core.protocolNew();
-      const f = core.sdDataFileNew();
+      const p = core.logandstreamNew();
+      const f = core.logandstreamSdDataFileNew();
       try {
-        throws(() => core.sdDataFileRecords(p), /is a protocol, not a SD data file reader/);
-        throws(() => core.state(f), /is a SD data file reader, not a protocol/);
+        throws(() => core.logandstreamSdDataFileRecords(p), /is a protocol, not a SD data file reader/);
+        throws(() => core.logandstreamState(f), /is a SD data file reader, not a protocol/);
       } finally {
-        core.protocolFree(p);
-        core.sdDataFileFree(f);
+        core.logandstreamFree(p);
+        core.logandstreamSdDataFileFree(f);
       }
     },
   ],
@@ -88,55 +88,55 @@ const CHECKS: [string, (core: Core) => void | Promise<void>][] = [
     "another core's handle is not open in this one",
     (core) => {
       const other = nativeCore();
-      const p = other.protocolNew();
+      const p = other.logandstreamNew();
       try {
-        throws(() => core.state(p), /not open/);
+        throws(() => core.logandstreamState(p), /not open/);
       } finally {
-        other.protocolFree(p);
+        other.logandstreamFree(p);
       }
     },
   ],
   [
     '0 is no handle: C gets NULL',
     (core) => {
-      core.protocolFree(0);
-      core.configFree(0);
+      core.logandstreamFree(0);
+      core.logandstreamConfigFree(0);
     },
   ],
   [
     'a call with too few or too many arguments throws',
     (core) => {
       const loose = core as unknown as Record<string, (...args: unknown[]) => unknown>;
-      throws(() => loose.state!(), /state takes 1 argument, not 0/);
+      throws(() => loose.logandstreamState!(), /logandstreamState takes 1 argument, not 0/);
       throws(() => loose.abiVersion!(1), /abiVersion takes 0 arguments, not 1/);
     },
   ],
   [
     'an argument that is not what C takes throws, naming it',
     (core) => {
-      const p = core.protocolNew();
+      const p = core.logandstreamNew();
       const loose = core as unknown as Record<string, (...args: unknown[]) => unknown>;
       try {
-        throws(() => loose.receive!(p, [1, 2], 0, 0), /receive: argument 2 is not a Uint8Array/);
-        throws(() => core.tick(p, 1.5, 0), /tick: argument 2 is not a whole number/);
-        throws(() => loose.linkLost!(p, 7, 0, 0), /linkLost: argument 2 is not a string/);
-        throws(() => core.state(-1 as Handle), /state: argument 1 is not a handle/);
-        throws(() => core.writeCalibration(p, 0, 0, [0, 0], [1, 1, 1], new Array(9).fill(0), 0, 0), /argument 4 is not 3 numbers/);
+        throws(() => loose.logandstreamReceive!(p, [1, 2], 0, 0), /logandstreamReceive: argument 2 is not a Uint8Array/);
+        throws(() => core.logandstreamTick(p, 1.5, 0), /logandstreamTick: argument 2 is not a whole number/);
+        throws(() => loose.logandstreamLinkLost!(p, 7, 0, 0), /logandstreamLinkLost: argument 2 is not a string/);
+        throws(() => core.logandstreamState(-1 as Handle), /logandstreamState: argument 1 is not a handle/);
+        throws(() => core.logandstreamWriteCalibration(p, 0, 0, [0, 0], [1, 1, 1], new Array(9).fill(0), 0, 0), /argument 4 is not 3 numbers/);
       } finally {
-        core.protocolFree(p);
+        core.logandstreamFree(p);
       }
     },
   ],
   [
     'a Uint8Array is read from its own part of its buffer, and an empty one is taken',
     (core) => {
-      const p = core.protocolNew();
+      const p = core.logandstreamNew();
       try {
         const buffer = new Uint8Array([0xff, 0xff, 0xff, 0x00, 0xff]);
         equal(core.verisenseCrcCheck(buffer.subarray(1, 3)), core.verisenseCrcCheck(new Uint8Array([0xff, 0xff])), 'a part');
-        equal(core.receive(p, new Uint8Array(0), 0, 0), 0, 'an empty receive');
+        equal(core.logandstreamReceive(p, new Uint8Array(0), 0, 0), 0, 'an empty receive');
       } finally {
-        core.protocolFree(p);
+        core.logandstreamFree(p);
       }
     },
   ],

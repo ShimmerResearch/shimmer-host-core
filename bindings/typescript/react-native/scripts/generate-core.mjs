@@ -1,6 +1,6 @@
 // Writes cpp/NativeCoreFunctions.cpp from the core's C header (include/shimmer_host_core.h): a
 // JSI function for each C function, named as the TypeScript binding's `Core` names it (without the
-// shimmer_host_core_ prefix, in camel case; `new` and `free` as protocolNew and protocolFree), its
+// shimmer_host_core_ prefix, in camel case: `logandstream_new` as logandstreamNew), its
 // arguments and result converted by their C types as NativeCoreSupport.h converts them.
 //
 //   node scripts/generate-core.mjs           writes it
@@ -56,16 +56,9 @@ const ENDS_LENT = new Set(["verisense_stream_decode", "verisense_files_read", "v
  * name. */
 const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9, spectrum: 86 };
 
-/** `Core`'s name for a C function. */
+/** `Core`'s name for a C function: its name without shimmer_host_core_, in camel case. */
 export function jsName(cName) {
-  // Core's names are those of C ABI 42: a LogAndStream call's without `logandstream_`, and a
-  // base's `smartDock*`.
-  let n = cName.slice(PREFIX.length);
-  if (n.startsWith("logandstream_")) n = n.slice("logandstream_".length);
-  if (n.startsWith("smartdock_")) n = "smart_dock_" + n.slice("smartdock_".length);
-  if (n === "new") return "protocolNew";
-  if (n === "free") return "protocolFree";
-  const [first, ...rest] = n.split("_");
+  const [first, ...rest] = cName.slice(PREFIX.length).split("_");
   return first + rest.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
 }
 

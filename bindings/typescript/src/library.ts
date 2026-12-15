@@ -197,11 +197,11 @@ export class LogAndStream {
    * it. A kind's place here is the `kind` `LogAndStreamProtocol.sdCompanionPath` takes. */
   get sdCompanionKinds(): SdCompanionKind[] {
     const core = this.core;
-    return Array.from({ length: core.sdCompanionKindCount() }, (_, kind) => ({
-      name: core.sdCompanionKindName(kind) ?? "",
+    return Array.from({ length: core.logandstreamSdCompanionKindCount() }, (_, kind) => ({
+      name: core.logandstreamSdCompanionKindName(kind) ?? "",
       extensions: Array.from(
-        { length: core.sdCompanionExtensionCount(kind) },
-        (_, i) => core.sdCompanionExtension(kind, i) ?? "",
+        { length: core.logandstreamSdCompanionExtensionCount(kind) },
+        (_, i) => core.logandstreamSdCompanionExtension(kind, i) ?? "",
       ),
     }));
   }
@@ -217,7 +217,7 @@ export class LogAndStream {
    * flags, seq, ticks, channel, state and dropped, as an `EventRecord`'s, then describe, what it
    * says. */
   parseEventFile(bytes: Uint8Array): FileRecords {
-    return readFileRecords(this.core, this.core.eventFileParse(bytes));
+    return readFileRecords(this.core, this.core.logandstreamEventFileParse(bytes));
   }
 
   /** An audio WAV's header, from the file's first 512 bytes or more of it (C ABI 22). `fileLength`
@@ -235,7 +235,7 @@ export class LogAndStream {
     if (!Number.isSafeInteger(fileLength) || fileLength < 0) {
       throw new RangeError(`a file's length is a whole number of bytes, 0 or more, not ${fileLength}`);
     }
-    return readFileRecords(this.core, this.core.audioWavHeaderParse(bytes, fileLength));
+    return readFileRecords(this.core, this.core.logandstreamAudioWavHeaderParse(bytes, fileLength));
   }
 
   /** An audio fingerprint file, whole (C ABI 22): landmark hashes, no audio. Record 0 is its
@@ -248,7 +248,7 @@ export class LogAndStream {
    * holds), each followed by a record per landmark of it, its kind the text LANDMARK, with raw, t1,
    * dt, df, f1, hash and record_ticks (when it occurred). */
   parseAudioFingerprintFile(bytes: Uint8Array): FileRecords {
-    return readFileRecords(this.core, this.core.audioFingerprintFileParse(bytes));
+    return readFileRecords(this.core, this.core.logandstreamAudioFingerprintFileParse(bytes));
   }
 
   /** A GQ-format file, whole, checked from its bytes (C ABI 42): a NeuroLynQ node's, or a
@@ -304,7 +304,7 @@ export class LogAndStream {
    * writing one, and everyone near the device needs to know. Throws a RangeError for a value that
    * is not a byte. */
   audioModeRecordsSpeech(value: number): boolean {
-    const records = this.core.audioModeRecordsSpeech(value);
+    const records = this.core.logandstreamAudioModeRecordsSpeech(value);
     if (records < 0) throw new RangeError(`an audio mode is a byte, not ${value}`);
     return records === 1;
   }
@@ -314,8 +314,8 @@ export class LogAndStream {
    * and release is recorded, and what a press does to logging. Throws a RangeError for a value that
    * is not a byte. */
   splitButtonMode(raw: number): ButtonModeParts {
-    const records = this.core.buttonModeRecordsPresses(raw);
-    const logging = this.core.buttonModeLogging(raw);
+    const records = this.core.logandstreamButtonModeRecordsPresses(raw);
+    const logging = this.core.logandstreamButtonModeLogging(raw);
     if (records < 0 || logging < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
     return { recordsPresses: records === 1, logging: logging as ButtonLogging };
   }
@@ -324,7 +324,7 @@ export class LogAndStream {
    * them together: presses are recorded only with no press or a double press
    * (`canRecordPressesWith`). Throws a RangeError for a logging that is not a `ButtonLogging`. */
   joinButtonMode(recordsPresses: boolean, logging: ButtonLogging): ButtonMode | null {
-    const mode = this.core.joinButtonMode(recordsPresses, logging);
+    const mode = this.core.logandstreamJoinButtonMode(recordsPresses, logging);
     if (mode === ERROR_REFUSED) return null;
     if (mode < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
     return mode as ButtonMode;
@@ -334,7 +334,7 @@ export class LogAndStream {
    * or a double press, not as before or a single press. Throws a RangeError for a logging that is
    * not a `ButtonLogging`. */
   canRecordPressesWith(logging: ButtonLogging): boolean {
-    const can = this.core.canRecordPressesWith(logging);
+    const can = this.core.logandstreamCanRecordPressesWith(logging);
     if (can < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
     return can === 1;
   }
@@ -343,7 +343,7 @@ export class LogAndStream {
    * single press moves to a double press, and as before to what Start Logging On Button Press made
    * of it (`userButtonEnable`, byte 217 bit 5). Throws a RangeError for a value that is not a byte. */
   withPressRecording(raw: number, userButtonEnable: boolean): number {
-    const value = this.core.withPressRecording(raw, userButtonEnable);
+    const value = this.core.logandstreamWithPressRecording(raw, userButtonEnable);
     if (value < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
     return value;
   }
@@ -351,9 +351,9 @@ export class LogAndStream {
   /** The choices of what a press does, as a setting offers them, as before first (C ABI 23). */
   buttonLoggingOptions(): ButtonLoggingOption[] {
     const core = this.core;
-    return Array.from({ length: core.buttonLoggingOptionCount() }, (_, i) => ({
-      value: core.buttonLoggingOptionValue(i) as ButtonLogging,
-      label: core.buttonLoggingOptionLabel(i) ?? "",
+    return Array.from({ length: core.logandstreamButtonLoggingOptionCount() }, (_, i) => ({
+      value: core.logandstreamButtonLoggingOptionValue(i) as ButtonLogging,
+      label: core.logandstreamButtonLoggingOptionLabel(i) ?? "",
     }));
   }
 
@@ -364,10 +364,10 @@ export class LogAndStream {
    * `DockProtocol.writeExpansionBoard` program one. */
   srBoards(hardwareVersion: number): SrBoard[] {
     const core = this.core;
-    return Array.from({ length: core.srBoardCount(hardwareVersion) }, (_, i) => ({
-      id: core.srBoardId(hardwareVersion, i),
-      name: core.srBoardName(hardwareVersion, i) ?? "",
-      label: core.srBoardLabel(hardwareVersion, i) ?? "",
+    return Array.from({ length: core.logandstreamSrBoardCount(hardwareVersion) }, (_, i) => ({
+      id: core.logandstreamSrBoardId(hardwareVersion, i),
+      name: core.logandstreamSrBoardName(hardwareVersion, i) ?? "",
+      label: core.logandstreamSrBoardLabel(hardwareVersion, i) ?? "",
     }));
   }
 
@@ -380,7 +380,7 @@ export class LogAndStream {
    * has them (`Configuration.setEventChannel`, `setAudio`). Close it when done.
    */
   configuration(data: Uint8Array, device: Omit<DeviceIdentity, "firmwareIdentifier">): Configuration {
-    const c = this.core.configNew(
+    const c = this.core.logandstreamConfigNew(
       device.hardwareVersion,
       device.firmwareMajor,
       device.firmwareMinor,
