@@ -16,7 +16,7 @@ import { test } from "node:test";
 import { EventType, RecordedSensor, State, TraceSensor, monotonicMs } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { VerisenseSession, type VerisenseSessionEvent } from "../src/verisense.ts";
-import { ShimmerSession } from "../src/logandstream.ts";
+import { DeviceStatus, ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -265,7 +265,7 @@ test("what a replay cannot give, the device keeps: its red LED, a status it push
   let written = -1;
   const s = new ShimmerSession(lib, device.link(), {
     onEvent: (e) => {
-      if (e.type === EventType.STATUS) statuses.push(e.status.redLedOn);
+      if (e.type === EventType.STATUS) statuses.push(DeviceStatus.of(e).redLedOn);
     },
   });
   try {

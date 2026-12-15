@@ -8,18 +8,16 @@
  *
  * Each platform gives a `GattDevice`: Web Bluetooth's is `BleLink`'s (the package's /web), React
  * Native's is react-native-ble-plx's (@shimmerresearch/host-core-react-native).
+ *
+ * This is the package's `/gatt`: a transport, outside what every family shares, because it serves
+ * the Shimmer3 and Shimmer3R only. It finds their serial services (`SHIMMER3R_GATT`, `SHIMMER3_GATT`,
+ * from `/logandstream`) and the Shimmer3R's module update services (`IF820_UPDATE_GATT`, from
+ * `/if820`).
  */
 
-import {
-  type GattProfile,
-  IF820_UPDATE_GATT,
-  type Link,
-  SHIMMER3_GATT,
-  SHIMMER3R_GATT,
-  type UpdateChannel,
-  UpdateChannelError,
-  type UpdateService,
-} from "./link.ts";
+import { IF820_UPDATE_GATT, type UpdateService } from "./if820/gatt.ts";
+import { type Link, type UpdateChannel, UpdateChannelError } from "./link.ts";
+import { type GattProfile, SHIMMER3_GATT, SHIMMER3R_GATT } from "./logandstream/gatt.ts";
 
 /** A characteristic, as a platform reaches it. */
 export interface GattCharacteristic {

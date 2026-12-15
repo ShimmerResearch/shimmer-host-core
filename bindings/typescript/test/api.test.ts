@@ -2,7 +2,7 @@
  * in conformance/api.ts, which the React Native example app runs on the native core too. */
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { ABI_VERSION } from "../src/index.ts";
@@ -26,11 +26,12 @@ test("refuses a response that is not the module", async () => {
   await assert.rejects(loadWasm(new Response("not found", { status: 404 })), /could not be fetched: 404/);
 });
 
-/** The package's entry points beside the root: a module per product family, then the platforms'. */
+/** The package's entry points beside the root: a module per product family, then the transports' and
+ * the platforms'. */
 const FAMILIES = ["logandstream", "smartdock", "neurolynq", "verisense", "if820"] as const;
-const PLATFORMS = ["wasm", "web", "capture"] as const;
+const PLATFORMS = ["gatt", "wasm", "web", "capture"] as const;
 
-test("the package's entry points: what every family shares, a module per family, the WebAssembly engine, the web's links", async () => {
+test("the package's entry points: what every family shares, a module per family, the BLE link, the WebAssembly engine, the web's links", async () => {
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
     types: string;
     exports: Record<string, { types: string; default: string }>;
@@ -48,6 +49,7 @@ test("the package's entry points: what every family shares, a module per family,
   const shared: Record<string, unknown> = await import("../src/index.ts");
   const wasm: Record<string, unknown> = await import("../src/wasm.ts");
   const web: Record<string, unknown> = await import("../src/web.ts");
+  const gatt: Record<string, unknown> = await import("../src/gatt.ts");
   const family: Record<string, Record<string, unknown>> = {
     logandstream: await import("../src/logandstream.ts"),
     smartdock: await import("../src/smartdock.ts"),
@@ -55,15 +57,26 @@ test("the package's entry points: what every family shares, a module per family,
     verisense: await import("../src/verisense.ts"),
     if820: await import("../src/if820.ts"),
   };
-  for (const name of ["HostCore", "Reconnector", "TraceSensor", "UpdateChannelError", "SHIMMER3R_GATT", "State"]) {
+  for (const name of ["HostCore", "Reconnector", "TraceSensor", "UpdateChannelError", "State", "FactoryTestReport", "FileRecords"]) {
     assert.ok(name in shared, `${name} is shared`);
   }
   const owns: Record<string, string[]> = {
-    logandstream: ["LogAndStreamProtocol", "ShimmerSession", "Configuration", "SdDataFile", "DockProtocol", "planStreamResume"],
-    smartdock: ["SmartDockProtocol", "SmartDockSession"],
-    neurolynq: ["SpanProtocol", "NodeProtocol", "NeuroLynqPlanner", "probePort", "checkGqFile"],
+    logandstream: [
+      "LogAndStreamProtocol",
+      "ShimmerSession",
+      "Configuration",
+      "SdDataFile",
+      "DockProtocol",
+      "planStreamResume",
+      "SHIMMER3R_GATT",
+      "isShimmer",
+      "DeviceStatus",
+      "SdResult",
+    ],
+    smartdock: ["SmartDockProtocol", "SmartDockSession", "ActiveSlot", "BaseResult"],
+    neurolynq: ["SpanProtocol", "NodeProtocol", "NeuroLynqPlanner", "probePort", "checkGqFile", "RadioFrame", "SpanResult"],
     verisense: ["VerisenseSession", "VerisenseMessages", "VerisenseDfu", "parseVerisenseCalibration"],
-    if820: ["If820Update", "if820UpdateAvailable"],
+    if820: ["If820Update", "if820UpdateAvailable", "IF820_UPDATE_GATT"],
   };
   for (const [name, names] of Object.entries(owns)) {
     for (const n of names) {
@@ -82,6 +95,7 @@ test("the package's entry points: what every family shares, a module per family,
     }
   }
   for (const name of ["WasmCore", "loadWasm"]) assert.ok(name in wasm && !(name in shared), `${name} is /wasm's`);
+  for (const name of ["GattLink", "whenGattIdle"]) assert.ok(name in gatt && !(name in shared), `${name} is /gatt's`);
   for (const name of ["BleLink", "requestShimmer", "whenModuleUpdateIdle", "SerialLink", "requestSerialPort"]) {
     assert.ok(name in web && !(name in shared), `${name} is /web's`);
   }
@@ -108,7 +122,7 @@ test("nothing the shared, a family's or the capture entry point imports reaches 
   // React Native's engine has neither; an app there imports these entry points and its own engine.
   const src = new URL("../src/", import.meta.url);
   const reached = await reachedFrom(["index.ts", ...FAMILIES.map((f) => `${f}.ts`), "capture.ts"]);
-  for (const file of ["wasm.ts", "web.ts", "ble.ts", "serial.ts"]) {
+  for (const file of ["wasm.ts", "web.ts", "ble.ts", "serial.ts", "gatt.ts"]) {
     assert.ok(!reached.has(file), `an entry point reaches ${file}`);
   }
   for (const file of reached) {
@@ -122,21 +136,55 @@ test("nothing the shared, a family's or the capture entry point imports reaches 
   }
 });
 
-test("what every family shares runs without any family's code", async () => {
-  // Its Event names each family's payloads, so it imports their types, and nothing else of theirs.
+/** Each import of a src file, type-only ones included, as a path under src/. */
+async function importsOf(file: string): Promise<string[]> {
   const src = new URL("../src/", import.meta.url);
-  const families = new RegExp(`^(${FAMILIES.join("|")})(/|\\.ts$)`);
+  const text = await readFile(new URL(file, src), "utf8");
+  return [...text.matchAll(/^(?:import|export)[^;]*? from "(\.\.?\/[^"]+\.ts)";/gms)].map((m) =>
+    new URL(m[1]!, new URL(file, src)).href.slice(src.href.length),
+  );
+}
+
+/** A family's files: its entry point, and those in its folder. */
+const familyOf = (file: string): string | undefined => FAMILIES.find((f) => file === `${f}.ts` || file.startsWith(`${f}/`));
+
+test("what every family shares names no family's type and runs without any family's code", async () => {
+  // The two the placement rule allows: the recorded sensor is a layer over every family, and the
+  // link's update channel returns the IF820's update service (bindings/HOST.md).
+  const allowed = (file: string, target: string): boolean =>
+    file === "traceSensor.ts" || (file === "link.ts" && target === "if820/gatt.ts");
   const todo = ["index.ts"];
   const reached = new Set<string>();
   while (todo.length > 0) {
     const file = todo.pop()!;
     if (reached.has(file)) continue;
     reached.add(file);
-    const text = await readFile(new URL(file, src), "utf8");
-    for (const m of text.matchAll(/^(import|export)(?! type)[^;]*? from "(\.\.?\/[^"]+\.ts)";/gms)) {
-      const target = new URL(m[2]!, new URL(file, src)).href.slice(src.href.length);
-      assert.doesNotMatch(target, families, `${file} imports ${target}`);
-      todo.push(target);
+    for (const target of await importsOf(file)) {
+      if (familyOf(target) === undefined) todo.push(target);
+      else assert.ok(allowed(file, target), `${file} imports ${target}`);
+    }
+  }
+});
+
+test("a family names only what every family shares, and the families the placement rule lets it", async () => {
+  // neurolynq may name verisense, as the crate's does. The crate's if820 names logandstream; here
+  // logandstream's session names if820 instead, to update the Shimmer3R's Bluetooth module, so
+  // if820 names no logandstream and the two make no cycle. None names a transport.
+  const lets: Record<string, string[]> = { neurolynq: ["verisense"], logandstream: ["if820"] };
+  const outside = ["gatt.ts", "ble.ts", "serial.ts", "web.ts", "wasm.ts", "capture.ts"];
+  const src = new URL("../src/", import.meta.url);
+  for (const family of FAMILIES) {
+    const files = [`${family}.ts`];
+    const folder = new URL(`${family}/`, src);
+    for (const name of await readdir(folder)) if (name.endsWith(".ts")) files.push(`${family}/${name}`);
+    for (const file of files) {
+      for (const target of await importsOf(file)) {
+        assert.ok(!outside.includes(target), `${file} imports ${target}`);
+        const other = familyOf(target);
+        if (other === undefined || other === family) continue;
+        assert.ok((lets[family] ?? []).includes(other), `${file} imports ${target}`);
+        assert.ok(target !== `${other}.ts`, `${file} imports /${other}'s entry point`);
+      }
     }
   }
 });

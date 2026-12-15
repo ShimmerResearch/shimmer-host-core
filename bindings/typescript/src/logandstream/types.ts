@@ -1,7 +1,7 @@
 /** The values a LogAndStream device's protocol, dock protocol, SD data files and configuration give (a
  * Shimmer3's or a Shimmer3R's), as the C ABI numbers them. */
 
-import { FactoryTestOutcome, FactoryTestVerdict } from "../types.ts";
+import { EventType, FactoryTestOutcome, FactoryTestVerdict, eventValue } from "../types.ts";
 
 /** What a `DockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_DOCK_REQUEST_). */
 export const DockRequest = {
@@ -52,6 +52,11 @@ export interface DockResult {
   readonly message: string;
 }
 
+export const DockResult = {
+  /** A DOCK_RESULT's result; null for any other event. */
+  of: eventValue([EventType.DOCK_RESULT], (e) => dockResultFrom(e.values, e.message)),
+};
+
 /** From DOCK_RESULT's two values, in the C ABI's order. */
 export function dockResultFrom(v: ArrayLike<number>, message: string): DockResult {
   const outcome = v[1] as DockOutcome;
@@ -98,6 +103,11 @@ export interface NamesResult {
   readonly message: string;
 }
 
+export const NamesResult = {
+  /** A NAMES_RESULT's result; null for any other event. */
+  of: eventValue([EventType.NAMES_RESULT], (e) => namesResultFrom(e.values, e.message)),
+};
+
 /** The SD card's commands: an SD result's `command`. */
 export const SdCommand = {
   FREE_SPACE: 0xc8,
@@ -140,6 +150,11 @@ export interface SdResult {
   readonly entries: readonly SdEntry[];
   readonly message: string;
 }
+
+export const SdResult = {
+  /** An SD_RESULT's result, with its entries; null for any other event. */
+  of: eventValue([EventType.SD_RESULT], (e) => sdResultFrom(e.values, e.entries.map((x) => sdEntryFrom(x.name, x.values)), e.message)),
+};
 
 /** An entry from its name and the C ABI's four values. */
 export function sdEntryFrom(name: string, v: ArrayLike<number>): SdEntry {
@@ -196,6 +211,11 @@ export interface DataRate {
   readonly complete: boolean;
 }
 
+export const DataRate = {
+  /** A DATA_RATE_PROGRESS's or DATA_RATE_RESULT's figures; null for any other event. */
+  of: eventValue([EventType.DATA_RATE_PROGRESS, EventType.DATA_RATE_RESULT], (e) => dataRateFrom(e.values)),
+};
+
 /** How a factory test ended, and the report the device printed. */
 export interface FactoryTestResult {
   /** The report's TEST END line came. */
@@ -209,6 +229,11 @@ export interface FactoryTestResult {
   /** The report, from its TEST START line to the end of its TEST END line, or as far as it came. */
   readonly report: string;
 }
+
+export const FactoryTestResult = {
+  /** A FACTORY_TEST_RESULT's result and report; null for any other event. */
+  of: eventValue([EventType.FACTORY_TEST_RESULT], (e) => factoryTestFrom(e.values, e.message)),
+};
 
 /**
  * What the handshake read of the device: its hardware, firmware and expansion board. A host that
@@ -398,6 +423,11 @@ export interface DeviceStatus {
   readonly audioFault: boolean | null;
 }
 
+export const DeviceStatus = {
+  /** A STATUS event's status; null for any other event. */
+  of: eventValue([EventType.STATUS], (e) => deviceStatusFrom(e.values)),
+};
+
 /** How an event channel probe, opt-in or opt-out ended (C ABI 22): EVENT_STREAM_RESULT's
  * `eventStream`. */
 export interface EventStreamResult {
@@ -408,6 +438,11 @@ export interface EventStreamResult {
   /** What happened. */
   readonly message: string;
 }
+
+export const EventStreamResult = {
+  /** An EVENT_STREAM_RESULT's result; null for any other event. */
+  of: eventValue([EventType.EVENT_STREAM_RESULT], (e) => eventStreamResultFrom(e.values, e.message)),
+};
 
 /** One record of the event channel (C ABI 22): EVENT_RECORD's `record`. A record can come after
  * packets sampled later than its edge: order by its `ticks`. */
@@ -430,6 +465,11 @@ export interface EventRecord {
   /** What it is: "Button pressed", "TTL low", "Initial state". */
   readonly message: string;
 }
+
+export const EventRecord = {
+  /** An EVENT_RECORD's record; null for any other event. */
+  of: eventValue([EventType.EVENT_RECORD], (e) => eventRecordFrom(e.values, e.message)),
+};
 
 /** The event channel's status (C ABI 22): EVENT_CHANNEL_STATUS's `eventChannelStatus`. */
 export interface EventChannelStatus {
@@ -457,6 +497,11 @@ export interface EventChannelStatus {
   readonly message: string;
 }
 
+export const EventChannelStatus = {
+  /** An EVENT_CHANNEL_STATUS's status; null for any other event. */
+  of: eventValue([EventType.EVENT_CHANNEL_STATUS], (e) => eventChannelStatusFrom(e.values, e.message)),
+};
+
 /** Whether the firmware records audio (C ABI 22): AUDIO_SUPPORT's `audioSupport`. */
 export interface AudioSupport {
   /** true if it does, false if not; null if the probe could not finish (the link lost, the protocol
@@ -465,6 +510,11 @@ export interface AudioSupport {
   /** What happened. */
   readonly message: string;
 }
+
+export const AudioSupport = {
+  /** An AUDIO_SUPPORT's answer; null for any other event. */
+  of: eventValue([EventType.AUDIO_SUPPORT], (e) => audioSupportFrom(e.values, e.message)),
+};
 
 /** The audio recorder's status (C ABI 22): AUDIO_STATUS's `audioStatus`. */
 export interface AudioStatus {
@@ -493,6 +543,11 @@ export interface AudioStatus {
   /** A summary. */
   readonly message: string;
 }
+
+export const AudioStatus = {
+  /** An AUDIO_STATUS's status; null for any other event. */
+  of: eventValue([EventType.AUDIO_STATUS], (e) => audioStatusFrom(e.values, e.message)),
+};
 
 /** A kind of file the firmware writes beside a data file (C ABI 22): one of
  * `sdCompanionKinds`. */
@@ -655,4 +710,9 @@ export function audioStatusFrom(v: ArrayLike<number>, message: string): AudioSta
     fingerprintChunksSkipped: v[11]!,
     message,
   };
+}
+
+/** From NAMES_RESULT's three values, in the C ABI's order, and its text. */
+export function namesResultFrom(v: ArrayLike<number>, message: string): NamesResult {
+  return { command: v[1]!, complete: v[0] !== 0, valid: v[2]! < 0 ? null : v[2] === 1, message };
 }

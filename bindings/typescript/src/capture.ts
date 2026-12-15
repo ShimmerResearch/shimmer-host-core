@@ -9,17 +9,11 @@
  */
 
 import type { DockSession } from "./logandstream/dockSession.ts";
-import type { FileRecord } from "./fileRecords.ts";
 import type { HostCore } from "./library.ts";
 import type { LogAndStreamProtocol } from "./logandstream/protocol.ts";
 import type { ConfigurationResult, ShimmerSession } from "./logandstream/session.ts";
 import { SdDataFile } from "./logandstream/sdDataFile.ts";
-import {
-  parseAudioFingerprintFile,
-  parseAudioWavHeader,
-  parseEventFile,
-  sdCompanionKinds,
-} from "./logandstream/sdCompanions.ts";
+import { sdCompanionKinds } from "./logandstream/sdCompanions.ts";
 import {
   EventType,
   FactoryTestOutcome,
@@ -27,10 +21,14 @@ import {
   State,
   type Battery,
   type Event,
+  type FieldRecord,
   type Setting,
 } from "./types.ts";
 import { Configuration, audioModeRecordsSpeech } from "./logandstream/configuration.ts";
 import {
+  AudioSupport,
+  EventRecord,
+  EventStreamResult,
   Format,
   TimelineSource,
   type Calibration,
@@ -39,13 +37,13 @@ import {
   type DataRate,
   type DeviceIdentity,
   type DeviceStatus,
-  type EventRecord,
   type FactoryTestResult,
   type RewrittenRange,
   type SdEntry,
   type SdResult,
   type Timeline,
 } from "./logandstream/types.ts";
+import { FileRecords } from "./fileRecords.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
 
@@ -686,9 +684,9 @@ export function eventsCsvRow(source: EventSource, r: EventRecord, offsetTicks = 
 /** A record's `channel` for neither input. */
 export const EVENT_INPUT_NONE = 255;
 
-/** An event file's record (a `parseEventFile` record after its header) as the device
+/** An event file's record (a `FileRecords.parseEventFile` record after its header) as the device
  * sends one live. */
-export function eventRecordOf(fields: FileRecord): EventRecord {
+export function eventRecordOf(fields: FieldRecord): EventRecord {
   const n = (key: string): number => Number(fields[key] ?? NaN);
   return {
     kind: n("kind"),
@@ -818,18 +816,18 @@ export interface OpenedFile {
   readonly refusal: string | null;
   readonly lines: readonly string[];
   /** Its records, the header first; empty for one that does not read. */
-  readonly records: readonly FileRecord[];
+  readonly records: readonly FieldRecord[];
 }
 
 /** Reads a file whole by the library's parser for what its name says it is: an event file
- * (`parseEventFile`), a WAV (`parseAudioWavHeader`, with its length) or a fingerprint file
+ * (`FileRecords.parseEventFile`), a WAV (`parseAudioWavHeader`, with its length) or a fingerprint file
  * (`parseAudioFingerprintFile`). */
 export function readOpenedFile(lib: HostCore, name: string, bytes: Uint8Array): OpenedFile {
   const kind = openedKind(name);
   const read =
-    kind === "WAV" ? parseAudioWavHeader(lib, bytes, bytes.length)
-    : kind === "fingerprint file" ? parseAudioFingerprintFile(lib, bytes)
-    : parseEventFile(lib, bytes);
+    kind === "WAV" ? FileRecords.parseAudioWavHeader(lib, bytes, bytes.length)
+    : kind === "fingerprint file" ? FileRecords.parseAudioFingerprintFile(lib, bytes)
+    : FileRecords.parseEventFile(lib, bytes);
   if (read.refusal !== null) return { name, kind, refusal: read.refusal, lines: [name, read.refusal], records: [] };
   const header = read.records[0] ?? {};
   const lines = [name, ...Object.entries(header).map(([key, value]) => `${key}: ${String(value)}`)];
@@ -899,20 +897,24 @@ export class MarkersView {
         else this.plot.stopped();
         return false;
       case EventType.AUDIO_SUPPORT:
-        this.audio = e.audioSupport.supported;
+        this.audio = AudioSupport.of(e).supported;
         return true;
-      case EventType.EVENT_STREAM_RESULT:
+      case EventType.EVENT_STREAM_RESULT: {
         this.eventChannel = session.eventChannel;
         this.streamResult = e.message;
-        if (e.eventStream.complete) {
-          this.streaming = e.eventStream.enabled;
-          if (e.eventStream.enabled) this.markers.opened();
+        const result = EventStreamResult.of(e);
+        if (result.complete) {
+          this.streaming = result.enabled;
+          if (result.enabled) this.markers.opened();
         }
         return true;
-      case EventType.EVENT_RECORD:
-        this.markers.add(e.record);
-        this.plot.add(e.record);
+      }
+      case EventType.EVENT_RECORD: {
+        const record = EventRecord.of(e);
+        this.markers.add(record);
+        this.plot.add(record);
         return true;
+      }
       case EventType.EVENT_CHANNEL_STATUS:
         this.eventStatus = e.message;
         return true;

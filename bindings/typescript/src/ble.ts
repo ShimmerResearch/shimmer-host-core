@@ -8,7 +8,9 @@
  */
 
 import { GattLink, whenGattIdle, type GattCharacteristic, type GattDevice, type GattService, type OpenOptions } from "./gatt.ts";
-import { IF820_UPDATE_GATT, SHIMMER3R_GATT, SHIMMER3_GATT, SHIMMER_NAME_PREFIXES, UpdateChannelError } from "./link.ts";
+import { IF820_UPDATE_GATT } from "./if820/gatt.ts";
+import { UpdateChannelError } from "./link.ts";
+import { SHIMMER3R_GATT, SHIMMER3_GATT, SHIMMER_NAME_PREFIXES } from "./logandstream/gatt.ts";
 
 export type { OpenOptions } from "./gatt.ts";
 

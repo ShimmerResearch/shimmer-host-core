@@ -21,7 +21,15 @@ import {
   notASpanPort,
   type SerialPortLike,
 } from "../src/web.ts";
-import { SPAN_BROADCAST, SpanOutcome, SpanRequest, SpanSession } from "../src/neurolynq.ts";
+import {
+  NodeData,
+  NodeStatus,
+  RadioFrame,
+  SPAN_BROADCAST,
+  SpanOutcome,
+  SpanRequest,
+  SpanSession,
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -137,9 +145,9 @@ test("a broadcast resolves after its sweep, with the node's answer and when it w
     assert.equal(reply.frames.length, 1);
     const [status] = reply.frames;
     assert.ok(status?.type === EventType.NODE_STATUS);
-    assert.equal(status.frame.source, 1);
-    assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
-    assert.ok(reply.sentMs !== null && status.frame.monotonicMs >= reply.sentMs, "the slot is measured from the send");
+    assert.equal(RadioFrame.of(status).source, 1);
+    assert.deepEqual(NodeStatus.of(status), { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
+    assert.ok(reply.sentMs !== null && RadioFrame.of(status).monotonicMs >= reply.sentMs, "the slot is measured from the send");
   } finally {
     await span.close();
   }
@@ -155,7 +163,7 @@ test("a command to one node resolves with its answer; a spectrum scan fills the 
     assert.equal(reply.result.message, "GET_DATA: node 0x0001 answered RSP_DATA");
     const [data] = reply.frames;
     assert.ok(data?.type === EventType.NODE_DATA);
-    assert.deepEqual(data.nodeData, { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
+    assert.deepEqual(NodeData.of(data), { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
 
     const before = span.spectrum;
     assert.equal(before, null);

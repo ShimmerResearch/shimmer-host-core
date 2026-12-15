@@ -3,8 +3,6 @@
 import { Configuration } from "./configuration.ts";
 import {
   calibrationValuesFrom,
-  dockResultFrom,
-  factoryTestFrom,
   type Calibration,
   type CalibrationSource,
   type CalibrationWarning,
@@ -407,11 +405,11 @@ export class DockProtocol {
       case EventType.REAL_TIME_CLOCK:
         return { type: kind, values, realTimeClockMs: values[0]! };
       case EventType.FACTORY_TEST_RESULT:
-        return { type: kind, values, factoryTest: factoryTestFrom(values, message), message };
+        return { type: kind, values, message };
       case EventType.EXPANSION_BOARD_MEMORY:
         return { type: kind, values, offset: values[0]!, bytes: this.core.logandstreamDockEventBytes(d) ?? new Uint8Array(0) };
       case EventType.DOCK_RESULT:
-        return { type: kind, values, dock: dockResultFrom(values, message), message };
+        return { type: kind, values, message };
       case EventType.INITIALISED:
       case EventType.ERROR:
       case EventType.DISCARDED:

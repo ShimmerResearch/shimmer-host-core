@@ -25,6 +25,7 @@ import {
   NodeOutcome,
   NodeRequest,
   NodeSession,
+  NodeStorageProgress,
   PROBE_TIMEOUT_MS,
 } from "../src/neurolynq.ts";
 
@@ -154,7 +155,7 @@ test("a Verisense node's sessions are downloaded into the Backup tree", async ()
   const progress: number[] = [];
   const node = new NodeSession(lib, await tracedVerisense(), {
     onEvent: (e) => {
-      if (e.type === EventType.NODE_STORAGE_PROGRESS) progress.push(e.progress.bytes);
+      if (e.type === EventType.NODE_STORAGE_PROGRESS) progress.push(NodeStorageProgress.of(e).bytes);
     },
   });
   await node.start();

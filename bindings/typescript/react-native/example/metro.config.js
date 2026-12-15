@@ -33,6 +33,7 @@ config.resolver.resolveRequest = (context, name, platform) => {
     '@shimmerresearch/host-core/neurolynq': 'neurolynq.ts',
     '@shimmerresearch/host-core/verisense': 'verisense.ts',
     '@shimmerresearch/host-core/if820': 'if820.ts',
+    '@shimmerresearch/host-core/gatt': 'gatt.ts',
     '@shimmerresearch/host-core/capture': 'capture.ts',
   };
   if (entries[name]) return { type: 'sourceFile', filePath: path.join(binding, 'src', entries[name]) };

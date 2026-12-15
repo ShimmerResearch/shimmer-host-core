@@ -8,7 +8,7 @@
  * React Native example app on the native one.
  */
 
-import { type HostCore } from "../../src/index.ts";
+import type { FieldRecord, HostCore } from "../../src/index.ts";
 import {
   VerisenseDataStream,
   VerisenseMessages,
@@ -27,7 +27,6 @@ import {
   type VerisenseCalibration,
   type VerisenseDataBlock,
   type VerisenseDataFile,
-  type VerisenseFields,
 } from "../../src/verisense.ts";
 import { bits, expectedAfter, fileLines as textLines, hex, unhex, type Equal } from "./common.ts";
 
@@ -57,7 +56,7 @@ function request(m: VerisenseMessages, name: string, timeMs: number, data: Uint8
 }
 
 /** A record's fields in the vectors' form. */
-function fieldLines(fields: VerisenseFields): string[] {
+function fieldLines(fields: FieldRecord): string[] {
   return Object.entries(fields).map(([key, value]) =>
     typeof value === "string" ? `text\t${key}\t${value}` : `number\t${key}\t${bits(value)}`,
   );

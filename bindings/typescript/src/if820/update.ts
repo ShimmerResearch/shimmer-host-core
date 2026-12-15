@@ -2,9 +2,8 @@
  * its C ABI. */
 
 import { check, type Core, type Handle } from "../core.ts";
-import type { UpdateService } from "../link.ts";
 import type { HostCore } from "../library.ts";
-import { monotonicMs } from "../types.ts";
+import type { UpdateService } from "./gatt.ts";
 
 /** How a module update ended. One not complete is a result, not a failure: its message says why. */
 export interface ModuleUpdateResult {

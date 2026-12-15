@@ -5,6 +5,7 @@
  * screen and the check drive the same commands.
  */
 
+
 import {
   EventType,
   State,
@@ -32,9 +33,15 @@ import {
   type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
-import { type ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
+import type { ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
 import {
+  DataRate,
+  DeviceStatus,
+  DockResult,
   DockSession,
+  EventStreamResult,
+  NamesResult,
+  SdResult,
   ShimmerSession,
   planStreamResume,
   type Calibration,
@@ -42,7 +49,6 @@ import {
   type CalibrationWarning,
   type Channel,
   type Configuration,
-  type DataRate,
   type DeviceIdentity,
 } from '@shimmerresearch/host-core/logandstream';
 
@@ -306,7 +312,7 @@ export class Device {
         this.say(LogLevel.INFO, `battery: ${e.message}`);
         break;
       case EventType.STATUS:
-        this.f.status = e.status;
+        this.f.status = DeviceStatus.of(e);
         this.say(LogLevel.INFO, `status: ${e.message}`);
         break;
       case EventType.ERROR:
@@ -322,10 +328,10 @@ export class Device {
         this.say(LogLevel.WARNING, `link lost: ${e.message}`);
         break;
       case EventType.DATA_RATE_PROGRESS:
-        this.dataRate(e.dataRate);
+        this.dataRate(DataRate.of(e));
         break;
       case EventType.DATA_RATE_RESULT:
-        this.dataRate(e.dataRate);
+        this.dataRate(DataRate.of(e));
         this.f.dataRateMessage = e.message;
         this.say(LogLevel.INFO, `data rate: ${e.message}`);
         break;
@@ -344,20 +350,22 @@ export class Device {
       case EventType.COMMAND_RESULT:
         this.say(e.values[0] !== 0 ? LogLevel.INFO : LogLevel.WARNING, e.message);
         break;
-      case EventType.SD_RESULT:
-        if (e.sd.status === null && !e.sd.complete) this.say(LogLevel.WARNING, `SD card: ${e.message}`);
+      case EventType.SD_RESULT: {
+        const sd = SdResult.of(e);
+        if (sd.status === null && !sd.complete) this.say(LogLevel.WARNING, `SD card: ${e.message}`);
         break;
+      }
       case EventType.NAMES_RESULT:
-        this.say(e.names.complete ? LogLevel.INFO : LogLevel.WARNING, `names: ${e.message}`);
+        this.say(NamesResult.of(e).complete ? LogLevel.INFO : LogLevel.WARNING, `names: ${e.message}`);
         break;
       case EventType.DOCK_RESULT:
-        if (!e.dock.complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
+        if (!DockResult.of(e).complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
         break;
       case EventType.AUDIO_SUPPORT:
         this.say(LogLevel.INFO, e.message);
         break;
       case EventType.EVENT_STREAM_RESULT:
-        this.say(e.eventStream.complete ? LogLevel.INFO : LogLevel.WARNING, e.message);
+        this.say(EventStreamResult.of(e).complete ? LogLevel.INFO : LogLevel.WARNING, e.message);
         break;
       case EventType.EVENT_CHANNEL_STATUS:
         this.say(LogLevel.INFO, `event status: ${e.message}`);

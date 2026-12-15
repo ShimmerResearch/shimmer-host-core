@@ -11,6 +11,7 @@ const entries = {
   "@shimmerresearch/host-core/neurolynq": "neurolynq.ts",
   "@shimmerresearch/host-core/verisense": "verisense.ts",
   "@shimmerresearch/host-core/if820": "if820.ts",
+  "@shimmerresearch/host-core/gatt": "gatt.ts",
   "@shimmerresearch/host-core/wasm": "wasm.ts",
   "@shimmerresearch/host-core/web": "web.ts",
   "@shimmerresearch/host-core/capture": "capture.ts",

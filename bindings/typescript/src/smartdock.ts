@@ -11,4 +11,4 @@
 
 export { SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SmartDockProtocol } from "./smartdock/protocol.ts";
 export { SmartDockSession, type SmartDockSessionHandlers } from "./smartdock/session.ts";
-export { BaseOutcome, BaseRequest, SlotAccess, type ActiveSlot, type BaseResult } from "./smartdock/types.ts";
+export { ActiveSlot, BaseOutcome, BaseRequest, BaseResult, SlotAccess, type BaseVersion } from "./smartdock/types.ts";

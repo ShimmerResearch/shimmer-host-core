@@ -1,5 +1,7 @@
 /** The values NeuroLynQ's Span and nodes give, as the C ABI numbers them. */
 
+import { EventType, eventValue } from "../types.ts";
+
 /** What a `SpanProtocol` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_). */
 export const SpanRequest = {
   READ_SETTINGS: 0,
@@ -54,6 +56,11 @@ export interface SpanResult {
   /** What was done, or why not. */
   readonly message: string;
 }
+
+export const SpanResult = {
+  /** A SPAN_RESULT's result; null for any other event. */
+  of: eventValue([EventType.SPAN_RESULT], (e) => spanResultFrom(e.values, e.message)),
+};
 
 /** From SPAN_RESULT's two values, in the C ABI's order. */
 export function spanResultFrom(v: ArrayLike<number>, message: string): SpanResult {
@@ -148,6 +155,11 @@ export interface NodeResult {
   readonly message: string;
 }
 
+export const NodeResult = {
+  /** A NODE_RESULT's result; null for any other event. */
+  of: eventValue([EventType.NODE_RESULT], (e) => nodeResultFrom(e.values, e.message)),
+};
+
 /** `NodeProtocol.eraseStorage`'s scopes: session `handle`, every session up to and including it,
  * or every one. */
 export const NodeStorageErase = { ONE: 0, UP_TO: 1, ALL: 2 } as const;
@@ -188,6 +200,11 @@ export interface NodeStorageInfo {
   readonly droppedRecords: number;
   readonly nandErrors: number;
 }
+
+export const NodeStorageInfo = {
+  /** A NODE_STORAGE_INFO's storage; null for any other event. */
+  of: eventValue([EventType.NODE_STORAGE_INFO], (e) => nodeStorageInfoFrom(e.values)),
+};
 
 export function nodeStorageInfoFrom(v: ArrayLike<number>): NodeStorageInfo {
   const n = (i: number) => v[i]!;
@@ -235,6 +252,11 @@ export interface NodeStorageSession {
   readonly sessionFolder: string;
 }
 
+export const NodeStorageSession = {
+  /** A NODE_STORAGE_SESSION's session; null for any other event. */
+  of: eventValue([EventType.NODE_STORAGE_SESSION], (e) => nodeStorageSessionFrom(e.values, e.message)),
+};
+
 export function nodeStorageSessionFrom(v: ArrayLike<number>, text: string): NodeStorageSession {
   const slash = text.indexOf("/");
   return {
@@ -259,6 +281,11 @@ export interface NodeStorageFile {
   readonly size: number;
 }
 
+export const NodeStorageFile = {
+  /** A NODE_STORAGE_FILES's files, each its number and size; null for any other event. */
+  of: eventValue([EventType.NODE_STORAGE_FILES], (e) => nodeStorageFilesFrom(e.values)),
+};
+
 /** What one READ window came to: NODE_STORAGE_WINDOW's values. */
 export interface NodeStorageWindow {
   readonly handle: number;
@@ -276,6 +303,11 @@ export interface NodeStorageWindow {
   /** The END, if it came. */
   readonly end: { bytesSent: number; fileSize: number; crc32: number; status: number } | null;
 }
+
+export const NodeStorageWindow = {
+  /** A NODE_STORAGE_WINDOW's window (its bytes are the event's); null for any other event. */
+  of: eventValue([EventType.NODE_STORAGE_WINDOW], (e) => nodeStorageWindowFrom(e.values)),
+};
 
 export function nodeStorageWindowFrom(v: ArrayLike<number>): NodeStorageWindow {
   return {
@@ -302,6 +334,11 @@ export interface NodeStorageProgress {
   readonly total: number;
 }
 
+export const NodeStorageProgress = {
+  /** A NODE_STORAGE_PROGRESS's progress; null for any other event. */
+  of: eventValue([EventType.NODE_STORAGE_PROGRESS], (e) => nodeStorageProgressFrom(e.values)),
+};
+
 /** From NODE_RESULT's two values, in the C ABI's order. */
 export function nodeResultFrom(v: ArrayLike<number>, message: string): NodeResult {
   const outcome = v[1] as NodeOutcome;
@@ -316,6 +353,11 @@ export interface SpanSettings {
   readonly address: number;
   readonly windowTicks: number;
 }
+
+export const SpanSettings = {
+  /** A SPAN_SETTINGS's or NODE_RADIO_SETTINGS's settings; null for any other event. */
+  of: eventValue([EventType.SPAN_SETTINGS, EventType.NODE_RADIO_SETTINGS], (e) => spanSettingsFrom(e.values)),
+};
 
 /** From SPAN_SETTINGS's four values, in the C ABI's order. */
 export function spanSettingsFrom(v: ArrayLike<number>): SpanSettings {
@@ -339,6 +381,11 @@ export interface RadioFrame {
   readonly payload: Uint8Array<ArrayBuffer>;
 }
 
+export const RadioFrame = {
+  /** A RADIO_FRAME's, NODE_DATA's or NODE_STATUS's frame; null for any other event. */
+  of: eventValue([EventType.RADIO_FRAME, EventType.NODE_DATA, EventType.NODE_STATUS], (e) => radioFrameFrom(e.values, e.bytes)),
+};
+
 /** From a radio event's first seven values and its bytes. */
 export function radioFrameFrom(v: ArrayLike<number>, payload: Uint8Array<ArrayBuffer>): RadioFrame {
   return {
@@ -361,6 +408,11 @@ export interface NodeData {
   readonly heartRate: number | null;
 }
 
+export const NodeData = {
+  /** A NODE_DATA's reading; null for any other event. */
+  of: eventValue([EventType.NODE_DATA], (e) => nodeDataFrom(e.values)),
+};
+
 /** From NODE_DATA's values after the frame's seven. */
 export function nodeDataFrom(v: ArrayLike<number>): NodeData {
   const hr = v[9]!;
@@ -377,8 +429,35 @@ export interface NodeStatus {
   readonly usedKib: number | null;
 }
 
+export const NodeStatus = {
+  /** A NODE_STATUS's status; null for any other event. */
+  of: eventValue([EventType.NODE_STATUS], (e) => nodeStatusFrom(e.values)),
+};
+
 /** From NODE_STATUS's values after the frame's seven. */
 export function nodeStatusFrom(v: ArrayLike<number>): NodeStatus {
   const used = v[10]!;
   return { status: v[7]!, batteryAdc: v[8]!, charger: v[9]!, usedKib: used < 0 ? null : used };
+}
+
+/** From NODE_STORAGE_FILES's values after its handle: each file's number and size. */
+export function nodeStorageFilesFrom(v: ArrayLike<number>): NodeStorageFile[] {
+  const files: NodeStorageFile[] = [];
+  for (let i = 1; i + 1 < v.length; i += 2) files.push({ file: v[i]!, size: v[i + 1]! });
+  return files;
+}
+
+/** From NODE_STORAGE_PROGRESS's six values, in the C ABI's order. */
+export function nodeStorageProgressFrom(v: ArrayLike<number>): NodeStorageProgress {
+  return { handle: v[0]!, file: v[1]!, fileBytes: v[2]!, fileSize: v[3]!, bytes: v[4]!, total: v[5]! };
+}
+
+/** What a Span or a node answered READ VER with: its hardware (7 for a Span), then its firmware's
+ * identifier and its major, minor and internal versions. */
+export interface SpanVersion {
+  readonly hardware: number;
+  readonly firmwareIdentifier: number;
+  readonly major: number;
+  readonly minor: number;
+  readonly internal: number;
 }

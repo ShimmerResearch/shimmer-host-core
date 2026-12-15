@@ -17,12 +17,12 @@
 
 import {
   EventType,
+  FactoryTestReport,
+  FileRecords,
   Reconnector,
   State,
   nameOf,
   type Event,
-  type FactoryTestReport,
-  type FileRecords,
   type HostCore,
   type Output,
   type ReconnectAction,
@@ -30,23 +30,28 @@ import {
 import { If820Update, type UpdateStep } from "../../src/if820.ts";
 import type { RewrittenRange } from "../../src/logandstream/types.ts";
 import {
+  AudioStatus,
+  AudioSupport,
   ButtonLogging,
   ButtonMode,
   Configuration,
+  DeviceStatus,
   DockProtocol,
+  DockResult,
+  EventChannelStatus,
+  EventRecord,
+  EventStreamResult,
   Format,
   LogAndStreamProtocol,
+  NamesResult,
   SdDataFile,
   SdDataFileError,
+  SdResult,
   SdSession,
   buttonLoggingOptions,
   canRecordPressesWith,
   chooseSessionFiles,
   joinButtonMode,
-  parseAudioFingerprintFile,
-  parseAudioWavHeader,
-  parseEventFile,
-  parseFactoryTestReport,
   planStreamResume,
   splitButtonMode,
   withPressRecording,
@@ -62,7 +67,6 @@ import {
   VerisenseDfu,
   VerisenseDfuAttempts,
   VerisenseSession,
-  parseVerisenseFactoryTestReport,
   verisenseDebugCommandName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
@@ -70,14 +74,22 @@ import {
   type VerisenseDfuStep,
   type VerisenseSessionOutput,
 } from "../../src/verisense.ts";
-import { SmartDockProtocol } from "../../src/smartdock.ts";
+import { ActiveSlot, BaseResult, SmartDockProtocol } from "../../src/smartdock.ts";
 import {
+  NodeData,
   NodeProtocol,
+  NodeResult,
+  NodeStatus,
+  NodeStorageFile,
+  NodeStorageProgress,
+  NodeStorageSession,
+  RadioFrame,
   SpanProtocol,
+  SpanResult,
+  SpanSettings,
   type NodeLed,
   type NodeStorageErase,
   type NodeStorageFormat,
-  type RadioFrame,
   type SpanTest,
 } from "../../src/neurolynq.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
@@ -138,7 +150,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.STATUS: {
         // From the typed status, so that its reading of the eleven values is checked too.
-        const s = e.status;
+        const s = DeviceStatus.of(e);
         const values = [
           s.docked,
           s.sensing,
@@ -172,18 +184,18 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       // The event channel's and audio recording's, each from its typed fields.
       case EventType.EVENT_STREAM_RESULT: {
-        const r = e.eventStream;
+        const r = EventStreamResult.of(e);
         lines.push(`event\teventstream\t${[flag(r.complete), flag(r.enabled)].map(bits).join(" ")}\t${r.message}`);
         break;
       }
       case EventType.EVENT_RECORD: {
-        const r = e.record;
+        const r = EventRecord.of(e);
         const values = [r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped];
         lines.push(`event\teventrecord\t${values.map(bits).join(" ")}\t${r.message}`);
         break;
       }
       case EventType.EVENT_CHANNEL_STATUS: {
-        const s = e.eventChannelStatus;
+        const s = EventChannelStatus.of(e);
         const values = [
           s.inputsEnabled,
           flag(s.streaming),
@@ -200,10 +212,10 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       }
       case EventType.AUDIO_SUPPORT:
-        lines.push(`event\taudiosupport\t${bits(flag(e.audioSupport.supported))}\t${e.audioSupport.message}`);
+        lines.push(`event\taudiosupport\t${bits(flag(AudioSupport.of(e).supported))}\t${AudioSupport.of(e).message}`);
         break;
       case EventType.AUDIO_STATUS: {
-        const s = e.audioStatus;
+        const s = AudioStatus.of(e);
         const values = [
           s.version,
           s.mode,
@@ -223,7 +235,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       }
       case EventType.SD_RESULT: {
         // From the typed result, so that its reading of the values is checked too.
-        const r = e.sd;
+        const r = SdResult.of(e);
         const values = [r.complete ? 1 : 0, r.command, r.status ?? -1, ...r.figures];
         lines.push(`event\tsdresult\t${values.map(bits).join(" ")}\t${r.message}`);
         for (const entry of r.entries) {
@@ -233,7 +245,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       }
       case EventType.NAMES_RESULT: {
-        const n = e.names;
+        const n = NamesResult.of(e);
         const values = [n.complete ? 1 : 0, n.command, n.valid === null ? -1 : n.valid ? 1 : 0];
         lines.push(`event\tnamesresult\t${values.map(bits).join(" ")}\t${n.message}`);
         break;
@@ -246,14 +258,14 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.DOCK_RESULT:
         // From the typed result, so that its reading of the codes is checked too.
-        lines.push(`event\tdockresult\t${bits(e.dock.request)} ${bits(e.dock.outcome)}\t${e.dock.message}`);
+        lines.push(`event\tdockresult\t${bits(DockResult.of(e).request)} ${bits(DockResult.of(e).outcome)}\t${DockResult.of(e).message}`);
         break;
       // A base's, from the typed fields too.
       case EventType.OCCUPANCY:
         lines.push(`event\toccupancy\t${e.occupancy.map((held) => bits(held ? 1 : 0)).join(" ")}`);
         break;
       case EventType.ACTIVE_SLOT: {
-        const a = e.activeSlot;
+        const a = ActiveSlot.of(e);
         lines.push(`event\tactiveslot\t${a === null ? `${bits(0)} ${bits(-1)}` : `${bits(a.slot)} ${bits(a.access)}`}`);
         break;
       }
@@ -261,11 +273,11 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push("event\trestarted");
         break;
       case EventType.BASE_RESULT:
-        lines.push(`event\tbaseresult\t${bits(e.base.request)} ${bits(e.base.outcome)}\t${e.base.message}`);
+        lines.push(`event\tbaseresult\t${bits(BaseResult.of(e).request)} ${bits(BaseResult.of(e).outcome)}\t${BaseResult.of(e).message}`);
         break;
       // A Span's, from the typed fields too.
       case EventType.SPAN_SETTINGS: {
-        const st = e.settings;
+        const st = SpanSettings.of(e);
         lines.push(`event\tspansettings\t${[st.channel, st.group, st.address, st.windowTicks].map(bits).join(" ")}`);
         break;
       }
@@ -273,25 +285,25 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push(`event\tspectrum\t${e.spectrum.map((v) => bits(v ?? Number.NaN)).join(" ")}`);
         break;
       case EventType.NODE_DATA: {
-        const d = e.nodeData;
-        const values = [...frameValues(e.frame), d.gsrRange, d.gsrAdc, d.heartRate ?? -1];
-        lines.push(`event\tnodedata\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        const d = NodeData.of(e);
+        const values = [...frameValues(RadioFrame.of(e)), d.gsrRange, d.gsrAdc, d.heartRate ?? -1];
+        lines.push(`event\tnodedata\t${values.map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       }
       case EventType.NODE_STATUS: {
-        const st = e.nodeStatus;
-        const values = [...frameValues(e.frame), st.status, st.batteryAdc, st.charger, st.usedKib ?? -1];
-        lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        const st = NodeStatus.of(e);
+        const values = [...frameValues(RadioFrame.of(e)), st.status, st.batteryAdc, st.charger, st.usedKib ?? -1];
+        lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       }
       case EventType.RADIO_FRAME:
-        lines.push(`event\tradioframe\t${frameValues(e.frame).map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        lines.push(`event\tradioframe\t${frameValues(RadioFrame.of(e)).map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       case EventType.POWER_ON_RESET:
         lines.push("event\tpoweronreset");
         break;
       case EventType.SPAN_RESULT:
-        lines.push(`event\tspanresult\t${bits(e.span.request)} ${bits(e.span.outcome)}\t${e.span.message}`);
+        lines.push(`event\tspanresult\t${bits(SpanResult.of(e).request)} ${bits(SpanResult.of(e).outcome)}\t${SpanResult.of(e).message}`);
         break;
       case EventType.NODE_INFOMEM:
         lines.push(`event\tnodeinfomem\t${allBits(e.values)}\t${hex(e.bytes)}`);
@@ -300,22 +312,22 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push(`event\tnoderadiosettings\t${allBits(e.values)}`);
         break;
       case EventType.NODE_RESULT:
-        lines.push(`event\tnoderesult\t${bits(e.node.request)} ${bits(e.node.outcome)}\t${e.node.message}`);
+        lines.push(`event\tnoderesult\t${bits(NodeResult.of(e).request)} ${bits(NodeResult.of(e).outcome)}\t${NodeResult.of(e).message}`);
         break;
       case EventType.NODE_STORAGE_INFO:
         lines.push(`event\tnodestorageinfo\t${allBits(e.values)}`);
         break;
       case EventType.NODE_STORAGE_SESSION:
-        lines.push(`event\tnodestoragesession\t${allBits(e.values)}\t${e.session.trialFolder}/${e.session.sessionFolder}`);
+        lines.push(`event\tnodestoragesession\t${allBits(e.values)}\t${NodeStorageSession.of(e).trialFolder}/${NodeStorageSession.of(e).sessionFolder}`);
         break;
       case EventType.NODE_STORAGE_FILES:
-        lines.push(`event\tnodestoragefiles\t${[e.handle, ...e.files.flatMap((f) => [f.file, f.size])].map(bits).join(" ")}`);
+        lines.push(`event\tnodestoragefiles\t${[e.handle, ...NodeStorageFile.of(e).flatMap((f) => [f.file, f.size])].map(bits).join(" ")}`);
         break;
       case EventType.NODE_STORAGE_WINDOW:
         lines.push(`event\tnodestoragewindow\t${allBits(e.values)}\t${hex(e.bytes)}`);
         break;
       case EventType.NODE_STORAGE_PROGRESS: {
-        const p = e.progress;
+        const p = NodeStorageProgress.of(e);
         lines.push(`event\tnodestorageprogress\t${[p.handle, p.file, p.fileBytes, p.fileSize, p.bytes, p.total].map(bits).join(" ")}`);
         break;
       }
@@ -1083,8 +1095,8 @@ function replayFactoryReports(lib: HostCore, lines: string[], equal: Equal): voi
     equal([kind!], ["call"], `line ${i + 1}`);
     const text = utf8(unhex(arg));
     const r =
-      op === "parse" ? parseFactoryTestReport(lib, text)
-      : op === "verisenseparse" ? parseVerisenseFactoryTestReport(lib, text)
+      op === "parse" ? FactoryTestReport.parse(lib, text)
+      : op === "verisenseparse" ? FactoryTestReport.parseVerisense(lib, text)
       : unknownCall(i, op);
     for (const t of r.tests) {
       equal(
@@ -1121,9 +1133,9 @@ function replayFileRecords(lib: HostCore, lines: string[], equal: Equal): void {
     const [kind, op, ...args] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
     const r =
-      op === "eventfile" ? parseEventFile(lib, unhex(args[0] ?? ""))
-      : op === "audiowav" ? parseAudioWavHeader(lib, unhex(args[1] ?? ""), Number(args[0]))
-      : op === "audiofingerprint" ? parseAudioFingerprintFile(lib, unhex(args[0] ?? ""))
+      op === "eventfile" ? FileRecords.parseEventFile(lib, unhex(args[0] ?? ""))
+      : op === "audiowav" ? FileRecords.parseAudioWavHeader(lib, unhex(args[1] ?? ""), Number(args[0]))
+      : op === "audiofingerprint" ? FileRecords.parseAudioFingerprintFile(lib, unhex(args[0] ?? ""))
       : unknownCall(i, op);
     if (r.refusal !== null) equal([String(r.records.length)], ["0"], `the records of the file refused on line ${i + 1}`);
     const [expected, end] = expectedAfter(lines, i);

@@ -2,17 +2,9 @@
  * ABI. */
 
 import { check, type Core, type Handle } from "../core.ts";
-import {
-  EventType,
-  monotonicMs,
-  wallMs,
-  type BaseVersion,
-  type Event,
-  type Output,
-  type State,
-} from "../types.ts";
+import { EventType, monotonicMs, wallMs, type Event, type Output, type State } from "../types.ts";
 import type { HostCore } from "../library.ts";
-import { activeSlotFrom, baseResultFrom, type SlotAccess } from "./types.ts";
+import type { BaseVersion, SlotAccess } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
@@ -177,11 +169,11 @@ export class SmartDockProtocol {
       case EventType.OCCUPANCY:
         return { type: kind, values, occupancy: Array.from(values, (v) => v !== 0) };
       case EventType.ACTIVE_SLOT:
-        return { type: kind, values, activeSlot: activeSlotFrom(values) };
+        return { type: kind, values };
       case EventType.BASE_RESTARTED:
         return { type: kind };
       case EventType.BASE_RESULT:
-        return { type: kind, values, base: baseResultFrom(values, message), message };
+        return { type: kind, values, message };
       case EventType.INITIALISED:
       case EventType.ERROR:
       case EventType.DISCARDED:

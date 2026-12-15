@@ -17,16 +17,8 @@
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { SPAN_REPLY_TIMEOUT_MS, SpanProtocol, type SpanTest } from "./span.ts";
-import { type SpanResult, type SpanSettings } from "./types.ts";
-import {
-  EventType,
-  State,
-  monotonicMs,
-  nameOf,
-  type BaseVersion,
-  type Event,
-  type Output,
-} from "../types.ts";
+import { SpanResult, type SpanSettings, type SpanVersion } from "./types.ts";
+import { EventType, State, monotonicMs, nameOf, type Event, type Output } from "../types.ts";
 
 /** A radio frame the Span received: a node's reading, a node's status, or any other frame. */
 export type SpanFrameEvent = Extract<
@@ -112,7 +104,7 @@ export class SpanSession {
   }
 
   /** The Span's version (hardware 7, firmware identifier 11); null until a Span has answered. */
-  get version(): BaseVersion | null {
+  get version(): SpanVersion | null {
     return this.protocol.spanVersion;
   }
 
@@ -309,7 +301,7 @@ export class SpanSession {
     switch (e.type) {
       case EventType.SPAN_RESULT: {
         const p = this.pending.shift();
-        p?.resolve({ result: e.span, frames: p.frames, sentMs: p.sentMs });
+        p?.resolve({ result: SpanResult.of(e), frames: p.frames, sentMs: p.sentMs });
         break;
       }
       case EventType.ERROR:

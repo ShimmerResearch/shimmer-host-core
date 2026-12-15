@@ -1,7 +1,11 @@
 /** What to send to a Shimmer3 or Shimmer3R once it is reconnected, to put back what was running when
  * the link was lost (C ABI 33). */
 
-import { type Core, STREAM_RESUME_NONE, STREAM_RESUME_START_STREAMING, STREAM_RESUME_START_STREAMING_AND_LOGGING } from "../core.ts";
+import {
+  STREAM_RESUME_NONE,
+  STREAM_RESUME_START_STREAMING,
+  STREAM_RESUME_START_STREAMING_AND_LOGGING,
+} from "../core.ts";
 import type { HostCore } from "../library.ts";
 
 /** What the device was doing for the host when the link was lost. */

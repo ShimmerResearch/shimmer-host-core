@@ -22,10 +22,10 @@ await session.start();             // the link opened, then the handshake: READY
 
 `BlePlxLink` is a Shimmer3R's or a Shimmer3's serial service over `react-native-ble-plx`, as
 `bindings/HOST.md` defines a link, with the Bluetooth module's update channel (`moduleUpdate()`, for
-`session.updateModule()`). The rules are the TypeScript binding's shared link (`../src/gatt.ts`), the
-same code the web's `BleLink` runs: the service found by its UUID, an attempt that fails undone and
-tried again, `onLost` once and never after `close()`, one update at a time per device. What is
-ble-plx's own:
+`session.updateModule()`). The rules are the TypeScript binding's shared link (`../src/gatt.ts`, the
+package's `/gatt`), the same code the web's `BleLink` runs: the service found by its UUID, an
+attempt that fails undone and tried again, `onLost` once and never after `close()`, one update at a
+time per device. What is ble-plx's own:
 
 - **MTU 517** asked for when it connects (Android; iOS settles the MTU itself), and shown in the Link
   figure (`BLE, MTU 247`). A write longer than the MTU's payload is cut, and the pieces of two writes
@@ -39,7 +39,7 @@ ble-plx's own:
   package does not depend on it at run time (an optional peer dependency) and a test double stands in.
 
 `scanForShimmers(manager, onFound)` reports each Shimmer once, by `bindings/HOST.md`'s rule
-(`isShimmer`: either name starting `Shimmer` or `S3BLE`, or the Shimmer3R's advertised service). The app asks
+(`isShimmer`, from `/logandstream`: either name starting `Shimmer` or `S3BLE`, or the Shimmer3R's advertised service). The app asks
 for Bluetooth: Android's `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` (location before Android 12), and
 iOS's usage description, as `example/` has them. It has not yet run against a unit: that is spike
 S2, on a phone (`../REACT_NATIVE.md`).

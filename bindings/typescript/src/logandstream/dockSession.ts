@@ -21,11 +21,11 @@ import type { Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
 import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
 import {
+  DockResult,
+  FactoryTestResult,
   NameField,
   type Calibration,
   type CalibrationWarning,
-  type DockResult,
-  type FactoryTestResult,
   type Names,
   type NamesResult,
   type RewrittenRange,
@@ -339,8 +339,9 @@ export class DockSession {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const run = this.call(true, () => this.protocol.startFactoryTest(suite)).then((e) => {
       if (e.type !== EventType.FACTORY_TEST_RESULT) throw new Error("not a factory test's result");
-      if (!signal?.aborted && e.factoryTest.report) onText?.(e.factoryTest.report);
-      return e.factoryTest;
+      const result = FactoryTestResult.of(e);
+      if (!signal?.aborted && result.report) onText?.(result.report);
+      return result;
     });
     if (!signal) return run;
     return new Promise<FactoryTestResult>((resolve, reject) => {
@@ -381,7 +382,7 @@ export class DockSession {
   private request(call: () => Output): Promise<DockResult> {
     return this.call(false, call).then((e) => {
       if (e.type !== EventType.DOCK_RESULT) throw new Error("not a dock result");
-      return e.dock;
+      return DockResult.of(e);
     });
   }
 

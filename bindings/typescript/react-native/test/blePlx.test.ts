@@ -11,16 +11,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 
-import {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  SHIMMER3_GATT,
-  TraceSensor,
-  UpdateChannelError,
-  type UpdateChannel,
-} from "@shimmerresearch/host-core";
+import { TraceSensor, UpdateChannelError, type UpdateChannel } from "@shimmerresearch/host-core";
+import { IF820_UPDATE_GATT } from "@shimmerresearch/host-core/if820";
+import { SHIMMER3R_GATT, SHIMMER3_GATT, ShimmerSession } from "@shimmerresearch/host-core/logandstream";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
-import { ShimmerSession } from "@shimmerresearch/host-core/logandstream";
 
 import { fromBase64, toBase64 } from "../src/base64.ts";
 import { BlePlxLink, scanForShimmers, whenModuleUpdateIdle, type BlePlxDevice, type BlePlxManager } from "../src/blePlx.ts";

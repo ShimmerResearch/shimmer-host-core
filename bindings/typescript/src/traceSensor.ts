@@ -46,9 +46,10 @@ import {
   type Core,
   type Handle,
 } from "./core.ts";
-import type { Link, UpdateChannel, UpdateService } from "./link.ts";
+import type { Link, UpdateChannel } from "./link.ts";
 import type { HostCore } from "./library.ts";
 import { monotonicMs } from "./types.ts";
+import type { UpdateService } from "./if820/gatt.ts";
 
 /** Which writes a hook acts on: a byte, the write's first (a LogAndStream opcode, a Verisense
  * request's header), or the bytes it starts with. */

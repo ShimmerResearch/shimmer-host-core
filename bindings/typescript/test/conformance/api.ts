@@ -14,7 +14,15 @@
  * WebAssembly core, and the React Native example app on the native one.
  */
 
-import { DEFAULT_RECONNECT_POLICY, EventType, Reconnector, State, type HostCore } from "../../src/index.ts";
+import {
+  DEFAULT_RECONNECT_POLICY,
+  EventType,
+  FactoryTestReport,
+  FileRecords,
+  Reconnector,
+  State,
+  type HostCore,
+} from "../../src/index.ts";
 import { if820UpdateAvailable } from "../../src/if820.ts";
 import {
   VERISENSE_PAYLOAD_CRC_CHECK_MOST,
@@ -33,7 +41,6 @@ import {
   VerisenseSession,
   VerisenseUtilities,
   parseVerisenseCalibration,
-  parseVerisenseFactoryTestReport,
   seedVerisenseCalibration,
   verisenseCalibrationCrc,
   verisenseCalibrationSensors,
@@ -57,10 +64,6 @@ import {
   canRecordPressesWith,
   chooseSessionFiles,
   joinButtonMode,
-  parseAudioFingerprintFile,
-  parseAudioWavHeader,
-  parseEventFile,
-  parseFactoryTestReport,
   planStreamResume,
   sdCompanionKinds,
   splitButtonMode,
@@ -321,12 +324,12 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
     [
       "the files beside a data file are read into records by key, and one that does not read says why",
       () => {
-        assert.deepEqual(parseEventFile(lib, new Uint8Array(0)), { refusal: "too short to be an event file", records: [] });
-        assert.deepEqual(parseAudioWavHeader(lib, new Uint8Array(0)), {
+        assert.deepEqual(FileRecords.parseEventFile(lib, new Uint8Array(0)), { refusal: "too short to be an event file", records: [] });
+        assert.deepEqual(FileRecords.parseAudioWavHeader(lib, new Uint8Array(0)), {
           refusal: "an audio WAV's header is 512 bytes; got 0",
           records: [],
         });
-        assert.deepEqual(parseAudioFingerprintFile(lib, new Uint8Array(4)), {
+        assert.deepEqual(FileRecords.parseAudioFingerprintFile(lib, new Uint8Array(4)), {
           refusal: "too short to be a fingerprint file",
           records: [],
         });
@@ -336,7 +339,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         file[64] = 3;
         file[65] = 0x80;
         file[76] = 0xff;
-        const r = parseEventFile(lib, file);
+        const r = FileRecords.parseEventFile(lib, file);
         assert.equal(r.refusal, null);
         assert.equal(r.records.length, 2);
         const [header, record] = r.records;
@@ -357,7 +360,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         assert.equal(Object.keys(record!)[7], "describe", "the fields in the file's order");
         // A WAV's whole length is a whole number of bytes.
         for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-          assert.throws(() => parseAudioWavHeader(lib, file, bad), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => FileRecords.parseAudioWavHeader(lib, file, bad), (e: unknown) => e instanceof RangeError);
         }
       },
     ],
@@ -463,7 +466,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
     [
       "a Verisense's factory test report is read as a Shimmer's is",
       () => {
-        const r = parseVerisenseFactoryTestReport(lib, "hello");
+        const r = FactoryTestReport.parseVerisense(lib, "hello");
         assert.equal(r.fields["board"], "VERISENSE");
         assert.equal(r.fields["started"], 0);
         assert.equal(r.fields["unread"], "hello");
@@ -606,7 +609,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
       "the factory test's report is read test by test, its failed tests named",
       () => {
         const line = traces["factory_test_everything_fail.trace"]!.split("\n").find((l) => l.startsWith("event\tfactorytest\t"))!;
-        const r = parseFactoryTestReport(lib, utf8(unhex(line.split("\t")[3]!)));
+        const r = FactoryTestReport.parse(lib, utf8(unhex(line.split("\t")[3]!)));
         assert.equal(r.fields["board"], "SHIMMER3R");
         assert.equal(r.fields["verdict"], "FAIL");
         assert.equal(r.fields["failure_mask"], 0x0080_1040);
@@ -619,7 +622,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         assert.equal(sd.number, 13);
         assert.equal(sd.verdict, "FAIL");
         assert.ok(sd.detail.length > 0);
-        const empty = parseFactoryTestReport(lib, "hello");
+        const empty = FactoryTestReport.parse(lib, "hello");
         assert.equal(empty.fields["started"], 0);
         assert.deepEqual([empty.tests, empty.failed], [[], []]);
       },

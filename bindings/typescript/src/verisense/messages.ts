@@ -9,9 +9,9 @@ import {
   type Core,
   type Handle,
 } from "../core.ts";
-import type { Setting, SettingOption } from "../types.ts";
 import type { HostCore } from "../library.ts";
 import type { VerisenseCalibration } from "./calibration.ts";
+import type { FieldRecord, Setting, SettingOption } from "../types.ts";
 
 /** The requests a host writes, as the C ABI numbers them (SHIMMER_VERISENSE_REQUEST_). */
 export const VerisenseRequest = {
@@ -83,9 +83,6 @@ export const VerisensePayloadKind = {
 } as const;
 export type VerisensePayloadKind = (typeof VerisensePayloadKind)[keyof typeof VerisensePayloadKind];
 
-/** Named fields, in the order the library gives them: each a number or text. */
-export type VerisenseFields = Readonly<Record<string, number | string>>;
-
 /**
  * A payload a Verisense sent, read as named fields (`VerisenseMessages.parsePayload`): every kind
  * the same way. `fields` are the payload's own; each of `entries` is one of its entries (a record
@@ -97,8 +94,8 @@ export type VerisenseFields = Readonly<Record<string, number | string>>;
  */
 export interface VerisensePayload {
   readonly kind: VerisensePayloadKind;
-  readonly fields: VerisenseFields;
-  readonly entries: readonly VerisenseFields[];
+  readonly fields: FieldRecord;
+  readonly entries: readonly FieldRecord[];
 }
 
 /** What a notification completed: a message, or bytes skipped. */
@@ -219,7 +216,7 @@ export class VerisenseMessages {
     const core = this.core;
     const m = this.handle();
     this.check(core.verisenseParsePayload(m, kind, payload));
-    const records: VerisenseFields[] = [];
+    const records: FieldRecord[] = [];
     for (let r = 0, n = core.verisensePayloadRecordCount(m); r < n; r++) {
       const fields: Record<string, number | string> = {};
       for (let i = 0, k = core.verisensePayloadFieldCount(m, r); i < k; i++) {
@@ -483,7 +480,7 @@ export interface VerisenseDataChannel {
  * own), and a raw value where the channel has none.
  */
 export interface VerisenseDataBlock {
-  readonly fields: VerisenseFields;
+  readonly fields: FieldRecord;
   readonly channels: readonly VerisenseDataChannel[];
   readonly times: Float64Array;
   readonly calibrated: readonly Float64Array[];
@@ -503,7 +500,7 @@ export interface VerisenseDataBlock {
  * `blocks`, decoded on the real-world clock.
  */
 export interface VerisenseFilePayload {
-  readonly fields: VerisenseFields;
+  readonly fields: FieldRecord;
   readonly blocks: readonly VerisenseDataBlock[];
 }
 
@@ -517,7 +514,7 @@ export interface VerisenseFilePayload {
  */
 export interface VerisenseDataFile {
   readonly payloads: readonly VerisenseFilePayload[];
-  readonly problems: readonly VerisenseFields[];
+  readonly problems: readonly FieldRecord[];
 }
 
 /** A record of fields, by its accessors. */
@@ -526,7 +523,7 @@ function readFields(
   key: (i: number) => string | null,
   number: (i: number) => number,
   text: (i: number) => string | null,
-): VerisenseFields {
+): FieldRecord {
   const fields: Record<string, number | string> = {};
   for (let i = 0; i < count; i++) fields[key(i) ?? ""] = text(i) ?? number(i);
   return fields;
@@ -671,7 +668,7 @@ function readVerisenseFiles(
           blocks,
         });
       }
-      const problems: VerisenseFields[] = [];
+      const problems: FieldRecord[] = [];
       for (let k = 0, m = core.verisenseFilesProblemCount(f, i); k < m; k++) {
         problems.push(
           readFields(

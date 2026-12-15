@@ -3,7 +3,8 @@
 import { check } from "../core.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
-import { monotonicMs, type BaseVersion } from "../types.ts";
+import { monotonicMs } from "../types.ts";
+import type { SpanVersion } from "./types.ts";
 
 /** What a probe found at the other end of a port. */
 export type ProbeRole =
@@ -93,7 +94,7 @@ export interface ProbeResult {
   /** The READ VER reply's hardware version, when one was read. */
   readonly deviceVer: number | null;
   /** The READ VER reply, whatever it named; null when none was read. */
-  readonly version: BaseVersion | null;
+  readonly version: SpanVersion | null;
   readonly steps: ProbeStep[];
   /** The USB ids the probe was given. */
   readonly usb: UsbHint | null;

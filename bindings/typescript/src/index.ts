@@ -22,25 +22,25 @@
  *
  * The library is a `HostCore`, over an engine, a `Core`: in a browser or Node, `WasmCore`, the core
  * built as WebAssembly, from the package's `/wasm`. Each family's objects are made from it. The
- * transport is the host's: a `Link`, as bindings/HOST.md defines a link. The web's are `BleLink`
- * (Web Bluetooth) and `SerialLink` (Web Serial, for Bluetooth Classic), from the package's `/web`;
- * `TraceSensor` answers from a recorded session. `GattLink` is a Shimmer's BLE link over any
- * platform's Bluetooth, and `tapLink` shows what crosses a link.
+ * transport is the host's: a `Link`, as bindings/HOST.md defines a link, with its module update
+ * channel (`UpdateChannel`). The web's are `BleLink` (Web Bluetooth) and `SerialLink` (Web Serial,
+ * for Bluetooth Classic), from the package's `/web`; `GattLink`, from the package's `/gatt`, is a
+ * Shimmer3's or Shimmer3R's BLE link over any platform's Bluetooth; `TraceSensor` answers from a
+ * recorded session, and `tapLink` shows what crosses a link.
  *
- * What more than one family uses is here: the states and events every protocol gives (`State`,
- * `EventType`, `Event`, `Output`); the reconnect a host runs after a lost link, which the library
- * times (`Reconnector`, C ABI 33), and `startAutoReconnect`, which runs one over timers; the
- * factory test report and the file records the families' readers give; and the recorded sensor.
+ * What more than one family uses is here, and it names no family's type: the states and events
+ * every protocol gives (`State`, `EventType`, `Event`, `Output`), whose own values each family
+ * reads from an event (`DeviceStatus.of(event)`, from `/logandstream`); the reconnect a host runs
+ * after a lost link, which the library times (`Reconnector`, C ABI 33), and `startAutoReconnect`,
+ * which runs one over timers; the factory test report (`FactoryTestReport.parse`) and the files the
+ * firmware writes beside a data file (`FileRecords`), read into records of named fields
+ * (`FieldRecord`); and the recorded sensor.
  */
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
 export { HostCore } from "./library.ts";
-export {
-  type FactoryTestReport,
-  type FactoryTestReportFailure,
-  type FactoryTestReportTest,
-} from "./factoryTestReport.ts";
-export { type FileRecord, type FileRecords } from "./fileRecords.ts";
+export { FactoryTestReport, type FactoryTestReportFailure, type FactoryTestReportTest } from "./factoryTestReport.ts";
+export { FileRecords } from "./fileRecords.ts";
 export {
   DEFAULT_RECONNECT_POLICY,
   Reconnector,
@@ -51,20 +51,7 @@ export {
   type ReconnectPolicy,
 } from "./reconnect.ts";
 export { startAutoReconnect, type AutoReconnect, type AutoReconnectOptions, type AutoReconnectResult } from "./autoReconnect.ts";
-export {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  SHIMMER3_GATT,
-  SHIMMER_NAME_PREFIXES,
-  UpdateChannelError,
-  isShimmer,
-  matchesShimmerName,
-  shownShimmerName,
-  type GattProfile,
-  type Link,
-  type UpdateChannel,
-  type UpdateService,
-} from "./link.ts";
+export { UpdateChannelError, type Link, type UpdateChannel } from "./link.ts";
 export {
   RawByteLines,
   formatHexLine,
@@ -75,14 +62,6 @@ export {
   type TapChunk,
   type TappedLink,
 } from "./linkTap.ts";
-export {
-  GattLink,
-  whenGattIdle,
-  type GattCharacteristic,
-  type GattDevice,
-  type GattService,
-  type OpenOptions,
-} from "./gatt.ts";
 export {
   RecordedSensor,
   TraceSensor,
@@ -100,9 +79,9 @@ export {
   monotonicMs,
   nameOf,
   wallMs,
-  type BaseVersion,
   type Battery,
   type Event,
+  type FieldRecord,
   type Output,
   type Setting,
   type SettingOption,

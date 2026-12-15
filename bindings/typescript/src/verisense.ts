@@ -10,7 +10,7 @@
  * read. `VerisenseSession` runs one on a link, `VerisenseDfu` updates its firmware, and
  * `VerisenseUtilities` does what a host does around one: its advertised name, its pairing PIN, the
  * names of the files it syncs. Its calibration blob is a `VerisenseCalibration`, and its factory
- * test report is read by `parseVerisenseFactoryTestReport`.
+ * test report is read by `FactoryTestReport.parseVerisense`.
  */
 
 export {
@@ -25,7 +25,6 @@ export {
   type VerisenseDataBlock,
   type VerisenseDataChannel,
   type VerisenseDataFile,
-  type VerisenseFields,
   type VerisenseFilePayload,
   type VerisensePayload,
   type VerisenseReceived,
@@ -77,4 +76,3 @@ export {
   type VerisenseCalibrationHeader,
   type VerisenseImuCalibration,
 } from "./verisense/calibration.ts";
-export { parseVerisenseFactoryTestReport } from "./verisense/factoryTestReport.ts";

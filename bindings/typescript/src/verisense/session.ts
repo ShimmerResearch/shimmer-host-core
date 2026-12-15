@@ -2,9 +2,8 @@
  * shimmer-host-core library through its C ABI. */
 
 import { ERROR_ARGUMENT, check, type Core, type Handle } from "../core.ts";
-import { monotonicMs, nameOf, type FactoryTestOutcome, type State } from "../types.ts";
+import { monotonicMs, nameOf, type FactoryTestOutcome, type FieldRecord, type State } from "../types.ts";
 import type { HostCore } from "../library.ts";
-import type { VerisenseFields } from "./messages.ts";
 
 /** The retries a host makes after a connection's first attempt, by default. */
 export const VERISENSE_CONNECT_RETRIES = 2;
@@ -127,7 +126,7 @@ export type VerisenseSessionEvent =
    * as on a unit never provisioned. */
   | {
       readonly type: "ready";
-      readonly production: VerisenseFields | null;
+      readonly production: FieldRecord | null;
       readonly operational: Uint8Array<ArrayBuffer> | null;
     }
   /** A request's end. */
@@ -164,7 +163,7 @@ export type VerisenseSessionEvent =
   /** The factory test report's next part, as it comes. */
   | { readonly type: "factoryTestReportText"; readonly text: string }
   /** The factory test report's end: how it ended, and the report as far as it came, to read with
-   * `parseVerisenseFactoryTestReport`. */
+   * `FactoryTestReport.parseVerisense`. */
   | { readonly type: "factoryTestReport"; readonly outcome: FactoryTestOutcome; readonly report: string }
   /** An operation's end, its last event: the debug command where it is one (null for the others),
    * whether it completed, and what happened. The state is left as it was. */
@@ -346,7 +345,7 @@ export class VerisenseSession {
 
   /** The production configuration the device reported, as named fields; null before the bootstrap
    * has read it, or where it is erased. */
-  get production(): VerisenseFields | null {
+  get production(): FieldRecord | null {
     const core = this.core;
     const s = this.handle();
     const n = core.verisenseSessionProductionFieldCount(s);

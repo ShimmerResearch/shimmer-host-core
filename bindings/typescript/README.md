@@ -15,26 +15,45 @@ The package's entry points follow the library's product families, so that an app
 devices speak, and its platforms, so that it carries only what its platform runs. What every
 family shares is the package's root:
 - `@shimmerresearch/host-core`: `HostCore` (the library on a `Core`: its `core`, `version` and
-  `abiVersion`), `Core` and `ABI_VERSION`, `HOST.md`'s link (`src/link.ts`, the GATT services and
-  the names a scan matches), `Event` and the values every family's events carry (`State`,
-  `EventType`, `Battery`, `BaseVersion`, `Setting`, the factory test's verdicts), the reconnect
-  (`Reconnector`, `startAutoReconnect`), the files' records (`FileRecords`), `TraceSensor` and
-  `RecordedSensor`.
+  `abiVersion`), `Core` and `ABI_VERSION`, `HOST.md`'s link (`src/link.ts`: `Link`, and its module
+  update channel, `UpdateChannel` and `UpdateChannelError`), `Event` and the values every family's
+  events carry (`State`, `EventType`, `Battery`, `Setting`, the factory test's verdicts), the
+  reconnect (`Reconnector`, `startAutoReconnect`), the factory test report and the files written
+  beside a data file, each read into records of named fields (`FactoryTestReport`, `FileRecords`,
+  `FieldRecord`), `TraceSensor` and `RecordedSensor`.
 - A module per product family, each with its protocols, its sessions and the functions that were
   the library object's methods, each taking the library first:
 
   | Product | Family | Module | For example |
   |---|---|---|---|
-  | Shimmer3, Shimmer3R (Bluetooth, and USB through a dock) | LogAndStream | `@shimmerresearch/host-core/logandstream` | `LogAndStreamProtocol`, `ShimmerSession`, `ReconnectingSession`, `DockProtocol`, `DockSession`, `Configuration`, `SdDataFile`, `SdSession`, `planStreamResume` |
-  | Consensys Base6, Base15 | SmartDock | `@shimmerresearch/host-core/smartdock` | `SmartDockProtocol`, `SmartDockSession`, `SlotAccess` |
+  | Shimmer3, Shimmer3R (Bluetooth, and USB through a dock) | LogAndStream | `@shimmerresearch/host-core/logandstream` | `LogAndStreamProtocol`, `ShimmerSession`, `ReconnectingSession`, `DockProtocol`, `DockSession`, `Configuration`, `SdDataFile`, `SdSession`, `planStreamResume`, `DeviceStatus`, `SHIMMER3R_GATT`, `isShimmer` |
+  | Consensys Base6, Base15 | SmartDock | `@shimmerresearch/host-core/smartdock` | `SmartDockProtocol`, `SmartDockSession`, `SlotAccess`, `ActiveSlot`, `BaseVersion` |
   | Verisense | Verisense | `@shimmerresearch/host-core/verisense` | `VerisenseMessages`, `VerisenseSession`, `VerisenseDataStream`, `VerisenseDfu`, `VerisenseUtilities`, `readVerisenseFile` |
-  | NeuroLynQ: the Span, ShimmerGQ and Verisense nodes | NeuroLynQ | `@shimmerresearch/host-core/neurolynq` | `SpanProtocol`, `SpanSession`, `NodeProtocol`, `NodeSession`, `NeuroLynqPlanner`, `probePort`, `checkGqFile` |
-  | A Shimmer3R's Bluetooth module (the IF820) | IF820 | `@shimmerresearch/host-core/if820` | `If820Update`, `if820UpdateAvailable` |
+  | NeuroLynQ: the Span, ShimmerGQ and Verisense nodes | NeuroLynQ | `@shimmerresearch/host-core/neurolynq` | `SpanProtocol`, `SpanSession`, `NodeProtocol`, `NodeSession`, `NeuroLynqPlanner`, `probePort`, `checkGqFile`, `RadioFrame`, `SpanVersion` |
+  | A Shimmer3R's Bluetooth module (the IF820) | IF820 | `@shimmerresearch/host-core/if820` | `If820Update`, `if820UpdateAvailable`, `IF820_UPDATE_GATT` |
 
-  A family's module is the library's family of the same name (`src/logandstream/` and the rest).
-  The root imports no family's, apart from the types its `Event` names (`test/api.test.ts` holds it
-  to that); `/logandstream` imports `/if820`, for `ShimmerSession.updateModule()`, and no other
-  family imports another's.
+  A family's module is the library's family of the same name (`src/logandstream/` and the rest),
+  placed by the library's own rule, as in every binding: the root names no family's type, and a
+  family names only the root, apart from `/neurolynq`, which may name `/verisense`, and
+  `/logandstream`, whose `ShimmerSession.updateModule()` runs `/if820`'s update (so `/if820` names
+  nothing of `/logandstream`, the other way round from the library's own modules, and the two make no
+  cycle). The recorded sensor (`TraceSensor`), a layer over every family, may name any; and the
+  link's update channel, the root's, opens on the IF820's update service (`UpdateService`,
+  `/if820`'s). `test/api.test.ts` holds every module to it.
+
+  So a family's values on an event are read through the family: each `of(event)` gives its value
+  for an event that carries it, and null for any other, and for an event narrowed by its `type`
+  the value, not null. `/logandstream`'s are `DeviceStatus`, `DataRate`, `SdResult`,
+  `NamesResult`, `DockResult`, `FactoryTestResult`, `EventStreamResult`, `EventRecord`,
+  `EventChannelStatus`, `AudioSupport` and `AudioStatus`; `/smartdock`'s `ActiveSlot` and
+  `BaseResult`; `/neurolynq`'s `SpanSettings`, `RadioFrame`, `NodeData`, `NodeStatus`,
+  `SpanResult`, `NodeResult` and the node storage's (`NodeStorageInfo`, `NodeStorageSession`,
+  `NodeStorageFile`, `NodeStorageWindow`, `NodeStorageProgress`). The event itself carries the C
+  ABI's values: `values`, `message`, and the bytes and entries some carry.
+
+  ```ts
+  if (e.type === EventType.STATUS) showStatus(DeviceStatus.of(e));   // /logandstream's
+  ```
 - `@shimmerresearch/host-core/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
 - `@shimmerresearch/host-core/capture`: what Shimmer Capture computes and writes, apart from how
   it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
@@ -42,6 +61,10 @@ family shares is the package's root:
   check and the files written beside a data file that go with it, and the event markers and audio
   view (the list, the markers on the plot, the CSV, the files opened). The web's Capture page and
   React Native's use it.
+- `@shimmerresearch/host-core/gatt`: `GattLink`, a Shimmer3's or Shimmer3R's BLE link and its
+  module update channel over any platform's Bluetooth (a `GattDevice`), which `/web`'s `BleLink` and
+  React Native's `BlePlxLink` are. A transport, outside the root because it serves the Shimmer3 and
+  Shimmer3R only: it finds `/logandstream`'s serial services and `/if820`'s update services.
 - `@shimmerresearch/host-core/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
@@ -67,6 +90,16 @@ Before C ABI 43 the package's root held every family's classes, and the library,
 | any other of its methods, `lib.f(...)` | `f(lib, ...)`, from the family's module: `chooseSessionFiles`, `srBoards`, `checkGqFile`, `parseVerisenseCalibration`, `if820UpdateAvailable` and the rest |
 | `SdSession.chooseFiles(core, names)` | `chooseSessionFiles(lib, names)` |
 | `planStreamResume(core, before, after)` | `planStreamResume(lib, before, after)` (`/logandstream`) |
+| `lib.parseFactoryTestReport(text)`, `lib.parseVerisenseFactoryTestReport(text)` | `FactoryTestReport.parse(lib, text)`, `FactoryTestReport.parseVerisense(lib, text)` (the root) |
+| `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, length)`, `lib.parseAudioFingerprintFile(bytes)` | `FileRecords.parseEventFile(lib, bytes)`, `FileRecords.parseAudioWavHeader(lib, bytes, length)`, `FileRecords.parseAudioFingerprintFile(lib, bytes)` (the root) |
+| `FileRecord`, `VerisenseFields` | `FieldRecord` (the root) |
+| `BaseVersion` (the root), a base's and a Span's | `BaseVersion` (`/smartdock`) for a base, `SpanVersion` (`/neurolynq`) for a Span or a node |
+| `e.status`, `e.dataRate`, `e.sd`, `e.names`, `e.dock`, `e.factoryTest`, `e.eventStream`, `e.record`, `e.eventChannelStatus`, `e.audioSupport`, `e.audioStatus` | `DeviceStatus.of(e)`, `DataRate.of(e)`, `SdResult.of(e)`, `NamesResult.of(e)`, `DockResult.of(e)`, `FactoryTestResult.of(e)`, `EventStreamResult.of(e)`, `EventRecord.of(e)`, `EventChannelStatus.of(e)`, `AudioSupport.of(e)`, `AudioStatus.of(e)` (`/logandstream`) |
+| `e.activeSlot`, `e.base` | `ActiveSlot.of(e)`, `BaseResult.of(e)` (`/smartdock`) |
+| `e.settings`, `e.frame`, `e.nodeData`, `e.nodeStatus`, `e.span`, `e.node`, `e.storage`, `e.session`, `e.files`, `e.window`, `e.progress` | `SpanSettings.of(e)`, `RadioFrame.of(e)`, `NodeData.of(e)`, `NodeStatus.of(e)`, `SpanResult.of(e)`, `NodeResult.of(e)`, `NodeStorageInfo.of(e)`, `NodeStorageSession.of(e)`, `NodeStorageFile.of(e)`, `NodeStorageWindow.of(e)`, `NodeStorageProgress.of(e)` (`/neurolynq`) |
+| `SHIMMER3R_GATT`, `SHIMMER3_GATT`, `GattProfile`, `SHIMMER_NAME_PREFIXES`, `isShimmer`, `matchesShimmerName`, `shownShimmerName` (the root) | the same, from `/logandstream` |
+| `IF820_UPDATE_GATT`, `UpdateService` (the root) | the same, from `/if820` |
+| `GattLink`, `whenGattIdle`, `GattDevice`, `GattService`, `GattCharacteristic`, `OpenOptions` (the root) | the same, from `/gatt` |
 
 `Core`'s functions take C ABI 43's names (`logandstreamNew`, `smartdockConnect`), as the C header's
 do: each is named for its family.
@@ -135,7 +168,7 @@ ExG chips' registers (`writeExgRegisters`) and one sensor's calibration at one r
 `stopLogging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
 READY, and its STATUS says whether it logs. It runs the firmware's factory self-test
 (`startFactoryTest(suite)`: 0 everything, 1 the LEDs, 2 the chips, 3 the LED states), which ends with
-one FACTORY_TEST_RESULT (`factoryTest`: complete, the outcome, the verdict, the firmware's failure
+one FACTORY_TEST_RESULT (`FactoryTestResult.of(e)`: complete, the outcome, the verdict, the firmware's failure
 mask and the report the device printed); the everything and chips suites write a test file to the
 device's SD card, and delete it.
 It also reads the Bluetooth module's version
@@ -148,7 +181,7 @@ A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: 
 `sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow),
 `sdFileInfo`, `sdDelete` (inside `data/`, or `events/` and `audio/` where the firmware writes them)
 and `sdDownload` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA, then the
-SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`sd`: complete, the status, the
+SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`SdResult.of(e)`: complete, the status, the
 figures, the entries); `sdBackupPath` is where a file goes for Consensys to import it.
 The device's names (Shimmer3R LogAndStream v1.01.009 or later, Shimmer3 v1.01.004 or later) are read
 (`readNames`) and written and read back (`writeNames`, `restoreStockNames`), each ending with one
@@ -210,7 +243,7 @@ The package carries a host too, so that a page handles samples and states rather
 timers: a link and a session, as `bindings/HOST.md` defines them in every binding. `BleLink` is a
 Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
 tries again when an attempt fails, as one does while the previous link is still closing. Its rules
-are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`), which React Native's
+are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`, the package's `/gatt`), which React Native's
 `BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
@@ -320,7 +353,7 @@ clock (`clock`). Not run on a device yet.
 **C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
 streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
 stopStreamingAndLogging do. `p.startFactoryTest(suite)` reads the device's status first, and does not
-send the test to a device that is sensing, which would refuse it. `parseFactoryTestReport(lib, text)`
+send the test to a device that is sensing, which would refuse it. `FactoryTestReport.parse(lib, text)`
 reads the report a FACTORY_TEST_RESULT carries test by test: `fields` (the board, the model, the
 MCU, the verdict, the mask as printed and as meant, the report's own values), `tests` (each its
 `number`, `test`, `verdict`, `detail` and `fields`) and `failed`, named as every binding names them.
@@ -341,7 +374,7 @@ reads a NACK of it over USB (a unit on bootloader v2: update it over BLE). `pars
 and `seedVerisenseCalibration(lib, board)` give a `VerisenseCalibration` (its bytes, header, blocks
 and `imu(sensor, range)`), which `stream.setCalibration(c)`, `readVerisenseFile(lib, file, c)` and
 `recoverVerisenseRtc(lib, files, c)` calibrate the inertial sensors' samples with.
-`parseVerisenseFactoryTestReport(lib, text)` reads a Verisense's factory test report into the same
+`FactoryTestReport.parseVerisense(lib, text)` reads a Verisense's factory test report into the same
 `FactoryTestReport` a Shimmer's is.
 
 **C ABI 21: the last small commands.** On a protocol: `setCrcMode(mode)`, `crcMode` and `crcFailures`
@@ -356,13 +389,13 @@ settings' own commands. On a dock: `readClockSetTime()` and `clockSetTime`,
 **C ABI 22: the event channel and audio recording.** A Shimmer3R from LogAndStream v1.01.026 records
 the button's and the TTL input's edges and its microphone beside its data, and no version says
 whether a firmware does, so a host asks. On a protocol, each from READY: `probeEventChannel()` (an
-EVENT_STREAM_RESULT, `eventStream`: complete and enabled) and `probeAudio()` (an AUDIO_SUPPORT,
-`audioSupport`: supported, or null if the probe could not finish), after which `eventChannel` and
+EVENT_STREAM_RESULT, `EventStreamResult.of(e)`: complete and enabled) and `probeAudio()` (an AUDIO_SUPPORT,
+`AudioSupport.of(e)`: supported, or null if the probe could not finish), after which `eventChannel` and
 `audio` answer true or false (null until asked); `setEventStream(enabled)` opts the link in or out
-(an EVENT_STREAM_RESULT), each record then an EVENT_RECORD (`record`: kind, flags, seq, ticks,
+(an EVENT_STREAM_RESULT), each record then an EVENT_RECORD (`EventRecord.of(e)`: kind, flags, seq, ticks,
 channel, state, dropped and its message); `readEventChannelStatus()` (an EVENT_CHANNEL_STATUS,
-`eventChannelStatus`: inputsEnabled, streaming, fileOpen, fileError, ttlArmed, ttlThrottled, state,
-nextSeq, sessionDropped, linkLost) and `readAudioStatus()` (an AUDIO_STATUS, `audioStatus`: version,
+`EventChannelStatus.of(e)`: inputsEnabled, streaming, fileOpen, fileError, ttlArmed, ttlThrottled, state,
+nextSeq, sessionDropped, linkLost) and `readAudioStatus()` (an AUDIO_STATUS, `AudioStatus.of(e)`: version,
 mode, state, fault, seconds, silenceSamples, escapeDrains, writeErrors, adfErrors, adfSaturation,
 fingerprintChunks, fingerprintChunksSkipped), each sent only once its probe said yes, a DISCARDED
 saying so otherwise. A STATUS's `status` has `audioRecording` and `audioFault` too (null where the
@@ -391,7 +424,7 @@ await session.setEventStream(true);                 // EVENT_RECORDs to onEvent 
 
 The files written beside a data file: `sdCompanionKinds(lib)` (events, and audio with .WAV and .AFP),
 `p.sdCompanionPath(dataPath, kind, extension)` and `p.sdDataPathForCompanion(path)` pair them by
-path; `parseEventFile(lib, bytes)`, `parseAudioWavHeader(lib, bytes, fileLength)` and
+path; `FileRecords.parseEventFile(lib, bytes)`, `parseAudioWavHeader(lib, bytes, fileLength)` and
 `parseAudioFingerprintFile(lib, bytes)` read each into a `FileRecords`, its `refusal` or its
 `records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
@@ -568,7 +601,7 @@ with a "debugReply", `command` and `bytes`; the payload CRC check then with "pay
 `bankIndexes`, at most `VERISENSE_PAYLOAD_CRC_CHECK_MOST`) and `runFactoryTestReport(hardwareMajor,
 hardwareMinor, hardwareInternal, suite, quietMs)` ("factoryTestReportText" events as the text comes,
 then "factoryTestReport": a `FactoryTestOutcome` and the whole report, for
-`parseVerisenseFactoryTestReport`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
+`FactoryTestReport.parseVerisense`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
 default). A number out of its range throws a `RangeError`, nothing sent. `verisenseOperationName`,
 `verisenseDebugCommandName` and `verisensePpgLedTestFailureName` give the library's names
 ("led_test", "ppg-comms").
@@ -599,7 +632,7 @@ s.runFactoryTestReport(68, 9, 258, 0);   // the device's own hardware version; t
 
 **The dock protocol** (C ABI 17): `new DockProtocol(lib)` makes a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
-request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the
+request ends with a DOCK_RESULT event (`DockResult.of(e)`: a `DockRequest` and a `DockOutcome`), the battery, the
 clock and the factory test's result being the protocol's own events; `editConfiguration()` edits what
 it read, and `readNames(record)` and `buildNames(names)` read and build the name record in the
 expansion board's memory. `DockSession` runs one over a `Link`, each command resolving with its
@@ -617,8 +650,8 @@ traces answers as a sensor on USB (`test/dock.test.ts`).
 Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
 (`baseVersion`, `slotCount`) and its slots; `readOccupancy()`, `readActiveSlot()`,
 `selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and `disconnectAllSlots()` each end
-with a BASE_RESULT event (`base`: a `BaseRequest` and a `BaseOutcome`), after an OCCUPANCY
-(`occupancy`) or an ACTIVE_SLOT (`activeSlot`); BASE_RESTARTED says the base restarted. A slot
+with a BASE_RESULT event (`BaseResult.of(e)`: a `BaseRequest` and a `BaseOutcome`), after an OCCUPANCY
+(`occupancy`) or an ACTIVE_SLOT (`ActiveSlot.of(e)`); BASE_RESTARTED says the base restarted. A slot
 select resolves once the slot has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`):
 from then the base's other port, the Shimmer's UART, is that slot's Shimmer's, for a `DockSession`,
 which ends before the next slot change. `SmartDockSession` runs a base over a `Link`, and
@@ -629,14 +662,14 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 **The NeuroLynQ Span** (C ABI 41, `/neurolynq`): `new SpanProtocol(lib)` makes a `SpanProtocol`, the USB dongle that polls
 NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
-(`spanVersion`, `settings`: a SPAN_SETTINGS event); `readSettings()`, `writeSettings({ channel,
+(`spanVersion`, a `SpanVersion`; a SPAN_SETTINGS event, `SpanSettings.of(e)`); `readSettings()`, `writeSettings({ channel,
 group, address, windowTicks })` and `spectrumScan()` (a SPECTRUM event, `spectrum` in dBm from 2400
 MHz) go to the Span itself. `requestData`, `requestStatus`, `startRecording`, `stopRecording`,
 `stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its address or to every
-node (`SPAN_BROADCAST`); a node's answer is a NODE_DATA (`nodeData`) or NODE_STATUS (`nodeStatus`)
-event, any other frame a RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and
-the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks,
-highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
+node (`SPAN_BROADCAST`); a node's answer is a NODE_DATA (`NodeData.of(e)`) or NODE_STATUS
+(`NodeStatus.of(e)`) event, any other frame a RADIO_FRAME, each with its `RadioFrame.of(e)`
+(addresses, AM id, RSSI, the times and the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks,
+highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`SpanResult.of(e)`: a
 `SpanRequest` and a `SpanOutcome`), in the order the calls were made; one before READY, or with an
 argument not taken, ends NOT_SENT and sends nothing, in its turn if another call is under way. The
 Span traces are in `conformance/traces/`, which this binding replays (`test/traces.test.ts`);
@@ -679,7 +712,7 @@ identity page and its stored radio settings (`kind`, a `NodeKind`; `nodeVersion`
 `setRealTimeClock()`, `readClockSetTime()` (`clockSetTimeMs`), `readInfoMem(offset, length)` (a
 NODE_INFOMEM), `writeInfoMem(offset, bytes)`, `readRadioSettings()` and `readLiveRadioSettings()` (a
 NODE_RADIO_SETTINGS, `stored` saying which), `writeRadioSettings(settings)`, `setLed(NodeLed.*)` and
-`enterBootloader(seconds)` each end with one NODE_RESULT (`node`: a `NodeRequest` and a
+`enterBootloader(seconds)` each end with one NODE_RESULT (`NodeResult.of(e)`: a `NodeRequest` and a
 `NodeOutcome`). A ShimmerGQ's differences are in the result's text: a radio settings write stored
 but not applied until it next starts, live settings of zero before its radio first starts, and no
 bootloader entry (NOT_SENT). Node traces are in `conformance/staged-traces/node/`, which this binding

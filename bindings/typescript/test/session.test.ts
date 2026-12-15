@@ -21,7 +21,7 @@ import {
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
-import { SdCommand, ShimmerSession, TimelineSource, audioModeRecordsSpeech } from "../src/logandstream.ts";
+import { EventRecord, SdCommand, ShimmerSession, TimelineSource, audioModeRecordsSpeech } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -71,7 +71,7 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
   const records: string[] = [];
   const s = new ShimmerSession(lib, new TraceSensor(lib, [view]), {
     onEvent: (e) => {
-      if (e.type === EventType.EVENT_RECORD) records.push(`${e.record.seq} ${e.record.message}`);
+      if (e.type === EventType.EVENT_RECORD) records.push(`${EventRecord.of(e).seq} ${EventRecord.of(e).message}`);
     },
   });
   try {

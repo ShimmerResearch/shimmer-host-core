@@ -19,17 +19,9 @@
 
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
-import {
-  EventType,
-  State,
-  monotonicMs,
-  nameOf,
-  type BaseVersion,
-  type Event,
-  type Output,
-} from "../types.ts";
+import { EventType, State, monotonicMs, nameOf, type Event, type Output } from "../types.ts";
 import { SmartDockProtocol } from "./protocol.ts";
-import { type ActiveSlot, type BaseResult, type SlotAccess } from "./types.ts";
+import { ActiveSlot, BaseResult, type BaseVersion, type SlotAccess } from "./types.ts";
 
 export interface SmartDockSessionHandlers {
   /** Every event, as it happens: the slots as the base reports them among them (OCCUPANCY,
@@ -185,7 +177,7 @@ export class SmartDockSession {
         this.occupancy = e.occupancy;
         break;
       case EventType.ACTIVE_SLOT:
-        this.activeSlot = e.activeSlot;
+        this.activeSlot = ActiveSlot.of(e);
         break;
       case EventType.BASE_RESTARTED:
         this.activeSlot = null;
@@ -195,7 +187,7 @@ export class SmartDockSession {
     switch (e.type) {
       case EventType.BASE_RESULT:
         // The protocol ends its requests in the order they were made.
-        this.pending.shift()?.resolve(e.base);
+        this.pending.shift()?.resolve(BaseResult.of(e));
         break;
       case EventType.ERROR:
       case EventType.LINK_LOST:

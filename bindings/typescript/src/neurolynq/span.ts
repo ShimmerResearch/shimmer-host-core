@@ -1,24 +1,9 @@
 /** The NeuroLynQ Span (C ABI 41), from the shimmer-host-core library through its C ABI. */
 
 import { check, type Core, type Handle } from "../core.ts";
-import {
-  EventType,
-  monotonicMs,
-  wallMs,
-  type BaseVersion,
-  type Event,
-  type Output,
-  type State,
-} from "../types.ts";
+import { EventType, monotonicMs, wallMs, type Event, type Output, type State } from "../types.ts";
 import type { HostCore } from "../library.ts";
-import {
-  nodeDataFrom,
-  nodeStatusFrom,
-  radioFrameFrom,
-  spanResultFrom,
-  spanSettingsFrom,
-  type SpanSettings,
-} from "./types.ts";
+import { spanSettingsFrom, type SpanSettings, type SpanVersion } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
@@ -189,7 +174,7 @@ export class SpanProtocol {
 
   /** The Span's version as READ VER gave it (hardware 7, firmware identifier 11); null until a Span
    * has answered it. */
-  get spanVersion(): BaseVersion | null {
+  get spanVersion(): SpanVersion | null {
     const s = this.handle();
     const items: number[] = [];
     for (let item = 1; item <= 5; item++) items.push(this.core.neurolynqSpanVersion(s, item));
@@ -246,24 +231,24 @@ export class SpanProtocol {
   private event(s: Handle, kind: number): Event {
     const message = this.core.neurolynqSpanEventText(s) ?? "";
     const values = this.core.neurolynqSpanEventValues(s);
-    const frame = () => radioFrameFrom(values, this.core.neurolynqSpanEventBytes(s) ?? new Uint8Array(0));
+    const bytes = () => this.core.neurolynqSpanEventBytes(s) ?? new Uint8Array(0);
     switch (kind) {
       case EventType.STATE_CHANGED:
         return { type: kind, state: this.core.neurolynqSpanEventState(s) as State };
       case EventType.SPAN_SETTINGS:
-        return { type: kind, values, settings: spanSettingsFrom(values) };
+        return { type: kind, values };
       case EventType.SPECTRUM:
         return { type: kind, values, spectrum: Array.from(values, (v) => (Number.isNaN(v) ? null : v)) };
       case EventType.NODE_DATA:
-        return { type: kind, values, frame: frame(), nodeData: nodeDataFrom(values) };
+        return { type: kind, values, bytes: bytes() };
       case EventType.NODE_STATUS:
-        return { type: kind, values, frame: frame(), nodeStatus: nodeStatusFrom(values) };
+        return { type: kind, values, bytes: bytes() };
       case EventType.RADIO_FRAME:
-        return { type: kind, values, frame: frame() };
+        return { type: kind, values, bytes: bytes() };
       case EventType.POWER_ON_RESET:
         return { type: kind };
       case EventType.SPAN_RESULT:
-        return { type: kind, values, span: spanResultFrom(values, message), message };
+        return { type: kind, values, message };
       case EventType.INITIALISED:
       case EventType.ERROR:
       case EventType.DISCARDED:

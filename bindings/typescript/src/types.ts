@@ -1,8 +1,5 @@
 /** The states, events and values of the C ABI (include/shimmer_host_core.h), as TypeScript types. */
 
-import type { AudioStatus, AudioSupport, DataRate, DeviceStatus, DockResult, EventChannelStatus, EventRecord, EventStreamResult, FactoryTestResult, NamesResult, SdResult } from "./logandstream/types.ts";
-import type { NodeData, NodeResult, NodeStatus, NodeStorageFile, NodeStorageInfo, NodeStorageProgress, NodeStorageSession, NodeStorageWindow, RadioFrame, SpanResult, SpanSettings } from "./neurolynq/types.ts";
-import type { ActiveSlot, BaseResult } from "./smartdock/types.ts";
 
 /** A protocol's state: `LogAndStreamProtocol.state`, and STATE_CHANGED's `state`. */
 export const State = {
@@ -160,14 +157,10 @@ export const EventType = {
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
-/** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */
-export interface BaseVersion {
-  readonly hardware: number;
-  readonly firmwareIdentifier: number;
-  readonly major: number;
-  readonly minor: number;
-  readonly internal: number;
-}
+/** A record of named fields, in the order the library gives them: each a number or text, a flag 1
+ * or 0. What the library's readers give: a file's records (`FileRecords`), a factory test report's
+ * (`FactoryTestReport`) and a Verisense's payloads. */
+export type FieldRecord = Readonly<Record<string, number | string>>;
 
 /** How a factory test ended: FACTORY_TEST_RESULT's second value. */
 export const FactoryTestOutcome = {
@@ -228,7 +221,13 @@ export interface SettingOption {
   readonly label: string;
 }
 
-/** One event, by its `type`. */
+/**
+ * One event, by its `type`: what every family's protocol gives, in the C ABI's terms. A family's
+ * own values are read through that family, from the event: `DeviceStatus.of(e)`, `SdResult.of(e)`
+ * and the rest from the package's `/logandstream`, `ActiveSlot.of(e)` and `BaseResult.of(e)` from
+ * `/smartdock`, `RadioFrame.of(e)`, `SpanResult.of(e)` and the rest from `/neurolynq`. Each gives
+ * the value for an event that carries it, and null for any other.
+ */
 export type Event =
   | { readonly type: typeof EventType.STATE_CHANGED; readonly state: State }
   | {
@@ -241,14 +240,12 @@ export type Event =
     }
   | {
       readonly type: typeof EventType.DATA_RATE_PROGRESS;
-      /** The seven figures, in the C ABI's order (see `dataRate`). */
+      /** The seven figures, in the C ABI's order. */
       readonly values: Float64Array;
-      readonly dataRate: DataRate;
     }
   | {
       readonly type: typeof EventType.DATA_RATE_RESULT;
       readonly values: Float64Array;
-      readonly dataRate: DataRate;
       readonly message: string;
     }
   | {
@@ -275,7 +272,6 @@ export type Event =
   | {
       readonly type: typeof EventType.STATUS;
       readonly values: Float64Array;
-      readonly status: DeviceStatus;
       readonly message: string;
     }
   | {
@@ -287,13 +283,14 @@ export type Event =
   | {
       readonly type: typeof EventType.SD_RESULT;
       readonly values: Float64Array;
-      readonly sd: SdResult;
+      /** A listing's entries, or the file a file's details describe: each its name and four values,
+       * as the C ABI gives them. */
+      readonly entries: readonly { readonly name: string; readonly values: Float64Array }[];
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.NAMES_RESULT;
       readonly values: Float64Array;
-      readonly names: NamesResult;
       readonly message: string;
     }
   | {
@@ -316,7 +313,6 @@ export type Event =
       readonly type: typeof EventType.DOCK_RESULT;
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly dock: DockResult;
       readonly message: string;
     }
   | {
@@ -330,7 +326,6 @@ export type Event =
       readonly type: typeof EventType.ACTIVE_SLOT;
       /** The slot and the access, as the C ABI gives them; 0 and -1 for none. */
       readonly values: Float64Array;
-      readonly activeSlot: ActiveSlot | null;
     }
   | {
       readonly type: typeof EventType.BASE_RESTARTED;
@@ -339,14 +334,12 @@ export type Event =
       readonly type: typeof EventType.BASE_RESULT;
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly base: BaseResult;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.SPAN_SETTINGS;
       /** The channel, group, address and window in ticks, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly settings: SpanSettings;
     }
   | {
       readonly type: typeof EventType.SPECTRUM;
@@ -359,21 +352,22 @@ export type Event =
       readonly type: typeof EventType.NODE_DATA;
       /** The frame's seven values, then the reading's three, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly frame: RadioFrame;
-      readonly nodeData: NodeData;
+      /** The frame's radio payload after its AM id, as the C ABI gives it. */
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.NODE_STATUS;
       /** The frame's seven values, then the status's four, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly frame: RadioFrame;
-      readonly nodeStatus: NodeStatus;
+      /** The frame's radio payload after its AM id, as the C ABI gives it. */
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.RADIO_FRAME;
       /** The frame's seven values, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly frame: RadioFrame;
+      /** The frame's radio payload after its AM id, as the C ABI gives it. */
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.POWER_ON_RESET;
@@ -382,7 +376,6 @@ export type Event =
       readonly type: typeof EventType.SPAN_RESULT;
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly span: SpanResult;
       readonly message: string;
     }
   | {
@@ -396,7 +389,6 @@ export type Event =
       readonly type: typeof EventType.NODE_RADIO_SETTINGS;
       /** The four settings, then 1 for stored or 0 for live, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly settings: SpanSettings;
       /** True for the settings InfoMem holds (what the node is set to), false for the radio's own. */
       readonly stored: boolean;
     }
@@ -404,18 +396,15 @@ export type Event =
       readonly type: typeof EventType.NODE_RESULT;
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly node: NodeResult;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.NODE_STORAGE_INFO;
       readonly values: Float64Array;
-      readonly storage: NodeStorageInfo;
     }
   | {
       readonly type: typeof EventType.NODE_STORAGE_SESSION;
       readonly values: Float64Array;
-      readonly session: NodeStorageSession;
       /** `<trial folder>/<session folder>`. */
       readonly message: string;
     }
@@ -424,19 +413,16 @@ export type Event =
       /** The handle, then each file's number and size. */
       readonly values: Float64Array;
       readonly handle: number;
-      readonly files: readonly NodeStorageFile[];
     }
   | {
       readonly type: typeof EventType.NODE_STORAGE_WINDOW;
       readonly values: Float64Array;
-      readonly window: NodeStorageWindow;
       /** The bytes that came in order from `window.offset`. */
       readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.NODE_STORAGE_PROGRESS;
       readonly values: Float64Array;
-      readonly progress: NodeStorageProgress;
     }
   | {
       readonly type: typeof EventType.NODE_STORAGE_PLAN;
@@ -469,7 +455,6 @@ export type Event =
   | {
       readonly type: typeof EventType.FACTORY_TEST_RESULT;
       readonly values: Float64Array;
-      readonly factoryTest: FactoryTestResult;
       /** The report. */
       readonly message: string;
     }
@@ -482,35 +467,30 @@ export type Event =
       readonly type: typeof EventType.EVENT_STREAM_RESULT;
       /** Complete and enabled, as the C ABI gives them. */
       readonly values: Float64Array;
-      readonly eventStream: EventStreamResult;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.EVENT_RECORD;
-      /** The record's seven values, in the C ABI's order (see `record`). */
+      /** The record's seven values, in the C ABI's order. */
       readonly values: Float64Array;
-      readonly record: EventRecord;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.EVENT_CHANNEL_STATUS;
-      /** The status's ten values, in the C ABI's order (see `eventChannelStatus`). */
+      /** The status's ten values, in the C ABI's order. */
       readonly values: Float64Array;
-      readonly eventChannelStatus: EventChannelStatus;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.AUDIO_SUPPORT;
       /** 1 yes, 0 no, -1 not finished, as the C ABI gives it. */
       readonly values: Float64Array;
-      readonly audioSupport: AudioSupport;
       readonly message: string;
     }
   | {
       readonly type: typeof EventType.AUDIO_STATUS;
-      /** The status's twelve values, in the C ABI's order (see `audioStatus`). */
+      /** The status's twelve values, in the C ABI's order. */
       readonly values: Float64Array;
-      readonly audioStatus: AudioStatus;
       readonly message: string;
     }
   | {
@@ -521,6 +501,20 @@ export type Event =
         | typeof EventType.LINK_LOST;
       readonly message: string;
     };
+
+/** @internal What a family's `of(event)` gives: its value for an event narrowed to one that carries
+ * it, the value or null for any other. */
+export type EventValue<E extends Event, K extends EventType, T> = E extends { readonly type: K } ? T : T | null;
+
+/** @internal A family's `of(event)`: `read` gives its value from an event of one of `types`; null
+ * for any other event. */
+export function eventValue<K extends EventType, T>(
+  types: readonly K[],
+  read: (e: Extract<Event, { readonly type: K }>) => T,
+): <E extends Event>(e: E) => EventValue<E, K, T> {
+  return <E extends Event>(e: E) =>
+    ((types as readonly EventType[]).includes(e.type) ? read(e as Event as Extract<Event, { readonly type: K }>) : null) as EventValue<E, K, T>;
+}
 
 /** What one call produced: the bytes to write to the device, one entry per write, and the events
  * to deliver, both in order. */

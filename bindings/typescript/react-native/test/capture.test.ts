@@ -107,7 +107,8 @@ test("a record is drawn by its distance from the latest sample the device stream
     const raw = last.values[capture.rawTimestampAt(d.channels)]!;
     const hear = (ticks: number, channel: number, kind = 1) =>
       d.markers.onEvent(
-        { type: EventType.EVENT_RECORD, values: new Float64Array(0), record: { kind, flags: 0, seq: 0, ticks, channel, state: 1, dropped: 0, message: "Button pressed" }, message: "" },
+        // As a protocol gives it: kind, flags, seq, ticks, channel, state and dropped, then its text.
+        { type: EventType.EVENT_RECORD, values: Float64Array.of(kind, 0, 0, ticks, channel, 1, 0), message: "Button pressed" },
         { eventChannel: true },
       );
     // A second after the latest sample, across the 24-bit wrap of its raw Timestamp.

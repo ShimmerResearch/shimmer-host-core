@@ -3,17 +3,7 @@
 import { Configuration } from "./configuration.ts";
 import {
   Format,
-  audioStatusFrom,
-  audioSupportFrom,
   calibrationValuesFrom,
-  factoryTestFrom,
-  dataRateFrom,
-  deviceStatusFrom,
-  eventChannelStatusFrom,
-  eventRecordFrom,
-  eventStreamResultFrom,
-  sdEntryFrom,
-  sdResultFrom,
   timelineFrom,
   type Calibration,
   type CalibrationSource,
@@ -21,11 +11,10 @@ import {
   type Channel,
   type DeviceIdentity,
   type MemoryRead,
-  type RewrittenRange,
   type NameField,
   type NameRecord,
   type Names,
-  type SdEntry,
+  type RewrittenRange,
   type Timeline,
 } from "./types.ts";
 import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, boardValues, check, type Core, type Handle } from "../core.ts";
@@ -730,7 +719,7 @@ export class LogAndStreamProtocol {
    * "audio/T_1/S-000/001.WAV"); with no extension, a folder's folder, or the file of a kind whose
    * files have the data file's own name ("events/T_1/S-000/001"). Null when `dataPath` is not under
    * data/, and for a kind or an extension there is not. Pairing by path is a first guess: a copied
-   * file is paired by its header (`parseEventFile`). */
+   * file is paired by its header (`FileRecords.parseEventFile`). */
   sdCompanionPath(dataPath: string, kind: number, extension: number | null = null): string | null {
     return this.core.logandstreamSdCompanionPath(this.handle(), dataPath, kind, extension ?? SD_COMPANION_NO_EXTENSION);
   }
@@ -994,42 +983,29 @@ export class LogAndStreamProtocol {
         const values = this.values(p);
         return { type: kind, values, packet: this.core.logandstreamEventPacket(p) ?? new Uint8Array(0) };
       }
-      case EventType.DATA_RATE_PROGRESS: {
-        const values = this.values(p);
-        return { type: kind, values, dataRate: dataRateFrom(values) };
-      }
-      case EventType.DATA_RATE_RESULT: {
-        const values = this.values(p);
-        return { type: kind, values, dataRate: dataRateFrom(values), message: this.message(p) };
-      }
+      case EventType.DATA_RATE_PROGRESS:
+        return { type: kind, values: this.values(p) };
+      case EventType.DATA_RATE_RESULT:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.CONFIGURATION_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.LOGGING_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
-      case EventType.FACTORY_TEST_RESULT: {
-        const values = this.values(p);
-        const report = this.message(p);
-        return { type: kind, values, factoryTest: factoryTestFrom(values, report), message: report };
-      }
+      case EventType.FACTORY_TEST_RESULT:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.FACTORY_TEST_REPORT_TEXT:
         return { type: kind, message: this.message(p) };
       case EventType.COMMAND_RESULT:
         return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.SD_RESULT: {
-        const values = this.values(p);
-        const message = this.message(p);
-        const entries: SdEntry[] = [];
-        for (let i = 0, n = this.core.logandstreamSdEntryCount(p); i < n; i++) {
-          entries.push(sdEntryFrom(this.core.logandstreamSdEntryName(p, i) ?? "", this.core.logandstreamSdEntryValues(p, i)));
-        }
-        return { type: kind, values, sd: sdResultFrom(values, entries, message), message };
+        const entries = Array.from({ length: this.core.logandstreamSdEntryCount(p) }, (_, i) => ({
+          name: this.core.logandstreamSdEntryName(p, i) ?? "",
+          values: this.core.logandstreamSdEntryValues(p, i),
+        }));
+        return { type: kind, values: this.values(p), entries, message: this.message(p) };
       }
-      case EventType.NAMES_RESULT: {
-        const values = this.values(p);
-        const message = this.message(p);
-        const names = { command: values[1]!, complete: values[0] !== 0, valid: values[2]! < 0 ? null : values[2] === 1, message };
-        return { type: kind, values, names, message };
-      }
+      case EventType.NAMES_RESULT:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.SD_DATA: {
         const values = this.values(p);
         return { type: kind, values, offset: values[0]!, bytes: this.core.logandstreamEventPacket(p) ?? new Uint8Array(0) };
@@ -1038,39 +1014,18 @@ export class LogAndStreamProtocol {
         const values = this.values(p);
         return { type: kind, values, battery: batteryFrom(values), message: this.message(p) };
       }
-      case EventType.STATUS: {
-        const values = this.values(p);
-        return { type: kind, values, status: deviceStatusFrom(values), message: this.message(p) };
-      }
+      case EventType.STATUS:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.REAL_TIME_CLOCK: {
         const values = this.values(p);
         return { type: kind, values, realTimeClockMs: values[0]! };
       }
-      case EventType.EVENT_STREAM_RESULT: {
-        const values = this.values(p);
-        const message = this.message(p);
-        return { type: kind, values, eventStream: eventStreamResultFrom(values, message), message };
-      }
-      case EventType.EVENT_RECORD: {
-        const values = this.values(p);
-        const message = this.message(p);
-        return { type: kind, values, record: eventRecordFrom(values, message), message };
-      }
-      case EventType.EVENT_CHANNEL_STATUS: {
-        const values = this.values(p);
-        const message = this.message(p);
-        return { type: kind, values, eventChannelStatus: eventChannelStatusFrom(values, message), message };
-      }
-      case EventType.AUDIO_SUPPORT: {
-        const values = this.values(p);
-        const message = this.message(p);
-        return { type: kind, values, audioSupport: audioSupportFrom(values, message), message };
-      }
-      case EventType.AUDIO_STATUS: {
-        const values = this.values(p);
-        const message = this.message(p);
-        return { type: kind, values, audioStatus: audioStatusFrom(values, message), message };
-      }
+      case EventType.EVENT_STREAM_RESULT:
+      case EventType.EVENT_RECORD:
+      case EventType.EVENT_CHANNEL_STATUS:
+      case EventType.AUDIO_SUPPORT:
+      case EventType.AUDIO_STATUS:
+        return { type: kind, values: this.values(p), message: this.message(p) };
       case EventType.INITIALISED:
         this._channels = this.readChannels(p);
         return { type: kind, message: this.message(p) };

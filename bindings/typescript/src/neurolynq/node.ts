@@ -2,29 +2,16 @@
  * ABI. */
 
 import { check, type Core, type Handle } from "../core.ts";
-import {
-  EventType,
-  batteryFrom,
-  monotonicMs,
-  wallMs,
-  type BaseVersion,
-  type Event,
-  type Output,
-  type State,
-} from "../types.ts";
+import { EventType, batteryFrom, monotonicMs, wallMs, type Event, type Output, type State } from "../types.ts";
 import type { HostCore } from "../library.ts";
 import {
-  nodeResultFrom,
-  nodeStorageInfoFrom,
-  nodeStorageSessionFrom,
-  nodeStorageWindowFrom,
   spanSettingsFrom,
   type NodeKind,
   type NodeLed,
   type NodeStorageErase,
-  type NodeStorageFile,
   type NodeStorageFormat,
   type SpanSettings,
+  type SpanVersion,
 } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
@@ -252,7 +239,7 @@ export class NodeProtocol {
   }
 
   /** The node's version as READ VER gave it; null until a node has answered it. */
-  get nodeVersion(): BaseVersion | null {
+  get nodeVersion(): SpanVersion | null {
     const n = this.handle();
     const items: number[] = [];
     for (let item = 1; item <= 5; item++) items.push(this.core.neurolynqNodeVersion(n, item));
@@ -342,30 +329,21 @@ export class NodeProtocol {
       case EventType.NODE_INFOMEM:
         return { type: kind, values, offset: values[0]!, bytes: this.core.neurolynqNodeEventBytes(n) ?? new Uint8Array(0) };
       case EventType.NODE_RADIO_SETTINGS:
-        return { type: kind, values, settings: spanSettingsFrom(values), stored: values[4] === 1 };
+        return { type: kind, values, stored: values[4] === 1 };
       case EventType.POWER_ON_RESET:
         return { type: kind };
       case EventType.NODE_RESULT:
-        return { type: kind, values, node: nodeResultFrom(values, message), message };
+        return { type: kind, values, message };
       case EventType.NODE_STORAGE_INFO:
-        return { type: kind, values, storage: nodeStorageInfoFrom(values) };
+        return { type: kind, values };
       case EventType.NODE_STORAGE_SESSION:
-        return { type: kind, values, session: nodeStorageSessionFrom(values, message), message };
-      case EventType.NODE_STORAGE_FILES: {
-        const files: NodeStorageFile[] = [];
-        for (let i = 1; i + 1 < values.length; i += 2) files.push({ file: values[i]!, size: values[i + 1]! });
-        return { type: kind, values, handle: values[0]!, files };
-      }
+        return { type: kind, values, message };
+      case EventType.NODE_STORAGE_FILES:
+        return { type: kind, values, handle: values[0]! };
       case EventType.NODE_STORAGE_WINDOW:
-        return { type: kind, values, window: nodeStorageWindowFrom(values), bytes: this.bytes(n) };
-      case EventType.NODE_STORAGE_PROGRESS: {
-        const [handle, file, fileBytes, fileSize, bytes, total] = Array.from(values);
-        return {
-          type: kind,
-          values,
-          progress: { handle: handle!, file: file!, fileBytes: fileBytes!, fileSize: fileSize!, bytes: bytes!, total: total! },
-        };
-      }
+        return { type: kind, values, bytes: this.bytes(n) };
+      case EventType.NODE_STORAGE_PROGRESS:
+        return { type: kind, values };
       case EventType.NODE_STORAGE_PLAN:
         return { type: kind, values, files: values[0]!, bytes: values[1]!, message };
       case EventType.NODE_STORAGE_DATA:

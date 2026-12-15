@@ -1,5 +1,7 @@
 /** The values a Consensys Base6's or Base15's command port gives, as the C ABI numbers them. */
 
+import { EventType, eventValue } from "../types.ts";
+
 /** What a `SmartDockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_). */
 export const BaseRequest = {
   READ_OCCUPANCY: 0,
@@ -46,6 +48,11 @@ export interface BaseResult {
   readonly message: string;
 }
 
+export const BaseResult = {
+  /** A BASE_RESULT's result; null for any other event. */
+  of: eventValue([EventType.BASE_RESULT], (e) => baseResultFrom(e.values, e.message)),
+};
+
 /** From BASE_RESULT's two values, in the C ABI's order. */
 export function baseResultFrom(v: ArrayLike<number>, message: string): BaseResult {
   const outcome = v[1] as BaseOutcome;
@@ -58,7 +65,21 @@ export interface ActiveSlot {
   readonly access: SlotAccess;
 }
 
+export const ActiveSlot = {
+  /** An ACTIVE_SLOT's slot, or null for none; null for any other event. */
+  of: eventValue([EventType.ACTIVE_SLOT], (e) => activeSlotFrom(e.values)),
+};
+
 /** From ACTIVE_SLOT's two values: null for none (0 and -1). */
 export function activeSlotFrom(v: ArrayLike<number>): ActiveSlot | null {
   return v[0] ? { slot: v[0], access: v[1] as SlotAccess } : null;
+}
+
+/** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */
+export interface BaseVersion {
+  readonly hardware: number;
+  readonly firmwareIdentifier: number;
+  readonly major: number;
+  readonly minor: number;
+  readonly internal: number;
 }

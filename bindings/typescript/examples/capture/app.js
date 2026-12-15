@@ -122,9 +122,13 @@ import {
 import { SlotAccess, SmartDockSession } from "./vendor/host-core/smartdock.js";
 import {
   Configuration,
+  DataRate,
+  DeviceStatus,
   DockSession,
+  EventStreamResult,
   Format,
   NameField,
+  SdResult,
   ShimmerSession,
   planStreamResume,
 } from "./vendor/host-core/logandstream.js";
@@ -792,28 +796,32 @@ function onEvent(e, s) {
       $("idBatt").textContent = e.battery ? batteryText(e.battery) : e.message;
       $("idBatt").title = `Read at ${new Date().toLocaleTimeString()}`;
       break;
-    case EventType.STATUS:
-      showStatus(e.status);
+    case EventType.STATUS: {
+      const status = DeviceStatus.of(e);
+      showStatus(status);
       // A status that says the sensor has stopped sensing ends the wait for a stop to finish.
-      if (stopping && stopping.s === s && !e.status.sensing) finishStopping();
+      if (stopping && stopping.s === s && !status.sensing) finishStopping();
       else render(); // what is held follows the status: logging, docked, USB, the card
       break;
+    }
     case EventType.DISCARDED:
       if (stream) stream.discarded++;
       log.warn(`discarded: ${e.message}`);
       break;
     case EventType.DATA_RATE_PROGRESS: {
-      const d = e.dataRate;
+      const d = DataRate.of(e);
       if (rateTest && !rateTest.from && d.elapsedMs >= STEADY_FROM_MS) rateTest.from = { bytes: d.bytes, elapsedMs: d.elapsedMs };
       const steady = steadyKibPerS(rateTest?.from, d);
       $("rateTestPill").textContent =
         `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
     }
-    case EventType.SD_RESULT:
+    case EventType.SD_RESULT: {
       // Each SD call says how it ended where it is made; a refusal before sending is said here.
-      if (e.sd.status === null && !e.sd.complete) log.warn(e.message);
+      const sd = SdResult.of(e);
+      if (sd.status === null && !sd.complete) log.warn(e.message);
       break;
+    }
     // The event markers and audio recording. A record is listed, not logged: a TTL input sends many.
     case EventType.AUDIO_SUPPORT:
       log.log(e.message);
@@ -821,7 +829,7 @@ function onEvent(e, s) {
       if (s.status) showStatus(s.status);
       break;
     case EventType.EVENT_STREAM_RESULT:
-      if (e.eventStream.complete) log.log(e.message);
+      if (EventStreamResult.of(e).complete) log.log(e.message);
       else log.warn(e.message);
       break;
     case EventType.EVENT_CHANNEL_STATUS:

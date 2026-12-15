@@ -14,7 +14,6 @@
  * `TraceSensor` answers from a recorded session, for an app with no hardware.
  */
 
-import { boardValues } from "../core.ts";
 import type { Configuration } from "./configuration.ts";
 import { If820Update, type ModuleUpdateResult, type UpdateStep } from "../if820/update.ts";
 import type { HostCore } from "../library.ts";
@@ -22,22 +21,22 @@ import { UpdateChannelError, type Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import {
-  type AudioStatus,
-  type AudioSupport,
+  AudioStatus,
+  AudioSupport,
+  DataRate,
+  DeviceStatus,
+  EventChannelStatus,
+  EventStreamResult,
+  FactoryTestResult,
+  NamesResult,
+  SdResult,
   type Calibration,
   type CalibrationWarning,
   type Channel,
-  type DataRate,
   type DeviceIdentity,
-  type DeviceStatus,
-  type EventChannelStatus,
-  type EventStreamResult,
-  type FactoryTestResult,
   type Names,
-  type NamesResult,
   type RewrittenRange,
   type SdEntry,
-  type SdResult,
   type SrBoard,
   type Timeline,
 } from "./types.ts";
@@ -495,7 +494,7 @@ export class ShimmerSession {
           "the factory test",
           (event, resolve) => {
             if (event?.type === EventType.FACTORY_TEST_REPORT_TEXT) onText?.(event.message);
-            if (event?.type === EventType.FACTORY_TEST_RESULT) result = event.factoryTest;
+            if (event?.type === EventType.FACTORY_TEST_RESULT) result = FactoryTestResult.of(event);
             if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
             resolve(result);
             return true;
@@ -612,7 +611,7 @@ export class ShimmerSession {
       () =>
         this.wait<SdResult>(null, `the SD download of ${path}`, (event, resolve) => {
           if (event?.type === EventType.SD_DATA) onData?.(event.offset, event.bytes);
-          if (event?.type === EventType.SD_RESULT) result = event.sd;
+          if (event?.type === EventType.SD_RESULT) result = SdResult.of(event);
           if (result === null || this.protocol.state === State.TRANSFERRING) return false;
           resolve(result);
           return true;
@@ -630,7 +629,7 @@ export class ShimmerSession {
   /** Reads the device's name record (`LogAndStreamProtocol.readNames`); resolves with its result,
    * the record then `protocol.names`. Each names call resolves with its result, complete or not. */
   readNames(): Promise<NamesResult> {
-    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names read", (e) => e.names), () =>
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names read", (e) => NamesResult.of(e)), () =>
       this.protocol.readNames(),
     );
   }
@@ -646,14 +645,14 @@ export class ShimmerSession {
 
   /** Writes the device's names and reads them back (`LogAndStreamProtocol.writeNames`). */
   writeNames(names: Names): Promise<NamesResult> {
-    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => NamesResult.of(e)), () =>
       this.protocol.writeNames(names),
     );
   }
 
   /** Writes this hardware's stock names (`LogAndStreamProtocol.restoreStockNames`). */
   restoreStockNames(): Promise<NamesResult> {
-    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => e.names), () =>
+    return this.step(() => this.waitForEvent(EventType.NAMES_RESULT, STEP_MS, "the names write", (e) => NamesResult.of(e)), () =>
       this.protocol.restoreStockNames(),
     );
   }
@@ -715,7 +714,7 @@ export class ShimmerSession {
     return this.step(
       () =>
         this.waitForEvent(EventType.DATA_RATE_RESULT, durationMs + STEP_MS, "the data-rate test", (e) => ({
-          ...e.dataRate,
+          ...DataRate.of(e),
           message: e.message,
         })),
       () => this.protocol.startDataRateTest(durationMs),
@@ -730,10 +729,11 @@ export class ShimmerSession {
     );
   }
 
-  /** Reads the device's status now, also while streaming. */
+  /** Reads the device's status now, also while streaming: the one `status` then holds. */
   readStatus(): Promise<DeviceStatus> {
     return this.step(
-      () => this.waitForEvent(EventType.STATUS, STEP_MS, "the status", (e) => e.status),
+      // The event is handled, `status` set from it, before a waiter sees it.
+      () => this.waitForEvent(EventType.STATUS, STEP_MS, "the status", (e) => this.status ?? DeviceStatus.of(e)),
       () => this.protocol.readStatus(),
     );
   }
@@ -755,7 +755,7 @@ export class ShimmerSession {
    * answers. */
   probeEventChannel(): Promise<EventStreamResult> {
     return this.step(
-      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event channel probe", (e) => e.eventStream),
+      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event channel probe", (e) => EventStreamResult.of(e)),
       () => this.protocol.probeEventChannel(),
     );
   }
@@ -766,7 +766,7 @@ export class ShimmerSession {
    * link. */
   setEventStream(enabled: boolean): Promise<EventStreamResult> {
     return this.step(
-      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event stream", (e) => e.eventStream),
+      () => this.waitForEvent(EventType.EVENT_STREAM_RESULT, STEP_MS, "the event stream", (e) => EventStreamResult.of(e)),
       () => this.protocol.setEventStream(enabled),
     );
   }
@@ -779,7 +779,7 @@ export class ShimmerSession {
       EventType.EVENT_CHANNEL_STATUS,
       "the event channel's status",
       () => this.protocol.readEventChannelStatus(),
-      (e) => e.eventChannelStatus,
+      (e) => EventChannelStatus.of(e),
     );
   }
 
@@ -787,7 +787,7 @@ export class ShimmerSession {
    * what it found, and `audio` then answers. */
   probeAudio(): Promise<AudioSupport> {
     return this.step(
-      () => this.waitForEvent(EventType.AUDIO_SUPPORT, STEP_MS, "the audio probe", (e) => e.audioSupport),
+      () => this.waitForEvent(EventType.AUDIO_SUPPORT, STEP_MS, "the audio probe", (e) => AudioSupport.of(e)),
       () => this.protocol.probeAudio(),
     );
   }
@@ -799,7 +799,7 @@ export class ShimmerSession {
       EventType.AUDIO_STATUS,
       "the audio recorder's status",
       () => this.protocol.readAudioStatus(),
-      (e) => e.audioStatus,
+      (e) => AudioStatus.of(e),
     );
   }
 
@@ -979,7 +979,7 @@ export class ShimmerSession {
   }
 
   private sdCall(call: () => Output, ms: number, what: string): Promise<SdResult> {
-    return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => e.sd), call);
+    return this.step(() => this.waitForEvent(EventType.SD_RESULT, ms, what, (e) => SdResult.of(e)), call);
   }
 
   private loggingCall(call: () => Output): Promise<LoggingResult> {
@@ -1058,7 +1058,7 @@ export class ShimmerSession {
         this.battery = e.battery;
         break;
       case EventType.STATUS:
-        this.status = e.status;
+        this.status = DeviceStatus.of(e);
         break;
       case EventType.ERROR:
       case EventType.LINK_LOST:

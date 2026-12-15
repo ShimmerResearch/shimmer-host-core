@@ -81,6 +81,14 @@ const record = (seq: number, ticks = 0, message = "Button pressed"): EventRecord
   message,
 });
 
+/** EVENT_RECORD as a protocol gives it: the record's seven values, in the C ABI's order, and its text. */
+const recordEvent = (r: EventRecord) =>
+  ({
+    type: EventType.EVENT_RECORD,
+    values: Float64Array.of(r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped),
+    message: r.message,
+  }) as const;
+
 test("the view after the recorded run: both probes yes, the three settings written as recorded, three markers and none lost, both statuses", async () => {
   const { link, s, v } = await connected();
   try {
@@ -275,16 +283,16 @@ test("the view hears its own events and no others, and says what a probe said", 
   const v = new MarkersView();
   const session = { eventChannel: true };
   assert.equal(v.onEvent({ type: EventType.DISCARDED, message: "a byte" }, session), false);
-  const values = new Float64Array(0);
   // A probe that could not finish leaves audio not asked.
-  assert.equal(v.onEvent({ type: EventType.AUDIO_SUPPORT, values, audioSupport: { supported: null, message: "the link was lost" }, message: "the link was lost" }, session), true);
+  assert.equal(v.onEvent({ type: EventType.AUDIO_SUPPORT, values: Float64Array.of(-1), message: "the link was lost" }, session), true);
   assert.equal(askedText(v.audio), "not asked yet");
   // A result the device did not acknowledge says what happened, and leaves the markers as they were.
-  const refused = { complete: false, enabled: true, message: "event stream on: refused" };
-  assert.equal(v.onEvent({ type: EventType.EVENT_STREAM_RESULT, values, eventStream: refused, message: refused.message }, { eventChannel: false }), true);
+  // Not complete, asked to enable.
+  const refused = { type: EventType.EVENT_STREAM_RESULT, values: Float64Array.of(0, 1), message: "event stream on: refused" } as const;
+  assert.equal(v.onEvent(refused, { eventChannel: false }), true);
   assert.deepEqual([askedText(v.eventChannel), v.streaming, v.streamResult], ["no", null, "event stream on: refused"]);
   assert.equal(v.eventsBlocked, "this firmware has no event markers");
-  assert.equal(v.onEvent({ type: EventType.EVENT_RECORD, values, record: record(7, 65536, "TTL high"), message: "TTL high" }, session), true);
+  assert.equal(v.onEvent(recordEvent(record(7, 65536, "TTL high")), session), true);
   assert.deepEqual(v.markers.list, [{ seq: 7, seconds: 2, text: "TTL high" }]);
   assert.deepEqual([askedText(true), askedText(false), askedText(null)], ["yes", "no", "not asked yet"]);
 });
@@ -307,8 +315,7 @@ test("a marker is drawn by its distance from the latest sample: the signed 24-bi
 test("the plot draws edges and losses while streaming, coloured by input, in time order, the last 500; Clear empties them", () => {
   const v = new MarkersView();
   const session = { eventChannel: true };
-  const values = new Float64Array(0);
-  const hear = (r: EventRecord): boolean => v.onEvent({ type: EventType.EVENT_RECORD, values, record: r, message: r.message }, session);
+  const hear = (r: EventRecord): boolean => v.onEvent(recordEvent(r), session);
   const state = (s: State): boolean => v.onEvent({ type: EventType.STATE_CHANGED, state: s }, session);
   // Before the stream's first sample: listed, not drawn.
   hear(record(0, 1000));
@@ -428,8 +435,7 @@ test("each kind of file opened, read by the library and shown: its name, its hea
 test("an event file opened replaces the list, a file the library refuses leaves it as it was, and a live record clears it", async () => {
   const v = new MarkersView();
   const session = { eventChannel: true };
-  const values = new Float64Array(0);
-  v.onEvent({ type: EventType.EVENT_RECORD, values, record: record(0, 32768), message: "Button pressed" }, session);
+  v.onEvent(recordEvent(record(0, 32768)), session);
   assert.equal(v.markers.source, "live");
 
   // Refused: shown, and the list unchanged.
@@ -454,7 +460,7 @@ test("an event file opened replaces the list, a file the library refuses leaves 
   assert.equal(saved.text.split("\r\n")[1], "file,0,1,Button pressed,0,1,0,0x00,58764666458276,1793355299630.005,2026-10-30T10:14:59.630Z,0");
 
   // A live record after it clears the list and starts it afresh.
-  v.onEvent({ type: EventType.EVENT_RECORD, values, record: record(9, 65536, "TTL high"), message: "TTL high" }, session);
+  v.onEvent(recordEvent(record(9, 65536, "TTL high")), session);
   assert.deepEqual([v.markers.source, v.markers.file, v.markers.list, v.markers.records.length], ["live", null, [{ seq: 9, seconds: 2, text: "TTL high" }], 1]);
 });
 

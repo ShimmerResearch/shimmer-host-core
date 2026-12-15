@@ -31,6 +31,10 @@
       "types": "./dist/if820.d.ts",
       "default": "./dist/if820.js"
     },
+    "./gatt": {
+      "types": "./dist/gatt.d.ts",
+      "default": "./dist/gatt.js"
+    },
     "./wasm": {
       "types": "./dist/wasm.d.ts",
       "default": "./dist/wasm.js"
@@ -60,6 +64,9 @@
       ],
       "if820": [
         "./dist/if820.d.ts"
+      ],
+      "gatt": [
+        "./dist/gatt.d.ts"
       ],
       "wasm": [
         "./dist/wasm.d.ts"

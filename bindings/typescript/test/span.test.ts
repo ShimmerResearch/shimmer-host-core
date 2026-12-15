@@ -12,12 +12,17 @@ import { test } from "node:test";
 import { EventType, State, type Event, type Output } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
+  NodeData,
+  NodeStatus,
+  RadioFrame,
   SPAN_BROADCAST,
   SPAN_DEFAULT_HIGHEST_ADDRESS,
   SPAN_DEFAULT_WINDOW_TICKS,
   SpanOutcome,
   SpanProtocol,
   SpanRequest,
+  SpanResult,
+  SpanSettings,
   SpanTest,
 } from "../src/neurolynq.ts";
 
@@ -51,7 +56,7 @@ function ready(): SpanProtocol {
   assert.equal(hex(span.connect(1000, T).writes[0]!), "24 03 02 01 03 ca dc");
   span.receive(RX_VER, 1005, T + 5);
   const out = span.receive(RX_SETTINGS_TRIAL, 1010, T + 10);
-  assert.deepEqual(only(out, EventType.SPAN_SETTINGS).settings, {
+  assert.deepEqual(SpanSettings.of(only(out, EventType.SPAN_SETTINGS)), {
     channel: 19,
     group: 0x9bc8,
     address: 0,
@@ -77,8 +82,8 @@ test("a settings write ends with the settings read back, and its result", () => 
   span.writeSettings({ channel: 20, group: 0x9bc8, address: 0, windowTicks: 820 }, 1100, T + 100);
   span.receive(RX_ACK, 1110, T + 110);
   const out = span.receive(RX_SETTINGS_CHANNEL_20, 1120, T + 120);
-  assert.equal(only(out, EventType.SPAN_SETTINGS).settings.channel, 20);
-  const result = only(out, EventType.SPAN_RESULT).span;
+  assert.equal(SpanSettings.of(only(out, EventType.SPAN_SETTINGS)).channel, 20);
+  const result = SpanResult.of(only(out, EventType.SPAN_RESULT));
   assert.equal(result.request, SpanRequest.WRITE_SETTINGS);
   assert.equal(result.outcome, SpanOutcome.COMPLETE);
   assert.ok(result.complete);
@@ -92,24 +97,24 @@ test("a node's status and reading arrive as typed events, each with its frame", 
   const sent = span.requestStatus(SPAN_BROADCAST, 1100, T + 100);
   assert.equal(hex(sent.writes[0]!), "24 01 06 09 05 ff ff 9c 00 15 cd");
   const status = only(span.receive(RX_STATUS_NODE_1, 1105, T + 105), EventType.NODE_STATUS);
-  assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
-  assert.equal(status.frame.source, 1);
-  assert.equal(status.frame.destination, 0);
-  assert.equal(status.frame.am, 0x9d);
-  assert.equal(status.frame.rssiRaw, -23);
-  assert.equal(status.frame.rssiDbm, -68);
-  assert.equal(status.frame.monotonicMs, 1105);
-  assert.equal(status.frame.wallMs, T + 105);
-  assert.equal(hex(status.frame.payload), "00 fb 09 c0 c0 08 00 00");
+  assert.deepEqual(NodeStatus.of(status), { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
+  assert.equal(RadioFrame.of(status).source, 1);
+  assert.equal(RadioFrame.of(status).destination, 0);
+  assert.equal(RadioFrame.of(status).am, 0x9d);
+  assert.equal(RadioFrame.of(status).rssiRaw, -23);
+  assert.equal(RadioFrame.of(status).rssiDbm, -68);
+  assert.equal(RadioFrame.of(status).monotonicMs, 1105);
+  assert.equal(RadioFrame.of(status).wallMs, T + 105);
+  assert.equal(hex(RadioFrame.of(status).payload), "00 fb 09 c0 c0 08 00 00");
   // The highest node 0x0001: one slot of 131 ticks, a 4 ms sweep.
-  const swept = only(span.tick(1104, T + 104), EventType.SPAN_RESULT).span;
+  const swept = SpanResult.of(only(span.tick(1104, T + 104), EventType.SPAN_RESULT));
   assert.equal(swept.request, SpanRequest.REQUEST_STATUS);
   assert.equal(swept.message, "GET_STATUS: to every node; 1 node(s) answered within the 4 ms sweep");
 
   span.requestData(1, 1200, T + 200);
   const out = span.receive(RX_DATA_NODE_1, 1205, T + 205);
-  assert.deepEqual(only(out, EventType.NODE_DATA).nodeData, { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
-  const answered = only(out, EventType.SPAN_RESULT).span;
+  assert.deepEqual(NodeData.of(only(out, EventType.NODE_DATA)), { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
+  const answered = SpanResult.of(only(out, EventType.SPAN_RESULT));
   assert.equal(answered.request, SpanRequest.REQUEST_DATA);
   assert.equal(answered.message, "GET_DATA: node 0x0001 answered RSP_DATA");
   span.close();
@@ -119,7 +124,7 @@ test("a call the nodes do not take ends at once, sends nothing, and the session 
   const span = ready();
   const out = span.testCommand(SPAN_BROADCAST, 6 as SpanTest, 0, 1100, T + 100);
   assert.deepEqual(out.writes, []);
-  const result = only(out, EventType.SPAN_RESULT).span;
+  const result = SpanResult.of(only(out, EventType.SPAN_RESULT));
   assert.equal(result.outcome, SpanOutcome.NOT_SENT);
   assert.ok(!result.complete);
   assert.equal(span.state, State.READY);
