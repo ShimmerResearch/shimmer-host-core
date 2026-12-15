@@ -3,10 +3,11 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart' as core;
-import 'core.dart' show bytesIn, bytesOf, string, stringIn;
-import 'errors.dart';
-import 'native.dart';
+import '../core.dart' as core;
+import '../core.dart' show bytesIn, bytesOf, string, stringIn;
+import '../errors.dart';
+import '../native.dart';
+import '../setting.dart';
 import 'protocol.dart' show LogAndStreamProtocol, protocolHandle;
 import 'types.dart';
 
@@ -15,39 +16,6 @@ final _finalizer = NativeFinalizer(
     shimmer_host_core_logandstream_config_free,
   ).cast(),
 );
-
-/// One value a setting takes, with the Java driver's label for it.
-final class SettingOption {
-  const SettingOption(this.value, this.label);
-  final int value;
-  final String label;
-}
-
-/// A setting a configuration has ([Configuration.settings]).
-final class Setting {
-  const Setting({
-    required this.key,
-    required this.label,
-    required this.isText,
-    required this.readOnly,
-    required this.options,
-  });
-
-  /// Its name, e.g. "gyro_range": the same in every release and binding.
-  final String key;
-
-  /// What the Java driver calls it, for display.
-  final String label;
-
-  /// Text (a name: [Configuration.getText], [Configuration.setText]) rather than a number.
-  final bool isText;
-
-  /// Why it can be read but not set; null if it can be set.
-  final String? readOnly;
-
-  /// The values it takes where it is a choice; empty for a number or text.
-  final List<SettingOption> options;
-}
 
 /// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
 /// device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the

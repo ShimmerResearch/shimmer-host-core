@@ -2,7 +2,7 @@
 
 import 'dart:typed_data';
 
-import 'package:shimmer_host_core/shimmer_host_core.dart' show VerisenseRecord;
+import 'package:shimmer_host_core/shimmer_host_core.dart' show FieldRecord;
 
 /// Where the next call's line is: the end of what the call on line [i] produced.
 int nextCall(List<String> lines, int i) {
@@ -32,6 +32,6 @@ double double_(String bits) {
 }
 
 /// A record's fields as the vectors and traces write them.
-List<String> fieldLines(VerisenseRecord record) => [
+List<String> fieldLines(FieldRecord record) => [
   for (final f in record.fields) f.text != null ? 'text\t${f.key}\t${f.text}' : 'number\t${f.key}\t${bits(f.number!)}',
 ];

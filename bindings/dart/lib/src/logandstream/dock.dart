@@ -6,10 +6,12 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
+import '../types.dart';
 import 'configuration.dart';
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
+import 'internal.dart';
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(

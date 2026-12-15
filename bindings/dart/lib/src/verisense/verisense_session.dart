@@ -9,11 +9,12 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
-import 'types.dart';
-import 'verisense.dart' show VerisenseRecord, verisenseRecordOf;
+import '../core.dart';
+import '../errors.dart';
+import '../fields.dart';
+import '../native.dart';
+import '../types.dart';
+import 'verisense.dart' show verisenseRecordOf;
 
 /// What a [VerisenseSession] request was, in a VERISENSE_RESULT (SHIMMER_VERISENSE_SESSION_*).
 enum VerisenseSessionRequest {
@@ -430,7 +431,7 @@ final class VerisenseSession implements Finalizable {
 
   /// The production configuration the device reported, as `VerisenseMessages.parsePayload` reads
   /// one; null before the bootstrap has read it, or where it is erased.
-  VerisenseRecord? get production {
+  FieldRecord? get production {
     final s = _handle;
     final count = shimmer_host_core_verisense_session_production_field_count(s);
     if (count == 0) return null;
@@ -946,4 +947,77 @@ final class VerisenseDfuAttempts implements Finalizable {
       string(shimmer_host_core_verisense_dfu_attempts_status(a)) ?? '',
     );
   }
+}
+
+/// A count from the C ABI's doubles; 0 for one that is not a whole number in range.
+int _integer(double v) => v.isFinite ? v.truncate() : 0;
+
+/// A Verisense session's event values.
+extension VerisenseEvent on Event {
+  /// VERISENSE_RESULT's.
+  VerisenseSessionResult? get verisenseResult {
+    if (type != EventType.verisenseResult || values.length < 2) return null;
+    final request = VerisenseSessionRequest.fromCode(values[0].toInt());
+    return request == null ? null : VerisenseSessionResult(request, values[1] == 1, message ?? '');
+  }
+
+  /// VERISENSE_SYNC_RESULT's.
+  VerisenseSyncResult? get verisenseSyncResult => type == EventType.verisenseSyncResult && values.length >= 2
+      ? VerisenseSyncResult(values[0] == 1, _integer(values[1]), message ?? '')
+      : null;
+
+  /// VERISENSE_SYNC_DATA's: the data response's index (its payload is [packet]).
+  int? get verisenseSyncIndex =>
+      type == EventType.verisenseSyncData && values.isNotEmpty ? _integer(values.first) : null;
+
+  /// VERISENSE_CALIBRATION's (C ABI 23): the blob's blocks and bytes.
+  VerisenseCalibrationRead? get verisenseCalibration => type == EventType.verisenseCalibration && values.isNotEmpty
+      ? VerisenseCalibrationRead(values[0] < 0 ? null : _integer(values[0]), packet ?? Uint8List(0))
+      : null;
+
+  /// VERISENSE_PPG_LED_TEST_FAILED's (C ABI 23).
+  VerisensePpgLedTestFailed? get verisensePpgLedTestFailed {
+    if (type != EventType.verisensePpgLedTestFailed || values.length < 2) return null;
+    final failure = VerisensePpgLedTestFailure.fromCode(values[0].toInt());
+    return failure == null ? null : VerisensePpgLedTestFailed(failure, values[1] < 0 ? null : values[1] != 0);
+  }
+
+  /// VERISENSE_DEBUG_REPLY's (C ABI 23): the command and its reply's payload.
+  VerisenseDebugReply? get verisenseDebugReply {
+    if (type != EventType.verisenseDebugReply || values.isEmpty) return null;
+    final command = VerisenseDebugCommand.fromCode(values[0].toInt());
+    return command == null ? null : VerisenseDebugReply(command, packet ?? Uint8List(0));
+  }
+
+  /// VERISENSE_PAYLOAD_CRC_ERRORS's (C ABI 23): the bank indexes whose payload fails its CRC, none if
+  /// every one passes; at most `VerisenseSession.payloadCrcCheckMost`, so a full list may leave some
+  /// out.
+  List<int>? get verisensePayloadCrcErrors =>
+      type == EventType.verisensePayloadCrcErrors ? [for (final v in values) _integer(v)] : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT_TEXT's (C ABI 23): the report's next part, each byte the device
+  /// sent a character (its degree sign 0xB0 included), control bytes but TAB, CR and LF left out.
+  String? get verisenseFactoryTestReportText => type == EventType.verisenseFactoryTestReportText ? message ?? '' : null;
+
+  /// VERISENSE_FACTORY_TEST_REPORT's (C ABI 23): the outcome and the whole report.
+  VerisenseFactoryTestReport? get verisenseFactoryTestReport =>
+      type == EventType.verisenseFactoryTestReport && values.isNotEmpty
+      ? VerisenseFactoryTestReport(
+          FactoryTestOutcome.values.elementAtOrNull(_integer(values[0])) ?? FactoryTestOutcome.incomplete,
+          message ?? '',
+        )
+      : null;
+
+  /// VERISENSE_OPERATION_RESULT's (C ABI 23).
+  VerisenseOperationResult? get verisenseOperationResult {
+    if (type != EventType.verisenseOperationResult || values.length < 3) return null;
+    final operation = VerisenseOperation.fromCode(values[0].toInt());
+    if (operation == null) return null;
+    final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
+    return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
+  }
+
+  /// A [VerisenseSession]'s ERROR's cause.
+  VerisenseCause? get verisenseCause =>
+      type == EventType.error && values.isNotEmpty ? VerisenseCause.fromCode(values.first.toInt()) : null;
 }

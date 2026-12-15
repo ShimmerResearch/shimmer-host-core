@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart' hide State;
 
 import '../../kit/capture_model.dart';

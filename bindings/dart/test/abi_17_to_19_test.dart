@@ -5,7 +5,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core/smartdock.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';

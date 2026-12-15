@@ -5,6 +5,7 @@
 // question Write asks before raw audio is recorded; the list saved as CSV; and an event file, a WAV
 // or a fingerprint file opened from this host, read by the library.
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'recording.dart';
@@ -262,10 +263,10 @@ enum CompanionFile {
 /// library names it, `key: value`, a number as the recording writes one and text as it is; for a
 /// fingerprint file, then the count of its CHUNK records and of its LANDMARK records.
 List<String> fileSummary(String name, CompanionFile kind, FileRecords file) {
-  final List<String?> kinds = [for (final VerisenseRecord r in file.records.skip(1)) r.text('kind')];
+  final List<String?> kinds = [for (final FieldRecord r in file.records.skip(1)) r.text('kind')];
   return [
     name,
-    for (final VerisenseField f in file.header.fields) '${f.key}: ${f.text ?? csvNumber(f.number!)}',
+    for (final Field f in file.header.fields) '${f.key}: ${f.text ?? csvNumber(f.number!)}',
     if (kind == CompanionFile.fingerprint) ...[
       'CHUNK records: ${kinds.where((String? k) => k == 'CHUNK').length}',
       'LANDMARK records: ${kinds.where((String? k) => k == 'LANDMARK').length}',
@@ -275,7 +276,7 @@ List<String> fileSummary(String name, CompanionFile kind, FileRecords file) {
 
 /// An event file's records after its header, as the event channel sends them.
 List<Marker> eventFileMarkers(FileRecords file) => [
-  for (final VerisenseRecord r in file.records.skip(1))
+  for (final FieldRecord r in file.records.skip(1))
     Marker(
       (r.number('seq') ?? 0).toInt(),
       (r.number('ticks') ?? 0).toInt(),

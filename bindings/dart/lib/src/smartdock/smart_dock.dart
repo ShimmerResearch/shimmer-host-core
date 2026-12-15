@@ -5,10 +5,10 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
-import 'types.dart';
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
+import '../types.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerSmartDock>)>>(
@@ -285,4 +285,20 @@ final class SmartDockProtocol implements Finalizable {
     }
     return Output(writes, events);
   });
+}
+
+/// A Consensys Base6's or Base15's event values.
+extension SmartDockEvent on Event {
+  /// OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first.
+  List<bool>? get occupancy => type == EventType.occupancy ? [for (final v in values) v != 0] : null;
+
+  /// ACTIVE_SLOT's: the slot routed, or null for none (and for other events).
+  ActiveSlot? get activeSlot {
+    if (type != EventType.activeSlot || values.length < 2 || values[0] < 1) return null;
+    final access = SlotAccess.fromCode(values[1].toInt());
+    return access == null ? null : ActiveSlot(values[0].toInt(), access);
+  }
+
+  /// BASE_RESULT's; null for codes this binding does not know.
+  BaseResult? get base => type == EventType.baseResult ? BaseResult.fromValues(values, message ?? '') : null;
 }

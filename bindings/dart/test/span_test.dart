@@ -5,6 +5,7 @@
 
 import 'dart:io';
 
+import 'package:shimmer_host_core/neurolynq.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
@@ -214,7 +215,7 @@ void main() {
   test("each of the header's Span functions is called by the binding", () {
     final inHeader = RegExp(r'\b(shimmer_host_core_neurolynq_span_\w+)\(').allMatches(header).map((m) => m[1]!).toSet();
     expect(inHeader, hasLength(28));
-    final source = File('lib/src/span.dart').readAsStringSync();
+    final source = File('lib/src/neurolynq/span.dart').readAsStringSync();
     final called = RegExp(r'\b(shimmer_host_core_neurolynq_span_\w+)\b').allMatches(source).map((m) => m[1]!).toSet();
     expect(called, inHeader);
   });

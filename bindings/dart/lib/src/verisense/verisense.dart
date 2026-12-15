@@ -8,11 +8,12 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'configuration.dart' show Setting, SettingOption;
-import 'core.dart' as core;
-import 'core.dart' show afterAbiCheck, bytesIn, bytesOf, doublesOf, string, stringIn;
-import 'errors.dart';
-import 'native.dart';
+import '../core.dart' as core;
+import '../core.dart' show afterAbiCheck, bytesIn, bytesOf, doublesOf, string, stringIn;
+import '../errors.dart';
+import '../fields.dart';
+import '../native.dart';
+import '../setting.dart';
 import 'verisense_session.dart' show VerisenseDfu;
 
 /// A request to a Verisense (SHIMMER_VERISENSE_REQUEST_*).
@@ -100,39 +101,12 @@ enum VerisensePayloadKind {
   final int code;
 }
 
-/// A field of a record: a number or text, by a name the same in every release and binding.
-final class VerisenseField {
-  const VerisenseField.number(this.key, double this.number) : text = null;
-  const VerisenseField.text(this.key, String this.text) : number = null;
-
-  final String key;
-
-  /// The field's number; null for a text field. A flag is 1 or 0.
-  final double? number;
-
-  /// The field's text; null for a number field. An enum's value is its name, as the Java driver
-  /// and the firmware write it.
-  final String? text;
-}
-
-/// Named fields, in order. A field a payload or block does not hold is not there.
-final class VerisenseRecord {
-  const VerisenseRecord(this.fields);
-  final List<VerisenseField> fields;
-
-  VerisenseField? operator [](String key) => fields.where((f) => f.key == key).firstOrNull;
-
-  double? number(String key) => this[key]?.number;
-
-  String? text(String key) => this[key]?.text;
-}
-
 /// A payload read: its own fields, then one record per entry.
 final class VerisensePayload {
   const VerisensePayload(this.kind, this.fields, this.entries);
   final VerisensePayloadKind kind;
-  final VerisenseRecord fields;
-  final List<VerisenseRecord> entries;
+  final FieldRecord fields;
+  final List<FieldRecord> entries;
 }
 
 /// What a notification completed.
@@ -251,7 +225,7 @@ final class VerisenseMessages implements Finalizable {
         (i) => shimmer_host_core_verisense_payload_field_text(m, r, i),
       ),
     );
-    return VerisensePayload(kind, records.firstOrNull ?? const VerisenseRecord([]), records.skip(1).toList());
+    return VerisensePayload(kind, records.firstOrNull ?? const FieldRecord([]), records.skip(1).toList());
   }
 
   /// Whether a data response's payload passes its CRC: answer it with WRITE_LOGGED_DATA_ACK if it
@@ -451,7 +425,7 @@ final class VerisenseDataBlock {
   const VerisenseDataBlock(this.fields, this.channels, this.times, this.calibrated, this.raw);
 
   /// sensor_id, end_ticks, end_time_ms, sampling_rate, continuous; and, from files, more.
-  final VerisenseRecord fields;
+  final FieldRecord fields;
   final List<VerisenseDataChannel> channels;
 
   /// Every sample's time, in milliseconds.
@@ -473,16 +447,16 @@ final class VerisenseDataBlock {
 }
 
 /// A record of the core's fields, read with its accessors.
-VerisenseRecord verisenseRecordOf(
+FieldRecord verisenseRecordOf(
   int count,
   Pointer<Char> Function(int) key,
   double Function(int) number,
   Pointer<Char> Function(int) text,
-) => VerisenseRecord(
+) => FieldRecord(
   List.generate(count, (i) {
     final k = string(key(i)) ?? '';
     final t = string(text(i));
-    return t != null ? VerisenseField.text(k, t) : VerisenseField.number(k, number(i));
+    return t != null ? Field.text(k, t) : Field.number(k, number(i));
   }),
 );
 
@@ -563,7 +537,7 @@ final class VerisenseDataFile {
   final List<VerisenseDataFilePayload> payloads;
 
   /// Each a record of fields, its kind first.
-  final List<VerisenseRecord> problems;
+  final List<FieldRecord> problems;
 
   /// One file read alone; its inertial sensors calibrated with [calibration] where one is given
   /// (which blob the file was recorded against, its payloads' calibration CRC, is the host's to
@@ -578,7 +552,7 @@ final class VerisenseDataFile {
 
 final class VerisenseDataFilePayload {
   const VerisenseDataFilePayload(this.fields, this.blocks);
-  final VerisenseRecord fields;
+  final FieldRecord fields;
   final List<VerisenseDataBlock> blocks;
 }
 

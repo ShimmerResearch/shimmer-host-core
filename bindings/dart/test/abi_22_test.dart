@@ -6,6 +6,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
@@ -53,7 +54,7 @@ List<String> keys(Configuration c) => [for (final s in c.settings) s.key];
 /// Which of [wanted] a configuration offers.
 List<bool> offered(Configuration c) => [for (final key in wanted) keys(c).contains(key)];
 
-List<String> keysOf(VerisenseRecord record) => [for (final f in record.fields) f.key];
+List<String> keysOf(FieldRecord record) => [for (final f in record.fields) f.key];
 
 void main() {
   group('the event channel and audio recording (C ABI 22)', () {

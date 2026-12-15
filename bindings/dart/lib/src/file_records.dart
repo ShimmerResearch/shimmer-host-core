@@ -8,8 +8,8 @@ import 'package:ffi/ffi.dart';
 
 import 'core.dart';
 import 'errors.dart';
+import 'fields.dart';
 import 'native.dart';
-import 'verisense.dart' show VerisenseField, VerisenseRecord;
 
 /// A kind of file the firmware writes beside a data file: [all] lists them, and
 /// `LogAndStreamProtocol.sdCompanionPath` and `sdDataPathForCompanion` give the paths either way.
@@ -45,7 +45,7 @@ final class SdCompanionKind {
 
 /// A file the firmware wrote beside a data file (an event file, an audio WAV's header, an audio
 /// fingerprint file), read once from its bytes into records of named fields, as a factory test
-/// report is ([VerisenseRecord]): a flag is 1 or 0, ticks are the Shimmer clock's, 32768 a second,
+/// report is ([FieldRecord]): a flag is 1 or 0, ticks are the Shimmer clock's, 32768 a second,
 /// and a value the file does not give is not there. A file that does not read throws [Refused]
 /// with the library's reason.
 ///
@@ -58,10 +58,10 @@ final class FileRecords {
   const FileRecords(this.records);
 
   /// The file's header first (record 0), then a record for each the file holds, in its order.
-  final List<VerisenseRecord> records;
+  final List<FieldRecord> records;
 
   /// The file's header: record 0.
-  VerisenseRecord get header => records.first;
+  FieldRecord get header => records.first;
 
   /// Reads an event file, whole. The header: `version`, `header_length`, `record_length`,
   /// `hardware_version`, `file_open_ticks` (the data file's initial timestamp), `rtc_offset_ticks`
@@ -115,7 +115,7 @@ final class FileRecords {
       if (refusal != null) throw Refused(refusal);
       return FileRecords([
         for (var record = 0; record < shimmer_host_core_file_records_record_count(r); record++)
-          VerisenseRecord([
+          FieldRecord([
             for (var i = 0; i < shimmer_host_core_file_records_field_count(r, record); i++)
               _field(
                 string(shimmer_host_core_file_records_field_key(r, record, i)) ?? '',
@@ -130,5 +130,5 @@ final class FileRecords {
   }
 }
 
-VerisenseField _field(String key, String? text, double number) =>
-    text != null ? VerisenseField.text(key, text) : VerisenseField.number(key, number);
+Field _field(String key, String? text, double number) =>
+    text != null ? Field.text(key, text) : Field.number(key, number);

@@ -12,7 +12,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:shimmer_host_core/if820.dart';
+import 'package:shimmer_host_core/logandstream.dart';
+import 'package:shimmer_host_core/neurolynq.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core/smartdock.dart';
+import 'package:shimmer_host_core/verisense.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
@@ -1125,7 +1130,7 @@ List<String> verisenseEventLines(Event e, VerisenseSession s) {
   final message = e.message ?? '';
   switch (e.type) {
     case EventType.verisenseReady:
-      final production = s.production ?? const VerisenseRecord([]);
+      final production = s.production ?? const FieldRecord([]);
       final operational = s.operational;
       return [
         'event\tready',
