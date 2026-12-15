@@ -95,9 +95,9 @@ export const EventType = {
   /** The slot a base routes to the Shimmer's UART, or none; see `activeSlot`. */
   ACTIVE_SLOT: 22,
   /** The base restarted, and routes no slot. */
-  BASE_RESTARTED: 23,
+  SMARTDOCK_RESTARTED: 23,
   /** How a `SmartDockProtocol` request ended; see `base`. */
-  BASE_RESULT: 24,
+  SMARTDOCK_RESULT: 24,
   /** How `LogAndStreamProtocol.probeEventChannel` or `setEventStream` ended; each ends with exactly
    * one. See `eventStream`, and `message` for what happened. */
   EVENT_STREAM_RESULT: 30,
@@ -224,9 +224,9 @@ export interface SettingOption {
 /**
  * One event, by its `type`: what every family's protocol gives, in the C ABI's terms. A family's
  * own values are read through that family, from the event: `DeviceStatus.of(e)`, `SdResult.of(e)`
- * and the rest from the package's `/logandstream`, `ActiveSlot.of(e)` and `BaseResult.of(e)` from
- * `/smartdock`, `RadioFrame.of(e)`, `SpanResult.of(e)` and the rest from `/neurolynq`. Each gives
- * the value for an event that carries it, and null for any other.
+ * and the rest from the package's `/logandstream`, `ActiveSlot.of(e)` and `SmartDockResult.of(e)`
+ * from `/smartdock`, `RadioFrame.of(e)`, `SpanResult.of(e)` and the rest from `/neurolynq`. Each
+ * gives the value for an event that carries it, and null for any other.
  */
 export type Event =
   | { readonly type: typeof EventType.STATE_CHANGED; readonly state: State }
@@ -328,10 +328,10 @@ export type Event =
       readonly values: Float64Array;
     }
   | {
-      readonly type: typeof EventType.BASE_RESTARTED;
+      readonly type: typeof EventType.SMARTDOCK_RESTARTED;
     }
   | {
-      readonly type: typeof EventType.BASE_RESULT;
+      readonly type: typeof EventType.SMARTDOCK_RESULT;
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
       readonly message: string;

@@ -1,8 +1,8 @@
 /**
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
- * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a Shimmer3R's
- * USB-C port or a dock's (`UsbSerialLink`), a multi-slot dock's two ports (`requestBasePort`), and a
- * NeuroLynQ Span's port (`SpanSerialLink`, at the end).
+ * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a
+ * Shimmer3R's USB-C port or a dock's (`UsbSerialLink`), a multi-slot dock's two ports
+ * (`requestSmartDockPort`), and a NeuroLynQ Span's port (`SpanSerialLink`, at the end).
  *
  *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
  *     const [port] = await allowedSerialPorts();                // or one allowed before
@@ -331,7 +331,7 @@ export class UsbSerialLink extends SerialLink {
  * Web Serial gives a port's USB ids but not its channel, so the chooser lists all four, and the
  * person picks B, then D (bindings/HOST.md, the base's link).
  */
-export const BASE_SERIAL_REQUEST_OPTIONS = {
+export const SMARTDOCK_SERIAL_REQUEST_OPTIONS = {
   filters: [{ usbVendorId: 0x0403, usbProductId: 0x6011 }],
 } as const;
 
@@ -341,11 +341,11 @@ export const BASE_SERIAL_REQUEST_OPTIONS = {
  * opens both (SmartDockUart's setParams, and SerialPortCommJssc's default for the Shimmer's UART).
  * Call it from a click.
  */
-export function requestBasePort(
+export function requestSmartDockPort(
   serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
 ): Promise<SerialPortLike> {
   if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
-  return serial.requestPort(BASE_SERIAL_REQUEST_OPTIONS);
+  return serial.requestPort(SMARTDOCK_SERIAL_REQUEST_OPTIONS);
 }
 
 /**

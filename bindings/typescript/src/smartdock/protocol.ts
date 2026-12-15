@@ -4,7 +4,7 @@
 import { check, type Core, type Handle } from "../core.ts";
 import { EventType, monotonicMs, wallMs, type Event, type Output, type State } from "../types.ts";
 import type { HostCore } from "../library.ts";
-import type { BaseVersion, SlotAccess } from "./types.ts";
+import type { SlotAccess, SmartDockVersion } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
@@ -20,10 +20,10 @@ export const SETTLE_WITH_SD_CARD_MS = 6000;
  * routing a slot, with or without its SD card, or none.
  *
  * Driven as `DockProtocol` is: the host opens the command port (bindings/HOST.md, the base's link),
- * calls `connect()`, passes every chunk it reads to `receive()`, calls `tick()` when
- * `nextDeadline` is due, writes each of `Output.writes` as one write, and calls `linkLost()` when
- * the port goes. Every request ends with one BASE_RESULT (`base`), in the order made; calls made
- * while one is under way wait their turn. Both clocks default to now.
+ * calls `connect()`, passes every chunk it reads to `receive()`, calls `tick()` when `nextDeadline`
+ * is due, writes each of `Output.writes` as one write, and calls `linkLost()` when the port goes.
+ * Every request ends with one SMARTDOCK_RESULT (`SmartDockResult.of(e)`), in the order made; calls
+ * made while one is under way wait their turn. Both clocks default to now.
  *
  * The hand-over: once `selectSlot()` has ended complete, the base's other port, the Shimmer's UART,
  * is that slot's Shimmer's. The host connects a new `DockProtocol` on it, and ends that one with
@@ -106,7 +106,7 @@ export class SmartDockProtocol {
   }
 
   /** The base's version as SDV$ gave it; null before. */
-  get baseVersion(): BaseVersion | null {
+  get smartDockVersion(): SmartDockVersion | null {
     const b = this.handle();
     const items: number[] = [];
     for (let item = 1; item <= 5; item++) items.push(this.core.smartdockBase(b, item));
@@ -170,9 +170,9 @@ export class SmartDockProtocol {
         return { type: kind, values, occupancy: Array.from(values, (v) => v !== 0) };
       case EventType.ACTIVE_SLOT:
         return { type: kind, values };
-      case EventType.BASE_RESTARTED:
+      case EventType.SMARTDOCK_RESTARTED:
         return { type: kind };
-      case EventType.BASE_RESULT:
+      case EventType.SMARTDOCK_RESULT:
         return { type: kind, values, message };
       case EventType.INITIALISED:
       case EventType.ERROR:

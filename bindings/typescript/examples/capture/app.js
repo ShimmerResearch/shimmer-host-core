@@ -43,9 +43,9 @@ import {
   SerialLink,
   UsbSerialLink,
   allowedSerialPorts,
-  requestBasePort,
   requestSerialPort,
   requestShimmer,
+  requestSmartDockPort,
   requestUsbSerialPort,
 } from "./vendor/host-core/web.js";
 import {
@@ -4019,7 +4019,7 @@ function renderBase() {
 
 function onBaseEvent(e, b) {
   if (b !== base) return;
-  if (e.type === EventType.BASE_RESTARTED) log.warn("the base restarted: it routes no slot now");
+  if (e.type === EventType.SMARTDOCK_RESTARTED) log.warn("the base restarted: it routes no slot now");
   else if (e.type === EventType.OCCUPANCY && !baseBusy) log.log(`the base's slots changed: ${slotsHeld(e.occupancy)}`);
   render();
 }
@@ -4039,12 +4039,12 @@ const slotsHeld = (occupancy) => {
 /** A base, through the ports Web Serial gives: here its command port; the Shimmer's UART at the
  * first slot select, from that click. */
 async function openBase() {
-  const port = await requestBasePort();
+  const port = await requestSmartDockPort();
   log.log("the port chosen as the base's command port (channel B)");
   return {
     link: new UsbSerialLink(port, { name: "base command port", dataTerminalReady: false }),
     pickUart: async () => {
-      const uart = await requestBasePort();
+      const uart = await requestSmartDockPort();
       if (uart === port) throw new Error("that is the command port: pick the Shimmer's UART, the base's fourth port (channel D)");
       log.log("the port chosen as the Shimmer's UART (channel D)");
       return (slot) => new UsbSerialLink(uart, { name: `base slot ${slot}, the Shimmer's UART`, dataTerminalReady: false });

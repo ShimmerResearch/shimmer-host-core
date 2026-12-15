@@ -2,18 +2,19 @@
 
 import { EventType, eventValue } from "../types.ts";
 
-/** What a `SmartDockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_). */
-export const BaseRequest = {
+/** What a `SmartDockProtocol` call asked, by the C ABI's fixed codes
+ * (SHIMMER_SMARTDOCK_REQUEST_). */
+export const SmartDockRequest = {
   READ_OCCUPANCY: 0,
   READ_ACTIVE_SLOT: 1,
   SELECT_SLOT: 2,
   DISCONNECT_ALL_SLOTS: 3,
 } as const;
 
-export type BaseRequest = (typeof BaseRequest)[keyof typeof BaseRequest];
+export type SmartDockRequest = (typeof SmartDockRequest)[keyof typeof SmartDockRequest];
 
-/** How it ended, by the C ABI's fixed codes (SHIMMER_BASE_). */
-export const BaseOutcome = {
+/** How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_). */
+export const SmartDockOutcome = {
   COMPLETE: 0,
   /** The base answered E. */
   REFUSED: 1,
@@ -27,7 +28,7 @@ export const BaseOutcome = {
   UNFINISHED: 5,
 } as const;
 
-export type BaseOutcome = (typeof BaseOutcome)[keyof typeof BaseOutcome];
+export type SmartDockOutcome = (typeof SmartDockOutcome)[keyof typeof SmartDockOutcome];
 
 /** How a slot is routed to the Shimmer's UART, by the C ABI's fixed codes (SHIMMER_SLOT_): with its
  * SD card, the host sees the card as a USB drive too. */
@@ -40,23 +41,23 @@ export type SlotAccess = (typeof SlotAccess)[keyof typeof SlotAccess];
 
 /** How a `SmartDockProtocol` request ended: every call but `connect` ends with exactly one, in the
  * order the calls were made. */
-export interface BaseResult {
-  readonly request: BaseRequest;
-  readonly outcome: BaseOutcome;
+export interface SmartDockResult {
+  readonly request: SmartDockRequest;
+  readonly outcome: SmartDockOutcome;
   readonly complete: boolean;
   /** What was done, or why not. */
   readonly message: string;
 }
 
-export const BaseResult = {
-  /** A BASE_RESULT's result; null for any other event. */
-  of: eventValue([EventType.BASE_RESULT], (e) => baseResultFrom(e.values, e.message)),
+export const SmartDockResult = {
+  /** A SMARTDOCK_RESULT's result; null for any other event. */
+  of: eventValue([EventType.SMARTDOCK_RESULT], (e) => smartDockResultFrom(e.values, e.message)),
 };
 
-/** From BASE_RESULT's two values, in the C ABI's order. */
-export function baseResultFrom(v: ArrayLike<number>, message: string): BaseResult {
-  const outcome = v[1] as BaseOutcome;
-  return { request: v[0] as BaseRequest, outcome, complete: outcome === BaseOutcome.COMPLETE, message };
+/** From SMARTDOCK_RESULT's two values, in the C ABI's order. */
+export function smartDockResultFrom(v: ArrayLike<number>, message: string): SmartDockResult {
+  const outcome = v[1] as SmartDockOutcome;
+  return { request: v[0] as SmartDockRequest, outcome, complete: outcome === SmartDockOutcome.COMPLETE, message };
 }
 
 /** The slot a base routes to the Shimmer's UART, numbered from 1. */
@@ -76,7 +77,7 @@ export function activeSlotFrom(v: ArrayLike<number>): ActiveSlot | null {
 }
 
 /** A base's versions, as it answers SDV$: its hardware is 1 for a Base15, 2 for a Base6. */
-export interface BaseVersion {
+export interface SmartDockVersion {
   readonly hardware: number;
   readonly firmwareIdentifier: number;
   readonly major: number;

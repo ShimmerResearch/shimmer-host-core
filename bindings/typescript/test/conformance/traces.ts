@@ -74,7 +74,7 @@ import {
   type VerisenseDfuStep,
   type VerisenseSessionOutput,
 } from "../../src/verisense.ts";
-import { ActiveSlot, BaseResult, SmartDockProtocol } from "../../src/smartdock.ts";
+import { ActiveSlot, SmartDockProtocol, SmartDockResult } from "../../src/smartdock.ts";
 import {
   NodeData,
   NodeProtocol,
@@ -269,12 +269,15 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push(`event\tactiveslot\t${a === null ? `${bits(0)} ${bits(-1)}` : `${bits(a.slot)} ${bits(a.access)}`}`);
         break;
       }
-      case EventType.BASE_RESTARTED:
+      case EventType.SMARTDOCK_RESTARTED:
         lines.push("event\trestarted");
         break;
-      case EventType.BASE_RESULT:
-        lines.push(`event\tbaseresult\t${bits(BaseResult.of(e).request)} ${bits(BaseResult.of(e).outcome)}\t${BaseResult.of(e).message}`);
+      case EventType.SMARTDOCK_RESULT: {
+        // The trace format names it baseresult.
+        const r = SmartDockResult.of(e);
+        lines.push(`event\tbaseresult\t${bits(r.request)} ${bits(r.outcome)}\t${r.message}`);
         break;
+      }
       // A Span's, from the typed fields too.
       case EventType.SPAN_SETTINGS: {
         const st = SpanSettings.of(e);
@@ -861,7 +864,7 @@ const SMART_DOCK_CALLS: Record<string, SmartDockCall> = {
 /** A base's query's answer, the trace's lines before the deadline. */
 function smartDockAnswer(b: SmartDockProtocol, op: string): string[] {
   if (op !== "base") return [];
-  const v = b.baseVersion;
+  const v = b.smartDockVersion;
   const version = v === null ? "none" : [v.hardware, v.firmwareIdentifier, v.major, v.minor, v.internal].join("\t");
   return [`base\t${version}\t${b.slotCount}`];
 }

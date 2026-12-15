@@ -27,7 +27,7 @@ family shares is the package's root:
   | Product | Family | Module | For example |
   |---|---|---|---|
   | Shimmer3, Shimmer3R (Bluetooth, and USB through a dock) | LogAndStream | `@shimmerresearch/host-core/logandstream` | `LogAndStreamProtocol`, `ShimmerSession`, `ReconnectingSession`, `DockProtocol`, `DockSession`, `Configuration`, `SdDataFile`, `SdSession`, `planStreamResume`, `DeviceStatus`, `SHIMMER3R_GATT`, `isShimmer` |
-  | Consensys Base6, Base15 | SmartDock | `@shimmerresearch/host-core/smartdock` | `SmartDockProtocol`, `SmartDockSession`, `SlotAccess`, `ActiveSlot`, `BaseVersion` |
+  | Consensys Base6, Base15 | SmartDock | `@shimmerresearch/host-core/smartdock` | `SmartDockProtocol`, `SmartDockSession`, `SlotAccess`, `ActiveSlot`, `SmartDockVersion` |
   | Verisense | Verisense | `@shimmerresearch/host-core/verisense` | `VerisenseMessages`, `VerisenseSession`, `VerisenseDataStream`, `VerisenseDfu`, `VerisenseUtilities`, `readVerisenseFile` |
   | NeuroLynQ: the Span, ShimmerGQ and Verisense nodes | NeuroLynQ | `@shimmerresearch/host-core/neurolynq` | `SpanProtocol`, `SpanSession`, `NodeProtocol`, `NodeSession`, `NeuroLynqPlanner`, `probePort`, `checkGqFile`, `RadioFrame`, `SpanVersion` |
   | A Shimmer3R's Bluetooth module (the IF820) | IF820 | `@shimmerresearch/host-core/if820` | `If820Update`, `if820UpdateAvailable`, `IF820_UPDATE_GATT` |
@@ -46,7 +46,7 @@ family shares is the package's root:
   the value, not null. `/logandstream`'s are `DeviceStatus`, `DataRate`, `SdResult`,
   `NamesResult`, `DockResult`, `FactoryTestResult`, `EventStreamResult`, `EventRecord`,
   `EventChannelStatus`, `AudioSupport` and `AudioStatus`; `/smartdock`'s `ActiveSlot` and
-  `BaseResult`; `/neurolynq`'s `SpanSettings`, `RadioFrame`, `NodeData`, `NodeStatus`,
+  `SmartDockResult`; `/neurolynq`'s `SpanSettings`, `RadioFrame`, `NodeData`, `NodeStatus`,
   `SpanResult`, `NodeResult` and the node storage's (`NodeStorageInfo`, `NodeStorageSession`,
   `NodeStorageFile`, `NodeStorageWindow`, `NodeStorageProgress`). The event itself carries the C
   ABI's values: `values`, `message`, and the bytes and entries some carry.
@@ -93,9 +93,13 @@ Before C ABI 43 the package's root held every family's classes, and the library,
 | `lib.parseFactoryTestReport(text)`, `lib.parseVerisenseFactoryTestReport(text)` | `FactoryTestReport.parse(lib, text)`, `FactoryTestReport.parseVerisense(lib, text)` (the root) |
 | `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, length)`, `lib.parseAudioFingerprintFile(bytes)` | `FileRecords.parseEventFile(lib, bytes)`, `FileRecords.parseAudioWavHeader(lib, bytes, length)`, `FileRecords.parseAudioFingerprintFile(lib, bytes)` (the root) |
 | `FileRecord`, `VerisenseFields` | `FieldRecord` (the root) |
-| `BaseVersion` (the root), a base's and a Span's | `BaseVersion` (`/smartdock`) for a base, `SpanVersion` (`/neurolynq`) for a Span or a node |
+| `BaseVersion` (the root), a base's and a Span's | `SmartDockVersion` (`/smartdock`) for a base, `SpanVersion` (`/neurolynq`) for a Span or a node |
 | `e.status`, `e.dataRate`, `e.sd`, `e.names`, `e.dock`, `e.factoryTest`, `e.eventStream`, `e.record`, `e.eventChannelStatus`, `e.audioSupport`, `e.audioStatus` | `DeviceStatus.of(e)`, `DataRate.of(e)`, `SdResult.of(e)`, `NamesResult.of(e)`, `DockResult.of(e)`, `FactoryTestResult.of(e)`, `EventStreamResult.of(e)`, `EventRecord.of(e)`, `EventChannelStatus.of(e)`, `AudioSupport.of(e)`, `AudioStatus.of(e)` (`/logandstream`) |
-| `e.activeSlot`, `e.base` | `ActiveSlot.of(e)`, `BaseResult.of(e)` (`/smartdock`) |
+| `e.activeSlot`, `e.base` | `ActiveSlot.of(e)`, `SmartDockResult.of(e)` (`/smartdock`) |
+| `BaseResult`, `BaseRequest`, `BaseOutcome` (`/smartdock`) | `SmartDockResult`, `SmartDockRequest`, `SmartDockOutcome`: the smart dock's names say SmartDock, as `SmartDockProtocol` and C ABI 43's `SHIMMER_EVENT_SMARTDOCK_*` do |
+| `EventType.BASE_RESULT`, `EventType.BASE_RESTARTED` | `EventType.SMARTDOCK_RESULT`, `EventType.SMARTDOCK_RESTARTED` (the C ABI's numbers are unchanged) |
+| `protocol.baseVersion`, `session.baseVersion` | `protocol.smartDockVersion`, `session.smartDockVersion` (`/smartdock`) |
+| `BASE_SERIAL_REQUEST_OPTIONS`, `requestBasePort()` | `SMARTDOCK_SERIAL_REQUEST_OPTIONS`, `requestSmartDockPort()` (`/web`) |
 | `e.settings`, `e.frame`, `e.nodeData`, `e.nodeStatus`, `e.span`, `e.node`, `e.storage`, `e.session`, `e.files`, `e.window`, `e.progress` | `SpanSettings.of(e)`, `RadioFrame.of(e)`, `NodeData.of(e)`, `NodeStatus.of(e)`, `SpanResult.of(e)`, `NodeResult.of(e)`, `NodeStorageInfo.of(e)`, `NodeStorageSession.of(e)`, `NodeStorageFile.of(e)`, `NodeStorageWindow.of(e)`, `NodeStorageProgress.of(e)` (`/neurolynq`) |
 | `SHIMMER3R_GATT`, `SHIMMER3_GATT`, `GattProfile`, `SHIMMER_NAME_PREFIXES`, `isShimmer`, `matchesShimmerName`, `shownShimmerName` (the root) | the same, from `/logandstream` |
 | `IF820_UPDATE_GATT`, `UpdateService` (the root) | the same, from `/if820` |
@@ -646,18 +650,18 @@ asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted o
 Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor` given the dock
 traces answers as a sensor on USB (`test/dock.test.ts`).
 
-**A multi-slot dock** (C ABI 18, `/smartdock`): `new SmartDockProtocol(lib)` makes a `SmartDockProtocol`, a Base6's or a
-Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
-(`baseVersion`, `slotCount`) and its slots; `readOccupancy()`, `readActiveSlot()`,
-`selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and `disconnectAllSlots()` each end
-with a BASE_RESULT event (`BaseResult.of(e)`: a `BaseRequest` and a `BaseOutcome`), after an OCCUPANCY
-(`occupancy`) or an ACTIVE_SLOT (`ActiveSlot.of(e)`); BASE_RESTARTED says the base restarted. A slot
-select resolves once the slot has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`):
-from then the base's other port, the Shimmer's UART, is that slot's Shimmer's, for a `DockSession`,
-which ends before the next slot change. `SmartDockSession` runs a base over a `Link`, and
-`requestBasePort()` (`/web`) asks for one of its ports by the FT4232H's USB ids
-(`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
-(`test/smartDock.test.ts`).
+**A multi-slot dock** (C ABI 18, `/smartdock`): `new SmartDockProtocol(lib)` makes a
+`SmartDockProtocol`, a Base6's or a Base15's command port, driven as `DockProtocol` is. `connect()`
+reads the base's version (`smartDockVersion`, `slotCount`) and its slots; `readOccupancy()`,
+`readActiveSlot()`, `selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and
+`disconnectAllSlots()` each end with a SMARTDOCK_RESULT event (`SmartDockResult.of(e)`: a
+`SmartDockRequest` and a `SmartDockOutcome`), after an OCCUPANCY (`occupancy`) or an ACTIVE_SLOT
+(`ActiveSlot.of(e)`); SMARTDOCK_RESTARTED says the base restarted. A slot select resolves once the
+slot has settled (`SETTLE_WITHOUT_SD_CARD_MS`, `SETTLE_WITH_SD_CARD_MS`): from then the base's other
+port, the Shimmer's UART, is that slot's Shimmer's, for a `DockSession`, which ends before the next
+slot change. `SmartDockSession` runs a base over a `Link`, and `requestSmartDockPort()` (`/web`)
+asks for one of its ports by the FT4232H's USB ids (`bindings/HOST.md`, the base's link).
+`TraceSensor` given the smart dock traces answers as a base (`test/smartDock.test.ts`).
 
 **The NeuroLynQ Span** (C ABI 41, `/neurolynq`): `new SpanProtocol(lib)` makes a `SpanProtocol`, the USB dongle that polls
 NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),

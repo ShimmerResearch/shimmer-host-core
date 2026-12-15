@@ -21,11 +21,11 @@ import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Event, type Output } from "../types.ts";
 import { SmartDockProtocol } from "./protocol.ts";
-import { ActiveSlot, BaseResult, type BaseVersion, type SlotAccess } from "./types.ts";
+import { ActiveSlot, SmartDockResult, type SlotAccess, type SmartDockVersion } from "./types.ts";
 
 export interface SmartDockSessionHandlers {
   /** Every event, as it happens: the slots as the base reports them among them (OCCUPANCY,
-   * ACTIVE_SLOT, BASE_RESTARTED). */
+   * ACTIVE_SLOT, SMARTDOCK_RESTARTED). */
   onEvent?: (event: Event, session: SmartDockSession) => void;
   /** The session ended without close(): the port went, or the protocol failed. */
   onEnded?: (reason: string, session: SmartDockSession) => void;
@@ -46,7 +46,7 @@ export class SmartDockSession {
   /** The slot routed to the Shimmer's UART as the base last said, or null. */
   activeSlot: ActiveSlot | null = null;
   private readonly handlers: SmartDockSessionHandlers;
-  private readonly pending: { resolve: (r: BaseResult) => void; reject: (e: Error) => void }[] = [];
+  private readonly pending: { resolve: (r: SmartDockResult) => void; reject: (e: Error) => void }[] = [];
   private connected: { resolve: () => void; reject: (e: Error) => void } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writing: Promise<void> = Promise.resolve();
@@ -66,8 +66,8 @@ export class SmartDockSession {
   }
 
   /** The base's version; null before it is read. */
-  get version(): BaseVersion | null {
-    return this.protocol.baseVersion;
+  get version(): SmartDockVersion | null {
+    return this.protocol.smartDockVersion;
   }
 
   /** How many slots the base has: 15 or 6 once identified, else 0. */
@@ -110,24 +110,24 @@ export class SmartDockSession {
   }
 
   /** Reads which slots hold a Shimmer into `occupancy`. */
-  readOccupancy(): Promise<BaseResult> {
+  readOccupancy(): Promise<SmartDockResult> {
     return this.request(() => this.protocol.readOccupancy());
   }
 
   /** Reads which slot is routed into `activeSlot`. */
-  readActiveSlot(): Promise<BaseResult> {
+  readActiveSlot(): Promise<SmartDockResult> {
     return this.request(() => this.protocol.readActiveSlot());
   }
 
   /** Routes `slot` (from 1) to the Shimmer's UART, with or without its SD card; resolves once the
    * base has confirmed it and it has settled. A result that is not complete is a result: its
    * message says why. */
-  selectSlot(slot: number, access: SlotAccess): Promise<BaseResult> {
+  selectSlot(slot: number, access: SlotAccess): Promise<SmartDockResult> {
     return this.request(() => this.protocol.selectSlot(slot, access));
   }
 
   /** Routes no slot. */
-  disconnectAllSlots(): Promise<BaseResult> {
+  disconnectAllSlots(): Promise<SmartDockResult> {
     return this.request(() => this.protocol.disconnectAllSlots());
   }
 
@@ -145,10 +145,10 @@ export class SmartDockSession {
 
   // --- Internals -----------------------------------------------------------------------------
 
-  private request(call: () => Output): Promise<BaseResult> {
+  private request(call: () => Output): Promise<SmartDockResult> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
     if (this.closed) return Promise.reject(new Error("the session is closed"));
-    const result = new Promise<BaseResult>((resolve, reject) => this.pending.push({ resolve, reject }));
+    const result = new Promise<SmartDockResult>((resolve, reject) => this.pending.push({ resolve, reject }));
     this.apply(call());
     return result;
   }
@@ -179,15 +179,15 @@ export class SmartDockSession {
       case EventType.ACTIVE_SLOT:
         this.activeSlot = ActiveSlot.of(e);
         break;
-      case EventType.BASE_RESTARTED:
+      case EventType.SMARTDOCK_RESTARTED:
         this.activeSlot = null;
         break;
     }
     this.handlers.onEvent?.(e, this);
     switch (e.type) {
-      case EventType.BASE_RESULT:
+      case EventType.SMARTDOCK_RESULT:
         // The protocol ends its requests in the order they were made.
-        this.pending.shift()?.resolve(BaseResult.of(e));
+        this.pending.shift()?.resolve(SmartDockResult.of(e));
         break;
       case EventType.ERROR:
       case EventType.LINK_LOST:
