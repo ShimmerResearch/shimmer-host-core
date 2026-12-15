@@ -240,7 +240,7 @@ public struct NodeStatus: Equatable, Sendable {
 /// the order made; calls made while one is under way wait their turn. A request before READY, or
 /// with an argument the Span or the nodes do not take, ends at once `.notSent` and sends nothing; the
 /// session goes on. A value that does not fit its field on the wire (a destination past 0xFFFF, a
-/// channel past 255) throws `LogAndStreamError.refusedCall`, and nothing is sent.
+/// channel past 255) throws `ShimmerLibraryError.refusedCall`, and nothing is sent.
 ///
 /// A request to the Span (`readSettings()`, `writeSettings(_:)`, `spectrumScan()`) waits
 /// `replyTimeoutMs` for its reply and is sent again up to `retries` times; BAD_CMD, BAD_ARG and
@@ -324,7 +324,7 @@ public final class SpanProtocol {
     /// WRITE SETTINGS, which the Span applies at once and stores, then READ SETTINGS: a SPAN_SETTINGS
     /// of what was read back, then its result, `.notApplied` if that differs from what was written. A
     /// channel outside 11 to 26 is not sent. A channel past 255, or a group, address or window past
-    /// 65535 (or below 0), throws `LogAndStreamError.refusedCall`.
+    /// 65535 (or below 0), throws `ShimmerLibraryError.refusedCall`.
     public func writeSettings(_ settings: SpanSettings, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
@@ -409,7 +409,7 @@ public final class SpanProtocol {
     /// times its highest node address (SpanComms.delayForShimmerResponse). `defaultWindowTicks` and
     /// `defaultHighestAddress` until set. The window is the one the nodes hold, which the Span's own
     /// settings need not match. Takes effect from the next command to every node sent; sends
-    /// nothing. Either past 65535 throws `LogAndStreamError.refusedCall`.
+    /// nothing. Either past 65535 throws `ShimmerLibraryError.refusedCall`.
     public func setSweep(windowTicks: UInt32, highestAddress: UInt32) throws {
         try check(shimmer_host_core_neurolynq_span_set_sweep(s, windowTicks, highestAddress))
     }
@@ -421,7 +421,7 @@ public final class SpanProtocol {
         get throws {
             let code = shimmer_host_core_neurolynq_span_state(s)
             try check(code)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return state
         }
     }
@@ -480,10 +480,10 @@ public final class SpanProtocol {
     }
 
     private func event(_ kind: Int32) throws -> Event {
-        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        guard let type = EventType(rawValue: kind) else { throw ShimmerLibraryError.unknownEvent(kind) }
         if type == .stateChanged {
             let code = shimmer_host_core_neurolynq_span_event_state(s)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return Event(type: type, state: state)
         }
         var count: UInt32 = 0

@@ -117,14 +117,14 @@ public final class LogAndStreamProtocol {
     /// The device's whole calibration dump, with that one set, is written, read back and reported
     /// as `setSamplingRate(_:)`. A calibration the device has no place for, or a value that is not
     /// a number, ends with a CONFIGURATION_RESULT that is not complete, and nothing is written.
-    /// Throws `LogAndStreamError.invalidArgument` if the values are not 3, 3 and 9.
+    /// Throws `ShimmerLibraryError.invalidArgument` if the values are not 3, 3 and 9.
     public func writeCalibration(
         sensorId: UInt32, range: UInt32, offset: [Double], sensitivity: [Double], alignment: [Double],
         monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         for (values, count, what) in [(offset, 3, "offset"), (sensitivity, 3, "sensitivity"), (alignment, 9, "alignment")]
         where values.count != count {
-            throw LogAndStreamError.invalidArgument("a calibration's \(what) is \(count) values, not \(values.count)")
+            throw ShimmerLibraryError.invalidArgument("a calibration's \(what) is \(count) values, not \(values.count)")
         }
         return try call(monotonicMs, wallMs) { p, m, w in
             offset.withUnsafeBufferPointer { o in
@@ -323,11 +323,11 @@ public final class LogAndStreamProtocol {
     /// The handshake sends SET_CRC only where the firmware has it, 1 or 2 only where it keeps
     /// checksums, and 1 byte where it refuses 2; `crcMode` gives the mode in force. Set it before
     /// `connect`: a protocol serves one link, and the setting is read when the firmware version
-    /// arrives in the handshake. It sends nothing. Throws `LogAndStreamError.invalidArgument` for a
+    /// arrives in the handshake. It sends nothing. Throws `ShimmerLibraryError.invalidArgument` for a
     /// mode other than 0, 1 or 2, the setting left as it was.
     public func setHandshakeCrcMode(_ mode: Int) throws {
         guard (0...2).contains(mode) else {
-            throw LogAndStreamError.invalidArgument("the handshake's checksum mode is 0, 1 or 2, not \(mode)")
+            throw ShimmerLibraryError.invalidArgument("the handshake's checksum mode is 0, 1 or 2, not \(mode)")
         }
         try check(shimmer_host_core_logandstream_set_handshake_crc_mode(p, UInt32(mode)))
     }
@@ -758,7 +758,7 @@ public final class LogAndStreamProtocol {
         get throws {
             let code = shimmer_host_core_logandstream_state(p)
             try check(code)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return state
         }
     }
@@ -951,10 +951,10 @@ public final class LogAndStreamProtocol {
     }
 
     private func event(_ kind: Int32) throws -> Event {
-        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        guard let type = EventType(rawValue: kind) else { throw ShimmerLibraryError.unknownEvent(kind) }
         if type == .stateChanged {
             let code = shimmer_host_core_logandstream_event_state(p)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return Event(type: type, state: state)
         }
         if type == .initialised {

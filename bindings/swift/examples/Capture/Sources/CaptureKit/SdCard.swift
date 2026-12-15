@@ -389,7 +389,7 @@ public final class SdCard: ObservableObject {
         if companion {
             do {
                 _ = try CompanionFile(name: url.lastPathComponent).read(data)
-            } catch LogAndStreamError.refused(let why) {
+            } catch ShimmerLibraryError.refused(let why) {
                 return why
             } catch {
                 return "\(error)"

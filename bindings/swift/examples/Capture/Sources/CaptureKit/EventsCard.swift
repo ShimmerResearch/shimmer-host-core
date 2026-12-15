@@ -347,7 +347,7 @@ public final class EventsCard: ObservableObject {
         let file: FileRecords
         do {
             file = try kind.read(data)
-        } catch LogAndStreamError.refused(let why) {
+        } catch ShimmerLibraryError.refused(let why) {
             opened = ([name, why], true)
             return "\(name): \(why)"
         } catch {

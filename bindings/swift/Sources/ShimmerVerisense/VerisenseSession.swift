@@ -398,7 +398,7 @@ public final class VerisenseSession {
     /// `.verisensePayloadCrcErrors`). `arg0` is the LED test's index (0 to 255) or the
     /// power-consumption test's loops (0 to 65535), `arg1` that test's stage interval in ms (0 to
     /// 65535); the others take none and ignore them. A NACK ends it, saying why the firmware
-    /// refuses it. Throws `LogAndStreamError.invalidArgument` for an argument out of its range.
+    /// refuses it. Throws `ShimmerLibraryError.invalidArgument` for an argument out of its range.
     public func debugCommand(
         _ command: VerisenseDebugCommand, arg0: Int = 0, arg1: Int = 0, monotonicMs: UInt64? = nil
     ) throws -> Output {
@@ -418,7 +418,7 @@ public final class VerisenseSession {
     /// result. It is given up once the link has been quiet for `quietMs` (at least
     /// `reportQuietMinMs`), counted from the last bytes received, so a long report that keeps
     /// printing runs to its end; the device is then told to stop. Throws
-    /// `LogAndStreamError.invalidArgument` for a number out of its range.
+    /// `ShimmerLibraryError.invalidArgument` for a number out of its range.
     public func runFactoryTestReport(
         hardwareMajor: Int, hardwareMinor: Int, hardwareInternal: Int, suite: Int,
         quietMs: UInt64 = VerisenseSession.reportQuietMs, monotonicMs: UInt64? = nil
@@ -437,7 +437,7 @@ public final class VerisenseSession {
         get throws {
             let code = shimmer_host_core_verisense_session_state(s)
             try check(code)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return state
         }
     }
@@ -473,7 +473,7 @@ public final class VerisenseSession {
     ) throws -> Output {
         let code = f(s, monotonic ?? monotonicMs())
         if code == SHIMMER_ERROR_ARGUMENT, let argumentError {
-            throw LogAndStreamError.invalidArgument(argumentError)
+            throw ShimmerLibraryError.invalidArgument(argumentError)
         }
         try check(code)
         var count: UInt32 = 0
@@ -485,10 +485,10 @@ public final class VerisenseSession {
         }
         var events: [Event] = []
         while case let kind = shimmer_host_core_verisense_session_next_event(s), kind != SHIMMER_EVENT_NONE {
-            guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+            guard let type = EventType(rawValue: kind) else { throw ShimmerLibraryError.unknownEvent(kind) }
             if type == .stateChanged {
                 let code = shimmer_host_core_verisense_session_event_state(s)
-                guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+                guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
                 events.append(Event(type: type, state: state))
                 continue
             }
@@ -753,10 +753,10 @@ public final class VerisenseDfu {
             switch kind {
             case SHIMMER_VERISENSE_DFU_STEP_WRITE:
                 let bytes = data(shimmer_host_core_verisense_dfu_step_bytes(d, &count), count)
-                guard let channel = Channel(rawValue: Int32(at(1))) else { throw LogAndStreamError.unknownEvent(kind) }
+                guard let channel = Channel(rawValue: Int32(at(1))) else { throw ShimmerLibraryError.unknownEvent(kind) }
                 out.append(.write(id: UInt32(at(0)), channel: channel, bytes: bytes))
             case SHIMMER_VERISENSE_DFU_STEP_PROGRESS:
-                guard let object = Object(rawValue: Int32(at(0))) else { throw LogAndStreamError.unknownEvent(kind) }
+                guard let object = Object(rawValue: Int32(at(0))) else { throw ShimmerLibraryError.unknownEvent(kind) }
                 out.append(.progress(object: object, sent: Int(at(1)), total: Int(at(2))))
             case SHIMMER_VERISENSE_DFU_STEP_STATUS: out.append(.status(text))
             case SHIMMER_VERISENSE_DFU_STEP_LOG: out.append(.log(text))
@@ -768,7 +768,7 @@ public final class VerisenseDfu {
                             result: at(3) < 0 ? nil : UInt8(at(3)), extendedError: at(4) < 0 ? nil : UInt8(at(4)),
                             firmwareBytes: Int(at(5)), message: text)))
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         return out
@@ -886,19 +886,19 @@ public final class VerisenseCalibration {
         self.c = c
     }
 
-    /// Reads a blob as the device gave it. Throws `LogAndStreamError.refused` with why where its
+    /// Reads a blob as the device gave it. Throws `ShimmerLibraryError.refused` with why where its
     /// lengths do not add up.
     public convenience init(_ blob: Data) throws {
         self.init()
         let code = withBytes(blob) { shimmer_host_core_verisense_calibration_parse(c, $0, $1) }
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_calibration_refusal(c)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_calibration_refusal(c)) ?? "")
         }
         try check(code)
     }
 
     /// The blob the firmware seeds for this board and firmware where its EEPROM holds none. Throws
-    /// `LogAndStreamError.refusedCall` for numbers past their fields.
+    /// `ShimmerLibraryError.refusedCall` for numbers past their fields.
     public convenience init(seedFor board: VerisenseBoard) throws {
         self.init()
         try check(

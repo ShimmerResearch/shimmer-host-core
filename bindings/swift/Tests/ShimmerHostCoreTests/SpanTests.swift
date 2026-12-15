@@ -160,19 +160,19 @@ private func snake(_ name: String) -> String {
 
     @Test func aValueThatDoesNotFitItsFieldThrows() throws {
         let span = try ready()
-        #expect(throws: LogAndStreamError.self) { try span.requestData(0x10000, monotonicMs: 1100, wallMs: t + 100) }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) { try span.requestData(0x10000, monotonicMs: 1100, wallMs: t + 100) }
+        #expect(throws: ShimmerLibraryError.self) {
             try span.setSweep(windowTicks: 0x10000, highestAddress: SpanProtocol.defaultHighestAddress)
         }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try span.writeSettings(
                 SpanSettings(channel: 256, group: 0, address: 0, windowTicks: 820), monotonicMs: 1100, wallMs: t + 100)
         }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try span.writeSettings(
                 SpanSettings(channel: 20, group: -1, address: 0, windowTicks: 820), monotonicMs: 1100, wallMs: t + 100)
         }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try span.testCommand(1, .setLed, led: 256, monotonicMs: 1100, wallMs: t + 100)
         }
         #expect(try span.state == .ready)

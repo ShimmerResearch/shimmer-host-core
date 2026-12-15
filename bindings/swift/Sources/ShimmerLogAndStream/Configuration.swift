@@ -16,7 +16,7 @@ import ShimmerHostCore
 /// `setSensorEnabled(_:_:)` turns off the sensors a change conflicts with, applies each sensor's
 /// defaults and the expansion power, and returns what else it changed. `problems` says what the
 /// bytes as they stand break. A change that is refused (no such setting or sensor, a read-only
-/// setting, a value it does not take) throws `LogAndStreamError.refused` with the core's reason,
+/// setting, a value it does not take) throws `ShimmerLibraryError.refused` with the core's reason,
 /// and changes nothing. The settings and their options can change with an edit (a rate's options
 /// follow its low-power mode): list them again after one.
 ///
@@ -36,7 +36,7 @@ public final class Configuration {
 
     /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
     /// device with this hardware, firmware and expansion board. Throws
-    /// `LogAndStreamError.invalidArgument` for bytes too short to be a configuration, or hardware
+    /// `ShimmerLibraryError.invalidArgument` for bytes too short to be a configuration, or hardware
     /// or firmware this library does not support.
     public convenience init(_ data: Data, device: DeviceIdentity) throws {
         let handle = withBytes(data) {
@@ -47,7 +47,7 @@ public final class Configuration {
                 UInt32(clamping: device.expansionBoardSpecial), $0, $1)
         }
         guard let handle else {
-            throw LogAndStreamError.invalidArgument(
+            throw ShimmerLibraryError.invalidArgument(
                 "bytes too short to be a configuration, or hardware or firmware this library does not support")
         }
         self.init(handle: handle)
@@ -100,7 +100,7 @@ public final class Configuration {
         return value
     }
 
-    /// Sets a number setting as the Java driver sets it. Throws `LogAndStreamError.refused` with why
+    /// Sets a number setting as the Java driver sets it. Throws `ShimmerLibraryError.refused` with why
     /// for a setting this configuration does not have, one that is read-only, or a value it does
     /// not take.
     public func set(_ key: String, to value: Int64) throws {
@@ -111,7 +111,7 @@ public final class Configuration {
     /// one.
     public func getText(_ key: String) throws -> String {
         guard let text = string(shimmer_host_core_logandstream_config_get_text(c, key)) else {
-            throw LogAndStreamError.refused("no text setting \(key)")
+            throw ShimmerLibraryError.refused("no text setting \(key)")
         }
         return text
     }
@@ -132,13 +132,13 @@ public final class Configuration {
     public func sensorEnabled(_ key: String) throws -> Bool {
         let on = shimmer_host_core_logandstream_config_sensor_enabled(c, key)
         if on < 0 {
-            throw LogAndStreamError.refused("this device has no sensor \(key)")
+            throw ShimmerLibraryError.refused("this device has no sensor \(key)")
         }
         return on == 1
     }
 
     /// Turns a sensor on or off with the Java driver's rules; what else that changed (a conflicting
-    /// sensor turned off, the expansion power), one note each. Throws `LogAndStreamError.refused`
+    /// sensor turned off, the expansion power), one note each. Throws `ShimmerLibraryError.refused`
     /// with why for a sensor this device does not have.
     @discardableResult
     public func setSensorEnabled(_ key: String, _ on: Bool) throws -> [String] {
@@ -171,13 +171,13 @@ public final class Configuration {
 
     /// Puts the ExG chips in mode `i` of `exgModes`, or off for -1, as the Java driver sets them when
     /// the mode's sensor is turned on; two modes are never on together. What else that changed, one
-    /// note each. Throws `LogAndStreamError.refused` for a mode this device does not have.
+    /// note each. Throws `ShimmerLibraryError.refused` for a mode this device does not have.
     @discardableResult
     public func setExgMode(_ i: Int) throws -> [String] {
         guard let mode = Int32(exactly: i) else {
             throw i < -1
-                ? LogAndStreamError.refusedCall(SHIMMER_ERROR_ARGUMENT)
-                : LogAndStreamError.refused("no ExG mode \(i)")
+                ? ShimmerLibraryError.refusedCall(SHIMMER_ERROR_ARGUMENT)
+                : ShimmerLibraryError.refused("no ExG mode \(i)")
         }
         try check(shimmer_host_core_logandstream_config_set_exg_mode(c, mode))
         return (0..<shimmer_host_core_logandstream_config_note_count(c)).map {
@@ -269,12 +269,12 @@ public final class Configuration {
 
     /// A value of byte 232, or of its button_mode setting, as its two settings, read as the
     /// firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
-    /// before). Throws `LogAndStreamError.invalidArgument` for a value that is not a byte.
+    /// before). Throws `ShimmerLibraryError.invalidArgument` for a value that is not a byte.
     public static func splitButtonMode(_ raw: Int) throws -> ButtonModeParts {
         let value = UInt32(exactly: raw) ?? .max
         let records = try buttonModeAnswer(shimmer_host_core_logandstream_button_mode_records_presses(value), raw)
         let code = try buttonModeAnswer(shimmer_host_core_logandstream_button_mode_logging(value), raw)
-        guard let logging = ButtonLogging(rawValue: code) else { throw LogAndStreamError.refusedCall(code) }
+        guard let logging = ButtonLogging(rawValue: code) else { throw ShimmerLibraryError.refusedCall(code) }
         return ButtonModeParts(recordsPresses: records == 1, logging: logging)
     }
 
@@ -294,7 +294,7 @@ public final class Configuration {
     /// A value of byte 232, corrected, with press recording turned on: what a press does to
     /// logging moved to the nearest choice that goes with recording, a single press to a double
     /// press, and as before to what Start Logging On Button Press (byte 217 bit 5,
-    /// `userButtonEnable`) made of it. Throws `LogAndStreamError.invalidArgument` for a value that
+    /// `userButtonEnable`) made of it. Throws `ShimmerLibraryError.invalidArgument` for a value that
     /// is not a byte.
     public static func withPressRecording(_ raw: Int, userButtonEnable: Bool) throws -> Int {
         let value = UInt32(exactly: raw) ?? .max
@@ -318,7 +318,7 @@ public final class Configuration {
     /// thrown as this binding's.
     private static func buttonModeAnswer(_ code: Int32, _ raw: Int) throws -> Int32 {
         if code == SHIMMER_ERROR_ARGUMENT {
-            throw LogAndStreamError.invalidArgument("\(raw) is not a byte, as a value of configuration byte 232 is")
+            throw ShimmerLibraryError.invalidArgument("\(raw) is not a byte, as a value of configuration byte 232 is")
         }
         try ShimmerHostCore.check(code)
         return code
@@ -329,7 +329,7 @@ public final class Configuration {
     /// A change's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_logandstream_config_message(c)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_logandstream_config_message(c)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }

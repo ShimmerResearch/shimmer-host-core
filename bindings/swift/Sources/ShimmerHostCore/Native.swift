@@ -50,9 +50,9 @@ package func doubles(_ values: UnsafePointer<Double>?, _ count: UInt32) -> [Doub
 /// An input call's outcome.
 package func check(_ code: Int32) throws {
     if code == SHIMMER_ERROR_INTERNAL {
-        throw LogAndStreamError.internalFailure
+        throw ShimmerLibraryError.internalFailure
     }
     if code < 0 {
-        throw LogAndStreamError.refusedCall(code)
+        throw ShimmerLibraryError.refusedCall(code)
     }
 }

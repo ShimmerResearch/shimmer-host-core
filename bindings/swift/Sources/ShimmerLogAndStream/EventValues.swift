@@ -477,7 +477,7 @@ func readChannels(
 ) throws -> [Channel] {
     try (0..<count).map { i in
         guard let f = Format(rawValue: format(i)) else {
-            throw LogAndStreamError.refusedCall(format(i))
+            throw ShimmerLibraryError.refusedCall(format(i))
         }
         return Channel(name: string(name(i)) ?? "", format: f, units: string(units(i)) ?? "")
     }

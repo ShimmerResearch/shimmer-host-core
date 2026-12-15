@@ -135,7 +135,7 @@ public final class SdDataFile {
             case .error:
                 error = text()
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         if let error {

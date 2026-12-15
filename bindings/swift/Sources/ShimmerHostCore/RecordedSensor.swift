@@ -120,7 +120,7 @@ public final class RecordedSensor: @unchecked Sendable {
     /// `traces` are the text of each trace, the first taking precedence where two record a write. A
     /// trace with no header line is taken as a protocol trace's writes and receives. `minReplyMs` is
     /// the least time before a reply, so that none arrives inside the write that asked for it: 2 ms
-    /// by default. Throws `LogAndStreamError.invalidArgument` for text that is not a trace.
+    /// by default. Throws `ShimmerLibraryError.invalidArgument` for text that is not a trace.
     public init(traces: [String], name: String? = nil, minReplyMs: UInt64? = nil) throws {
         guard let s = shimmer_host_core_recorded_new() else {
             preconditionFailure("the shimmer-host-core library could not make a recorded sensor")
@@ -129,14 +129,14 @@ public final class RecordedSensor: @unchecked Sendable {
             if shimmer_host_core_recorded_add_trace(s, trace) < 0 {
                 shimmer_host_core_recorded_free(s)
                 let first = String(trace.prefix { $0 != "\n" })
-                throw LogAndStreamError.invalidArgument("not a trace the recorded sensor answers from: \(first)")
+                throw ShimmerLibraryError.invalidArgument("not a trace the recorded sensor answers from: \(first)")
             }
         }
         if let minReplyMs {
             let code = shimmer_host_core_recorded_set_option(s, SHIMMER_RECORDED_MIN_REPLY_MS, minReplyMs)
             if code < 0 {
                 shimmer_host_core_recorded_free(s)
-                throw LogAndStreamError.refusedCall(code)
+                throw ShimmerLibraryError.refusedCall(code)
             }
         }
         let answers = RecordedProtocol(rawValue: shimmer_host_core_recorded_answers(s)) ?? .logAndStream

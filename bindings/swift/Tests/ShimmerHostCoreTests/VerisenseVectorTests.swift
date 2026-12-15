@@ -40,7 +40,7 @@ func verisenseRequest(_ m: VerisenseMessages, _ name: String, _ timeMs: Int64, _
 
 /// A refusal as the vectors write it; anything else is thrown on.
 func refusedLine(_ error: Error) throws -> String {
-    guard let e = error as? LogAndStreamError, case .refused(let why) = e else { throw error }
+    guard let e = error as? ShimmerLibraryError, case .refused(let why) = e else { throw error }
     return "refused\t" + why
 }
 

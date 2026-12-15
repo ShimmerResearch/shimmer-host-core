@@ -155,7 +155,7 @@ public final class If820Update {
                             crc32: UInt32(at(5)), chunk: Int(at(6)),
                             service: at(7) < 0 ? nil : at(7) == 1 ? .secure : .plain, durationMs: UInt64(at(8)))))
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         return out

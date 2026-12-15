@@ -92,9 +92,9 @@ public enum EventType: Int32, Sendable {
     /// The slot a base routes to the Shimmer's UART, or none; see `Event.activeSlot`.
     case activeSlot = 22
     /// The base restarted, and routes no slot.
-    case baseRestarted = 23
-    /// How a `SmartDockProtocol` request ended; see `Event.base`.
-    case baseResult = 24
+    case smartDockRestarted = 23
+    /// How a `SmartDockProtocol` request ended; see `Event.smartDock`.
+    case smartDockResult = 24
     /// A `VerisenseSession`'s bootstrap read both configurations: see `VerisenseSession.production`
     /// and `VerisenseSession.operational`.
     case verisenseReady = 25
@@ -203,7 +203,7 @@ public struct Battery: Equatable, Sendable {
 
 /// What a protocol gave: its type, and its values, text and bytes. The accessors here read the
 /// events every family gives; each family's module adds those that read its own events' values
-/// (`Event.status` and `Event.dock` in ShimmerLogAndStream, `Event.base` in ShimmerSmartDock,
+/// (`Event.status` and `Event.dock` in ShimmerLogAndStream, `Event.smartDock` in ShimmerSmartDock,
 /// `Event.span` in ShimmerNeuroLynq, `Event.verisenseResult` in ShimmerVerisense), so they are there
 /// once that module is imported.
 public struct Event: Equatable, Sendable {
@@ -265,7 +265,9 @@ public struct Output: Equatable, Sendable {
     }
 }
 
-public enum LogAndStreamError: Error, Equatable, Sendable, CustomStringConvertible {
+/// Why a call into the shimmer-host-core library failed, whatever the device: thrown by every
+/// module of this package.
+public enum ShimmerLibraryError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The core failed internally (SHIMMER_ERROR_INTERNAL): a bug in it. The object that threw can
     /// no longer be used.
     case internalFailure

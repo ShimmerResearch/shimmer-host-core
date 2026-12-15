@@ -245,7 +245,7 @@ public final class DockProtocol {
         get throws {
             let code = shimmer_host_core_logandstream_dock_state(d)
             try check(code)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return state
         }
     }
@@ -423,10 +423,10 @@ public final class DockProtocol {
     }
 
     private func event(_ kind: Int32) throws -> Event {
-        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        guard let type = EventType(rawValue: kind) else { throw ShimmerLibraryError.unknownEvent(kind) }
         if type == .stateChanged {
             let code = shimmer_host_core_logandstream_dock_event_state(d)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return Event(type: type, state: state)
         }
         var count: UInt32 = 0

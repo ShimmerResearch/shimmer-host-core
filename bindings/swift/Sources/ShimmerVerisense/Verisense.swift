@@ -102,7 +102,7 @@ public enum VerisenseReceived: Equatable, Sendable {
 /// `request(_:)` and the methods named for the requests that take something build each request the
 /// host writes, as one write: as the Java driver's VerisenseProtocolByteCommunication writes it, or
 /// as the firmware's protocol document gives it where the driver has none. A request the firmware
-/// would refuse is refused here, with `LogAndStreamError.refused` and why. `receive(_:)` takes each
+/// would refuse is refused here, with `ShimmerLibraryError.refused` and why. `receive(_:)` takes each
 /// notification as it arrived, and returns the messages it completed and the bytes skipped before
 /// one: a message may arrive across notifications, and several in one. One not finished is kept
 /// until `reset()`, which the host calls as it writes each request. `parsePayload(_:_:)` reads a
@@ -130,36 +130,36 @@ public final class VerisenseMessages {
         shimmer_host_core_verisense_free(m)
     }
 
-    /// A request that takes nothing. Throws `LogAndStreamError.invalidArgument` for one that takes
+    /// A request that takes nothing. Throws `ShimmerLibraryError.invalidArgument` for one that takes
     /// something: use the method named for it.
     public func request(_ request: VerisenseRequest) throws -> Data {
         if request.takesSomething {
-            throw LogAndStreamError.invalidArgument("\(request) takes something: use the method named for it")
+            throw ShimmerLibraryError.invalidArgument("\(request) takes something: use the method named for it")
         }
         return try build(request, 0, Data())
     }
 
     /// Sets the device's clock to `timeMs`, milliseconds since 1970 on the clock the host means it to
-    /// keep. Throws `LogAndStreamError.refused` for a time before 1970.
+    /// keep. Throws `ShimmerLibraryError.refused` for a time before 1970.
     public func writeTime(_ timeMs: Int64) throws -> Data {
         try build(.writeTime, timeMs, Data())
     }
 
-    /// Writes a production configuration. Throws `LogAndStreamError.refused` outside 11 to 56
+    /// Writes a production configuration. Throws `ShimmerLibraryError.refused` outside 11 to 56
     /// bytes, which the firmware refuses.
     public func writeProductionConfig(_ config: Data) throws -> Data {
         try build(.writeProductionConfig, 0, config)
     }
 
     /// Writes an operational configuration (`VerisenseOperationalConfig.bytes`). Throws
-    /// `LogAndStreamError.refused` under 50 bytes, which the firmware refuses.
+    /// `ShimmerLibraryError.refused` under 50 bytes, which the firmware refuses.
     public func writeOperationalConfig(_ config: Data) throws -> Data {
         try build(.writeOperationalConfig, 0, config)
     }
 
     /// Reads the BLE link's parameters, from firmware v1.04.023 on: `productionConfig` is the
     /// production configuration the device sent, whose firmware decides; nil where it has not been
-    /// read. Throws `LogAndStreamError.refused` before v1.04.023, or where the firmware is not known.
+    /// read. Throws `ShimmerLibraryError.refused` before v1.04.023, or where the firmware is not known.
     public func readBleLinkParameters(_ productionConfig: Data?) throws -> Data {
         try build(.readBleLinkParameters, 0, productionConfig ?? Data())
     }
@@ -192,7 +192,7 @@ public final class VerisenseMessages {
         try check(shimmer_host_core_verisense_reset(m))
     }
 
-    /// Reads a payload as named fields. Throws `LogAndStreamError.refused` with why for a payload
+    /// Reads a payload as named fields. Throws `ShimmerLibraryError.refused` with why for a payload
     /// shorter than the firmware ever sends, or of a shape it never sends.
     public func parsePayload(_ kind: VerisensePayloadKind, _ payload: Data) throws -> VerisensePayload {
         try check(withBytes(payload) { shimmer_host_core_verisense_parse_payload(m, kind.rawValue, $0, $1) })
@@ -229,7 +229,7 @@ public final class VerisenseMessages {
     /// A call's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_refusal(m)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_refusal(m)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }
@@ -265,7 +265,7 @@ public struct VerisenseBoard: Equatable, Sendable {
 /// turned off with the last sensor sharing it. After any change Bluetooth and USB are kept as the
 /// firmware keeps them: never both off, and Bluetooth on for firmware before v2.01.003 or of no
 /// known version. Each change returns what else it made, one note each. A change that is refused
-/// (no such setting or sensor, a code the firmware reserves) throws `LogAndStreamError.refused` with
+/// (no such setting or sensor, a code the firmware reserves) throws `ShimmerLibraryError.refused` with
 /// the core's reason, and changes nothing.
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
@@ -275,7 +275,7 @@ public final class VerisenseOperationalConfig {
 
     /// The operational configuration a Verisense sent, on the board and firmware its production
     /// configuration gives (its payload's hardware_major, hardware_minor, firmware_major,
-    /// firmware_minor and firmware_internal). Throws `LogAndStreamError.invalidArgument` for a board
+    /// firmware_minor and firmware_internal). Throws `ShimmerLibraryError.invalidArgument` for a board
     /// that is not a Verisense's, fewer than the 50 bytes the firmware takes, or bytes that are not a
     /// configuration.
     public init(_ data: Data, board: VerisenseBoard) throws {
@@ -286,7 +286,7 @@ public final class VerisenseOperationalConfig {
                 UInt32(clamping: board.firmwareInternal), $0, $1)
         }
         guard let handle else {
-            throw LogAndStreamError.invalidArgument(
+            throw ShimmerLibraryError.invalidArgument(
                 "not a Verisense's operational configuration: a board that is not a Verisense's, fewer than 50 bytes, or bytes that are not one"
             )
         }
@@ -328,7 +328,7 @@ public final class VerisenseOperationalConfig {
     }
 
     /// Writes a setting into its field alone; what else that changed (Bluetooth and USB kept as the
-    /// firmware keeps them), one note each. Throws `LogAndStreamError.refused` with why for a setting
+    /// firmware keeps them), one note each. Throws `ShimmerLibraryError.refused` with why for a setting
     /// this configuration does not have, or a code the firmware reserves.
     @discardableResult
     public func set(_ key: String, to value: Int64) throws -> [String] {
@@ -347,13 +347,13 @@ public final class VerisenseOperationalConfig {
     public func sensorEnabled(_ key: String) throws -> Bool {
         let on = shimmer_host_core_verisense_config_sensor_enabled(c, key)
         if on < 0 {
-            throw LogAndStreamError.refused("this board has no sensor \(key)")
+            throw ShimmerLibraryError.refused("this board has no sensor \(key)")
         }
         return on == 1
     }
 
     /// Turns a sensor on or off; what else that changed (its rate, Bluetooth and USB), one note
-    /// each. Throws `LogAndStreamError.refused` with why for a sensor this board does not have.
+    /// each. Throws `ShimmerLibraryError.refused` with why for a sensor this board does not have.
     @discardableResult
     public func setSensorEnabled(_ key: String, _ on: Bool) throws -> [String] {
         try check(shimmer_host_core_verisense_config_set_sensor_enabled(c, key, on ? 1 : 0))
@@ -391,7 +391,7 @@ public final class VerisenseOperationalConfig {
     /// A change's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_config_refusal(c)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_config_refusal(c)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }
@@ -504,13 +504,13 @@ public final class VerisenseDataStream {
     }
 
     /// Decodes a STREAMING message's payload (its CRC passed) into the stream's next block. Throws
-    /// `LogAndStreamError.refused` with why for one the core cannot decode: too short for a block, a
+    /// `ShimmerLibraryError.refused` with why for one the core cannot decode: too short for a block, a
     /// sensor ID with no decoder, a sensor the configuration has off, a rate that is off, samples
     /// that are not whole.
     public func decode(_ payload: Data) throws -> VerisenseDataBlock {
         let code = withBytes(payload) { shimmer_host_core_verisense_stream_decode(s, $0, $1) }
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_stream_refusal(s)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_stream_refusal(s)) ?? "")
         }
         try ShimmerHostCore.check(code)
         return verisenseBlock(shimmer_host_core_verisense_stream_block(s))

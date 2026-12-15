@@ -155,7 +155,7 @@ public final class Reconnector {
                 switch Int32(at(1)) {
                 case SHIMMER_RECONNECT_ABANDONED_TIMEOUT: reason = .timeout
                 case SHIMMER_RECONNECT_ABANDONED_CANCELLED: reason = .cancelled
-                case let other: throw LogAndStreamError.unknownEvent(other)
+                case let other: throw ShimmerLibraryError.unknownEvent(other)
                 }
                 out.append(.abandonAttempt(attempt: attempt, reason: reason))
             case SHIMMER_RECONNECT_ACTION_ATTEMPT_FAILED:
@@ -169,11 +169,11 @@ public final class Reconnector {
                 case SHIMMER_RECONNECT_OUTCOME_CONNECTED: outcome = .connected
                 case SHIMMER_RECONNECT_OUTCOME_CANCELLED: outcome = .cancelled
                 case SHIMMER_RECONNECT_OUTCOME_GAVE_UP: outcome = .gaveUp
-                case let other: throw LogAndStreamError.unknownEvent(other)
+                case let other: throw ShimmerLibraryError.unknownEvent(other)
                 }
                 out.append(.finished(outcome))
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         return out

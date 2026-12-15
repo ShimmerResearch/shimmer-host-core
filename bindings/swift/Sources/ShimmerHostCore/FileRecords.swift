@@ -6,7 +6,7 @@ import Foundation
 /// uses, here through its C ABI, into records of named fields, as a factory test report is
 /// (`FieldRecord`): a flag is 1 or 0, ticks are the Shimmer clock's, 32768 a second, and a
 /// value the file does not give is not there. A file that does not read throws
-/// `LogAndStreamError.refused` with the library's reason.
+/// `ShimmerLibraryError.refused` with the library's reason.
 ///
 ///     let events = try FileRecords.parseEventFile(Data(contentsOf: url))
 ///     let complete = events.header.number("complete") == 1
@@ -80,7 +80,7 @@ public struct FileRecords: Equatable, Sendable {
         }
         defer { shimmer_host_core_file_records_free(r) }
         if let why = string(shimmer_host_core_file_records_refusal(r)) {
-            throw LogAndStreamError.refused(why)
+            throw ShimmerLibraryError.refused(why)
         }
         let records: [FieldRecord] = (0..<shimmer_host_core_file_records_record_count(r)).map { record in
             fieldRecord(

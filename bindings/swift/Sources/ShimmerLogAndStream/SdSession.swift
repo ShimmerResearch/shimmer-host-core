@@ -45,17 +45,17 @@ public final class SdSession {
 
     /// A session's data files from the names in its folder, in the order to read them, which is by
     /// number (`999` before `1000`). A name with a dot is not a data file and is left out; every
-    /// other name must be a file's number, given once. Throws `LogAndStreamError.refused` with the
+    /// other name must be a file's number, given once. Throws `ShimmerLibraryError.refused` with the
     /// library's reason for a name that is neither, a number given twice, or no data file at all;
-    /// `LogAndStreamError.invalidArgument` for a name holding a line feed, which no file name does.
+    /// `ShimmerLibraryError.invalidArgument` for a name holding a line feed, which no file name does.
     public static func chooseFiles(_ names: [String]) throws -> [String] {
         if let name = names.first(where: { $0.contains("\n") }) {
-            throw LogAndStreamError.invalidArgument("\"\(name)\" holds a line feed, which no file name does")
+            throw ShimmerLibraryError.invalidArgument("\"\(name)\" holds a line feed, which no file name does")
         }
         let session = SdSession()
         let rc = shimmer_host_core_logandstream_sd_session_choose_files(session.s, names.joined(separator: "\n"))
         if rc == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_logandstream_sd_session_refusal(session.s)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_logandstream_sd_session_refusal(session.s)) ?? "")
         }
         try check(rc)
         return (0..<UInt32(rc)).map { string(shimmer_host_core_logandstream_sd_session_file_name(session.s, $0)) ?? "" }
@@ -144,7 +144,7 @@ public final class SdSession {
             case .error:
                 events.append(Event(type: .error, message: text()))
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         return events
