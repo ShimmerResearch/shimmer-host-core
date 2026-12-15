@@ -1,6 +1,7 @@
 // The link, as bindings/HOST.md defines it in every binding: a byte link to one device, which
 // `ShimmerSession` drives the protocol over, and the Bluetooth module's update channel beside it.
-// Also the services every BLE link finds, by their UUIDs.
+// A Shimmer3's and Shimmer3R's BLE services, by their UUIDs, are LogAndStream's
+// (logandstream/ble.dart), and the module update's are the IF820's (if820/if820_update.dart).
 
 import 'dart:typed_data';
 
