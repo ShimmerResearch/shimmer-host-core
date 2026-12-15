@@ -32,6 +32,19 @@ serial stack) and its clocks, and each language binds one C interface.
 | Verisense | BLE | Messages, the operational and production configuration, data and logged files, a session, the calibration blob, and the firmware update (application-only) | [Verisense](docs/VERISENSE.md) |
 | NeuroLynQ | USB: the Span, a docked ShimmerGQ, a Verisense node | The Span and the nodes it polls in every binding. In TypeScript so far: a node over its own link and its storage downloaded into NeuroLynQ's Backup tree, a trial's channels and pairing, and a serial port's probe | [NeuroLynQ](docs/NEUROLYNQ.md) |
 
+In the code, each device's family is a folder under `src/`:
+
+| Device | Family |
+|---|---|
+| Shimmer3, Shimmer3R, and a Shimmer in its dock | `logandstream` |
+| Consensys Base6, Base15 | `smartdock` |
+| Verisense | `verisense` |
+| NeuroLynQ: the Span and its nodes | `neurolynq` |
+| A Shimmer3R's Bluetooth module (IF820) | `if820` |
+
+What more than one family uses is in `common`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#where-things-are)
+has the rule between them.
+
 Which firmware releases the library takes, and what each one changes for a host, is in
 [docs/FIRMWARE_SUPPORT.md](docs/FIRMWARE_SUPPORT.md).
 

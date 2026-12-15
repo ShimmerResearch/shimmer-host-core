@@ -12,8 +12,10 @@
 //! A Shimmer3's BMP180, the bridge amplifier, the BMP581 and the Shimmer3R's high-g accel and
 //! second mag are in tests/sensor_decode_cases.rs and tests/java_driver_sensor_decode.rs.
 
-use shimmer_host_core::model::{DeviceModel, Format, Sample};
-use shimmer_host_core::sensors::{adc_millivolts, gsr, GSR_AUTO_RANGE, GSR_UNCAL_LIMIT_RANGE3};
+use shimmer_host_core::logandstream::model::{DeviceModel, Format, Sample};
+use shimmer_host_core::logandstream::sensors::{
+    adc_millivolts, gsr, GSR_AUTO_RANGE, GSR_UNCAL_LIMIT_RANGE3,
+};
 
 /// The BMP390 coefficients of the Java driver's own example (CalibDetailsBmp390.main).
 const BMP390_COEFFICIENTS: [u8; 21] = [

@@ -21,7 +21,7 @@
 mod common;
 
 use common::repo_text;
-use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::logandstream::configure::Configuration;
 
 struct Device {
     name: String,

@@ -20,14 +20,16 @@ mod common;
 use std::collections::HashSet;
 
 use common::*;
-use shimmer_host_core::calibration::CalibrationDump;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::SHIMMER_3R;
-use shimmer_host_core::protocol::{
-    rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND,
-    GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_CALIB_DUMP_COMMAND,
-    SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND, SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND,
-    START_SDBT_COMMAND, START_STREAMING_COMMAND, STATUS_READ_PERIOD_MS, STOP_LOGGING_ONLY_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::rtc_bytes;
+use shimmer_host_core::logandstream::calibration::CalibrationDump;
+use shimmer_host_core::logandstream::model::SHIMMER_3R;
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND,
+    GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_CALIB_DUMP_COMMAND, SET_EXG_REGS_COMMAND,
+    SET_INFOMEM_COMMAND, SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND, START_SDBT_COMMAND,
+    START_STREAMING_COMMAND, STATUS_READ_PERIOD_MS, STOP_LOGGING_ONLY_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
+use crate::common::time::Time;
 use crate::ffi::{
     bytes, c_string, host_str, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
     SHIMMER_DEVICE_FIRMWARE_INTERNAL, SHIMMER_DEVICE_FIRMWARE_MAJOR, SHIMMER_DEVICE_FIRMWARE_MINOR,
@@ -28,7 +29,6 @@ use crate::neurolynq::node::{
 };
 use crate::neurolynq::radio::RadioSettings;
 use crate::neurolynq::storage::{StorageInfo, StorageSession};
-use crate::protocol::Time;
 
 /// InfoMem `read_infomem` read: event_values `[offset]`, neurolynq_node_event_bytes the bytes.
 pub const SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM: i32 = 50;

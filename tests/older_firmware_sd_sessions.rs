@@ -5,9 +5,9 @@
 //! values Consensys exported, to the last bit: the first ten rows of each session compared as
 //! written, and every row through a hash of the values' bits (tests/data/README.md).
 
-use shimmer_host_core::model::Format;
-use shimmer_host_core::protocol::Event;
-use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::model::Format;
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
 
 const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

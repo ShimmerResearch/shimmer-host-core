@@ -13,13 +13,14 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::configure::Configuration;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::exg::{apply_sensor_defaults, EXG_SENSORS};
-use shimmer_host_core::protocol::{
-    Event, Output, State, SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::exg::{apply_sensor_defaults, EXG_SENSORS};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, SET_EXG_REGS_COMMAND, SET_INFOMEM_COMMAND,
 };
-use shimmer_host_core::sensors::{exg_mode, ExgChip, ExgMode};
+use shimmer_host_core::logandstream::sensors::{exg_mode, ExgChip, ExgMode};
 
 const START_MS: u64 = 1790960000000;
 

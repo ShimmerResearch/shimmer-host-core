@@ -20,10 +20,11 @@ mod common;
 use std::collections::VecDeque;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::DeviceStatus;
-use shimmer_host_core::protocol::{
-    Event, State, GET_CALIB_DUMP_COMMAND, INSTREAM_CMD_RESPONSE, SET_RWC_COMMAND, STATUS_RESPONSE,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::DeviceStatus;
+use shimmer_host_core::logandstream::protocol::{
+    Event, GET_CALIB_DUMP_COMMAND, INSTREAM_CMD_RESPONSE, SET_RWC_COMMAND, STATUS_RESPONSE,
 };
 
 const START_MS: u64 = 1790960000000;

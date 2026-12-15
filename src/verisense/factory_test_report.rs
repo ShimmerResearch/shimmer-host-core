@@ -32,12 +32,12 @@
 //! - The passkey printed under the Shimmer model is the device's secret: its line is read, and
 //!   nothing of it kept.
 
-use super::fields::{Record, Value};
 use super::payloads::correct_hw_version;
 use super::{
     FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_PPG, VERISENSE_PULSE_PLUS,
 };
-use crate::factory_test::{overall_result, FactoryTestVerdict};
+use crate::common::factory_test::{overall_result, FactoryTestVerdict};
+use crate::common::record::{Record, Value};
 
 /// The first firmware that numbers the tests as `hal_factoryTest.h` does now: the LF crystal test
 /// took WS_TEST_0003 after v2.00.011 was released, so v2.00.011 is the last with the old numbers.
@@ -329,7 +329,7 @@ impl FactoryTestReport {
 // --- As named fields, for the C ABI -------------------------------------------------------------
 //
 // The C ABI gives a report as records of named fields, as it gives the Shimmer's report
-// (`crate::factory_test_report`) and a payload (`fields`): a number or text each, an enum as text,
+// (`crate::logandstream::factory_test_report`) and a payload (`fields`): a number or text each, an enum as text,
 // its name in capitals, and a value the report did not print left out. The names are the same in
 // every binding, and the same as the Shimmer report's where they are the same thing.
 

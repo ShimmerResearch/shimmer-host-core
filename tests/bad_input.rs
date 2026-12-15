@@ -8,13 +8,16 @@ mod common;
 
 use common::{load_session, Entry, Traced, SHIMMER3R_SESSION};
 
-use shimmer_host_core::calibration::{GyroOnTheFly, KinematicCalibration};
-use shimmer_host_core::factory_test::{FactoryTestOutcome, FACTORY_TEST_MAIN};
-use shimmer_host_core::protocol::{
-    Event, LogAndStreamProtocol, State, Time, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND,
+use shimmer_host_core::common::factory_test::{FactoryTestOutcome, FACTORY_TEST_MAIN};
+use shimmer_host_core::common::kinematic::KinematicCalibration;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::Time;
+use shimmer_host_core::logandstream::calibration::GyroOnTheFly;
+use shimmer_host_core::logandstream::protocol::{
+    Event, LogAndStreamProtocol, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND,
 };
-use shimmer_host_core::sd_data_file::SdDataFile;
-use shimmer_host_core::sensors::{gsr, GSR_AUTO_RANGE};
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::sensors::{gsr, GSR_AUTO_RANGE};
 use shimmer_host_core::verisense::message::{encode, Command, Property};
 use shimmer_host_core::verisense::payloads::ProductionConfig;
 use shimmer_host_core::verisense::session::{
@@ -63,15 +66,16 @@ fn handshake_to_the_end(p: &mut Traced, entries: Vec<Entry>) {
     let mut responder = common::SessionResponder::new(entries);
     let mut pending: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut now = 1000;
-    let mut answer = |out: shimmer_host_core::protocol::Output, now: u64, pending: &mut Vec<_>| {
-        for w in out.writes {
-            if let Some((tx_time, rx)) = responder.answer(&w) {
-                for e in rx {
-                    pending.push((now + e.time_ms.saturating_sub(tx_time), e.data));
+    let mut answer =
+        |out: shimmer_host_core::logandstream::protocol::Output, now: u64, pending: &mut Vec<_>| {
+            for w in out.writes {
+                if let Some((tx_time, rx)) = responder.answer(&w) {
+                    for e in rx {
+                        pending.push((now + e.time_ms.saturating_sub(tx_time), e.data));
+                    }
                 }
             }
-        }
-    };
+        };
     let out = p.connect(now);
     answer(out, now, &mut pending);
     for _ in 0..10_000 {

@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use common::trace::{bits, check_file, hex};
 use common::{java_double, repo_text};
+use shimmer_host_core::common::record::{Record, Value};
 use shimmer_host_core::verisense::calibration::{
     self as vc, CalibrationBlob, CalibrationBlock, ImuCalibration, FORMAT_VERSION,
 };
@@ -24,7 +25,7 @@ use shimmer_host_core::verisense::data_file::{
     read_data_file, read_data_file_calibrated, recover_rtc, DataFile,
 };
 use shimmer_host_core::verisense::dfu;
-use shimmer_host_core::verisense::fields::{self, Columns, PayloadKind, Record, Value};
+use shimmer_host_core::verisense::fields::{self, Columns, PayloadKind};
 use shimmer_host_core::verisense::message::{
     self as vm, Command, Message, MessageAssembler, Property, Received,
 };

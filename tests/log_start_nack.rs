@@ -13,10 +13,11 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::names::{FEATURE_LOG_START_NACK, SET_FEATURE_COMMAND};
-use shimmer_host_core::protocol::{
-    Event, State, DEFAULT_TIMEOUT_MS, START_LOGGING_ONLY_COMMAND, START_SDBT_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::names::{FEATURE_LOG_START_NACK, SET_FEATURE_COMMAND};
+use shimmer_host_core::logandstream::protocol::{
+    Event, DEFAULT_TIMEOUT_MS, START_LOGGING_ONLY_COMMAND, START_SDBT_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

@@ -9,7 +9,7 @@ base (Base6, Base15) adds a third protocol, on the base's own command port, thro
 The dock protocol is the firmware's: log-and-stream-common's
 [dock protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md).
 The links themselves are in [bindings/HOST.md](../bindings/HOST.md), including the serial settings
-and how a host tells a base's ports apart. The code is `src/dock.rs` and `src/smart_dock.rs`.
+and how a host tells a base's ports apart. The code is `src/logandstream/dock.rs` and `src/smartdock/mod.rs`.
 
 ## The dock protocol
 
@@ -157,7 +157,7 @@ try's failure.
 - **Consensys** sends each command once (`SmartDockUart.waitForSmartDockResponse` throws on the
   first `E` or timeout), so on such a base it fails the same calls.
 
-`src/smart_dock.rs`'s module comment traces each of these to the base's firmware.
+`src/smartdock/mod.rs`'s module comment traces each of these to the base's firmware.
 
 ### Handing a slot over
 

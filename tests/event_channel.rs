@@ -26,18 +26,19 @@ mod common;
 
 use common::companion_files::WORKED_EVENT_FILE;
 use common::*;
-use shimmer_host_core::audio::{AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
-use shimmer_host_core::configure::Configuration;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::event_channel::*;
-use shimmer_host_core::framing::{DataPacketFramer, Frame};
-use shimmer_host_core::model::{SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::protocol::{
-    Event, Output, State, GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND,
-    SET_INFOMEM_COMMAND, START_STREAMING_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::audio::{AUDIO_STATUS_RESPONSE, GET_AUDIO_STATUS_COMMAND};
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::event_channel::*;
+use shimmer_host_core::logandstream::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::logandstream::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, GET_INFOMEM_COMMAND, GET_STATUS_COMMAND, INQUIRY_COMMAND, SET_INFOMEM_COMMAND,
+    START_STREAMING_COMMAND,
 };
-use shimmer_host_core::sd_data_file::SdDataFile;
-use shimmer_host_core::sd_transfer::{
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::sd_transfer::{
     companion_kind_of, companion_path, data_path_for_companion, CompanionKind, SdDownload, Step,
     COMPANION_KINDS, XFER_EOF,
 };
@@ -717,7 +718,7 @@ fn event_files_are_read_into_records_of_named_fields() {
         keys,
         ["kind", "flags", "seq", "ticks", "channel", "state", "dropped", "describe"]
     );
-    use shimmer_host_core::verisense::fields::Value;
+    use shimmer_host_core::common::record::Value;
     assert_eq!(records[0][4].1, Value::Number(0x357237122000u64 as f64));
     assert_eq!(records[0][15].1, Value::Number(1.0), "complete");
     assert_eq!(records[1][7].1, Value::Text("Button pressed".into()));

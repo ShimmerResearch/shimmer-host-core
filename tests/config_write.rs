@@ -7,11 +7,12 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::configure::{corrected_sampling_rate, Configuration};
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{DeviceModel, SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::protocol::{
-    Event, Output, State, CONFIG_LAST_CHUNK_PAUSE_MS, SET_INFOMEM_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::configure::{corrected_sampling_rate, Configuration};
+use shimmer_host_core::logandstream::model::{DeviceModel, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, CONFIG_LAST_CHUNK_PAUSE_MS, SET_INFOMEM_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

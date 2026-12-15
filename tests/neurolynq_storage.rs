@@ -7,7 +7,7 @@
 //! `GqDockBurst_step`): a file's bytes in frames of 245, each at its offset in the file, then the
 //! END with the count and CRC-32 of what was sent.
 
-use shimmer_host_core::crc::crc;
+use shimmer_host_core::common::crc::crc;
 use shimmer_host_core::neurolynq::storage::{
     crc32_update, erase_args, files_args, format_args, read_args, request_frame, session_args,
     ReadArgs, ReadWindow, StorageFileEntry, StorageFiles, StorageInfo, StorageReadEnd,

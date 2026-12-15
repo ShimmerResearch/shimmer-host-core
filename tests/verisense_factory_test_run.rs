@@ -16,7 +16,7 @@ mod common;
 
 use common::trace::TracedVerisenseSession;
 
-use shimmer_host_core::factory_test::{
+use shimmer_host_core::common::factory_test::{
     FactoryTestOutcome, FactoryTestVerdict, FACTORY_TEST_ICS, FACTORY_TEST_MAIN,
 };
 use shimmer_host_core::verisense::factory_test_report::FactoryTestReport;

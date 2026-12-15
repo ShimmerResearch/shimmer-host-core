@@ -7,10 +7,10 @@
 //! (SensorLSM303DLHC, SensorLSM303AH, SensorLSM6DSV, SensorLIS2DW12, SensorKionixKXRB52042,
 //! SensorMPU9X50). Hand-computed values where the arithmetic is exact.
 
-use shimmer_host_core::calibration::{
+use shimmer_host_core::common::kinematic::{
     inverse3x3, KinematicCalibration, Matrix, INFOMEM, RADIO_DUMP, SD_HEADER, UNKNOWN,
 };
-use shimmer_host_core::model::{
+use shimmer_host_core::logandstream::model::{
     DeviceModel, SENSOR_ANALOG_ACCEL, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS2MDL_MAG,
     SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
     SENSOR_MPU9X50_GYRO,
@@ -362,7 +362,10 @@ fn the_lsm303dlhc_mag_has_no_range_0_and_is_calibrated_with_range_1() {
         .iter()
         .map(|n| {
             let i = m
-                .channel_index(n, shimmer_host_core::model::Format::Calibrated)
+                .channel_index(
+                    n,
+                    shimmer_host_core::logandstream::model::Format::Calibrated,
+                )
                 .unwrap();
             s.values[i]
         })

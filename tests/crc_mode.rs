@@ -14,10 +14,11 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, OlderShimmer3};
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{DeviceModel, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::protocol::{
-    Event, LogAndStreamProtocol, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_CRC_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::{DeviceModel, LOGANDSTREAM, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::protocol::{
+    Event, LogAndStreamProtocol, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_CRC_COMMAND,
     START_STREAMING_COMMAND,
 };
 

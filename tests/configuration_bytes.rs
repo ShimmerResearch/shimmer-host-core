@@ -22,14 +22,14 @@
 mod common;
 
 use common::Traced;
-use shimmer_host_core::calibration::INFOMEM;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::kinematic::INFOMEM;
+use shimmer_host_core::logandstream::model::{
     DeviceModel, SENSOR_ANALOG_ACCEL, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS2MDL_MAG,
     SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
     SENSOR_MPU9X50_GYRO, SHIMMER_3, SHIMMER_3R,
 };
-use shimmer_host_core::protocol::SETTLE_MS;
+use shimmer_host_core::logandstream::protocol::SETTLE_MS;
 
 const T0: u64 = 1790960000000;
 const SIZE: usize = 384;

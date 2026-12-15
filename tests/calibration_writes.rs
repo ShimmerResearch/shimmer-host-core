@@ -15,15 +15,15 @@ mod common;
 use std::collections::HashMap;
 
 use common::{java_double, repo_text};
-use shimmer_host_core::calibration::{
-    rtc_ms_from_ticks, rtc_ticks_from_ms, CalibrationDump, KinematicCalibration, Matrix,
-};
-use shimmer_host_core::configure::Configuration;
-use shimmer_host_core::model::{
+use shimmer_host_core::common::kinematic::{KinematicCalibration, Matrix};
+use shimmer_host_core::common::time::rtc_bytes;
+use shimmer_host_core::common::time::{rtc_ms_from_ticks, rtc_ticks_from_ms};
+use shimmer_host_core::logandstream::calibration::CalibrationDump;
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::model::{
     DeviceModel, SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS3MDL_MAG_ALT,
     SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
-use shimmer_host_core::protocol::rtc_bytes;
 
 const REFERENCE: &str = "tests/data/java_calibration_writes.txt";
 const DEVICE_FILES: [&str; 2] = [
@@ -408,7 +408,7 @@ fn a_record_generated_from_an_accel_calibration_reads_back_as_the_same_calibrati
         ]
     );
     let mut back = accel();
-    back.parse(&record, shimmer_host_core::calibration::RADIO_DUMP);
+    back.parse(&record, shimmer_host_core::common::kinematic::RADIO_DUMP);
     assert_eq!(
         current(&back),
         ([2047.0, -5.0, 100.0], [83.0, 84.0, 85.0], alignment)
@@ -441,7 +441,7 @@ fn a_gyro_s_sensitivity_goes_into_the_record_in_hundredths_and_reads_back_exactl
     let sensitivity = [6, 8, 10].map(|i| i16::from_be_bytes([record[i], record[i + 1]]));
     assert_eq!(sensitivity, [13100, 6550, 3280]);
     let mut back = gyro();
-    back.parse(&record, shimmer_host_core::calibration::RADIO_DUMP);
+    back.parse(&record, shimmer_host_core::common::kinematic::RADIO_DUMP);
     assert_eq!(current(&back).1, [131.0, 65.5, 32.8]);
 }
 

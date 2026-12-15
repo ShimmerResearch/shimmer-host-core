@@ -20,9 +20,9 @@
 mod common;
 
 use common::trace::TracedFactoryReports;
-use shimmer_host_core::factory_test::FactoryTestVerdict;
+use shimmer_host_core::common::factory_test::FactoryTestVerdict;
+use shimmer_host_core::common::record::{Record, Value};
 use shimmer_host_core::verisense::factory_test_report::*;
-use shimmer_host_core::verisense::fields::{Record, Value};
 use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
 
 /// Lines joined with CRLF, as the firmware ends them.

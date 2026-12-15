@@ -13,9 +13,10 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, OlderShimmer3};
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::protocol::{
-    State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, INQUIRY_COMMAND, STATUS_READ_PERIOD_MS,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::protocol::{
+    DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, INQUIRY_COMMAND, STATUS_READ_PERIOD_MS,
 };
 
 const START_MS: u64 = 1790960000000;

@@ -1,6 +1,6 @@
 # Shimmer3 and Shimmer3R: the Bluetooth session
 
-`LogAndStreamProtocol` (`src/protocol.rs`) is one link's session with a Shimmer3 or Shimmer3R over
+`LogAndStreamProtocol` (`src/logandstream/protocol.rs`) is one link's session with a Shimmer3 or Shimmer3R over
 Bluetooth Classic or BLE. It covers the handshake that identifies and configures the device, then
 streaming, the commands a host sends, and what keeps the link healthy. The session is the same over
 either link. Only the transport differs, and [bindings/HOST.md](../bindings/HOST.md) gives each
@@ -509,7 +509,8 @@ scripted after the firmware; traces `inquiry_asked_again`, `calibration_dump_rea
 
 A device out of range or switched off ends the link. A host reconnects by the platform's id for the
 same device (BLE), or by reopening the same serial port (Classic), with no picker. The library gives
-the policy around it (`src/reconnect.rs`):
+the policy around it (`src/common/reconnect.rs`, and `src/logandstream/stream_resume.rs` for
+what to send once back):
 
 - **The schedule:** the first try 1 s after the loss, then 2, 4, 8 and at most 15 s between tries,
   until cancelled or an optional limit on tries or time runs out.
@@ -538,7 +539,7 @@ notifies one status byte, and a data characteristic. The Shimmer3R's MCU cannot 
 since it reaches only the module's PUART, so the host does it, on the BLE link it is already
 connected on. The Java driver has none of it.
 
-`If820Update` (`src/if820_update.rs`) runs one update with no I/O, as `SdDownload` runs a download.
+`If820Update` (`src/if820/mod.rs`) runs one update with no I/O, as `SdDownload` runs a download.
 Calls come in (`opened`, `open_failed`, `written`, `status`, `link_lost`, `cancel`, `due`), and
 steps go out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic, `Progress`, `Status`,
 `Finished`).

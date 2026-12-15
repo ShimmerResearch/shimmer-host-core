@@ -27,7 +27,7 @@ use super::{
     FirmwareVersion, HardwareVersion, VERISENSE_DEV_BRD, VERISENSE_GSR_PLUS, VERISENSE_IMU,
     VERISENSE_PPG, VERISENSE_PULSE_PLUS,
 };
-use crate::configure::Setting;
+use crate::common::setting::Setting;
 use settings::{Spec, SPECS};
 
 /// The fewest bytes the firmware takes (OP_CONFIG_SIZE_BASIC, ASM_definitions.h): a field past

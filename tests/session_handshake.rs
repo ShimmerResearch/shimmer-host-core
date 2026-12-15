@@ -14,11 +14,12 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::DeviceStatus;
-use shimmer_host_core::protocol::{
-    Event, Output, State, GET_DAUGHTER_CARD_ID_COMMAND, GET_FW_VERSION_COMMAND,
-    GET_INFOMEM_COMMAND, GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND, SETTLE_MS,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::DeviceStatus;
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, GET_DAUGHTER_CARD_ID_COMMAND, GET_FW_VERSION_COMMAND, GET_INFOMEM_COMMAND,
+    GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND, SETTLE_MS,
 };
 
 const START_MS: u64 = 1790960000000;

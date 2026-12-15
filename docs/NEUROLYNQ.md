@@ -21,7 +21,7 @@ replay. The code is `src/neurolynq/`.
 
 The Span and the nodes all speak the dock protocol's `$` framing over their wired links: the same
 CRC, commands and error replies a Shimmer3R speaks over USB-C ([SHIMMER3_DOCKS.md](SHIMMER3_DOCKS.md)).
-So they reuse the library's dock framing (`src/dock.rs`) rather than a framing of their own. How a
+So they reuse the library's dock framing (`src/common/frame.rs`) rather than a framing of their own. How a
 host finds and opens each link is in [bindings/HOST.md](../bindings/HOST.md#a-neurolynq-spans-link-c-abi-41).
 
 ## The references

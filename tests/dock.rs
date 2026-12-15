@@ -14,22 +14,25 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::configure::Configuration;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::dock::{
-    request_frame, DockEvent, DockOutcome, DockOutput, DockProtocol, DockRequest, ACK_RESPONSE,
-    BAD_ARG_RESPONSE, BAD_CMD_RESPONSE, BAD_CRC_RESPONSE, COMPONENT_BAT, COMPONENT_DAUGHTER_CARD,
-    COMPONENT_MAIN_PROCESSOR, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST, DATA_RESPONSE,
-    EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BAT_VALUE, PROPERTY_BT_FW_VER, PROPERTY_CARD_ID,
-    PROPERTY_CARD_MEM, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER, PROPERTY_INFOMEM,
-    PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS, WRITE,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::factory_test::{FactoryTestOutcome, FactoryTestVerdict};
+use shimmer_host_core::common::frame::{
+    request_frame, DockOutcome, ACK_RESPONSE, BAD_ARG_RESPONSE, BAD_CMD_RESPONSE, BAD_CRC_RESPONSE,
+    COMPONENT_BAT, COMPONENT_DAUGHTER_CARD, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE,
+    PROPERTY_BAT_VALUE, PROPERTY_CARD_ID, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER,
+    PROPERTY_INFOMEM, PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS,
+    WRITE,
 };
-use shimmer_host_core::factory_test::{
-    FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_LIMIT_MS,
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::Time;
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::dock::{
+    DockEvent, DockOutput, DockProtocol, DockRequest, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST,
+    EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BT_FW_VER, PROPERTY_CARD_MEM,
 };
-use shimmer_host_core::model::{SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::names::{self, NameField, Names};
-use shimmer_host_core::protocol::{State, Time};
+use shimmer_host_core::logandstream::factory_test::{FactoryTestReport, FACTORY_TEST_LIMIT_MS};
+use shimmer_host_core::logandstream::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::names::{self, NameField, Names};
 
 const START_MS: u64 = 1790960000000;
 
@@ -1979,7 +1982,7 @@ fn shimmer3_with_ln_accel(offset: i16, sensitivity: i16) -> Device {
 
 #[test]
 fn the_docked_devices_calibrations_are_the_bluetooth_models_without_the_dump() {
-    use shimmer_host_core::calibration::INFOMEM;
+    use shimmer_host_core::common::kinematic::INFOMEM;
     for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
         let mut dev = Device::of(&recorded(session));
         let p = DockProtocol::new();
@@ -1993,9 +1996,17 @@ fn the_docked_devices_calibrations_are_the_bluetooth_models_without_the_dump() {
         let over_bt = bt.model().calibration_views();
         assert!(!dock.is_empty(), "{}", session);
         // Every sensor and range, named and labelled alike, with the same defaults.
-        let shape = |v: &[shimmer_host_core::calibration::CalibrationView]| {
+        let shape = |v: &[shimmer_host_core::logandstream::calibration::CalibrationView]| {
             v.iter()
-                .map(|c| (c.sensor_id, c.range, c.sensor_key, c.range_label.clone(), c.defaults))
+                .map(|c| {
+                    (
+                        c.sensor_id,
+                        c.range,
+                        c.sensor_key,
+                        c.range_label.clone(),
+                        c.defaults,
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(shape(&dock), shape(&over_bt), "{}", session);
@@ -2024,10 +2035,13 @@ fn the_docked_devices_warnings_are_the_bluetooth_handshakes() {
     // The recorded Shimmer3 (3E36), set up before the pre-2025 default was replaced, holds it in its
     // configuration's low-noise accel block as in its calibration dump, so the dock warns of it as
     // a connection does; the Shimmer3R has no such sensor.
-    use shimmer_host_core::calibration::CalibrationWarning;
+    use shimmer_host_core::logandstream::calibration::CalibrationWarning;
     for (session, warnings) in [
         (SHIMMER3R_SESSION, vec![]),
-        (SHIMMER3_SESSION, vec![CalibrationWarning::StaleLnAccelDefault]),
+        (
+            SHIMMER3_SESSION,
+            vec![CalibrationWarning::StaleLnAccelDefault],
+        ),
     ] {
         let (p, _, _) = connected(&mut Device::of(&recorded(session)));
         let mut bt = Traced::untraced();
@@ -2042,8 +2056,9 @@ fn the_docked_devices_warnings_are_the_bluetooth_handshakes() {
 
 #[test]
 fn a_docked_shimmer3_with_the_pre_2025_ln_accel_default_is_warned_of() {
-    use shimmer_host_core::calibration::{CalibrationWarning, INFOMEM};
-    use shimmer_host_core::model::SENSOR_ANALOG_ACCEL;
+    use shimmer_host_core::common::kinematic::INFOMEM;
+    use shimmer_host_core::logandstream::calibration::CalibrationWarning;
+    use shimmer_host_core::logandstream::model::SENSOR_ANALOG_ACCEL;
     let (p, _, _) = connected(&mut shimmer3_with_ln_accel(2253, 92));
     assert_eq!(
         p.model().calibration_warnings(),

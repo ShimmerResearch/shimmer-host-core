@@ -34,10 +34,12 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{BatteryStatus, DeviceModel, DeviceStatus};
-use shimmer_host_core::protocol::{
-    Event, State, DEFAULT_TIMEOUT_MS, GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND,
+use shimmer_host_core::common::battery::BatteryStatus;
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::{DeviceModel, DeviceStatus};
+use shimmer_host_core::logandstream::protocol::{
+    Event, DEFAULT_TIMEOUT_MS, GET_SHIMMER_VERSION_COMMAND_NEW, GET_STATUS_COMMAND,
     GET_VBATT_COMMAND, INQUIRY_COMMAND, SETTLE_MS, START_STREAMING_COMMAND,
 };
 

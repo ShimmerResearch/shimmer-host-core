@@ -15,8 +15,8 @@
 mod common;
 
 use common::same;
-use shimmer_host_core::model::{DeviceModel, Format};
-use shimmer_host_core::sensors::{adc_millivolts, gsr, GSR_AUTO_RANGE};
+use shimmer_host_core::logandstream::model::{DeviceModel, Format};
+use shimmer_host_core::logandstream::sensors::{adc_millivolts, gsr, GSR_AUTO_RANGE};
 
 const START_MS: u64 = 1790960000000;
 

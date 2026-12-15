@@ -9,8 +9,8 @@ Three features the firmware gained after the Java driver:
 The Java driver has none of them, so the firmware's documents and source in log-and-stream-common
 are the reference for each. Each has a configuration byte: 232 for the event channel, 233 for audio
 and the sound level. The event channel and audio each have a probe, which asks the device whether it
-has the feature, and files written beside each SD data file. The code is `src/event_channel.rs` and
-`src/audio.rs`.
+has the feature, and files written beside each SD data file. The code is `src/logandstream/event_channel.rs` and
+`src/logandstream/audio.rs`.
 
 ## The event channel
 
@@ -233,7 +233,7 @@ The sound level is a Shimmer3R channel, ID 0x38: the A-weighted level, LAeq, ove
 completed 128 ms block of microphone audio. It comes as a signed 16-bit little-endian count of
 0.01 dB(A) SPL. Unlike the audio files it is in the data, streamed and logged, so every binding gets
 it as a column with no change to the C ABI. LogAndStream_Shimmer3R v1.01.026 is the first release
-with the channel. The code is `src/audio.rs` and the device model, from the firmware's
+with the channel. The code is `src/logandstream/audio.rs` and the device model, from the firmware's
 specification, as the Java driver has none of it.
 
 - **The column**, `Sound_Level`, is calibrated in dB(A) (`audio::sound_level_db_a`) and raw, after

@@ -15,9 +15,9 @@
 mod common;
 
 use common::TracedSdDataFile;
-use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3};
-use shimmer_host_core::protocol::Event;
-use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::model::{DeviceModel, Format, SHIMMER_3};
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
 
 const TICKS_16: i64 = 1 << 16;
 

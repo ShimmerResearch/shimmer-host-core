@@ -14,14 +14,16 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::calibration::{GyroOnTheFly, KinematicCalibration};
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::framing::{DataPacketFramer, Frame};
-use shimmer_host_core::model::{
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::kinematic::KinematicCalibration;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::calibration::GyroOnTheFly;
+use shimmer_host_core::logandstream::framing::{DataPacketFramer, Frame};
+use shimmer_host_core::logandstream::model::{
     DeviceModel, Format, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO, SHIMMER_3R,
 };
-use shimmer_host_core::protocol::{Event, State};
-use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
 
 const START_MS: u64 = 1790960000000;
 const ACK: u8 = 0xFF;

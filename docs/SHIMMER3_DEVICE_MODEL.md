@@ -10,8 +10,9 @@ The byte layouts are the firmware's, and this page does not repeat them: see log
 [streaming data format](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_STREAMING_DATA_FORMAT.md),
 [calibration](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_CALIBRATION.md) and
 [configuration memory](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_CONFIGURATION_INFOMEM.md).
-The code is `src/model.rs` (identity, firmware rules, packet layout and decoding),
-`src/calibration.rs` (the inertial sensors' calibration) and `src/sensors.rs` (the other sensors'
+The code is `src/logandstream/model.rs` (identity, firmware rules, packet layout and decoding),
+`src/logandstream/calibration.rs` (the inertial sensors' calibration, over the maths in
+`src/common/kinematic.rs`) and `src/logandstream/sensors.rs` (the other sensors'
 conversions).
 
 ## The channels decoded

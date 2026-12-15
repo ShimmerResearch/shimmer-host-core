@@ -16,9 +16,9 @@ mod common;
 use std::collections::HashMap;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::DeviceModel;
-use shimmer_host_core::protocol::GET_INFOMEM_COMMAND;
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::logandstream::model::DeviceModel;
+use shimmer_host_core::logandstream::protocol::GET_INFOMEM_COMMAND;
 
 const START_MS: u64 = 1790960000000;
 
@@ -127,7 +127,7 @@ fn a_unit_not_provisioned_has_no_mac_address() {
 #[test]
 fn an_all_zero_mac_address_is_none() {
     let mut m = DeviceModel::new();
-    m.apply_hardware_version(shimmer_host_core::model::SHIMMER_3R);
+    m.apply_hardware_version(shimmer_host_core::logandstream::model::SHIMMER_3R);
     m.apply_firmware_version(&[3, 0, 1, 0, 1, 16]);
     let mut config = vec![0u8; 384];
     config[..6].copy_from_slice(&[0x80, 0x02, 0x01, 0x00, 0x00, 0x00]);

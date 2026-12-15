@@ -15,8 +15,8 @@
 //! subject to; the option lists a host offers for those settings; and a host choosing the IMU
 //! generation itself, rather than the expansion board deciding it.
 
-use shimmer_host_core::configure::corrected_sampling_rate;
-use shimmer_host_core::model::{
+use shimmer_host_core::logandstream::configure::corrected_sampling_rate;
+use shimmer_host_core::logandstream::model::{
     DeviceModel, Format, Imu, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
 };
 

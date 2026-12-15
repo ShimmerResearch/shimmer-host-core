@@ -21,16 +21,18 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::factory_test::{
-    overall_result, FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FACTORY_TEST_ICS,
-    FACTORY_TEST_LEDS, FACTORY_TEST_LED_STATES, FACTORY_TEST_LIMIT_MS, FACTORY_TEST_MAIN,
-    FACTORY_TEST_QUIET_MS,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::factory_test::{
+    overall_result, FactoryTestOutcome, FactoryTestVerdict, FACTORY_TEST_ICS, FACTORY_TEST_LEDS,
+    FACTORY_TEST_LED_STATES, FACTORY_TEST_MAIN,
 };
-use shimmer_host_core::model::SHIMMER_3R;
-use shimmer_host_core::protocol::{
-    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
-    SET_FACTORY_TEST,
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::factory_test::{
+    FactoryTestReport, FACTORY_TEST_LIMIT_MS, FACTORY_TEST_QUIET_MS,
+};
+use shimmer_host_core::logandstream::model::SHIMMER_3R;
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND, SET_FACTORY_TEST,
 };
 
 const START_MS: u64 = 1790960000000;

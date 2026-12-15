@@ -12,15 +12,17 @@ use std::fs;
 
 use common::{
     bits, hex, BUTTON_MODE_TRACE_HEADER, DOCK_TRACE_HEADER, FACTORY_REPORT_TRACE_HEADER,
-    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, NODE_TRACE_HEADER, RECONNECT_TRACE_HEADER, SD_SESSION_TRACE_HEADER,
-    SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, SPAN_TRACE_HEADER, TRACE_HEADER,
-    VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
+    FILE_RECORDS_TRACE_HEADER, IF820_TRACE_HEADER, NODE_TRACE_HEADER, RECONNECT_TRACE_HEADER,
+    SD_SESSION_TRACE_HEADER, SD_TRACE_HEADER, SMART_DOCK_TRACE_HEADER, SPAN_TRACE_HEADER,
+    TRACE_HEADER, VERISENSE_DFU_TRACE_HEADER, VERISENSE_SESSION_TRACE_HEADER,
 };
-use shimmer_host_core::configure::Configuration;
+use shimmer_host_core::common::record::{Record, Value};
 use shimmer_host_core::ffi::*;
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::{dock, names};
 use shimmer_host_core::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
 use shimmer_host_core::verisense::data_file::{read_data_file, recover_rtc, DataFile};
-use shimmer_host_core::verisense::fields::{self, Record, Value};
+use shimmer_host_core::verisense::fields;
 use shimmer_host_core::verisense::message::{
     crc16_ccitt, encode, Message, MessageAssembler, Received,
 };
@@ -29,7 +31,6 @@ use shimmer_host_core::verisense::payloads::{
     LogEvent, ProductionConfig, RecordBufferDetails, RwcSchedule, StatusPayload, TimePayload,
 };
 use shimmer_host_core::verisense::{FirmwareVersion, HardwareVersion};
-use shimmer_host_core::{dock, names};
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -3903,7 +3904,7 @@ fn the_button_mode_calls_refuse_what_they_cannot_take() {
 #[test]
 fn the_sr_boards_are_listed_as_the_library_lists_them() {
     for (hardware, of) in [(10u32, Some(10u8)), (3, Some(3)), (0, None), (1000, None)] {
-        let boards = shimmer_host_core::expansion_board::boards_for(of);
+        let boards = shimmer_host_core::logandstream::expansion_board::boards_for(of);
         let n = shimmer_host_core_sr_board_count(hardware);
         assert_eq!(n as usize, boards.len(), "hardware {}", hardware);
         for (i, board) in boards.iter().enumerate() {
@@ -5278,7 +5279,8 @@ fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
         .map(unhex)
         .unwrap();
     let report = String::from_utf8(report).unwrap();
-    let core = shimmer_host_core::factory_test_report::FactoryTestReport::parse(&report);
+    let core =
+        shimmer_host_core::logandstream::factory_test_report::FactoryTestReport::parse(&report);
     let text = CString::new(report).unwrap();
     unsafe {
         let r = shimmer_host_core_factory_test_report_parse(text.as_ptr());
@@ -6819,7 +6821,7 @@ fn the_modes_that_record_speech_are_told_through_the_abi() {
 /// `sd_transfer` gives them.
 #[test]
 fn a_host_pairs_the_files_written_beside_a_data_file() {
-    use shimmer_host_core::sd_transfer::{
+    use shimmer_host_core::logandstream::sd_transfer::{
         companion_path, data_path_for_companion, COMPANION_KINDS,
     };
     assert_eq!(
@@ -7534,7 +7536,7 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
     // The read's reply (docked), then a push (undocked), each framed with its checksum.
     let framed = |first: u8| {
         let mut f = vec![0xFF, 0x8A, 0x71, first, 0x00];
-        f.push(shimmer_host_core::crc::crc(&f)[0]);
+        f.push(shimmer_host_core::common::crc::crc(&f)[0]);
         f
     };
     let both = [framed(0x25), framed(0x24)].concat();

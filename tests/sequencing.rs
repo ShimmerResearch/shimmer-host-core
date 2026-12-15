@@ -14,11 +14,14 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{BatteryStatus, DeviceModel, DeviceStatus, Format};
-use shimmer_host_core::protocol::{
-    rtc_bytes, Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
-    SETTLE_MS, SET_RWC_COMMAND, START_STREAMING_COMMAND, STOP_STREAMING_COMMAND,
+use shimmer_host_core::common::battery::BatteryStatus;
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::rtc_bytes;
+use shimmer_host_core::logandstream::model::{DeviceModel, DeviceStatus, Format};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND, SETTLE_MS,
+    SET_RWC_COMMAND, START_STREAMING_COMMAND, STOP_STREAMING_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

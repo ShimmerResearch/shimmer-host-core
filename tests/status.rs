@@ -10,11 +10,11 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{DeviceModel, DeviceStatus};
-use shimmer_host_core::protocol::{
-    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND,
-    STATUS_READ_PERIOD_MS,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::{DeviceModel, DeviceStatus};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, GET_VBATT_COMMAND, STATUS_READ_PERIOD_MS,
 };
 
 const START_MS: u64 = 1790960000000;

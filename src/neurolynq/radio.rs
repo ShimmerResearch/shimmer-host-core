@@ -20,7 +20,7 @@
 //! `(low byte of its address - 1) x window` after the broadcast arrives, the window in ticks of
 //! the 32768 Hz slot clock (`slot_index`, `sweep_ms`).
 
-use crate::dock::{request_frame, WRITE};
+use crate::common::frame::{request_frame, WRITE};
 
 // --- The `$` component -------------------------------------------------------------------------
 

@@ -5,8 +5,9 @@
 mod common;
 
 use common::{assert_refused_in_state, Traced};
-use shimmer_host_core::protocol::{
-    Event, Output, State, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, SETTLE_GIVE_UP_MS, SETTLE_MS,
 };
 
 const T0: u64 = 1790960000000;

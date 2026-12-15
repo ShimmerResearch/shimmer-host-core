@@ -12,6 +12,7 @@
 
 mod common;
 
+use shimmer_host_core::common::record;
 use std::collections::BTreeMap;
 
 use common::{java_double, repo_text, same};
@@ -679,10 +680,10 @@ fn a_second_generation_ppg_block_is_the_hubs_32_samples() {
         }]
     );
     let record = fields::problem(&file.problems[0]);
-    assert!(record.contains(&("kind", fields::Value::Text("HUB_PPG_COLUMNS".to_string()))));
+    assert!(record.contains(&("kind", record::Value::Text("HUB_PPG_COLUMNS".to_string()))));
     assert!(record.contains(&(
         "warning",
-        fields::Value::Text(HUB_PPG_COLUMNS_WARNING.to_string())
+        record::Value::Text(HUB_PPG_COLUMNS_WARNING.to_string())
     )));
     let p = &file.payloads[0];
     assert_eq!((p.firmware.major, p.firmware.minor), (2, 1));

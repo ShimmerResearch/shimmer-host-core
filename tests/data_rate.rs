@@ -6,9 +6,10 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::protocol::{
-    DataRate, Event, Output, State, DATA_RATE_PROGRESS_MS, DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::protocol::{
+    DataRate, Event, Output, DATA_RATE_PROGRESS_MS, DATA_RATE_QUIET_MS, DEFAULT_TIMEOUT_MS,
     SETTLE_MS, STATUS_READ_PERIOD_MS,
 };
 

@@ -13,8 +13,10 @@ mod node_file;
 
 use common::trace::{TracedNode, WALL_MINUS_MONOTONIC};
 use node_file::NodeFile;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::dock::{DATA_RESPONSE, READ, WRITE};
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::frame::{DATA_RESPONSE, READ, WRITE};
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::Time;
 use shimmer_host_core::neurolynq::node::{
     window_budget_ms, NodeEvent, NodeOutcome, NodeOutput, NodeProtocol, NodeRequest,
     FORMAT_POLL_MS, FORMAT_TIMEOUT_MS, REPLY_TIMEOUT_MS,
@@ -27,7 +29,6 @@ use shimmer_host_core::neurolynq::storage::{
     READ_STALL_MS, READ_WINDOW_BYTES, STATE_CHECKING, STATE_FORMATTING, STATE_LOGGING,
     STATE_NAND_ERROR, STATE_READY, STATE_STOCK_DATA, STATE_UNFORMATTED,
 };
-use shimmer_host_core::protocol::{State, Time};
 
 const WALL_MS: u64 = 1_797_000_000_000;
 /// The MAC `ready_node` answers, as a node's files carry it.

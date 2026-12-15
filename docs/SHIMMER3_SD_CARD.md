@@ -10,8 +10,8 @@ Starting and stopping a log is a Bluetooth command:
 firmware writes beside a data file, the event file and the audio files, are in
 [SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md). The formats are the firmware's:
 log-and-stream-common's [SD card format](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_SD_CARD_FORMAT.md) and
-[SD file transfer](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3R_SD_FILE_TRANSFER.md). The code is `src/sd_data_file.rs`,
-`src/sd_session.rs` and `src/sd_transfer.rs`.
+[SD file transfer](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3R_SD_FILE_TRANSFER.md). The code is `src/logandstream/sd_data_file.rs`,
+`src/logandstream/sd_session.rs` and `src/logandstream/sd_transfer.rs`.
 
 ## SD data files
 
@@ -63,7 +63,7 @@ session goes on.
 A host can list, read and delete a Shimmer3R's card without docking it, as log-and-stream-common's
 `docs/SHIMMER3R_SD_FILE_TRANSFER.md` specifies and the firmware implements
 (`Comms/shimmer_sd_file_transfer.c`). The Java driver has
-none. The code is `src/sd_transfer.rs`.
+none. The code is `src/logandstream/sd_transfer.rs`.
 
 Only a Shimmer3R on LogAndStream v1.01.011 or later has it. The library refuses the calls unsent on
 v1.01.009 and v1.01.010, which corrupt every block, on earlier releases, and on a Shimmer3, whose

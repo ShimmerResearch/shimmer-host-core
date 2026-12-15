@@ -15,15 +15,16 @@ mod common;
 
 use common::older_shimmer3::{handshake_older, run_until, OlderShimmer3};
 use common::*;
-use shimmer_host_core::calibration::CalibrationDump;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::dock::EXPANSION_BOARD_MEMORY_SIZE;
-use shimmer_host_core::names::{
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::calibration::CalibrationDump;
+use shimmer_host_core::logandstream::dock::EXPANSION_BOARD_MEMORY_SIZE;
+use shimmer_host_core::logandstream::names::{
     GET_DAUGHTER_CARD_MEM_COMMAND, RECORD_HOST_OFFSET, SET_DAUGHTER_CARD_MEM_COMMAND,
 };
-use shimmer_host_core::protocol::{
-    Event, Output, State, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, INQUIRY_COMMAND,
-    LONG_TIMEOUT_MS, SET_INFOMEM_COMMAND,
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, GET_CALIB_DUMP_COMMAND, GET_INFOMEM_COMMAND, INQUIRY_COMMAND, LONG_TIMEOUT_MS,
+    SET_INFOMEM_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

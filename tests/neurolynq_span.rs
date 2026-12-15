@@ -6,8 +6,12 @@
 //! `SR9_SPAN/main.c`, `SR56_GQ_802154/main.c`) and the Java Span driver, and each test says which.
 //! A capture is never edited to make a test pass.
 
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::dock::{request_frame, ACK_RESPONSE, BAD_CRC_RESPONSE, DATA_RESPONSE, READ};
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::frame::{
+    request_frame, ACK_RESPONSE, BAD_CRC_RESPONSE, DATA_RESPONSE, READ,
+};
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::Time;
 use shimmer_host_core::neurolynq::radio::{
     self, am, NodeData, NodeStatus, RadioSettings, RxFrame, SpanVersion, BROADCAST,
     COMPONENT_RADIO_802154, PROPERTY_RX_DATA, PROPERTY_SETTINGS, PROPERTY_SPECTRUM_SCAN,
@@ -16,7 +20,6 @@ use shimmer_host_core::neurolynq::span::{
     SpanEvent, SpanOutcome, SpanOutput, SpanProtocol, SpanRequest, REPLY_TIMEOUT_MS, RETRIES,
     SEND_REFUSAL_MS,
 };
-use shimmer_host_core::protocol::{State, Time};
 
 const WALL_MS: u64 = 1_789_732_800_000;
 

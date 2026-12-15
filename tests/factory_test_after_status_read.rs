@@ -16,12 +16,14 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::factory_test::{
-    FactoryTestOutcome, FactoryTestReport, FACTORY_TEST_ICS, FACTORY_TEST_LEDS, FACTORY_TEST_MAIN,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::factory_test::{
+    FactoryTestOutcome, FACTORY_TEST_ICS, FACTORY_TEST_LEDS, FACTORY_TEST_MAIN,
 };
-use shimmer_host_core::protocol::{
-    Event, State, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_FACTORY_TEST,
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::factory_test::FactoryTestReport;
+use shimmer_host_core::logandstream::protocol::{
+    Event, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND, SET_FACTORY_TEST,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -134,7 +136,7 @@ fn a_device_that_is_sensing_is_not_sent_the_test_and_it_ends_refused_saying_why(
             [FactoryTestReport {
                 suite: FACTORY_TEST_MAIN,
                 outcome: FactoryTestOutcome::Refused,
-                verdict: shimmer_host_core::factory_test::FactoryTestVerdict::None,
+                verdict: shimmer_host_core::common::factory_test::FactoryTestVerdict::None,
                 failure_mask: 0,
                 text: String::new(),
             }]

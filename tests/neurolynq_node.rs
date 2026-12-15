@@ -7,15 +7,16 @@
 //! rest are built after the firmware (`shimmerGQ-firmware` `SR56_GQ_802154/main.c`) and the node
 //! firmware's document, and each test says which. A capture is never edited to make a test pass.
 
-use shimmer_host_core::calibration::rtc_ms_from_ticks;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::dock::{request_frame, DATA_RESPONSE, READ};
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::frame::{request_frame, DATA_RESPONSE, READ};
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::rtc_ms_from_ticks;
+use shimmer_host_core::common::time::{rtc_bytes, Time};
 use shimmer_host_core::neurolynq::node::{
     NodeEvent, NodeKind, NodeOutcome, NodeOutput, NodeProtocol, NodeRequest, LED_HOLD_OFF,
     LED_HOLD_ON, LED_RELEASE, REPLY_TIMEOUT_MS,
 };
 use shimmer_host_core::neurolynq::radio::RadioSettings;
-use shimmer_host_core::protocol::{rtc_bytes, State, Time};
 
 const WALL_MS: u64 = 1_797_000_000_000;
 

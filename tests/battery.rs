@@ -8,10 +8,12 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{BatteryStatus, DeviceModel};
-use shimmer_host_core::protocol::{
-    Event, Output, State, BATTERY_READ_PERIOD_MS, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND,
+use shimmer_host_core::common::battery::BatteryStatus;
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::DeviceModel;
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, BATTERY_READ_PERIOD_MS, DEFAULT_TIMEOUT_MS, GET_STATUS_COMMAND,
     GET_VBATT_COMMAND, STATUS_READ_PERIOD_MS,
 };
 

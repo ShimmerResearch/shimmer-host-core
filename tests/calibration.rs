@@ -10,8 +10,8 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::calibration::RADIO_DUMP;
-use shimmer_host_core::model::{
+use shimmer_host_core::common::kinematic::RADIO_DUMP;
+use shimmer_host_core::logandstream::model::{
     DeviceModel, Format, SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
 

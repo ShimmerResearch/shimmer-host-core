@@ -17,8 +17,8 @@
 mod common;
 
 use common::repo_text;
-use shimmer_host_core::configure::corrected_sampling_rate;
-use shimmer_host_core::model::DeviceModel;
+use shimmer_host_core::logandstream::configure::corrected_sampling_rate;
+use shimmer_host_core::logandstream::model::DeviceModel;
 
 /// Config setup byte 1: the LSM6DSV's rate code, for the gyro and the low-noise accel.
 const LSM6DSV_RATE: usize = 7;

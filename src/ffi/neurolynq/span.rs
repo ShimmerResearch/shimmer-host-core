@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
+use crate::common::time::Time;
 use crate::ffi::{
     bytes, c_string, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
     SHIMMER_DEVICE_FIRMWARE_INTERNAL, SHIMMER_DEVICE_FIRMWARE_MAJOR, SHIMMER_DEVICE_FIRMWARE_MINOR,
@@ -21,7 +22,6 @@ use crate::neurolynq::radio::RadioSettings;
 use crate::neurolynq::span::{
     Received, SpanEvent, SpanOutcome, SpanOutput, SpanProtocol, SpanRequest,
 };
-use crate::protocol::Time;
 
 /// The Span's radio settings: values `[channel, group, address, window_ticks]`.
 pub const SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS: i32 = 43;

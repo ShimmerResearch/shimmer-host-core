@@ -8,9 +8,9 @@
 mod common;
 
 use common::repo_text;
-use shimmer_host_core::configure::Configuration;
-use shimmer_host_core::exg::EXG_SENSORS;
-use shimmer_host_core::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::exg::EXG_SENSORS;
+use shimmer_host_core::logandstream::model::{SHIMMER_3, SHIMMER_3R};
 
 const SENSORS: &str = "tests/data/java_config_sensors.txt";
 

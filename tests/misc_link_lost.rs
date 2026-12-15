@@ -10,8 +10,9 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::protocol::{Event, State, START_STREAMING_COMMAND};
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::protocol::{Event, START_STREAMING_COMMAND};
 
 const START_MS: u64 = 1790960000000;
 /// An ACK with its checksum, as every reply carries once the handshake has turned checksums on.

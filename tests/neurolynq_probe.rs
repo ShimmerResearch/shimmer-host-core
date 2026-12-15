@@ -7,7 +7,7 @@
 //! them (shimmerGQ-firmware `SR9_SPAN/main.c`, `UartTx` and the POR at :466-473; a Verisense's
 //! reply as `verisense::message::encode` does).
 
-use shimmer_host_core::dock::{request_frame, DATA_RESPONSE};
+use shimmer_host_core::common::frame::{request_frame, DATA_RESPONSE};
 use shimmer_host_core::neurolynq::probe::{
     hex_text, ver_request, PortProbe, ProbeOptions, ProbeRole, UsbHint, UsbPortKind,
     PROBE_TIMEOUT_MS, USB_FTDI_FT2232H, USB_FTDI_FT4232H, USB_SPAN_NRF52840,

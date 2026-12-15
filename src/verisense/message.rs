@@ -234,7 +234,7 @@ impl Message {
 
 /// CRC-16/CCITT over `data`: initial value 0xFFFF, polynomial 0x1021, most significant bit
 /// first, no final XOR (`CRC16CCITT.computeCrc`; "123456789" gives 0x29B1). Not the Shimmer UART
-/// checksum (`crate::crc`).
+/// checksum (`crate::common::crc`).
 pub fn crc16_ccitt(data: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
     for &b in data {
@@ -814,10 +814,10 @@ pub fn write_factory_test_report(
     hardware_internal: u16,
     suite: u8,
 ) -> Result<Vec<u8>, String> {
-    if suite > crate::factory_test::FACTORY_TEST_LED_STATES {
+    if suite > crate::common::factory_test::FACTORY_TEST_LED_STATES {
         return Err(format!(
             "the firmware has factory test suites 0 to {}; this is {}",
-            crate::factory_test::FACTORY_TEST_LED_STATES,
+            crate::common::factory_test::FACTORY_TEST_LED_STATES,
             suite
         ));
     }

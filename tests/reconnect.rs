@@ -1,11 +1,13 @@
 //! The reconnect policy, the tries and the stream-resume rule (DEV-1484), against the same inputs
 //! and results every host is held to.
 
-use shimmer_host_core::model::DeviceStatus;
-use shimmer_host_core::reconnect::{
-    next_reconnect_delay_ms, plan_stream_resume, reconnect_delay_ms, AbandonReason, ActivityAtDrop,
-    ReconnectAction, ReconnectOutcome, ReconnectPolicy, Reconnector, StatusAfter,
-    StreamResumeAction,
+use shimmer_host_core::common::reconnect::{
+    next_reconnect_delay_ms, reconnect_delay_ms, AbandonReason, ReconnectAction, ReconnectOutcome,
+    ReconnectPolicy, Reconnector,
+};
+use shimmer_host_core::logandstream::model::DeviceStatus;
+use shimmer_host_core::logandstream::stream_resume::{
+    plan_stream_resume, ActivityAtDrop, StatusAfter, StreamResumeAction,
 };
 
 use ReconnectAction::*;

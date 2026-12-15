@@ -18,14 +18,16 @@
 mod common;
 
 use common::*;
-use shimmer_host_core::model::{
+use shimmer_host_core::logandstream::model::{
     Format, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP390,
     PRESSURE_SENSOR_BMP581, SD_SYNC_NOT_SUPPORTED, SENSOR_ANALOG_ACCEL, SENSOR_LSM303_ACCEL,
     SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_MPU9X50_GYRO,
 };
-use shimmer_host_core::protocol::Event;
-use shimmer_host_core::sd_data_file::SdDataFile;
-use shimmer_host_core::sensors::{exg_millivolts_per_count, exg_mode, Bmp280, Bmp390, ExgMode};
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::sensors::{
+    exg_millivolts_per_count, exg_mode, Bmp280, Bmp390, ExgMode,
+};
 
 // The header's sensor bits, bytes 3-7 (ShimmerObject.SDLogHeader).
 const ACCEL_LN: u64 = 1 << 7;

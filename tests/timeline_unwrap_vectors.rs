@@ -15,9 +15,9 @@
 //! Only the vectors for the 3-byte counter are here. The 2-byte counter is older firmware's, which
 //! this library refuses: every stream and file it reads has 3-byte timestamps.
 
-use shimmer_host_core::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::protocol::Event;
-use shimmer_host_core::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::model::{DeviceModel, Format, SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
 
 const TICKS_24: i64 = 1 << 24;
 

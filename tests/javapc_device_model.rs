@@ -11,14 +11,14 @@
 //! isBtCrcModeSupported), and the sensor classes' defaults (SensorLSM6DSV, SensorLIS2DW12,
 //! SensorLIS2MDL).
 
-use shimmer_host_core::calibration::Matrix;
-use shimmer_host_core::model::{
+use shimmer_host_core::common::kinematic::Matrix;
+use shimmer_host_core::logandstream::model::{
     DeviceModel, Format, PRESSURE_SENSOR_BMP390, PRESSURE_SENSOR_BMP581, SENSOR_LIS2DW12_ACCEL_WR,
     SENSOR_LIS2MDL_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
 };
-use shimmer_host_core::protocol::Event;
-use shimmer_host_core::sd_data_file::SdDataFile;
-use shimmer_host_core::sensors::Bmp390;
+use shimmer_host_core::logandstream::protocol::Event;
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::sensors::Bmp390;
 
 const SHIMMER_3R: u8 = 10;
 /// HW_ID_SR_CODES.EXP_BRD_GSR_UNIFIED and EXP_BRD_PROTO3_DELUXE.

@@ -3,8 +3,8 @@
 //! checksum mode followed, memory written then read back, the clock, the red LED and the module's
 //! version after its update; and the test hooks.
 
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::if820_update::crc32;
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::if820::crc32;
 use shimmer_host_core::recorded::{Action, Answers, RecordedSensor, Setting};
 
 fn trace(name: &str) -> String {

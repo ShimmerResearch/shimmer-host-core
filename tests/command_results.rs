@@ -20,10 +20,11 @@ mod common;
 use std::collections::HashSet;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::model::{DeviceStatus, SHIMMER_3R};
-use shimmer_host_core::protocol::{
-    Event, Output, State, DEFAULT_TIMEOUT_MS, GET_BT_VERSION_STR_COMMAND, GET_STATUS_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::model::{DeviceStatus, SHIMMER_3R};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, DEFAULT_TIMEOUT_MS, GET_BT_VERSION_STR_COMMAND, GET_STATUS_COMMAND,
     SET_RWC_COMMAND, START_LOGGING_ONLY_COMMAND, STOP_STREAMING_COMMAND, TOGGLE_LED_COMMAND,
     UPD_SDLOG_CFG_COMMAND,
 };

@@ -4,7 +4,7 @@
 //! Java driver's wired packets are vectors for it too. Every expected value here was computed by
 //! the Java ShimmerCrc itself. tests/framing.rs covers the checksum on the wire.
 
-use shimmer_host_core::crc::crc;
+use shimmer_host_core::common::crc::crc;
 
 /// What the Java ShimmerCrc.shimmerUartCrcCalc gives every one-byte input and then every two-byte
 /// input (first byte outer), as checksum LSB | MSB << 8, folded into one Java long in that order

@@ -12,11 +12,12 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use common::*;
-use shimmer_host_core::crc::crc;
-use shimmer_host_core::framing::DataRateFramer;
-use shimmer_host_core::model::Format;
-use shimmer_host_core::protocol::{
-    DataRate, Event, Output, State, DEFAULT_TIMEOUT_MS, INQUIRY_COMMAND, START_STREAMING_COMMAND,
+use shimmer_host_core::common::crc::crc;
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::framing::DataRateFramer;
+use shimmer_host_core::logandstream::model::Format;
+use shimmer_host_core::logandstream::protocol::{
+    DataRate, Event, Output, DEFAULT_TIMEOUT_MS, INQUIRY_COMMAND, START_STREAMING_COMMAND,
 };
 
 const START_MS: u64 = 1790960000000;

@@ -1,0 +1,899 @@
+//! A Verisense on one link, and its session's operations.
+
+use crate::ffi::*;
+
+// --- A Verisense on one link (ABI 20) ------------------------------------------------------------
+//
+// `verisense::session`: the bootstrap, streaming, the operational configuration's write and the
+// logged data's transfer, fed and drained as a protocol is. Its events share the protocol's kinds
+// where they are the same thing (STATE_CHANGED, ERROR, DISCARDED) and add five of their own; its
+// states are the protocol's (the bootstrap CONNECTING, the transfer TRANSFERRING). `ConnectRetry`,
+// which outlives a session, is a handle of its own.
+
+/// The bootstrap's end: the production configuration (`verisense_session_production_field_*`) and
+/// the operational configuration (`verisense_session_operational`) as the device holds them.
+pub const SHIMMER_EVENT_VERISENSE_READY: i32 = 25;
+/// A request's end: values `[request, complete]`, and the text.
+pub const SHIMMER_EVENT_VERISENSE_RESULT: i32 = 26;
+/// A stream payload, as the device sent it: its bytes.
+pub const SHIMMER_EVENT_VERISENSE_STREAM: i32 = 27;
+/// A data response taken in the transfer: values `[index]`, and its whole payload.
+pub const SHIMMER_EVENT_VERISENSE_SYNC_DATA: i32 = 28;
+/// The transfer's end: values `[complete, payloads]`, and the text.
+pub const SHIMMER_EVENT_VERISENSE_SYNC_RESULT: i32 = 29;
+
+/// A VERISENSE_RESULT's request, its first value.
+pub const SHIMMER_VERISENSE_SESSION_START_STREAMING: i32 = 0;
+pub const SHIMMER_VERISENSE_SESSION_STOP_STREAMING: i32 = 1;
+pub const SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG: i32 = 2;
+
+/// An ERROR's cause, its value, and what `verisense_connect_retry_failed` weighs.
+pub const SHIMMER_VERISENSE_CAUSE_TIMEOUT: i32 = 0;
+pub const SHIMMER_VERISENSE_CAUSE_LINK_LOST: i32 = 1;
+pub const SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY: i32 = 2;
+pub const SHIMMER_VERISENSE_CAUSE_REFUSED: i32 = 3;
+
+/// What `verisense_connect_retry_failed` says to do.
+pub const SHIMMER_VERISENSE_RETRY_GIVE_UP: i32 = 0;
+pub const SHIMMER_VERISENSE_RETRY_AGAIN: i32 = 1;
+pub const SHIMMER_VERISENSE_RETRY_CANCELLED: i32 = 2;
+/// The retries a host makes by default (`session::CONNECT_RETRIES`).
+pub const SHIMMER_VERISENSE_CONNECT_RETRIES: i32 = session::CONNECT_RETRIES as i32;
+
+fn verisense_state_code(state: VState) -> i32 {
+    match state {
+        VState::Disconnected => state_code(State::Disconnected),
+        VState::Bootstrapping => state_code(State::Connecting),
+        VState::Ready => state_code(State::Ready),
+        VState::Streaming => state_code(State::Streaming),
+        VState::Syncing => state_code(State::Transferring),
+        VState::Failed => state_code(State::Failed),
+    }
+}
+
+fn cause_code(cause: Cause) -> i32 {
+    match cause {
+        Cause::Timeout => SHIMMER_VERISENSE_CAUSE_TIMEOUT,
+        Cause::LinkLost => SHIMMER_VERISENSE_CAUSE_LINK_LOST,
+        Cause::UnexpectedReply => SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY,
+        Cause::Refused => SHIMMER_VERISENSE_CAUSE_REFUSED,
+    }
+}
+
+/// What a session produced for the host to drain as an event: one of the session's own, or one of
+/// an operation's (ABI 23), in the order they came, an input call's events before its operations'.
+enum SessionEvent {
+    Session(VEvent),
+    Operation(OperationEvent),
+}
+
+/// One Verisense on one link, what it has produced but the host has not yet drained, and the
+/// write and event made current.
+pub struct ShimmerVerisenseSession {
+    session: VerisenseSession,
+    writes: VecDeque<VWrite>,
+    current_write: Option<VWrite>,
+    events: VecDeque<SessionEvent>,
+    current_kind: i32,
+    current_state: i32,
+    current_text: Option<CString>,
+    current_values: Vec<f64>,
+    current_bytes: Vec<u8>,
+    /// The production configuration's fields, as the session last read it.
+    production: CRecord,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerVerisenseSession {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_new() -> *mut ShimmerVerisenseSession {
+    Box::into_raw(Box::new(ShimmerVerisenseSession {
+        session: VerisenseSession::new(),
+        writes: VecDeque::new(),
+        current_write: None,
+        events: VecDeque::new(),
+        current_kind: SHIMMER_EVENT_NONE,
+        current_state: -1,
+        current_text: None,
+        current_values: Vec::new(),
+        current_bytes: Vec::new(),
+        production: Vec::new(),
+        poisoned: false,
+    }))
+}
+
+/// # Safety
+/// `s` must come from `shimmer_host_core_verisense_session_new` and not be used afterwards.
+/// Null is ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_free(
+    s: *mut ShimmerVerisenseSession,
+) {
+    if !s.is_null() {
+        drop(Box::from_raw(s));
+    }
+}
+
+/// For the session's input calls: queues the writes and events.
+fn verisense_session_input(
+    s: *mut ShimmerVerisenseSession,
+    f: impl FnOnce(&mut VerisenseSession) -> VOutput,
+) -> i32 {
+    if s.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(s, SHIMMER_ERROR_INTERNAL, |s| {
+        let out = f(&mut s.session);
+        s.writes.extend(out.writes);
+        s.events
+            .extend(out.events.into_iter().map(SessionEvent::Session));
+        s.events
+            .extend(out.operations.into_iter().map(SessionEvent::Operation));
+        s.production = s
+            .session
+            .production()
+            .map_or_else(Vec::new, |p| c_record(&fields::production(p)));
+        SHIMMER_OK
+    })
+}
+
+/// The link is open: the bootstrap, the production configuration read, then the operational one.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_connect(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.connect(monotonic_ms))
+}
+
+/// Bytes from the link, in order, in chunks of any size (each notification as it arrived).
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_receive(
+    s: *mut ShimmerVerisenseSession,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.receive(data, monotonic_ms))
+}
+
+/// The time has come (`verisense_session_next_deadline`).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_tick(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.tick(monotonic_ms))
+}
+
+/// The link went, not at the session's asking.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_link_lost(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.link_lost(monotonic_ms))
+}
+
+/// Starts the stream, from READY: its ACK makes it STREAMING.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_start_streaming(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.start_streaming(monotonic_ms))
+}
+
+/// Stops the stream: written with response, and READY at once, its ACK not waited for.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_stop_streaming(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.stop_streaming(monotonic_ms))
+}
+
+/// Writes an operational configuration, from READY, with the comms interlock and the
+/// Bluetooth-off guard applied to its bytes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_write_operational_config(
+    s: *mut ShimmerVerisenseSession,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.write_operational_config(data, monotonic_ms))
+}
+
+/// Transfers the logged data, from READY: each data response handed over as it passes its CRC.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_sync(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.sync(monotonic_ms))
+}
+
+/// The session's state, a `SHIMMER_STATE_*`: DISCONNECTED, CONNECTING (the bootstrap), READY,
+/// STREAMING, TRANSFERRING (the transfer) or FAILED.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_state(
+    s: *mut ShimmerVerisenseSession,
+) -> i32 {
+    if s.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(s, SHIMMER_ERROR_INTERNAL, |s| {
+        verisense_state_code(s.session.state())
+    })
+}
+
+/// When to tick, on the monotonic clock; -1 for no deadline.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_next_deadline(
+    s: *mut ShimmerVerisenseSession,
+) -> i64 {
+    with(s, -1, |s| {
+        s.session.next_deadline().map_or(-1, |d| d as i64)
+    })
+}
+
+/// How many fields the production configuration the device reported has, read as
+/// `verisense_parse_payload` reads one; 0 before the bootstrap has read it, or if it is erased.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_count(
+    s: *mut ShimmerVerisenseSession,
+) -> u32 {
+    with(s, 0, |s| s.production.len() as u32)
+}
+
+/// Its field `i`'s name; null if out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_key(
+    s: *mut ShimmerVerisenseSession,
+    i: u32,
+) -> *const c_char {
+    with(s, ptr::null(), |s| field_key(Some(&s.production), i))
+}
+
+/// Its field `i`, a number; NaN for a text field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_number(
+    s: *mut ShimmerVerisenseSession,
+    i: u32,
+) -> f64 {
+    with(s, f64::NAN, |s| field_number(Some(&s.production), i))
+}
+
+/// Its field `i`, text; null for a number field, or out of range.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_production_field_text(
+    s: *mut ShimmerVerisenseSession,
+    i: u32,
+) -> *const c_char {
+    with(s, ptr::null(), |s| field_text(Some(&s.production), i))
+}
+
+/// The operational configuration as last read or written, `len` bytes; null with `len` 0 before,
+/// or if erased. Valid until the next input call.
+///
+/// # Safety
+/// `len` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_operational(
+    s: *mut ShimmerVerisenseSession,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(s, ptr::null(), |s| match s.session.operational() {
+        Some(bytes) => {
+            *len = bytes.len() as u32;
+            bytes.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// The next write to make, `len` bytes, in order; null when there are none. Valid until the next
+/// call to this function.
+///
+/// # Safety
+/// `len` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_next_write(
+    s: *mut ShimmerVerisenseSession,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(s, ptr::null(), |s| {
+        s.current_write = s.writes.pop_front();
+        match &s.current_write {
+            Some(w) => {
+                *len = w.bytes.len() as u32;
+                w.bytes.as_ptr()
+            }
+            None => ptr::null(),
+        }
+    })
+}
+
+/// 1 if the write `verisense_session_next_write` last gave is to be made with response (a
+/// stream's stop), 0 without; -1 after it gave none.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_write_with_response(
+    s: *mut ShimmerVerisenseSession,
+) -> i32 {
+    with(s, -1, |s| {
+        s.current_write
+            .as_ref()
+            .map_or(-1, |w| i32::from(w.with_response))
+    })
+}
+
+/// Makes the next event current and returns its kind (`SHIMMER_EVENT_*`), or NONE.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_next_event(
+    s: *mut ShimmerVerisenseSession,
+) -> i32 {
+    with(s, SHIMMER_EVENT_NONE, |s| {
+        s.current_state = -1;
+        s.current_text = None;
+        s.current_values.clear();
+        s.current_bytes.clear();
+        let flag = |b: bool| if b { 1.0 } else { 0.0 };
+        let event = match s.events.pop_front() {
+            None => {
+                s.current_kind = SHIMMER_EVENT_NONE;
+                return s.current_kind;
+            }
+            Some(SessionEvent::Operation(event)) => {
+                s.current_kind = verisense_operation_event(s, event);
+                return s.current_kind;
+            }
+            Some(SessionEvent::Session(event)) => event,
+        };
+        s.current_kind = match event {
+            VEvent::State(state) => {
+                s.current_state = verisense_state_code(state);
+                SHIMMER_EVENT_STATE_CHANGED
+            }
+            VEvent::Ready { .. } => SHIMMER_EVENT_VERISENSE_READY,
+            VEvent::Result {
+                request,
+                complete,
+                message,
+            } => {
+                let request = match request {
+                    VRequest::StartStreaming => SHIMMER_VERISENSE_SESSION_START_STREAMING,
+                    VRequest::StopStreaming => SHIMMER_VERISENSE_SESSION_STOP_STREAMING,
+                    VRequest::WriteOperationalConfig => {
+                        SHIMMER_VERISENSE_SESSION_WRITE_OPERATIONAL_CONFIG
+                    }
+                };
+                s.current_values = vec![f64::from(request), flag(complete)];
+                s.current_text = Some(c_string(&message));
+                SHIMMER_EVENT_VERISENSE_RESULT
+            }
+            VEvent::StreamPayload(payload) => {
+                s.current_bytes = payload;
+                SHIMMER_EVENT_VERISENSE_STREAM
+            }
+            VEvent::SyncPayload { index, payload } => {
+                s.current_values = vec![f64::from(index)];
+                s.current_bytes = payload;
+                SHIMMER_EVENT_VERISENSE_SYNC_DATA
+            }
+            VEvent::SyncResult {
+                complete,
+                payloads,
+                message,
+            } => {
+                s.current_values = vec![flag(complete), f64::from(payloads)];
+                s.current_text = Some(c_string(&message));
+                SHIMMER_EVENT_VERISENSE_SYNC_RESULT
+            }
+            VEvent::Discarded(what) => {
+                s.current_text = Some(c_string(&what));
+                SHIMMER_EVENT_DISCARDED
+            }
+            VEvent::Error { cause, message } => {
+                s.current_values = vec![f64::from(cause_code(cause))];
+                s.current_text = Some(c_string(&message));
+                SHIMMER_EVENT_ERROR
+            }
+        };
+        s.current_kind
+    })
+}
+
+/// The current STATE_CHANGED's state; -1 for another event.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_event_state(
+    s: *mut ShimmerVerisenseSession,
+) -> i32 {
+    with(s, -1, |s| s.current_state)
+}
+
+/// The current event's text, UTF-8; null for none.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_event_text(
+    s: *mut ShimmerVerisenseSession,
+) -> *const c_char {
+    with(s, ptr::null(), |s| {
+        s.current_text.as_ref().map_or(ptr::null(), |t| t.as_ptr())
+    })
+}
+
+/// The current event's values, `count` of them (see each kind); null for none.
+///
+/// # Safety
+/// `count` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_values(
+    s: *mut ShimmerVerisenseSession,
+    count: *mut u32,
+) -> *const f64 {
+    let Some(count) = count.as_mut() else {
+        return ptr::null();
+    };
+    *count = 0;
+    with(s, ptr::null(), |s| doubles(&s.current_values, count))
+}
+
+/// The current VERISENSE_STREAM's or VERISENSE_SYNC_DATA's payload, `len` bytes; from ABI 23 also
+/// VERISENSE_CALIBRATION's blob and VERISENSE_DEBUG_REPLY's reply; null for other events.
+///
+/// # Safety
+/// `len` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_bytes(
+    s: *mut ShimmerVerisenseSession,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(s, ptr::null(), |s| {
+        let streamed = matches!(
+            s.current_kind,
+            SHIMMER_EVENT_VERISENSE_STREAM
+                | SHIMMER_EVENT_VERISENSE_SYNC_DATA
+                | SHIMMER_EVENT_VERISENSE_CALIBRATION
+                | SHIMMER_EVENT_VERISENSE_DEBUG_REPLY
+        );
+        if !streamed {
+            return ptr::null();
+        }
+        *len = s.current_bytes.len() as u32;
+        // A payload may be empty: a valid pointer all the same.
+        s.current_bytes.as_ptr()
+    })
+}
+
+// --- A Verisense session's operations (ABI 23) -------------------------------------------------
+//
+// What a host asks of a Verisense from READY beside streaming and the transfer (`verisense::session`
+// has the rules): its calibration blob read and written over the link, the MAX86xxx PPG LED test,
+// the debug commands, and the factory test report's run. Each ends with one
+// VERISENSE_OPERATION_RESULT, the state left as it was; its other events come before it, in the
+// session's event queue, after the session's own events of the same call.
+
+/// ABI 23: the calibration read: `event_values` `[blocks]`, the blob's block count, or -1 where
+/// the bytes do not read as a blob (the result says why); `verisense_session_event_bytes` the blob
+/// as the device sent it, to read with `verisense_calibration_parse`. Before the read's result.
+pub const SHIMMER_EVENT_VERISENSE_CALIBRATION: i32 = 35;
+/// ABI 23: the PPG LED test did not pass: `event_values` `[failure, support]`, the failure a
+/// `SHIMMER_VERISENSE_PPG_LED_TEST_*` and whether the board has a MAX86xxx, 1, 0 or -1 where it is
+/// not known. Before the test's result.
+pub const SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED: i32 = 36;
+/// ABI 23: an answered debug command's reply: `event_values` `[command]`, its
+/// `SHIMMER_VERISENSE_DEBUG_*`; `verisense_session_event_bytes` the reply's payload. Before its
+/// result.
+pub const SHIMMER_EVENT_VERISENSE_DEBUG_REPLY: i32 = 37;
+/// ABI 23: the payload CRC check's bank indexes, those whose payload fails its CRC, as
+/// `event_values` (none if every one passes; at most `SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST`,
+/// the firmware's limit, so a full list may leave some out). After its DEBUG_REPLY, before its
+/// result.
+pub const SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS: i32 = 38;
+/// ABI 23: the factory test report's text as it came, the next part of it: `event_text`.
+pub const SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT: i32 = 39;
+/// ABI 23: the factory test report's end: `event_values` `[outcome]`, a `SHIMMER_FACTORY_TEST_*`
+/// outcome; `event_text` the report as far as it came, every FACTORY_TEST_REPORT_TEXT joined, to
+/// read with `verisense_factory_test_report_parse`. Before the run's result.
+pub const SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT: i32 = 40;
+/// ABI 23: an operation's end: `event_values` `[operation, complete, command]`, the operation a
+/// `SHIMMER_VERISENSE_OPERATION_*` and for a debug command its `SHIMMER_VERISENSE_DEBUG_*` (-1 for
+/// the others); `event_text` what happened, or why not.
+pub const SHIMMER_EVENT_VERISENSE_OPERATION_RESULT: i32 = 41;
+
+/// ABI 23: a VERISENSE_OPERATION_RESULT's operation, its first value.
+pub const SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION: i32 = 0;
+pub const SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION: i32 = 1;
+pub const SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST: i32 = 2;
+pub const SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST: i32 = 3;
+pub const SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND: i32 = 4;
+pub const SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT: i32 = 5;
+
+/// ABI 23: why the PPG LED test did not pass (`PpgLedTestFailure`), a
+/// VERISENSE_PPG_LED_TEST_FAILED's first value. Refused on a board with a MAX86xxx: the PPG did
+/// not answer; its LEDs are not known to be dead.
+pub const SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS: i32 = 0;
+/// Refused on a board without a MAX86xxx: the test never ran. Not a fault.
+pub const SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED: i32 = 1;
+/// No reply in time: the link's problem, no verdict on the PPG.
+pub const SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE: i32 = 2;
+/// The link lost, or refused on a board not known: no verdict on the PPG.
+pub const SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN: i32 = 3;
+
+/// ABI 23: the debug commands `verisense_session_debug_command` sends (`DebugCommand`), each the
+/// firmware's own debug mode (`message::debug_mode`). The flash lookup table's erase, refused by
+/// the firmware: its handler is disabled.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE: i32 = 0x02;
+/// Refused by the firmware: its handler is disabled. WRITE_ERASE_LOGGED_DATA is the erase it runs.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH: i32 = 0x04;
+/// Refused by the firmware: it has no handler.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1: i32 = 0x05;
+/// Refused by the firmware: it has no handler.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2: i32 = 0x06;
+/// Erases all the logged data, and is answered with the test lookup table; only firmware built
+/// with the table runs it.
+pub const SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE: i32 = 0x0C;
+/// The status LED at `arg0` lit, the others off; 0xFF all off.
+pub const SHIMMER_VERISENSE_DEBUG_LED_TEST: i32 = 0x0D;
+/// Answered with the bank indexes whose payload fails its CRC.
+pub const SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS: i32 = 0x0F;
+/// Run once the link closes.
+pub const SHIMMER_VERISENSE_DEBUG_POWER_PROFILER: i32 = 0x11;
+/// ACKed at once; the device resets when the link next closes.
+pub const SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET: i32 = 0x13;
+/// `arg0` loops of its stages, each `arg1` ms long.
+pub const SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST: i32 = 0x14;
+/// Every BLE bond deleted: every bonded host must pair again.
+pub const SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS: i32 = 0x15;
+
+/// ABI 23: the most bank indexes a payload CRC check's reply holds (`PAYLOAD_CRC_CHECK_MOST`).
+pub const SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST: i32 = session::PAYLOAD_CRC_CHECK_MOST as i32;
+/// ABI 23: the quiet period a factory test report run is given unless the host has another
+/// (`factory_test_run::REPORT_QUIET_MS`), and the shortest it takes.
+pub const SHIMMER_VERISENSE_REPORT_QUIET_MS: u64 = factory_test_run::REPORT_QUIET_MS;
+pub const SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS: u64 = factory_test_run::REPORT_QUIET_MIN_MS;
+
+/// A debug command's `SHIMMER_VERISENSE_DEBUG_*`: the firmware's debug mode, which every debug
+/// write carries first, after its header and length (`[header][length, 2 bytes][mode]...`).
+fn debug_command_code(command: DebugCommand) -> i32 {
+    i32::from(command.request()[3])
+}
+
+/// The debug command a host asks for: its code and its arguments; None for a code that is not a
+/// command the session sends, or an argument its field cannot hold.
+fn debug_command(command: u32, arg0: u32, arg1: u32) -> Option<DebugCommand> {
+    use crate::verisense::message::debug_mode as mode;
+    Some(match u8::try_from(command).ok()? {
+        mode::FLASH_LOOKUP_TABLE_ERASE => DebugCommand::EraseFlashLookupTable,
+        mode::ERASE_LONG_TERM_FLASH => DebugCommand::EraseLongTermFlash,
+        mode::ERASE_SHORT_TERM_FLASH_1 => DebugCommand::EraseShortTermFlash1,
+        mode::ERASE_SHORT_TERM_FLASH_2 => DebugCommand::EraseShortTermFlash2,
+        mode::LOAD_TEST_LOOKUP_TABLE => DebugCommand::LoadTestLookupTable,
+        mode::LED_TEST => DebugCommand::LedTest(u8::try_from(arg0).ok()?),
+        mode::CHECK_PAYLOADS_FOR_CRC_ERRORS => DebugCommand::CheckPayloadCrcErrors,
+        mode::POWER_PROFILER => DebugCommand::PowerProfiler,
+        mode::SYSTEM_RESET => DebugCommand::SystemReset,
+        mode::IC_POWER_CONSUMPTION_TEST => DebugCommand::IcPowerConsumptionTest {
+            loops: u16::try_from(arg0).ok()?,
+            stage_interval_ms: u16::try_from(arg1).ok()?,
+        },
+        mode::DELETE_ALL_BONDS => DebugCommand::DeleteAllBonds,
+        _ => return None,
+    })
+}
+
+fn ppg_led_test_failure_code(failure: PpgLedTestFailure) -> i32 {
+    match failure {
+        PpgLedTestFailure::PpgComms => SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS,
+        PpgLedTestFailure::NotSupported => SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED,
+        PpgLedTestFailure::NoResponse => SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE,
+        PpgLedTestFailure::Unknown => SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN,
+    }
+}
+
+/// Makes an operation's event current, and gives its kind.
+fn verisense_operation_event(s: &mut ShimmerVerisenseSession, event: OperationEvent) -> i32 {
+    let flag = |b: bool| if b { 1.0 } else { 0.0 };
+    match event {
+        OperationEvent::Calibration { bytes, blob } => {
+            s.current_values = vec![blob.map_or(-1.0, |b| b.blocks.len() as f64)];
+            s.current_bytes = bytes;
+            SHIMMER_EVENT_VERISENSE_CALIBRATION
+        }
+        OperationEvent::PpgLedTestFailed {
+            failure,
+            hardware_ppg_support,
+        } => {
+            s.current_values = vec![
+                f64::from(ppg_led_test_failure_code(failure)),
+                hardware_ppg_support.map_or(-1.0, flag),
+            ];
+            SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED
+        }
+        OperationEvent::DebugReply { command, payload } => {
+            s.current_values = vec![f64::from(debug_command_code(command))];
+            s.current_bytes = payload;
+            SHIMMER_EVENT_VERISENSE_DEBUG_REPLY
+        }
+        OperationEvent::PayloadCrcErrors { bank_indexes } => {
+            s.current_values = bank_indexes.into_iter().map(f64::from).collect();
+            SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS
+        }
+        OperationEvent::FactoryTestReportText(text) => {
+            s.current_text = Some(c_string(&text));
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT
+        }
+        OperationEvent::FactoryTestReport { outcome, text } => {
+            s.current_values = vec![f64::from(outcome as u8)];
+            s.current_text = Some(c_string(&text));
+            SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT
+        }
+        OperationEvent::Result {
+            operation,
+            complete,
+            message,
+        } => {
+            let (operation, command) = match operation {
+                Operation::ReadCalibration => (SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION, -1),
+                Operation::WriteCalibration => (SHIMMER_VERISENSE_OPERATION_WRITE_CALIBRATION, -1),
+                Operation::StartPpgLedTest => (SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST, -1),
+                Operation::StopPpgLedTest => (SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST, -1),
+                Operation::Debug(command) => (
+                    SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND,
+                    debug_command_code(command),
+                ),
+                Operation::FactoryTestReport => {
+                    (SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT, -1)
+                }
+            };
+            s.current_values = vec![f64::from(operation), flag(complete), f64::from(command)];
+            s.current_text = Some(c_string(&message));
+            SHIMMER_EVENT_VERISENSE_OPERATION_RESULT
+        }
+    }
+}
+
+/// Reads the calibration blob, from READY (firmware v2.00.004 on; earlier firmware NACKs it): a
+/// VERISENSE_CALIBRATION, then the result. The whole blob is waited for 8 s.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_read_calibration(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.read_calibration(monotonic_ms))
+}
+
+/// Writes a calibration blob, from READY: in chunks of 128 bytes, each once the device has ACKed
+/// the one before, each waited for 3 s. A NACK or a chunk unanswered ends it, the device then
+/// holding a part-written blob until it is written again or restarts. Not sent, the result saying
+/// why: unless the device reports firmware v2.00.006 or later; and a blob that does not read as
+/// one, is in a format other than version 2, or is over the firmware's 1280 bytes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_write_calibration(
+    s: *mut ShimmerVerisenseSession,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.write_calibration(data, monotonic_ms))
+}
+
+/// Starts the MAX86xxx PPG LED test (`start` non-zero), which lights the PPG's LEDs, or stops it,
+/// from READY: the result complete on the device's ACK, else a VERISENSE_PPG_LED_TEST_FAILED
+/// first, the board deciding what a NACK means.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_max86xxx_led_test(
+    s: *mut ShimmerVerisenseSession,
+    start: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.max86xxx_led_test(start != 0, monotonic_ms))
+}
+
+/// Sends a debug command, a `SHIMMER_VERISENSE_DEBUG_*`, from READY: `arg0` the LED test's index
+/// (0 to 255) or the power-consumption test's loops (0 to 65535), `arg1` that test's stage
+/// interval in ms (0 to 65535); the others take none and ignore them. The result complete on its
+/// ACK, or for one the device answers, on its reply, a VERISENSE_DEBUG_REPLY first. A code that
+/// is not one of these, or an argument out of its range, is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_debug_command(
+    s: *mut ShimmerVerisenseSession,
+    command: u32,
+    arg0: u32,
+    arg1: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(command) = debug_command(command, arg0, arg1) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.debug_command(command, monotonic_ms))
+}
+
+/// Runs the factory test report, from READY: test mode 0xFE with the board's hardware version,
+/// the device's own as its production configuration reports it (the firmware takes the board from
+/// it), and the suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states; another is not
+/// sent, the result saying why). The text comes as VERISENSE_FACTORY_TEST_REPORT_TEXT while it
+/// runs; VERISENSE_FACTORY_TEST_REPORT, then the result, end it. Given up once nothing has come
+/// for `quiet_ms` since the last bytes received (`SHIMMER_VERISENSE_REPORT_QUIET_MS` unless the
+/// host has another; at least `_MIN_MS`), the device then told to stop. A hardware major or minor
+/// over 255, an internal version over 65535 or a suite over 255 is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_run_factory_test_report(
+    s: *mut ShimmerVerisenseSession,
+    hardware_major: u32,
+    hardware_minor: u32,
+    hardware_internal: u32,
+    suite: u32,
+    quiet_ms: u64,
+    monotonic_ms: u64,
+) -> i32 {
+    let (Ok(major), Ok(minor), Ok(internal), Ok(suite)) = (
+        u8::try_from(hardware_major),
+        u8::try_from(hardware_minor),
+        u16::try_from(hardware_internal),
+        u8::try_from(suite),
+    ) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let hardware = HardwareVersion { major, minor };
+    verisense_session_input(s, |v| {
+        v.run_factory_test_report(hardware, internal, suite, quiet_ms, monotonic_ms)
+    })
+}
+
+/// Whether a host tries a Verisense connection again (`ConnectRetry`), across the sessions of each
+/// attempt, and what the last AGAIN said.
+pub struct ShimmerVerisenseConnectRetry {
+    retry: ConnectRetry,
+    again: u32,
+    reason: Option<CString>,
+    poisoned: bool,
+}
+
+impl Handle for ShimmerVerisenseConnectRetry {
+    fn poisoned(&mut self) -> &mut bool {
+        &mut self.poisoned
+    }
+}
+
+/// `retries` retries after the first attempt (`CONNECT_RETRIES`, 2, is the hosts' default).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_new(
+    retries: u32,
+) -> *mut ShimmerVerisenseConnectRetry {
+    Box::into_raw(Box::new(ShimmerVerisenseConnectRetry {
+        retry: ConnectRetry::new(retries),
+        again: 0,
+        reason: None,
+        poisoned: false,
+    }))
+}
+
+/// # Safety
+/// `r` must come from `shimmer_host_core_verisense_connect_retry_new` and not be used
+/// afterwards. Null is ignored.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_connect_retry_free(
+    r: *mut ShimmerVerisenseConnectRetry,
+) {
+    if !r.is_null() {
+        drop(Box::from_raw(r));
+    }
+}
+
+/// A fresh round of attempts: what came before, a cancel among it, is forgotten.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_begin(
+    r: *mut ShimmerVerisenseConnectRetry,
+) -> i32 {
+    if r.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(r, SHIMMER_ERROR_INTERNAL, |r| {
+        r.retry.begin();
+        SHIMMER_OK
+    })
+}
+
+/// The host disconnected: the attempt under way is the last.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_cancel(
+    r: *mut ShimmerVerisenseConnectRetry,
+) -> i32 {
+    if r.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(r, SHIMMER_ERROR_INTERNAL, |r| {
+        r.retry.cancel();
+        SHIMMER_OK
+    })
+}
+
+/// The attempt failed: the session's ERROR cause (`SHIMMER_VERISENSE_CAUSE_*`), or -1 for anything
+/// else (the link did not open, Bluetooth is off). What to do, a `SHIMMER_VERISENSE_RETRY_*`; after
+/// AGAIN, `verisense_connect_retry_again` and `_reason` say which retry and why.
+/// SHIMMER_ERROR_ARGUMENT for another cause.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_failed(
+    r: *mut ShimmerVerisenseConnectRetry,
+    cause: i32,
+) -> i32 {
+    let end = match cause {
+        -1 => AttemptEnd::Other,
+        SHIMMER_VERISENSE_CAUSE_TIMEOUT => AttemptEnd::Failed(Cause::Timeout),
+        SHIMMER_VERISENSE_CAUSE_LINK_LOST => AttemptEnd::Failed(Cause::LinkLost),
+        SHIMMER_VERISENSE_CAUSE_UNEXPECTED_REPLY => AttemptEnd::Failed(Cause::UnexpectedReply),
+        SHIMMER_VERISENSE_CAUSE_REFUSED => AttemptEnd::Failed(Cause::Refused),
+        _ => return SHIMMER_ERROR_ARGUMENT,
+    };
+    if r.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(r, SHIMMER_ERROR_INTERNAL, |r| {
+        r.again = 0;
+        r.reason = None;
+        match r.retry.failed(end) {
+            VRetry::Again { retry, reason, .. } => {
+                r.again = retry;
+                r.reason = Some(c_string(reason));
+                SHIMMER_VERISENSE_RETRY_AGAIN
+            }
+            VRetry::Cancelled => SHIMMER_VERISENSE_RETRY_CANCELLED,
+            VRetry::GiveUp => SHIMMER_VERISENSE_RETRY_GIVE_UP,
+        }
+    })
+}
+
+/// After AGAIN, the retry about to be made, from 1; 0 otherwise.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_again(
+    r: *mut ShimmerVerisenseConnectRetry,
+) -> u32 {
+    with(r, 0, |r| r.again)
+}
+
+/// After AGAIN, why: "request-timeout", "gatt-disconnected" or "unexpected-response-property"; null
+/// otherwise.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_connect_retry_reason(
+    r: *mut ShimmerVerisenseConnectRetry,
+) -> *const c_char {
+    with(r, ptr::null(), |r| {
+        r.reason.as_ref().map_or(ptr::null(), |t| t.as_ptr())
+    })
+}
