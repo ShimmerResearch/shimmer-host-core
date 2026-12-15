@@ -3,7 +3,7 @@
 - **When:** 2026-12-15
 - **Commit:** `8ddd2795ab11880ff4fbd748cd47eb35578687c0`
 - **Where:** macmini-m4, macOS-26.6.2
-- **Toolchains:** the library 0.1.0 (ABI 40); the library 0.1.0 (ABI 40); Python 3.13.14, pyserial 3.5, Rust 1.99.0
+- **Toolchains:** the library 0.1.0 (ABI 40); Python 3.13.14, pyserial 3.5, Rust 1.99.0
 - **Units:** s3r-eb67: Shimmer3R ECG/EMG/Resp (SR47-8-1), LogAndStream v1.01.031, MAC E7E04EC1EB67
 
 | What | Result |
