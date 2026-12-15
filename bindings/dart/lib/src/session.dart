@@ -104,7 +104,7 @@ final class ShimmerSession {
     if (handshakeCrcMode != 1) protocol.handshakeCrcMode = handshakeCrcMode;
     final Object l = link;
     protocol.keepAlive = keepAlive ?? (l is KeepAliveLink ? l.keepAlive : true);
-    // A Shimmer3R's first stream waits for the link's quiet spell where the link says so: a BLE
+    // A Shimmer3R's first command waits for the link's quiet spell where the link says so: a BLE
     // link on macOS (C ABI 40).
     if (firstStreamQuiet ?? (l is FirstStreamQuietLink && l.firstStreamQuiet)) {
       protocol.firstStreamQuiet = true;

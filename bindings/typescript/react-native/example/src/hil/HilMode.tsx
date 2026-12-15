@@ -76,8 +76,8 @@ async function runHil(url: string, lib: LogAndStream, show: (line: string) => vo
   }
   if (device === null) return hil.notCovered(`not found over BLE in ${SCAN_MS / 1000} s of scanning (off, out of range, or held by another host)`);
   say(`found ${device.localName ?? device.name ?? device.id}`);
-  // On a Mac the link has a Shimmer3R's first stream wait for the quiet spell (bindings/HOST.md).
-  say(`on a Mac: ${onMac() ? "yes, a Shimmer3R's first stream waits for the link's quiet spell" : 'no'}`);
+  // On a Mac the link has a Shimmer3R's first command wait for the quiet spell (bindings/HOST.md).
+  say(`on a Mac: ${onMac() ? "yes, a Shimmer3R's first command waits for the link's quiet spell" : 'no'}`);
   return hil.run();
 }
 

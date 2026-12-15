@@ -197,7 +197,7 @@ const BATTERY_RETRY_MS: u64 = 1000;
 /// DEFAULT_TIMEOUT_MS; BLE does not slow.
 pub const STATUS_READ_PERIOD_MS: u64 = 5000;
 /// With `set_first_stream_quiet` on, how long the host must have written nothing to a Shimmer3R
-/// before the link's first stream, or data-rate test, starts. macOS reads a connected device's GAP
+/// before the first command after the link's handshake goes. macOS reads a connected device's GAP
 /// Device Name by itself, once the app has written nothing for about 1.1 s, at most 2.06 s after
 /// the app's last write as measured (one Mac, macOS 26); this is that with a margin.
 pub const FIRST_STREAM_QUIET_MS: u64 = 2500;
@@ -895,8 +895,11 @@ pub struct LogAndStreamProtocol {
     /// When the host last wrote anything to the device, for `set_first_stream_quiet`.
     last_written_at: Option<u64>,
     /// Whether the host's side of the link has been quiet for FIRST_STREAM_QUIET_MS since its
-    /// first write: no start waits after that.
+    /// first write: no command waits after that.
     quiet_spell_seen: bool,
+    /// Whether the handshake has ended (READY), for `set_first_stream_quiet`: its own commands
+    /// are never held.
+    handshake_done: bool,
     /// The checksum mode the handshake turns on (`set_handshake_crc_mode`): 0 none, 1 or 2 bytes.
     handshake_crc: u8,
     /// Whether the handshake opts the link in to the log-start NACK (`set_log_start_nack`).
@@ -1109,6 +1112,7 @@ impl LogAndStreamProtocol {
             first_stream_quiet: false,
             last_written_at: None,
             quiet_spell_seen: false,
+            handshake_done: false,
             handshake_crc: CRC_ONE_BYTE,
             log_start_nack_wanted: true,
             log_start_nack: false,
@@ -1272,32 +1276,35 @@ impl LogAndStreamProtocol {
         self.stream_keep_alive = on;
     }
 
-    /// Whether a Shimmer3R's first stream waits for the host's side of the link to be quiet
-    /// (`set_first_stream_quiet`); false unless a host turned it on.
+    /// Whether the first command after a Shimmer3R's handshake waits for the host's side of the
+    /// link to be quiet (`set_first_stream_quiet`); false unless a host turned it on.
     pub fn first_stream_quiet(&self) -> bool {
         self.first_stream_quiet
     }
 
-    /// Whether the first stream of a Shimmer3R's link waits until the host has written nothing to
-    /// the device for FIRST_STREAM_QUIET_MS (C ABI 40). A host turns this on for a BLE link on
-    /// macOS. Off by default.
+    /// Whether the first command after a Shimmer3R's handshake waits until the host has written
+    /// nothing to the device for FIRST_STREAM_QUIET_MS (C ABI 40). A host turns this on for a BLE
+    /// link on macOS. Off by default. Named for the case it was first made for, a stream's start;
+    /// it holds whatever command comes first.
     ///
     /// macOS reads a connected device's GAP Device Name by itself, shortly after the app's writes
-    /// stop. A Shimmer3R that is streaming hard when that read arrives often never answers it, and
-    /// the host's Bluetooth stack then holds every later write behind the unanswered read: the
-    /// stop never leaves the host, the unit streams on, and macOS drops the link 30 s later (seen
-    /// at 256 Hz on macOS's 30 ms connection interval, not at 51.2 Hz). Idle, the unit answers the
-    /// read every time, and macOS sends it once a link. So the wait lets the read come and be
-    /// answered before the unit streams.
+    /// stop, once a link. A Shimmer3R that is busy when that read arrives often never answers it,
+    /// and the host's Bluetooth stack then holds every later write behind the unanswered read:
+    /// what the host sends never leaves the host, and macOS drops the link 30 s later. Busy means
+    /// streaming hard (seen at 256 Hz on macOS's 30 ms connection interval, not at 51.2 Hz), in
+    /// the data-rate test, sending an SD file's window, or just after a logging start. Idle, the
+    /// unit answers the read every time. So the wait lets the read come and be answered before
+    /// the unit is first made busy, whatever makes it so.
     ///
-    /// With it on, `start_streaming`, `start_streaming_and_logging` and `start_data_rate_test` on
-    /// a Shimmer3R go to STARTING, or TESTING, at once as they do, and their command is written
-    /// once FIRST_STREAM_QUIET_MS have passed since the host's last write to the device. No event
-    /// says so: `next_deadline` is then when it goes, and its ACK is timed from when it is
-    /// written. Nothing waits once the link has had such a quiet spell, whether a start waited for
-    /// it or not: a stream started 2.5 s or more after the handshake starts at once, and so does
-    /// every stream after a link's first. A Shimmer3 is not held: its module answers the read. It
-    /// can be changed at any time, and sends nothing.
+    /// With it on, the first command after a Shimmer3R's handshake, whichever it is, is written
+    /// once FIRST_STREAM_QUIET_MS have passed since the host's last write to the device. A call
+    /// that queues it changes state as it would (`start_streaming` goes to STARTING at once), and
+    /// writes nothing yet. No event says so: `next_deadline` is then when it goes, and its ACK is
+    /// timed from when it is written. Nothing waits once the link has had such a quiet spell,
+    /// whether a command waited for it or not: a command made 2.5 s or more after the handshake
+    /// goes at once, and so does every command after a link's first. The handshake's own
+    /// commands are never held. A Shimmer3 is not held: its module answers the read. It can be
+    /// changed at any time, and sends nothing.
     pub fn set_first_stream_quiet(&mut self, on: bool) {
         self.first_stream_quiet = on;
     }
@@ -1314,26 +1321,29 @@ impl LogAndStreamProtocol {
         self.last_written_at = Some(now.monotonic_ms);
     }
 
-    /// Holds the command queue until the host's side of the link has been quiet for
-    /// FIRST_STREAM_QUIET_MS, for a start made before a Shimmer3R's link has had such a spell
-    /// (`set_first_stream_quiet`). It says nothing: a DISCARDED event is for what was dropped or
-    /// ignored, and hosts count one against a stream.
-    fn hold_first_stream(&mut self, now: Time) {
+    /// Whether the next command waits for the host's side of the link to be quiet for
+    /// FIRST_STREAM_QUIET_MS: the first command after a Shimmer3R's handshake, before the link has
+    /// had such a spell (`set_first_stream_quiet`). If so, holds the queue until then. It says
+    /// nothing: a DISCARDED event is for what was dropped or ignored, and hosts count one against
+    /// a stream.
+    fn hold_for_quiet_spell(&mut self, now: Time) -> bool {
         if !self.first_stream_quiet
             || self.quiet_spell_seen
+            || !self.handshake_done
             || self.model.hardware_version != SHIMMER_3R
         {
-            return;
+            return false;
         }
         let Some(last) = self.last_written_at else {
-            return;
+            return false;
         };
         let until = last + FIRST_STREAM_QUIET_MS;
         if now.monotonic_ms >= until {
             self.quiet_spell_seen = true;
-            return;
+            return false;
         }
         self.held_until = Some(self.held_until.map_or(until, |held| held.max(until)));
+        true
     }
 
     /// Whether the keep-alive's status read may go once the link is quiet: it is on, the device
@@ -1673,7 +1683,6 @@ impl LogAndStreamProtocol {
         self.held_samples_until = None;
         self.set_state(State::Starting, &mut out);
         self.queue.push_back(command);
-        self.hold_first_stream(now);
         self.send_next(now, &mut out);
         out
     }
@@ -1706,7 +1715,6 @@ impl LogAndStreamProtocol {
             "SET_DATA_RATE_TEST",
             vec![SET_DATA_RATE_TEST, 1],
         ));
-        self.hold_first_stream(now);
         self.send_next(now, &mut out);
         out
     }
@@ -4544,6 +4552,9 @@ impl LogAndStreamProtocol {
         if self.in_flight.is_some() || self.held_until.is_some() || self.state == State::Failed {
             return;
         }
+        if !self.queue.is_empty() && self.hold_for_quiet_spell(now) {
+            return;
+        }
         let Some(cmd) = self.queue.pop_front() else {
             self.on_queue_empty(now, out);
             return;
@@ -4708,6 +4719,7 @@ impl LogAndStreamProtocol {
                     .model
                     .has(Feature::BatteryRead)
                     .then_some(now.monotonic_ms + BATTERY_READ_PERIOD_MS);
+                self.handshake_done = true;
                 self.set_state(State::Ready, out);
                 out.events.push(self.initialised());
             }

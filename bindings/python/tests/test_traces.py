@@ -291,7 +291,7 @@ def sensor_clock_time(p: LogAndStreamProtocol, on: str) -> Output:
 
 
 def first_stream_quiet(p: LogAndStreamProtocol, on: str) -> Output:
-    """C ABI 40: the first stream's wait turned on or off, and read back as it was set. It sends
+    """C ABI 40: the first command's wait turned on or off, and read back as it was set. It sends
     nothing."""
     p.set_first_stream_quiet(on == "1")
     assert p.first_stream_quiet is (on == "1")

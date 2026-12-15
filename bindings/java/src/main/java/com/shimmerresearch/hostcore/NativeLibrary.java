@@ -1307,7 +1307,7 @@ interface NativeLibrary extends Library {
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
 	// The streaming keep-alive (ABI 39).
-	// A Shimmer3R's first stream waits for the host's side of the link to be quiet (ABI 40).
+	// A Shimmer3R's first command waits for the host's side of the link to be quiet (ABI 40).
 	// The NeuroLynQ Span (ABI 41): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
 	// on a handle of its own, its seven events, and how each of its requests ended.
 	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding

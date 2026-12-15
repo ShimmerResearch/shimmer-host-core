@@ -141,7 +141,8 @@ export interface Core {
   setStreamKeepAlive(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   streamKeepAlive(p: Handle): number;
-  /** ABI 40: whether a Shimmer3R's first stream waits for the host's side of the link to be quiet. */
+  /** ABI 40: whether a Shimmer3R's first command after the handshake waits for the host's side of
+   * the link to be quiet. */
   setFirstStreamQuiet(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
   firstStreamQuiet(p: Handle): number;
