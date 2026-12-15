@@ -6,6 +6,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerVerisense
 import Testing
 
 let verisenseVectors = repository.appendingPathComponent("conformance/verisense")
@@ -61,7 +62,7 @@ func hexByte(_ b: UInt8) -> String {
 }
 
 /// A record's fields as the vectors write them.
-func fieldLines(_ record: VerisenseRecord) -> [String] {
+func fieldLines(_ record: FieldRecord) -> [String] {
     record.fields.map { field -> String in
         switch field.value {
         case .number(let n): return "number\t" + field.key + "\t" + bits(n)

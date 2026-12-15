@@ -23,6 +23,7 @@ let package = Package(
             name: "ShimmerHIL",
             dependencies: [
                 .product(name: "ShimmerHostCore", package: "swift"),
+                .product(name: "ShimmerLogAndStream", package: "swift"),
                 .product(name: "ShimmerHostCoreBLE", package: "swift"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)],

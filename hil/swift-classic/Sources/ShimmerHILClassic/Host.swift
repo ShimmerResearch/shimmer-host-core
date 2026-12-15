@@ -5,6 +5,7 @@
 import ClassicHILCore
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 struct HostError: Error, CustomStringConvertible {
     let description: String

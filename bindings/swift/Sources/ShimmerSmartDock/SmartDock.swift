@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 // A multi-slot dock's own protocol (C ABI 18).
 
@@ -222,5 +223,26 @@ public final class SmartDockProtocol {
         var count: UInt32 = 0
         let values = doubles(shimmer_host_core_smartdock_event_values(b, &count), count)
         return Event(type: type, message: string(shimmer_host_core_smartdock_event_text(b)), values: values)
+    }
+}
+
+/// A Consensys Base6's or Base15's event values.
+extension Event {
+    /// OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first.
+    public var occupancy: [Bool]? {
+        type == .occupancy ? values.map { $0 != 0 } : nil
+    }
+
+    /// ACTIVE_SLOT's: the slot routed, or nil for none (and for other events).
+    public var activeSlot: ActiveSlot? {
+        guard type == .activeSlot, values.count >= 2, values[0] >= 1,
+            let access = SlotAccess(rawValue: Int32(values[1]))
+        else { return nil }
+        return ActiveSlot(slot: Int(values[0]), access: access)
+    }
+
+    /// BASE_RESULT's.
+    public var base: BaseResult? {
+        type == .baseResult ? BaseResult(values: values, message: message ?? "") : nil
     }
 }

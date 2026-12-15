@@ -8,6 +8,8 @@
 import Foundation
 import ShimmerHostCore
 import ShimmerHostCoreBLE
+import ShimmerIf820
+import ShimmerLogAndStream
 
 public final class DeviceSession: Identifiable, @unchecked Sendable {
     public let id = UUID()

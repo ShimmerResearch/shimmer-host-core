@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// A Verisense's advertised name, `<prefix>-<passkey ID>-<ID>`, in its parts
 /// (`VerisenseUtilities.parseAdvertisedName(_:)`).

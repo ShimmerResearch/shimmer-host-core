@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// Reads the files of one logging session a LogAndStream device wrote to its SD card (`000`, `001`,
 /// ...: the firmware opens a new one every hour of sampling) one after another as one recording, as

@@ -1,25 +1,6 @@
 import CShimmerHostCore
 import Foundation
-
-/// One value a setting takes, with the Java driver's label for it.
-public struct SettingOption: Equatable, Sendable {
-    public var value: Int64
-    public var label: String
-}
-
-/// A setting a configuration has (`Configuration.settings`).
-public struct Setting: Equatable, Sendable {
-    /// Its name, e.g. "gyro_range": the same in every release and binding.
-    public var key: String
-    /// What the Java driver calls it, for display.
-    public var label: String
-    /// Text (a name: `getText(_:)`, `setText(_:to:)`) rather than a number.
-    public var isText: Bool
-    /// Why it can be read but not set; nil if it can be set.
-    public var readOnly: String?
-    /// The values it takes where it is a choice; empty for a number or text.
-    public var options: [SettingOption]
-}
+import ShimmerHostCore
 
 /// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
 /// device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the

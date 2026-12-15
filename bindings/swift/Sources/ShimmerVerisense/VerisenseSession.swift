@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// What a `VerisenseSession` request was, in a VERISENSE_RESULT (SHIMMER_VERISENSE_SESSION_*).
 public enum VerisenseSessionRequest: Int32, CaseIterable, Sendable {
@@ -449,10 +450,10 @@ public final class VerisenseSession {
 
     /// The production configuration the device reported, as `VerisenseMessages.parsePayload` reads
     /// one; nil before the bootstrap has read it, or where it is erased.
-    public var production: VerisenseRecord? {
+    public var production: FieldRecord? {
         let count = shimmer_host_core_verisense_session_production_field_count(s)
         if count == 0 { return nil }
-        return verisenseRecord(
+        return fieldRecord(
             count, key: { shimmer_host_core_verisense_session_production_field_key(self.s, $0) },
             number: { shimmer_host_core_verisense_session_production_field_number(self.s, $0) },
             text: { shimmer_host_core_verisense_session_production_field_text(self.s, $0) })

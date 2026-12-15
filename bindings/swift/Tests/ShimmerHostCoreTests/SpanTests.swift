@@ -5,6 +5,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerNeuroLynq
 import Testing
 
 private func unhex(_ text: String) -> Data { bytes(hex: text.replacingOccurrences(of: " ", with: "")) }

@@ -8,6 +8,7 @@
 import Combine
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 /// What a probe said of the firmware: yes, no, or not asked yet.
 public func probeText(_ answer: Bool?) -> String {

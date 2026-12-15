@@ -17,7 +17,35 @@ cd bindings/swift && swift test         # replays every trace, and tests the API
 ```
 
 An app adds the package by its local path (Xcode: File > Add Package Dependencies > Add Local, or
-`.package(path: ".../bindings/swift")`) and depends on the `ShimmerHostCore` product.
+`.package(path: ".../bindings/swift")`) and depends on the products for the devices it talks to
+(below).
+
+## Modules
+
+The package is split by product family: one module for what every device shares, and one for each
+family. A host depends on and imports `ShimmerHostCore` and the families of the devices it talks to:
+
+| Product | Family module | Its main types |
+|---|---|---|
+| Shimmer3, Shimmer3R and their single docks | `ShimmerLogAndStream` | `LogAndStreamProtocol`, `DockProtocol`, `Configuration`, `SdDataFile`, `SdSession` |
+| Consensys Base6 and Base15 | `ShimmerSmartDock` | `SmartDockProtocol` |
+| Verisense | `ShimmerVerisense` | `VerisenseSession`, `VerisenseMessages`, `VerisenseDataFile`, `VerisenseDfu`, `VerisenseUtilities` |
+| NeuroLynQ Span | `ShimmerNeuroLynq` | `SpanProtocol` |
+| A Shimmer3R's Bluetooth module (IF820) update | `ShimmerIf820` | `If820Update` |
+
+`ShimmerHostCore` holds what they share: `Event`, `EventType`, `State`, `Output`,
+`LogAndStreamError`, the clocks (`monotonicMs()`, `wallMs()`), the library's version, `Setting`,
+`FieldRecord`, `FactoryTestReport`, `FileRecords`, `SdEntry`, `Reconnector` and `RecordedSensor`.
+Each family module depends on it. Every device's events are the one `Event`, and a family's module
+adds its accessors: `Event.sd` and `Event.status` come with `ShimmerLogAndStream`, `Event.occupancy`
+with `ShimmerSmartDock`, `Event.spectrum` with `ShimmerNeuroLynq`, `Event.verisenseResult` with
+`ShimmerVerisense`. `ShimmerHostCoreBLE`, the CoreBluetooth link, depends on none of them.
+
+Before C ABI 43 everything was in `ShimmerHostCore`: code written then keeps that import and adds
+its families'. Three names changed with the split: `VerisenseRecord`, `VerisenseField` and
+`VerisenseValue` are `FieldRecord`, `Field` and `FieldValue`, the records that Verisense payloads,
+factory test reports and file records all read into; and `If820Update.Service` is the shared
+`If820Service`, the old name still standing for it.
 
 ## Using it
 
@@ -26,6 +54,7 @@ bytes to write and events to deliver:
 
 ```swift
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 let p = LogAndStreamProtocol()
 var out = try p.connect()                   // once the link is open
@@ -73,7 +102,7 @@ reads the device's status first, and does not send the test to a device that is 
 `startStreamingAndLogging()` and `stopStreamingAndLogging()` start and stop streaming and SD
 logging together.
 
-A Verisense speaks its own protocol over BLE. `VerisenseMessages` builds each request it takes
+A Verisense speaks its own protocol over BLE (`import ShimmerVerisense`). `VerisenseMessages` builds each request it takes
 (`request(_:)`, and `writeTime(_:)`, `writeOperationalConfig(_:)` and the others that take
 something), joins the messages it sends from its notifications (`receive(_:)`, and `reset()` as each
 request is written), and reads every payload the same way, as named fields (`parsePayload(_:_:)`: a
@@ -307,8 +336,8 @@ An app that uses it says why in its Info.plist (`NSBluetoothAlwaysUsageDescripti
 the HIL through this binding runs on (`hil/swift-ble`).
 
 `link.moduleUpdate()` is the Bluetooth module's update channel (`ModuleUpdateChannel`, Infineon's
-OTA service beside the serial one: `bindings/HOST.md`), and `If820Update` the library's update to
-run over it. The package has no session yet: Shimmer Capture's `DeviceSession.updateModule(image:)`
+OTA service beside the serial one: `bindings/HOST.md`), and `If820Update` (`import ShimmerIf820`)
+the library's update to run over it. The package has no session yet: Shimmer Capture's `DeviceSession.updateModule(image:)`
 runs one, with the refusals and the cancel `HOST.md` asks of a session. The channel has only been
 compiled, not run on a device.
 
@@ -319,8 +348,8 @@ a `DockRequest` and a `DockOutcome`); `editConfiguration()` edits what it read, 
 `readNames(_:)` and `buildNames(_:)` read and build the name record in the expansion board's memory.
 The binding has no USB link yet, and Shimmer Capture no USB connection (`examples/Capture/README.md`).
 
-`SmartDockProtocol` is a multi-slot dock's own protocol (C ABI 18): a Base6's or a Base15's command
-port, driven as `DockProtocol` is. `connect()` identifies the base (`baseVersion`, `slotCount`);
+`SmartDockProtocol` is a multi-slot dock's own protocol (C ABI 18; `import ShimmerSmartDock`): a
+Base6's or a Base15's command port, driven as `DockProtocol` is. `connect()` identifies the base (`baseVersion`, `slotCount`);
 `readOccupancy()`, `readActiveSlot()`, `selectSlot(_:access:)` (`.withoutSdCard` or `.withSdCard`)
 and `disconnectAllSlots()` each end with a `.baseResult` event (`Event.base`, a `BaseRequest` and a
 `BaseOutcome`), with `.occupancy` (`Event.occupancy`), `.activeSlot` (`Event.activeSlot`) and
@@ -360,5 +389,7 @@ C ABI 39: `streamKeepAlive`, true to have the library write to the device every 
 
 C ABI 40: `firstStreamQuiet` on `LogAndStreamProtocol` has the first command after a Shimmer3R's handshake, whichever it is, wait until the host has written nothing to the device for 2.5 s; off by default. macOS reads a connected device's name by itself shortly after the app's writes stop, and a Shimmer3R that is busy then (streaming hard, sending an SD file, just after a logging start) often never answers it, after which no write leaves the Mac (DEV-1622). A command made 2.5 s or more after the handshake is not held, nor any command after a link's first, nor a Shimmer3; no event says a command is held, and the next deadline is when it goes. `BleLink.firstStreamQuiet` says whether a host turns it on: true on macOS, an iOS app run on a Mac included. Compiled and run on a Mac, and on a Shimmer3R (`bindings/TESTED.md`).
 
-C ABI 41: `SpanProtocol()`, the NeuroLynQ Span, the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`), driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings (`spanVersion`, `settings`: a `.spanSettings` event, `Event.spanSettings`); `readSettings()`, `writeSettings(SpanSettings(channel:group:address:windowTicks:))` and `spectrumScan()` (a `.spectrum` event, `Event.spectrum` in dBm from 2400 MHz, nil where unmeasured) go to the Span itself. `requestData`, `requestStatus`, `startRecording`, `stopRecording`, `stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its address or to every node (`SpanProtocol.broadcast`); a node's answer is a `.nodeData` (`Event.nodeData`) or `.nodeStatus` (`Event.nodeStatus`) event, any other frame a `.radioFrame`, each with its `Event.frame` (addresses, AM id, RSSI, the times and the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks:highestAddress:)` says how long. Every call but `connect()` ends with one `.spanResult` (`Event.span`: a `SpanRequest` and a `SpanOutcome`); one before READY, or with an argument not taken, ends `.notSent` and sends nothing, and a value that does not fit its field throws `LogAndStreamError.refusedCall`. `TraceReplayTests` replays the Span traces in `conformance/traces/` with the others, and `SpanTests` checks the typed events by name. There is no Span session or Capture support. Written on Windows, not compiled.
+C ABI 41: `SpanProtocol()` (`import ShimmerNeuroLynq`), the NeuroLynQ Span, the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`), driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings (`spanVersion`, `settings`: a `.spanSettings` event, `Event.spanSettings`); `readSettings()`, `writeSettings(SpanSettings(channel:group:address:windowTicks:))` and `spectrumScan()` (a `.spectrum` event, `Event.spectrum` in dBm from 2400 MHz, nil where unmeasured) go to the Span itself. `requestData`, `requestStatus`, `startRecording`, `stopRecording`, `stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its address or to every node (`SpanProtocol.broadcast`); a node's answer is a `.nodeData` (`Event.nodeData`) or `.nodeStatus` (`Event.nodeStatus`) event, any other frame a `.radioFrame`, each with its `Event.frame` (addresses, AM id, RSSI, the times and the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks:highestAddress:)` says how long. Every call but `connect()` ends with one `.spanResult` (`Event.span`: a `SpanRequest` and a `SpanOutcome`); one before READY, or with an argument not taken, ends `.notSent` and sends nothing, and a value that does not fit its field throws `LogAndStreamError.refusedCall`. `TraceReplayTests` replays the Span traces in `conformance/traces/` with the others, and `SpanTests` checks the typed events by name. There is no Span session or Capture support. Written on Windows, not compiled.
 C ABI 42 added a NeuroLynQ node over its own link (`shimmer_host_core_neurolynq_node_*`), which this binding does not carry yet: its test expects a library at C ABI 42, and it has no node type and does not replay `conformance/staged-traces/node/`.
+
+C ABI 43: the package split by product family (Modules, above), with `ShimmerHostCore` for what every device shares and `ShimmerLogAndStream`, `ShimmerSmartDock`, `ShimmerVerisense`, `ShimmerNeuroLynq` and `ShimmerIf820` for the families; the tests, Shimmer Capture and the Swift HILs import the families they use. Written on Windows, not compiled.

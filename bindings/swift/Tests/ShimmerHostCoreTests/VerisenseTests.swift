@@ -3,6 +3,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerVerisense
 import Testing
 
 /// The Java driver's default operational configuration, with Bluetooth, USB, the device and

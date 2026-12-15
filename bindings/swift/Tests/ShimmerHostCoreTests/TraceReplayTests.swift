@@ -11,6 +11,11 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
+import ShimmerLogAndStream
+import ShimmerNeuroLynq
+import ShimmerSmartDock
+import ShimmerVerisense
 import Testing
 
 /// The checkout: this file is bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift.
@@ -975,7 +980,7 @@ func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
         var lines = ["event\tready"]
         let production = s?.production?.fields ?? []
         lines.append("production\t\(production.count)")
-        lines += fieldLines(VerisenseRecord(fields: production))
+        lines += fieldLines(FieldRecord(fields: production))
         lines.append("operational\t" + (s?.operational.map(hex) ?? "none"))
         return lines
     case .verisenseResult:

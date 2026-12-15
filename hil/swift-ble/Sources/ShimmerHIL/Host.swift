@@ -5,6 +5,7 @@
 import Foundation
 import ShimmerHostCore
 import ShimmerHostCoreBLE
+import ShimmerLogAndStream
 
 struct HostError: Error, CustomStringConvertible {
     var description: String

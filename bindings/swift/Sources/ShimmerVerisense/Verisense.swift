@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// The requests a host writes to a Verisense, each with its C ABI code (SHIMMER_VERISENSE_REQUEST_).
 public enum VerisenseRequest: Int32, CaseIterable, Sendable {
@@ -71,44 +72,6 @@ public enum VerisensePayloadKind: Int32, CaseIterable, Sendable {
     case bleLinkParameters = 10
 }
 
-/// A payload field's value: a number or text.
-public enum VerisenseValue: Equatable, Sendable {
-    case number(Double)
-    case text(String)
-}
-
-/// One named field of a payload.
-public struct VerisenseField: Equatable, Sendable {
-    public var key: String
-    public var value: VerisenseValue
-}
-
-/// Named fields, in the order the library gives them.
-public struct VerisenseRecord: Equatable, Sendable {
-    public var fields: [VerisenseField]
-
-    public init(fields: [VerisenseField]) {
-        self.fields = fields
-    }
-
-    /// A field's value; nil for a field the payload does not hold.
-    public subscript(key: String) -> VerisenseValue? {
-        fields.first { $0.key == key }?.value
-    }
-
-    /// A number field's value; nil for a field the payload does not hold, or a text one.
-    public func number(_ key: String) -> Double? {
-        if case .number(let n) = self[key] { return n }
-        return nil
-    }
-
-    /// A text field's value; nil for a field the payload does not hold, or a number one.
-    public func text(_ key: String) -> String? {
-        if case .text(let t) = self[key] { return t }
-        return nil
-    }
-}
-
 /// A payload a Verisense sent, read as named fields (`VerisenseMessages.parsePayload(_:_:)`): every
 /// kind the same way. `fields` are the payload's own; each of `entries` is one of its entries (a
 /// record buffer, an event-log entry, a bank of the flash lookup table, a bank index). A field is a
@@ -118,8 +81,8 @@ public struct VerisenseRecord: Equatable, Sendable {
 /// ("CHARGING", "BATTERY_VOLTAGE").
 public struct VerisensePayload: Equatable, Sendable {
     public var kind: VerisensePayloadKind
-    public var fields: VerisenseRecord
-    public var entries: [VerisenseRecord]
+    public var fields: FieldRecord
+    public var entries: [FieldRecord]
 }
 
 /// What a notification completed: a message, or bytes skipped.
@@ -234,18 +197,18 @@ public final class VerisenseMessages {
     public func parsePayload(_ kind: VerisensePayloadKind, _ payload: Data) throws -> VerisensePayload {
         try check(withBytes(payload) { shimmer_host_core_verisense_parse_payload(m, kind.rawValue, $0, $1) })
         let records = (0..<shimmer_host_core_verisense_payload_record_count(m)).map { r in
-            VerisenseRecord(
-                fields: (0..<shimmer_host_core_verisense_payload_field_count(m, r)).map { i -> VerisenseField in
+            FieldRecord(
+                fields: (0..<shimmer_host_core_verisense_payload_field_count(m, r)).map { i -> Field in
                     let key = string(shimmer_host_core_verisense_payload_field_key(m, r, i)) ?? ""
                     if let text = string(shimmer_host_core_verisense_payload_field_text(m, r, i)) {
-                        return VerisenseField(key: key, value: .text(text))
+                        return Field(key: key, value: .text(text))
                     }
-                    return VerisenseField(
+                    return Field(
                         key: key, value: .number(shimmer_host_core_verisense_payload_field_number(m, r, i)))
                 })
         }
         return VerisensePayload(
-            kind: kind, fields: records.first ?? VerisenseRecord(fields: []), entries: Array(records.dropFirst()))
+            kind: kind, fields: records.first ?? FieldRecord(fields: []), entries: Array(records.dropFirst()))
     }
 
     /// Whether a data response's payload passes its CRC: the host answers it with
@@ -463,7 +426,7 @@ public struct VerisenseDataChannel: Equatable, Sendable {
 /// accel's samples, then its gyro's, then its mag's, each timed on its own), and a raw value where
 /// the channel has none.
 public struct VerisenseDataBlock: Equatable, Sendable {
-    public var fields: VerisenseRecord
+    public var fields: FieldRecord
     public var channels: [VerisenseDataChannel]
     public var times: [Double]
     /// Each channel's calibrated values, in the order of `channels`, one per sample.
@@ -482,24 +445,9 @@ public struct VerisenseDataBlock: Equatable, Sendable {
     }
 }
 
-/// A record of fields, by its accessors.
-func verisenseRecord(
-    _ count: UInt32, key: (UInt32) -> UnsafePointer<CChar>?, number: (UInt32) -> Double,
-    text: (UInt32) -> UnsafePointer<CChar>?
-) -> VerisenseRecord {
-    VerisenseRecord(
-        fields: (0..<count).map { i -> VerisenseField in
-            let k = string(key(i)) ?? ""
-            if let t = string(text(i)) {
-                return VerisenseField(key: k, value: .text(t))
-            }
-            return VerisenseField(key: k, value: .number(number(i)))
-        })
-}
-
 /// A block the core gave, copied out of it.
 func verisenseBlock(_ b: OpaquePointer?) -> VerisenseDataBlock {
-    let fields = verisenseRecord(
+    let fields = fieldRecord(
         shimmer_host_core_verisense_block_field_count(b),
         key: { shimmer_host_core_verisense_block_field_key(b, $0) },
         number: { shimmer_host_core_verisense_block_field_number(b, $0) },
@@ -594,12 +542,12 @@ public struct VerisenseDataFile: Equatable, Sendable {
     /// RESET or MIDDAY_OR_MIDNIGHT, where the parser starts afresh), and its `blocks`, decoded on
     /// the real-world clock.
     public struct Payload: Equatable, Sendable {
-        public var fields: VerisenseRecord
+        public var fields: FieldRecord
         public var blocks: [VerisenseDataBlock]
     }
 
     public var payloads: [Payload]
-    public var problems: [VerisenseRecord]
+    public var problems: [FieldRecord]
 
     /// Reads one file, alone; its inertial sensors' samples calibrated with the device's blob where
     /// one is given (which blob the file was recorded against, its payloads' calibration CRC, is the
@@ -635,7 +583,7 @@ func verisenseFiles(_ files: [Data], recover: Bool, calibration: VerisenseCalibr
         let payloads = (0..<shimmer_host_core_verisense_files_payload_count(f, i)).map {
             p -> VerisenseDataFile.Payload in
             VerisenseDataFile.Payload(
-                fields: verisenseRecord(
+                fields: fieldRecord(
                     shimmer_host_core_verisense_files_payload_field_count(f, i, p),
                     key: { shimmer_host_core_verisense_files_payload_field_key(f, i, p, $0) },
                     number: { shimmer_host_core_verisense_files_payload_field_number(f, i, p, $0) },
@@ -645,8 +593,8 @@ func verisenseFiles(_ files: [Data], recover: Bool, calibration: VerisenseCalibr
                 })
         }
         let problems = (0..<shimmer_host_core_verisense_files_problem_count(f, i)).map {
-            k -> VerisenseRecord in
-            verisenseRecord(
+            k -> FieldRecord in
+            fieldRecord(
                 shimmer_host_core_verisense_files_problem_field_count(f, i, k),
                 key: { shimmer_host_core_verisense_files_problem_field_key(f, i, k, $0) },
                 number: { shimmer_host_core_verisense_files_problem_field_number(f, i, k, $0) },

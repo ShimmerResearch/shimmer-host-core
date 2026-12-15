@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 // The NeuroLynQ Span (C ABI 41): the USB dongle through which a host polls NeuroLynQ's nodes over an
 // 802.15.4 radio.
@@ -489,5 +490,39 @@ public final class SpanProtocol {
         let values = doubles(shimmer_host_core_neurolynq_span_event_values(s, &count), count)
         let bytes = shimmer_host_core_neurolynq_span_event_bytes(s, &count).map { data($0, count) }
         return Event(type: type, message: string(shimmer_host_core_neurolynq_span_event_text(s)), values: values, packet: bytes)
+    }
+}
+
+/// A NeuroLynQ Span's event values.
+extension Event {
+    /// SPAN_SETTINGS's (C ABI 41).
+    public var spanSettings: SpanSettings? {
+        type == .spanSettings ? SpanSettings(values: values) : nil
+    }
+
+    /// SPECTRUM's: one point a MHz from 2400 MHz, in dBm, nil where the Span measured none.
+    public var spectrum: [Double?]? {
+        type == .spectrum ? values.map { $0.isNaN ? nil : $0 } : nil
+    }
+
+    /// The radio frame of a NODE_DATA, NODE_STATUS or RADIO_FRAME, as the Span received it.
+    public var frame: RadioFrame? {
+        type == .nodeData || type == .nodeStatus || type == .radioFrame
+            ? RadioFrame(values: values, payload: packet) : nil
+    }
+
+    /// NODE_DATA's reading.
+    public var nodeData: NodeData? {
+        type == .nodeData ? NodeData(values: values) : nil
+    }
+
+    /// NODE_STATUS's status.
+    public var nodeStatus: NodeStatus? {
+        type == .nodeStatus ? NodeStatus(values: values) : nil
+    }
+
+    /// SPAN_RESULT's; nil for codes this binding does not know.
+    public var span: SpanResult? {
+        type == .spanResult ? SpanResult(values: values, message: message ?? "") : nil
     }
 }

@@ -3,6 +3,8 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
+import ShimmerVerisense
 import Testing
 
 let mono: UInt64 = 1000

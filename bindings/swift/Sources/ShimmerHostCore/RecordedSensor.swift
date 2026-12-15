@@ -458,7 +458,7 @@ public final class RecordedUpdateChannel: @unchecked Sendable {
     private let sensor: RecordedSensor
     // On the sensor's queue.
     private var onStatus: (@Sendable (UInt8) -> Void)?
-    private var openings: [CheckedContinuation<If820Update.Service, Error>] = []
+    private var openings: [CheckedContinuation<If820Service, Error>] = []
     private var pending: [CheckedContinuation<Void, Error>] = []
     private var closed = false
 
@@ -467,8 +467,8 @@ public final class RecordedUpdateChannel: @unchecked Sendable {
     }
 
     /// Opens the channel, its plain service; from then on `onStatus` gets each status byte, in order.
-    public func open(onStatus: @escaping @Sendable (UInt8) -> Void) async throws -> If820Update.Service {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Update.Service, Error>) in
+    public func open(onStatus: @escaping @Sendable (UInt8) -> Void) async throws -> If820Service {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Service, Error>) in
             self.sensor.queue.async {
                 self.onStatus = onStatus
                 self.opening(c) { shimmer_host_core_recorded_update_open($0, monotonicMs()) }
@@ -477,8 +477,8 @@ public final class RecordedUpdateChannel: @unchecked Sendable {
     }
 
     /// Opens the channel again, as after a stall, its transfer kept.
-    public func reconnect() async throws -> If820Update.Service {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Update.Service, Error>) in
+    public func reconnect() async throws -> If820Service {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Service, Error>) in
             self.sensor.queue.async {
                 // A write the module never took (a stall) is abandoned: its completion must not go
                 // to a later write.
@@ -530,7 +530,7 @@ public final class RecordedUpdateChannel: @unchecked Sendable {
     }
 
     /// On the sensor's queue.
-    private func opening(_ c: CheckedContinuation<If820Update.Service, Error>, _ call: (OpaquePointer) -> Int32) {
+    private func opening(_ c: CheckedContinuation<If820Service, Error>, _ call: (OpaquePointer) -> Int32) {
         sensor.update = self
         openings.append(c)
         do {
