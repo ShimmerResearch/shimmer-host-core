@@ -2278,7 +2278,7 @@ impl TracedSmartDock {
         self.record(Self::call_line("disconnectall", t), out)
     }
 
-    /// What a host reads of the base, as the C ABI's smart_dock_base and smart_dock_slot_count
+    /// What a host reads of the base, as the C ABI's smartdock_base and smartdock_slot_count
     /// give it: `base  <the five SHIMMER_DEVICE_ items, or none>  <slot count>`.
     pub fn base(&mut self, t: u64) {
         let version = match self.p.version() {

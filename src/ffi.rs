@@ -107,7 +107,8 @@ use crate::logandstream::sd_data_file::SdDataFile;
 use crate::logandstream::sd_session::{self, SdSession};
 use crate::logandstream::sd_transfer::{self, COMPANION_KINDS};
 use crate::smartdock::{
-    BaseOutcome, BaseRequest, SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
+    SlotAccess, SmartDockEvent, SmartDockOutcome, SmartDockOutput, SmartDockProtocol,
+    SmartDockRequest,
 };
 use crate::verisense::calibration::{self, CalibrationBlob};
 use crate::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -151,7 +152,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// NAMES_RESULT). 16: the Bluetooth module's update (if820_update_*). 17: the dock protocol, a
 /// handle of its own (dock_*, EXPANSION_BOARD_MEMORY, DOCK_RESULT), and the name record over it.
 /// 18: a multi-slot dock's own protocol, a handle of its own (smart_dock_*, OCCUPANCY,
-/// ACTIVE_SLOT, BASE_RESTARTED, BASE_RESULT).
+/// ACTIVE_SLOT, SMARTDOCK_RESTARTED, SMARTDOCK_RESULT).
 /// 19: SD sessions (sd_session_*), the factory test report read test by test
 /// (factory_test_report_*), streaming and logging together (start_streaming_and_logging,
 /// stop_streaming_and_logging), and the factory test reading the device's status first. 20: a
