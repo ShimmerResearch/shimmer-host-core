@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using ShimmerResearch.HostCore.If820;
 
 namespace ShimmerResearch.HostCore.Ble
 {
@@ -255,7 +256,7 @@ namespace ShimmerResearch.HostCore.Ble
     /// <summary>
     /// A Shimmer3R's Bluetooth module update channel over BLE: Infineon's OTA firmware upgrade service,
     /// beside the serial service on the same connection (bindings/HOST.md). It only reaches the service;
-    /// <see cref="ShimmerSession.UpdateModuleAsync"/> runs the library's update over it. Each open or
+    /// <see cref="LogAndStream.ShimmerSession.UpdateModuleAsync"/> runs the library's update over it. Each open or
     /// reconnect is numbered: one that finishes after a later one began, or after the channel was dropped
     /// or closed, passes nothing on. One update at a time per device, in the process.
     /// </summary>

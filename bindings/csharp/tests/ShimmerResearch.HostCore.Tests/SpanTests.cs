@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Interop;
+using ShimmerResearch.HostCore.NeuroLynq;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests

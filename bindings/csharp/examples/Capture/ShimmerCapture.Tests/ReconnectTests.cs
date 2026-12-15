@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using ShimmerCapture;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 using Xunit;
 
 namespace ShimmerCapture.Tests

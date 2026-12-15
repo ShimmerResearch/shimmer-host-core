@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>One value a setting takes, with the Java driver's label for it.</summary>
     public sealed record SettingOption(long Value, string Label);

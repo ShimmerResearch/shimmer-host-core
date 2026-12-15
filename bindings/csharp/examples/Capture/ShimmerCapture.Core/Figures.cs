@@ -6,6 +6,8 @@ using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
 {

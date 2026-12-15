@@ -1,4 +1,4 @@
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// What a read by address read (C ABI 21): <see cref="LogAndStreamProtocol.ReadConfigurationMemory"/>

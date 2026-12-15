@@ -8,7 +8,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.Interop;
+using ShimmerResearch.HostCore.LogAndStream;
+using ShimmerResearch.HostCore.SmartDock;
+using ShimmerResearch.HostCore.Verisense;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests

@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ShimmerResearch.HostCore.If820;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>A session command that could not finish: the link was lost, the protocol failed, it took too long, or the session is closed.</summary>
     public class ShimmerSessionException : Exception
@@ -27,19 +28,6 @@ namespace ShimmerResearch.HostCore
 
     /// <summary>How a data-rate test ended: its figures and its message.</summary>
     public sealed record DataRateResult(DataRate Figures, string Message);
-
-    /// <summary>What <see cref="ShimmerSession.UpdateModuleAsync"/> reports as it goes.</summary>
-    public sealed class ModuleUpdateOptions
-    {
-        /// <summary>The first write's size (512 if 0; 20 at the least).</summary>
-        public int FirstChunk { get; set; }
-
-        /// <summary>Bytes of the image the module has taken, of the whole.</summary>
-        public Action<long, long>? OnProgress { get; set; }
-
-        /// <summary>What the update is doing, to show.</summary>
-        public Action<string>? OnStatus { get; set; }
-    }
 
     /// <summary>
     /// One device on one link, through the protocol (bindings/HOST.md's session): the handshake,

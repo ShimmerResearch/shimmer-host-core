@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.NeuroLynq
 {
     /// <summary>What a <see cref="SpanProtocol"/> request asked, as the C ABI numbers them (SHIMMER_NEUROLYNQ_SPAN_REQUEST_).</summary>
     public enum SpanRequest
@@ -21,7 +21,7 @@ namespace ShimmerResearch.HostCore
         Sync = Abi.SpanRequestSync,
     }
 
-    /// <summary>How a <see cref="SpanProtocol"/> request ended, as the C ABI numbers them (SHIMMER_NEUROLYNQ_SPAN_); 0 to 7 are a <see cref="DockOutcome"/>'s.</summary>
+    /// <summary>How a <see cref="SpanProtocol"/> request ended, as the C ABI numbers them (SHIMMER_NEUROLYNQ_SPAN_); 0 to 7 are a <see cref="LogAndStream.DockOutcome"/>'s.</summary>
     public enum SpanOutcome
     {
         Complete = Abi.SpanComplete,
@@ -139,7 +139,7 @@ namespace ShimmerResearch.HostCore
     /// DTR off: its settings, a spectrum scan, and radio commands to one node or to every node.
     /// </summary>
     /// <remarks>
-    /// <para>Driven as <see cref="DockProtocol"/> is: the host opens the Span's port (on an SR9, the
+    /// <para>Driven as <see cref="LogAndStream.DockProtocol"/> is: the host opens the Span's port (on an SR9, the
     /// FT2232H's second port, the first being its bootloader's; on the nRF52840 Span, its one port),
     /// calls <see cref="Connect"/>, passes every chunk it reads to <see cref="Receive"/>, calls
     /// <see cref="Tick"/> when <see cref="NextDeadline"/> is due, writes each of an

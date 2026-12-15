@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.SmartDock
 {
     /// <summary>What a <see cref="SmartDockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_BASE_REQUEST_).</summary>
     public enum BaseRequest
@@ -86,14 +86,14 @@ namespace ShimmerResearch.HostCore
     /// routing a slot, with or without its SD card, or none.
     /// </summary>
     /// <remarks>
-    /// <para>Driven as <see cref="DockProtocol"/> is: the host opens the command port (bindings/HOST.md
+    /// <para>Driven as <see cref="LogAndStream.DockProtocol"/> is: the host opens the command port (bindings/HOST.md
     /// says how), calls <see cref="Connect"/>, passes every chunk it reads to <see cref="Receive"/>,
     /// calls <see cref="Tick"/> when <see cref="NextDeadline"/> is due, writes each of an
     /// <see cref="Output"/>'s writes as one write, and calls <see cref="LinkLost"/> when the port goes.
     /// Every request ends with one BaseResult event (<see cref="Event.Base"/>), in the order made; calls
     /// made while one is under way wait their turn. Both clocks default to now.</para>
     /// <para>The hand-over: once <see cref="SelectSlot"/> has ended complete, the base's other port, the
-    /// Shimmer's UART, is that slot's Shimmer's. The host connects a new <see cref="DockProtocol"/> on
+    /// Shimmer's UART, is that slot's Shimmer's. The host connects a new <see cref="LogAndStream.DockProtocol"/> on
     /// it, and ends that one with its LinkLost before it makes the next slot change.</para>
     /// <para>Not thread-safe: one thread at a time. One object serves one base; dispose of it when done.</para>
     /// </remarks>

@@ -21,6 +21,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
+using ShimmerResearch.HostCore.NeuroLynq;
+using ShimmerResearch.HostCore.SmartDock;
+using ShimmerResearch.HostCore.Verisense;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests

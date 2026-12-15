@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// Reads the files of one logging session a LogAndStream device wrote to its SD card (000, 001,

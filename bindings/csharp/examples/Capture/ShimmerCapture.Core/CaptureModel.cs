@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
 {

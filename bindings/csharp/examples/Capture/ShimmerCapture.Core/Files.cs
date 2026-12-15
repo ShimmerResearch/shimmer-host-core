@@ -12,6 +12,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
 {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
@@ -743,7 +743,7 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>
         /// Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on
-        /// LogAndStream v1.01.022 or later). Not known before the handshake. See <see cref="If820Update"/>.
+        /// LogAndStream v1.01.022 or later). Not known before the handshake. See <see cref="If820.If820Update"/>.
         /// </summary>
         public string? If820Unsupported => Utf8.Read(Native.shimmer_host_core_if820_unsupported(Handle));
 

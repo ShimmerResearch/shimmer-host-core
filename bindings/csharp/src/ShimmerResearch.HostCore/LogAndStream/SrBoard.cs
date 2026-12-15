@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// A board a host offers when it programs a sensor's SR number, its identity (C ABI 24):

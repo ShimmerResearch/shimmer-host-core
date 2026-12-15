@@ -12,9 +12,44 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 
 | | |
 |---|---|
-| Package | `ShimmerResearch.HostCore` (`src/`), namespace `ShimmerResearch.HostCore` |
+| Package | `ShimmerResearch.HostCore` (`src/`): a namespace per product family, below |
 | Targets | `netstandard2.0` (.NET Framework 4.6.1 on, Xamarin, Unity) and `net8.0` |
 | Tests | `tests/`, xUnit on .NET 8 or later: every conformance trace, the Verisense utilities' vectors, and the API |
+
+## Namespaces
+
+One assembly, with a namespace for each product family. What more than one family uses is in
+`ShimmerResearch.HostCore` itself. Each family's folder in `src/ShimmerResearch.HostCore/` has its
+namespace's name.
+
+| Product | Family | `using` |
+|---|---|---|
+| Shimmer3 and Shimmer3R, and their single docks | LogAndStream | `ShimmerResearch.HostCore.LogAndStream` |
+| The Consensys Base6/Base15 dock | SmartDock | `ShimmerResearch.HostCore.SmartDock` |
+| Verisense | Verisense | `ShimmerResearch.HostCore.Verisense` |
+| NeuroLynQ's Span | NeuroLynQ | `ShimmerResearch.HostCore.NeuroLynq` |
+| The Shimmer3R's Bluetooth module (IF820) update | IF820 | `ShimmerResearch.HostCore.If820` |
+
+- **`ShimmerResearch.HostCore`:** `Library` and its exceptions; `Event`, `EventType`, `Output`,
+  `State`, `Channel`, `Format` and `Battery`; `FactoryTestOutcome` and `FactoryTestVerdict`; the
+  links (`ILink`, `IKeepAliveLink`, `SerialLink`, `ShimmerGatt`); `Reconnector`, its policy,
+  actions and outcomes; the recorded sensor (`RecordedDevice`, `RecordedSensor`);
+  `FactoryTestReport` and `ReportFields`; `FileRecords`.
+- **`.LogAndStream`:** `LogAndStreamProtocol`; `ShimmerSession` and its results; `DockProtocol`;
+  `Configuration` and its settings; `SdDataFile`, `SdSession` and `SdCompanionKind`;
+  `StreamResumeAction`; and what its events carry (`DeviceStatus`, `DataRate`, `NamesResult`,
+  `SdResult`, `Calibration`, `Timeline` and the rest).
+- **`.SmartDock`:** `SmartDockProtocol` and what its events carry (`BaseResult`, `ActiveSlot`).
+- **`.Verisense`:** `VerisenseSession`, `VerisenseConnectRetry`, `VerisenseDfu`,
+  `VerisenseDfuAttempts`, `VerisenseCalibration` and `VerisenseUtilities`, with their values.
+- **`.NeuroLynq`:** `SpanProtocol` and what its events carry (`SpanSettings`, `RadioFrame`,
+  `NodeData`, `NodeStatus`, `SpanResult`).
+- **`.If820`:** `If820Update`, `ModuleUpdateOptions`, and `IUpdateChannel`, a link's channel to the
+  module's update service.
+- **`.Interop`:** `Native` and `Abi`, the C ABI as declared.
+
+`Event` has a property for each family's values, so `e.Status` needs `.LogAndStream` only where the
+code names `DeviceStatus`. `ShimmerResearch.HostCore.Ble` is a package of its own, as before.
 
 ## What it has
 
@@ -55,6 +90,7 @@ their vectors, but for `utilities.vectors`, which `VerisenseUtilities` replays.
 
 ```csharp
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 
 await using var session = new ShimmerSession(new SerialLink("COM5"));   // or RecordedSensor.ForCapture(traces)
 session.Sample += values => Console.WriteLine(string.Join(", ", values));   // in session.Channels' order
@@ -276,6 +312,7 @@ A host that moves the bytes itself drives `LogAndStreamProtocol` directly:
 
 ```csharp
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 
 using var protocol = new LogAndStreamProtocol();
 void Send(Output output)

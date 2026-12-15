@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>What a <see cref="DockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_DOCK_REQUEST_).</summary>
     public enum DockRequest

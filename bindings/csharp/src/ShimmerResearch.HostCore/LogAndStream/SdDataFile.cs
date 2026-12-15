@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// An SD data file this library does not read: one from unsupported hardware or firmware, one whose

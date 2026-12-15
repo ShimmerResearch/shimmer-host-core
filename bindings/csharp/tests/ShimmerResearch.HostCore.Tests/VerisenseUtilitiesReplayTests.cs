@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.Verisense;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests

@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 
 if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--write"))
 {
