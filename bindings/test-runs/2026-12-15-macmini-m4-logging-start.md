@@ -76,3 +76,7 @@ same from Windows.
   - The configuration file and calibration writes power the card the same way.
   - So the fix is likely a full bring-up wherever the card is powered from off. Related: DEV-966,
     moving the release out of the interrupt path.
+  - Each access to the card that was never re-initialised waits out the Shimmer3R's 30 s
+    `SD_TIMEOUT` (`FATFS/Target/sd_diskio.c`), and opening a log file takes several, which fits
+    the 2 minutes of silence.
+- **Filed as DEV-1742** (Shimmer3R firmware), for the firmware team.
