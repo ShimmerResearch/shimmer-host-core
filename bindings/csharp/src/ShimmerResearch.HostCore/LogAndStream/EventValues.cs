@@ -14,6 +14,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Complete">In a result, whether the test measured for its whole duration and the device then stopped. Always false in progress.</param>
     public sealed record DataRate(long Bytes, long ElapsedMs, double KibPerS, long Packets, long MissingPackets, long DroppedBytes, bool Complete)
     {
+        /// <summary>The figures a <see cref="EventType.DataRateProgress"/> or <see cref="EventType.DataRateResult"/> event carries; null for any other event.</summary>
+        public static DataRate? Of(Event e) => e.Carried<DataRate>();
+
         internal static DataRate FromValues(double[] v) =>
             new DataRate((long)v[0], (long)v[1], v[2], (long)v[3], (long)v[4], (long)v[5], v[6] != 0);
     }
@@ -27,6 +30,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     public sealed record DeviceStatus(bool Docked, bool Sensing, bool RtcSet, bool SdLogging, bool Streaming, bool SdPresent, bool SdError, bool RedLedOn, bool? UsbPluggedIn,
         bool? AudioRecording, bool? AudioFault)
     {
+        /// <summary>The status a <see cref="EventType.Status"/> event carries; null for any other event.</summary>
+        public static DeviceStatus? Of(Event e) => e.Carried<DeviceStatus>();
+
         internal static DeviceStatus FromValues(double[] v) =>
             new DeviceStatus(v[0] != 0, v[1] != 0, v[2] != 0, v[3] != 0, v[4] != 0, v[5] != 0, v[6] != 0, v[7] != 0,
                 Flag(v, 8), Flag(v, 9), Flag(v, 10));
@@ -40,6 +46,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Enabled">What was asked: true for an opt-in, false for an opt-out or the probe.</param>
     public sealed record EventStreamResult(bool Complete, bool Enabled, string Message)
     {
+        /// <summary>How an event channel probe, opt-in or opt-out ended, as an <see cref="EventType.EventStreamResult"/> event says; null for any other event.</summary>
+        public static EventStreamResult? Of(Event e) => e.Carried<EventStreamResult>();
+
         internal static EventStreamResult FromValues(double[] v, string message) => new EventStreamResult(v[0] != 0, v[1] != 0, message);
     }
 
@@ -58,6 +67,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Description">What it is, in the library's words: "Button pressed", "TTL low", "Initial state".</param>
     public sealed record EventRecord(int Kind, int Flags, int Sequence, long Ticks, int Channel, int State, int Dropped, string Description)
     {
+        /// <summary>The event channel record an <see cref="EventType.EventRecord"/> event carries; null for any other event.</summary>
+        public static EventRecord? Of(Event e) => e.Carried<EventRecord>();
+
         /// <summary>A button or TTL edge.</summary>
         public const int KindEdge = 1;
         /// <summary>The inputs' state, as the opt-in's first record gives it.</summary>
@@ -100,6 +112,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     public sealed record EventChannelStatus(int InputsEnabled, bool Streaming, bool FileOpen, bool FileError, bool TtlArmed, bool TtlThrottled,
         int State, int NextSequence, int SessionDropped, int LinkLost, string Summary)
     {
+        /// <summary>The event channel's status, as an <see cref="EventType.EventChannelStatus"/> event says; null for any other event.</summary>
+        public static EventChannelStatus? Of(Event e) => e.Carried<EventChannelStatus>();
+
         internal static EventChannelStatus FromValues(double[] v, string summary) =>
             new EventChannelStatus((int)v[0], v[1] != 0, v[2] != 0, v[3] != 0, v[4] != 0, v[5] != 0, (int)v[6], (int)v[7], (int)v[8], (int)v[9], summary);
     }
@@ -108,6 +123,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Supported">Whether the firmware records audio; null if the probe could not finish (the link lost, the protocol failed).</param>
     public sealed record AudioSupport(bool? Supported, string Message)
     {
+        /// <summary>Whether the firmware records audio, as an <see cref="EventType.AudioSupport"/> event says; null for any other event.</summary>
+        public static AudioSupport? Of(Event e) => e.Carried<AudioSupport>();
+
         internal static AudioSupport FromValues(double[] v, string message) => new AudioSupport(v[0] < 0 ? (bool?)null : v[0] != 0, message);
     }
 
@@ -125,6 +143,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     public sealed record AudioStatus(int Version, int Mode, int State, int Fault, long Seconds, long SilenceSamples, long EscapeDrains, long WriteErrors,
         long AdfErrors, long AdfSaturation, long FingerprintChunks, long FingerprintChunksSkipped, string Summary)
     {
+        /// <summary>The audio recorder's status, as an <see cref="EventType.AudioStatus"/> event says; null for any other event.</summary>
+        public static AudioStatus? Of(Event e) => e.Carried<AudioStatus>();
+
         internal static AudioStatus FromValues(double[] v, string summary) =>
             new AudioStatus((int)v[0], (int)v[1], (int)v[2], (int)v[3], (long)v[4], (long)v[5], (long)v[6], (long)v[7], (long)v[8], (long)v[9], (long)v[10],
                 (long)v[11], summary);
@@ -135,6 +156,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Report">From its TEST START line to the end of its TEST END line, or as far as it came.</param>
     public sealed record FactoryTestResult(bool Complete, FactoryTestOutcome Outcome, int Suite, FactoryTestVerdict Verdict, long FailureMask, string Report)
     {
+        /// <summary>How a factory test ended, and its report, as a <see cref="EventType.FactoryTestResult"/> event says; null for any other event.</summary>
+        public static FactoryTestResult? Of(Event e) => e.Carried<FactoryTestResult>();
+
         internal static FactoryTestResult FromValues(double[] v, string report) =>
             new FactoryTestResult(v[0] != 0, (FactoryTestOutcome)(int)v[1], (int)v[2], (FactoryTestVerdict)(int)v[3], (long)v[4], report);
     }
@@ -170,6 +194,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Entries">A listing's entries, or the file a file's details describe.</param>
     public sealed record SdResult(int Command, bool Complete, int? Status, IReadOnlyList<double> Figures, IReadOnlyList<SdEntry> Entries, string Message)
     {
+        /// <summary>How an SD card call ended, as an <see cref="EventType.SdResult"/> event says; null for any other event.</summary>
+        public static SdResult? Of(Event e) => e.Carried<SdResult>();
+
         internal static SdResult FromValues(double[] v, IReadOnlyList<SdEntry> entries, string message) =>
             new SdResult((int)v[1], v[0] != 0, v[2] < 0 ? (int?)null : (int)v[2], v.Skip(3).ToArray(), entries, message);
 
@@ -213,6 +240,9 @@ namespace ShimmerResearch.HostCore.LogAndStream
     /// <param name="Valid">Whether the record read (or read back) is valid; null if none was read.</param>
     public sealed record NamesResult(int Command, bool Complete, bool? Valid, string Message)
     {
+        /// <summary>How a names read or write ended, as a <see cref="EventType.NamesResult"/> event says; null for any other event.</summary>
+        public static NamesResult? Of(Event e) => e.Carried<NamesResult>();
+
         internal static NamesResult FromValues(double[] v, string message) =>
             new NamesResult((int)v[1], v[0] != 0, v[2] < 0 ? (bool?)null : v[2] == 1, message);
     }

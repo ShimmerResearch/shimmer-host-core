@@ -7,7 +7,7 @@
 // calls, for a Verisense session trace through VerisenseSession and VerisenseConnectRetry, for a
 // Verisense DFU trace through VerisenseDfu and VerisenseDfuAttempts, for a Span trace through
 // SpanProtocol, or for a reconnect trace
-// through Reconnector (its policy a ReconnectPolicy) and PlanStreamResume (a calibrationwarnings query
+// through Reconnector (its policy a ReconnectPolicy) and StreamResume.Plan (a calibrationwarnings query
 // through CalibrationWarnings, on the protocol or the SD data file; a dock's clockwithconfig through
 // ClockWithConfiguration, set and read back; sensorclocktime through SensorClockTime, set and read
 // back, and a timeline query through Timeline's values), and what it produced written
@@ -176,7 +176,7 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\tloggingresult\t{Bits(e.Values!)}\t{e.Message}");
                         break;
                     case EventType.FactoryTestResult:
-                        lines.Add($"event\tfactorytest\t{Bits(e.Values!)}\t{Hex(Encoding.UTF8.GetBytes(e.FactoryTest!.Report))}");
+                        lines.Add($"event\tfactorytest\t{Bits(e.Values!)}\t{Hex(Encoding.UTF8.GetBytes(FactoryTestResult.Of(e)!.Report))}");
                         break;
                     case EventType.FactoryTestReportText:
                         lines.Add($"event\tfactorytestreporttext\t{Hex(Encoding.UTF8.GetBytes(e.Message!))}");
@@ -186,12 +186,12 @@ namespace ShimmerResearch.HostCore.Tests
                         break;
                     case EventType.SdResult:
                         // From the typed result, so that its reading of the values is checked too.
-                        lines.Add($"event\tsdresult\t{Bits(e.Sd!.Values)}\t{e.Sd.Message}");
-                        foreach (var entry in e.Sd.Entries) lines.Add($"sdentry\t{Bits(entry.Values)}\t{entry.Name}");
+                        lines.Add($"event\tsdresult\t{Bits(SdResult.Of(e)!.Values)}\t{SdResult.Of(e).Message}");
+                        foreach (var entry in SdResult.Of(e).Entries) lines.Add($"sdentry\t{Bits(entry.Values)}\t{entry.Name}");
                         break;
                     case EventType.NamesResult:
                     {
-                        var n = e.Names!;
+                        var n = NamesResult.Of(e)!;
                         var values = new[] { n.Complete ? 1.0 : 0.0, n.Command, n.Valid == null ? -1.0 : n.Valid.Value ? 1.0 : 0.0 };
                         lines.Add($"event\tnamesresult\t{Bits(values)}\t{n.Message}");
                         break;
@@ -202,19 +202,19 @@ namespace ShimmerResearch.HostCore.Tests
                     // The five of C ABI 22, each from its typed result, so that its reading of the values is checked too.
                     case EventType.EventStreamResult:
                     {
-                        var r = e.EventStream!;
+                        var r = EventStreamResult.Of(e)!;
                         lines.Add($"event\teventstream\t{Bits(new[] { Flag(r.Complete), Flag(r.Enabled) })}\t{r.Message}");
                         break;
                     }
                     case EventType.EventRecord:
                     {
-                        var r = e.EventRecord!;
+                        var r = EventRecord.Of(e)!;
                         lines.Add($"event\teventrecord\t{Bits(new double[] { r.Kind, r.Flags, r.Sequence, r.Ticks, r.Channel, r.State, r.Dropped })}\t{r.Description}");
                         break;
                     }
                     case EventType.EventChannelStatus:
                     {
-                        var r = e.EventChannelStatus!;
+                        var r = EventChannelStatus.Of(e)!;
                         var values = new[]
                         {
                             r.InputsEnabled, Flag(r.Streaming), Flag(r.FileOpen), Flag(r.FileError), Flag(r.TtlArmed), Flag(r.TtlThrottled),
@@ -225,13 +225,13 @@ namespace ShimmerResearch.HostCore.Tests
                     }
                     case EventType.AudioSupport:
                     {
-                        var r = e.AudioSupport!;
+                        var r = AudioSupport.Of(e)!;
                         lines.Add($"event\taudiosupport\t{Bits(r.Supported == null ? -1.0 : Flag(r.Supported.Value))}\t{r.Message}");
                         break;
                     }
                     case EventType.AudioStatus:
                     {
-                        var r = e.AudioStatus!;
+                        var r = AudioStatus.Of(e)!;
                         var values = new double[]
                         {
                             r.Version, r.Mode, r.State, r.Fault, r.Seconds, r.SilenceSamples, r.EscapeDrains, r.WriteErrors, r.AdfErrors,
@@ -963,7 +963,7 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\tmemory\t{Bits((double)e.MemoryOffset!.Value)}\t{Hex(e.Packet!)}");
                         break;
                     case EventType.DockResult:
-                        lines.Add($"event\tdockresult\t{Bits(e.Dock!.Values)}\t{e.Dock.Message}");
+                        lines.Add($"event\tdockresult\t{Bits(DockResult.Of(e)!.Values)}\t{DockResult.Of(e).Message}");
                         break;
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
@@ -1028,13 +1028,13 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\toccupancy\t{Bits(e.Occupancy!.Select(held => held ? 1.0 : 0.0))}");
                         break;
                     case EventType.ActiveSlot:
-                        lines.Add($"event\tactiveslot\t{Bits(ActiveSlot.ValuesOf(e.ActiveSlot))}");
+                        lines.Add($"event\tactiveslot\t{Bits(ActiveSlot.ValuesOf(ActiveSlot.Of(e)))}");
                         break;
                     case EventType.BaseRestarted:
                         lines.Add("event\trestarted");
                         break;
                     case EventType.BaseResult:
-                        lines.Add($"event\tbaseresult\t{Bits(e.Base!.Values)}\t{e.Base.Message}");
+                        lines.Add($"event\tbaseresult\t{Bits(BaseResult.Of(e)!.Values)}\t{BaseResult.Of(e).Message}");
                         break;
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
@@ -1152,7 +1152,7 @@ namespace ShimmerResearch.HostCore.Tests
                 {
                     case EventType.SpanSettings:
                     {
-                        var st = e.SpanSettings!;
+                        var st = SpanSettings.Of(e)!;
                         lines.Add($"event\tspansettings\t{Bits(new double[] { st.Channel, st.Group, st.Address, st.WindowTicks })}");
                         break;
                     }
@@ -1161,26 +1161,26 @@ namespace ShimmerResearch.HostCore.Tests
                         break;
                     case EventType.NodeData:
                     {
-                        var d = e.NodeData!;
-                        var values = FrameValues(e.Frame!).Concat(new double[] { d.GsrRange, d.GsrAdc, d.HeartRate ?? -1 });
-                        lines.Add($"event\tnodedata\t{Bits(values)}\t{Hex(e.Frame!.Payload)}");
+                        var d = NodeData.Of(e)!;
+                        var values = FrameValues(RadioFrame.Of(e)!).Concat(new double[] { d.GsrRange, d.GsrAdc, d.HeartRate ?? -1 });
+                        lines.Add($"event\tnodedata\t{Bits(values)}\t{Hex(RadioFrame.Of(e)!.Payload)}");
                         break;
                     }
                     case EventType.NodeStatus:
                     {
-                        var st = e.NodeStatus!;
-                        var values = FrameValues(e.Frame!).Concat(new double[] { st.Status, st.BatteryAdc, st.Charger, st.UsedKib ?? -1 });
-                        lines.Add($"event\tnodestatus\t{Bits(values)}\t{Hex(e.Frame!.Payload)}");
+                        var st = NodeStatus.Of(e)!;
+                        var values = FrameValues(RadioFrame.Of(e)!).Concat(new double[] { st.Status, st.BatteryAdc, st.Charger, st.UsedKib ?? -1 });
+                        lines.Add($"event\tnodestatus\t{Bits(values)}\t{Hex(RadioFrame.Of(e)!.Payload)}");
                         break;
                     }
                     case EventType.RadioFrame:
-                        lines.Add($"event\tradioframe\t{Bits(FrameValues(e.Frame!))}\t{Hex(e.Frame!.Payload)}");
+                        lines.Add($"event\tradioframe\t{Bits(FrameValues(RadioFrame.Of(e)!))}\t{Hex(RadioFrame.Of(e)!.Payload)}");
                         break;
                     case EventType.PowerOnReset:
                         lines.Add("event\tpoweronreset");
                         break;
                     case EventType.SpanResult:
-                        lines.Add($"event\tspanresult\t{Bits(e.Span!.Values)}\t{e.Span.Message}");
+                        lines.Add($"event\tspanresult\t{Bits(SpanResult.Of(e)!.Values)}\t{SpanResult.Of(e).Message}");
                         break;
                     default:
                         lines.AddRange(EventLines(new[] { e }, Array.Empty<Channel>()));
@@ -1549,7 +1549,7 @@ namespace ShimmerResearch.HostCore.Tests
                 {
                     "resume" => new List<string>
                     {
-                        "resume\t" + Reconnector.PlanStreamResume(f[2] == "1", f[3] == "1", After(f[4]), After(f[5])) switch
+                        "resume\t" + StreamResume.Plan(f[2] == "1", f[3] == "1", After(f[4]), After(f[5])) switch
                         {
                             StreamResumeAction.None => "none",
                             StreamResumeAction.StartStreaming => "start",

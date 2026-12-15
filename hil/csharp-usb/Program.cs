@@ -221,8 +221,8 @@ sealed class UsbBench : IAsyncDisposable
     {
         var before = events.Count;
         await Apply(call());
-        await RunUntil(() => events.Skip(before).Any(e => e.Dock?.Request == request), 15);
-        var result = events.Skip(before).Last(e => e.Dock?.Request == request).Dock!;
+        await RunUntil(() => events.Skip(before).Any(e => DockResult.Of(e)?.Request == request), 15);
+        var result = DockResult.Of(events.Skip(before).Last(e => DockResult.Of(e)?.Request == request))!;
         Console.WriteLine($"{request}: {result.Outcome}; {result.Message}");
         if (!result.Complete) throw new Exception($"{request}: {result.Message}");
     }

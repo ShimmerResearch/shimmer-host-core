@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Ports;
 using System.Threading;
 using System.Threading.Tasks;
-using ShimmerResearch.HostCore.If820;
 
 namespace ShimmerResearch.HostCore
 {
@@ -26,6 +25,9 @@ namespace ShimmerResearch.HostCore
     {
         /// <summary>The baud rate is the serial port's, not the radio's: Bluetooth Classic ignores it.</summary>
         public const int BaudRate = 115200;
+
+        /// <summary>Bluetooth Classic's serial port profile (SPP), which a Shimmer3 and a Shimmer3R both offer.</summary>
+        public static readonly Guid SerialPortProfile = new Guid("00001101-0000-1000-8000-00805f9b34fb");
 
         private readonly Func<CancellationToken, Task<Stream>> _open;
         private readonly int _openTimeoutMs;

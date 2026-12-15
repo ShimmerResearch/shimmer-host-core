@@ -336,8 +336,8 @@ namespace ShimmerResearch.HostCore.Ble
         {
             If820Service kind;
             Guid service;
-            if (Has(c, ShimmerGatt.If820UpdateService)) { kind = If820Service.Plain; service = ShimmerGatt.If820UpdateService; }
-            else if (Has(c, ShimmerGatt.If820SecureUpdateService)) { kind = If820Service.Secure; service = ShimmerGatt.If820SecureUpdateService; }
+            if (Has(c, If820Gatt.UpdateService)) { kind = If820Service.Plain; service = If820Gatt.UpdateService; }
+            else if (Has(c, If820Gatt.SecureUpdateService)) { kind = If820Service.Secure; service = If820Gatt.SecureUpdateService; }
             else throw new UpdateChannelException("the device has no Bluetooth module update service", false);
 
             void OnValue(byte[] data)
@@ -349,7 +349,7 @@ namespace ShimmerResearch.HostCore.Ble
 
             try
             {
-                await c.SubscribeAsync(service, ShimmerGatt.If820ControlPoint, OnValue).ConfigureAwait(false);
+                await c.SubscribeAsync(service, If820Gatt.ControlPoint, OnValue).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -367,7 +367,7 @@ namespace ShimmerResearch.HostCore.Ble
             }
             if (stale)
             {
-                await BleLink.Quietly(c.UnsubscribeAsync(service, ShimmerGatt.If820ControlPoint)).ConfigureAwait(false);
+                await BleLink.Quietly(c.UnsubscribeAsync(service, If820Gatt.ControlPoint)).ConfigureAwait(false);
                 throw new UpdateChannelException("given up: a later attempt, or the update ended", true);
             }
             return kind;
@@ -383,7 +383,7 @@ namespace ShimmerResearch.HostCore.Ble
                 service = _service;
             }
             if (c == null) return Task.FromException(new UpdateChannelException("the update channel is not open", true));
-            return c.WriteAsync(service, toData ? ShimmerGatt.If820Data : ShimmerGatt.If820ControlPoint, bytes, true);
+            return c.WriteAsync(service, toData ? If820Gatt.Data : If820Gatt.ControlPoint, bytes, true);
         }
 
         public void Drop()
@@ -429,7 +429,7 @@ namespace ShimmerResearch.HostCore.Ble
             _link.UpdateLost = null;
             if (c != null)
             {
-                await BleLink.Quietly(c.UnsubscribeAsync(service, ShimmerGatt.If820ControlPoint)).ConfigureAwait(false);
+                await BleLink.Quietly(c.UnsubscribeAsync(service, If820Gatt.ControlPoint)).ConfigureAwait(false);
                 if (own)
                 {
                     await BleLink.Quietly(c.DisconnectAsync()).ConfigureAwait(false);

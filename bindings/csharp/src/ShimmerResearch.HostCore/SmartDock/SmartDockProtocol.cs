@@ -42,6 +42,9 @@ namespace ShimmerResearch.HostCore.SmartDock
     /// <summary>The slot a base routes to the Shimmer's UART, numbered from 1.</summary>
     public sealed record ActiveSlot(int Slot, SlotAccess Access)
     {
+        /// <summary>The slot an <see cref="EventType.ActiveSlot"/> event says is routed; null for none, and for any other event.</summary>
+        public static ActiveSlot? Of(Event e) => e.Carried<ActiveSlot>();
+
         /// <summary>From ActiveSlot's two values; null for none (0 and -1).</summary>
         internal static ActiveSlot? FromValues(double[] v) =>
             (int)v[0] == 0 ? null : new ActiveSlot((int)v[0], (SlotAccess)(int)v[1]);
@@ -57,6 +60,9 @@ namespace ShimmerResearch.HostCore.SmartDock
     /// </summary>
     public sealed record BaseResult(BaseRequest Request, BaseOutcome Outcome, string Message)
     {
+        /// <summary>How a base's request ended, as a <see cref="EventType.BaseResult"/> event says; null for any other event.</summary>
+        public static BaseResult? Of(Event e) => e.Carried<BaseResult>();
+
         public bool Complete => Outcome == BaseOutcome.Complete;
 
         /// <summary>The request and the outcome, as the C ABI gives them.</summary>
@@ -90,7 +96,7 @@ namespace ShimmerResearch.HostCore.SmartDock
     /// says how), calls <see cref="Connect"/>, passes every chunk it reads to <see cref="Receive"/>,
     /// calls <see cref="Tick"/> when <see cref="NextDeadline"/> is due, writes each of an
     /// <see cref="Output"/>'s writes as one write, and calls <see cref="LinkLost"/> when the port goes.
-    /// Every request ends with one BaseResult event (<see cref="Event.Base"/>), in the order made; calls
+    /// Every request ends with one BaseResult event (<see cref="BaseResult.Of(Event)"/>), in the order made; calls
     /// made while one is under way wait their turn. Both clocks default to now.</para>
     /// <para>The hand-over: once <see cref="SelectSlot"/> has ended complete, the base's other port, the
     /// Shimmer's UART, is that slot's Shimmer's. The host connects a new <see cref="LogAndStream.DockProtocol"/> on
@@ -255,7 +261,7 @@ namespace ShimmerResearch.HostCore.SmartDock
                 case Abi.EventActiveSlot:
                 {
                     var v = Values();
-                    return new Event(EventType.ActiveSlot) { Values = v, ActiveSlot = ActiveSlot.FromValues(v) };
+                    return new Event(EventType.ActiveSlot) { Values = v }.With(ActiveSlot.FromValues(v));
                 }
                 case Abi.EventBaseRestarted:
                     return new Event(EventType.BaseRestarted);
@@ -263,7 +269,7 @@ namespace ShimmerResearch.HostCore.SmartDock
                 {
                     var v = Values();
                     var message = Text();
-                    return new Event(EventType.BaseResult) { Values = v, Message = message, Base = BaseResult.FromValues(v, message) };
+                    return new Event(EventType.BaseResult) { Values = v, Message = message }.With(BaseResult.FromValues(v, message));
                 }
                 case Abi.EventInitialised:
                 case Abi.EventError:

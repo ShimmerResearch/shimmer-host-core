@@ -1011,11 +1011,11 @@ namespace ShimmerResearch.HostCore.LogAndStream
                     break;
                 case EventType.DataRateProgress:
                     e.Values = Values();
-                    e.DataRate = DataRate.FromValues((double[])e.Values);
+                    e.With(DataRate.FromValues((double[])e.Values));
                     break;
                 case EventType.DataRateResult:
                     e.Values = Values();
-                    e.DataRate = DataRate.FromValues((double[])e.Values);
+                    e.With(DataRate.FromValues((double[])e.Values));
                     e.Message = Text();
                     break;
                 case EventType.ConfigurationResult:
@@ -1034,7 +1034,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
                     break;
                 case EventType.Status:
                     e.Values = Values();
-                    e.Status = DeviceStatus.FromValues((double[])e.Values);
+                    e.With(DeviceStatus.FromValues((double[])e.Values));
                     e.Message = Text();
                     break;
                 case EventType.RealTimeClock:
@@ -1044,7 +1044,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
                 case EventType.FactoryTestResult:
                     e.Values = Values();
                     e.Message = Text();
-                    e.FactoryTest = FactoryTestResult.FromValues((double[])e.Values, e.Message);
+                    e.With(FactoryTestResult.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.SdResult:
                 {
@@ -1058,7 +1058,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
                         var name = Utf8.Read(Native.shimmer_host_core_logandstream_sd_entry_name(p, i)) ?? "";
                         entries.Add(SdEntry.FromValues(name, Utf8.Doubles(v, n)));
                     }
-                    e.Sd = SdResult.FromValues((double[])e.Values, entries, e.Message);
+                    e.With(SdResult.FromValues((double[])e.Values, entries, e.Message));
                     break;
                 }
                 case EventType.SdData:
@@ -1069,32 +1069,32 @@ namespace ShimmerResearch.HostCore.LogAndStream
                 case EventType.NamesResult:
                     e.Values = Values();
                     e.Message = Text();
-                    e.Names = NamesResult.FromValues((double[])e.Values, e.Message);
+                    e.With(NamesResult.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.EventStreamResult:
                     e.Values = Values();
                     e.Message = Text();
-                    e.EventStream = EventStreamResult.FromValues((double[])e.Values, e.Message);
+                    e.With(EventStreamResult.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.EventRecord:
                     e.Values = Values();
                     e.Message = Text();
-                    e.EventRecord = EventRecord.FromValues((double[])e.Values, e.Message);
+                    e.With(EventRecord.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.EventChannelStatus:
                     e.Values = Values();
                     e.Message = Text();
-                    e.EventChannelStatus = EventChannelStatus.FromValues((double[])e.Values, e.Message);
+                    e.With(EventChannelStatus.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.AudioSupport:
                     e.Values = Values();
                     e.Message = Text();
-                    e.AudioSupport = AudioSupport.FromValues((double[])e.Values, e.Message);
+                    e.With(AudioSupport.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.AudioStatus:
                     e.Values = Values();
                     e.Message = Text();
-                    e.AudioStatus = AudioStatus.FromValues((double[])e.Values, e.Message);
+                    e.With(AudioStatus.FromValues((double[])e.Values, e.Message));
                     break;
                 case EventType.Initialised:
                     _channels = ReadChannels(p);

@@ -67,6 +67,9 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// <param name="Message">What was done, or why not.</param>
     public sealed record SpanResult(SpanRequest Request, SpanOutcome Outcome, string Message)
     {
+        /// <summary>How a <see cref="SpanProtocol"/> request ended, as a <see cref="EventType.SpanResult"/> event says; null for any other event.</summary>
+        public static SpanResult? Of(Event e) => e.Carried<SpanResult>();
+
         public bool Complete => Outcome == SpanOutcome.Complete;
 
         /// <summary>The request and the outcome, as the C ABI gives them.</summary>
@@ -83,6 +86,9 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// <param name="WindowTicks">The window each node's slot lasts, in ticks of 32768 Hz.</param>
     public sealed record SpanSettings(int Channel, int Group, int Address, int WindowTicks)
     {
+        /// <summary>The Span's radio settings, as a <see cref="EventType.SpanSettings"/> event says; null for any other event.</summary>
+        public static SpanSettings? Of(Event e) => e.Carried<SpanSettings>();
+
         internal static SpanSettings FromValues(IReadOnlyList<double> v) =>
             new SpanSettings((int)v[0], (int)v[1], (int)v[2], (int)v[3]);
     }
@@ -103,6 +109,9 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// <param name="Payload">The radio payload after its AM id; empty if there is none.</param>
     public sealed record RadioFrame(int Destination, int Source, int Am, int RssiRaw, int RssiDbm, long MonotonicMs, long WallMs, byte[] Payload)
     {
+        /// <summary>The radio frame of a <see cref="EventType.NodeData"/>, <see cref="EventType.NodeStatus"/> or <see cref="EventType.RadioFrame"/> event, as the Span received it; null for any other event.</summary>
+        public static RadioFrame? Of(Event e) => e.Carried<RadioFrame>();
+
         /// <summary>From a radio event's first seven values, and its bytes.</summary>
         internal static RadioFrame FromValues(double[] v, byte[] payload) =>
             new RadioFrame((int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (long)v[5], (long)v[6], payload);
@@ -114,6 +123,9 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// <param name="HeartRate">The heart rate in beats a minute; null if the node has none.</param>
     public sealed record NodeData(int GsrRange, int GsrAdc, int? HeartRate)
     {
+        /// <summary>The node's reading a <see cref="EventType.NodeData"/> event carries; null for any other event.</summary>
+        public static NodeData? Of(Event e) => e.Carried<NodeData>();
+
         /// <summary>From NODE_DATA's values after the frame's seven.</summary>
         internal static NodeData FromValues(double[] v) =>
             new NodeData((int)v[7], (int)v[8], v[9] < 0 ? (int?)null : (int)v[9]);
@@ -127,6 +139,9 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// for the field is free space, but both firmwares send the used space.</param>
     public sealed record NodeStatus(int Status, int BatteryAdc, int Charger, long? UsedKib)
     {
+        /// <summary>The node's status a <see cref="EventType.NodeStatus"/> event carries; null for any other event.</summary>
+        public static NodeStatus? Of(Event e) => e.Carried<NodeStatus>();
+
         /// <summary>From NODE_STATUS's values after the frame's seven.</summary>
         internal static NodeStatus FromValues(double[] v) =>
             new NodeStatus((int)v[7], (int)v[8], (int)v[9], v[10] < 0 ? (long?)null : (long)v[10]);
@@ -146,7 +161,7 @@ namespace ShimmerResearch.HostCore.NeuroLynq
     /// <see cref="Output"/>'s writes as one write, and calls <see cref="LinkLost"/> when the port goes.
     /// Both clocks default to now.</para>
     /// <para>Each request, <see cref="ReadSettings"/> to <see cref="Sync"/>, ends with exactly one
-    /// SpanResult event (<see cref="Event.Span"/>), in the order made; calls made while one is under
+    /// SpanResult event (<see cref="SpanResult.Of(Event)"/>), in the order made; calls made while one is under
     /// way wait their turn. A request before Ready, or with an argument the Span or the nodes do not
     /// take, ends at once <see cref="SpanOutcome.NotSent"/> and sends nothing; the session goes on. A
     /// value that does not fit its field on the wire (a destination past 0xFFFF, a channel past 255)
@@ -396,7 +411,7 @@ namespace ShimmerResearch.HostCore.NeuroLynq
                 case Abi.EventSpanSettings:
                 {
                     var v = Values();
-                    return new Event(EventType.SpanSettings) { Values = v, SpanSettings = SpanSettings.FromValues(v) };
+                    return new Event(EventType.SpanSettings) { Values = v }.With(SpanSettings.FromValues(v));
                 }
                 case Abi.EventSpectrum:
                 {
@@ -406,17 +421,17 @@ namespace ShimmerResearch.HostCore.NeuroLynq
                 case Abi.EventNodeData:
                 {
                     var v = Values();
-                    return new Event(EventType.NodeData) { Values = v, Frame = FrameOf(v), NodeData = NodeData.FromValues(v) };
+                    return new Event(EventType.NodeData) { Values = v }.With(FrameOf(v)).With(NodeData.FromValues(v));
                 }
                 case Abi.EventNodeStatus:
                 {
                     var v = Values();
-                    return new Event(EventType.NodeStatus) { Values = v, Frame = FrameOf(v), NodeStatus = NodeStatus.FromValues(v) };
+                    return new Event(EventType.NodeStatus) { Values = v }.With(FrameOf(v)).With(NodeStatus.FromValues(v));
                 }
                 case Abi.EventRadioFrame:
                 {
                     var v = Values();
-                    return new Event(EventType.RadioFrame) { Values = v, Frame = FrameOf(v) };
+                    return new Event(EventType.RadioFrame) { Values = v }.With(FrameOf(v));
                 }
                 case Abi.EventPowerOnReset:
                     return new Event(EventType.PowerOnReset);
@@ -424,7 +439,7 @@ namespace ShimmerResearch.HostCore.NeuroLynq
                 {
                     var v = Values();
                     var message = Text();
-                    return new Event(EventType.SpanResult) { Values = v, Message = message, Span = SpanResult.FromValues(v, message) };
+                    return new Event(EventType.SpanResult) { Values = v, Message = message }.With(SpanResult.FromValues(v, message));
                 }
                 case Abi.EventInitialised:
                 case Abi.EventError:

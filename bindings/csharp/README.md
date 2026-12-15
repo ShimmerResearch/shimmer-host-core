@@ -31,25 +31,32 @@ namespace's name.
 | The Shimmer3R's Bluetooth module (IF820) update | IF820 | `ShimmerResearch.HostCore.If820` |
 
 - **`ShimmerResearch.HostCore`:** `Library` and its exceptions; `Event`, `EventType`, `Output`,
-  `State`, `Channel`, `Format` and `Battery`; `FactoryTestOutcome` and `FactoryTestVerdict`; the
-  links (`ILink`, `IKeepAliveLink`, `SerialLink`, `ShimmerGatt`); `Reconnector`, its policy,
+  `State`, `Channel`, `Format` and `Battery`; `FactoryTestOutcome` and `FactoryTestVerdict`;
+  `Setting` and `SettingOption`; the link (`ILink`, `IKeepAliveLink`, `SerialLink`) and its
+  module update channel (`IUpdateChannel`, `UpdateChannelException`); `Reconnector`, its policy,
   actions and outcomes; the recorded sensor (`RecordedDevice`, `RecordedSensor`);
   `FactoryTestReport` and `ReportFields`; `FileRecords`.
 - **`.LogAndStream`:** `LogAndStreamProtocol`; `ShimmerSession` and its results; `DockProtocol`;
-  `Configuration` and its settings; `SdDataFile`, `SdSession` and `SdCompanionKind`;
-  `StreamResumeAction`; and what its events carry (`DeviceStatus`, `DataRate`, `NamesResult`,
-  `SdResult`, `Calibration`, `Timeline` and the rest).
+  `Configuration`; `SdDataFile`, `SdSession` and `SdCompanionKind`; `StreamResume` and
+  `StreamResumeAction`; `ShimmerGatt`, the Shimmer3's and Shimmer3R's BLE serial services; and
+  what its events carry (`DeviceStatus`, `DataRate`, `NamesResult`, `SdResult`, `Calibration`,
+  `Timeline` and the rest).
 - **`.SmartDock`:** `SmartDockProtocol` and what its events carry (`BaseResult`, `ActiveSlot`).
 - **`.Verisense`:** `VerisenseSession`, `VerisenseConnectRetry`, `VerisenseDfu`,
   `VerisenseDfuAttempts`, `VerisenseCalibration` and `VerisenseUtilities`, with their values.
 - **`.NeuroLynq`:** `SpanProtocol` and what its events carry (`SpanSettings`, `RadioFrame`,
   `NodeData`, `NodeStatus`, `SpanResult`).
-- **`.If820`:** `If820Update`, `ModuleUpdateOptions`, and `IUpdateChannel`, a link's channel to the
-  module's update service.
+- **`.If820`:** `If820Update`, `ModuleUpdateOptions`, `If820Service`, and `If820Gatt`, the update
+  service's UUIDs.
 - **`.Interop`:** `Native` and `Abi`, the C ABI as declared.
 
-`Event` has a property for each family's values, so `e.Status` needs `.LogAndStream` only where the
-code names `DeviceStatus`. `ShimmerResearch.HostCore.Ble` is a package of its own, as before.
+Common names no family's type, and a family names only common: the crate's rule. The two exceptions
+are the recorded sensor, which answers as any family's device, and the update channel, whose
+`OpenAsync` and `ReconnectAsync` give an IF820 `If820Service`. So `Event` has no property of a
+family's type: a family's values on an event are read through their type, `DeviceStatus.Of(e)`
+for a status, `BaseResult.Of(e)` for a base's result, `NodeData.Of(e)` for a node's reading.
+`ShimmerResearch.HostCore.Ble` is a package of its own, as before, for a Shimmer3 or Shimmer3R, so
+it uses `.LogAndStream`.
 
 ## What it has
 
@@ -68,7 +75,7 @@ code names `DeviceStatus`. `ShimmerResearch.HostCore.Ble` is a package of its ow
 | `VerisenseDfu`, `VerisenseDfuAttempts` | A Verisense's firmware update (Secure DFU over USB or BLE, application-only packages only) and the buttonless entry into its bootloader, as steps for the link to take; and whether to make another attempt |
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
-| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when each try is due, when one has overrun, and when to give up, as actions for the host to take; and, once back, what to send to put back what was running (`PlanStreamResume`) |
+| `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when each try is due, when one has overrun, and when to give up, as actions for the host to take; and, once back, what to send to put back what was running (`StreamResume.Plan`, in `.LogAndStream`) |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
@@ -123,11 +130,11 @@ C ABI 22 adds the event channel and audio recording:
 - **The protocol's calls,** each from READY: `ProbeEventChannel`, `SetEventStream` and
   `ReadEventChannelStatus`; `ProbeAudio` and `ReadAudioStatus`. `EventChannel` and `Audio` say what
   the device answered: true, false, or null until it has been asked.
-- **Their events,** each read by name: `EventStreamResult` (`Event.EventStream`: complete, enabled,
-  the message), `EventRecord` (`Event.EventRecord`: kind, flags, sequence, ticks, channel, state,
-  dropped, and what it is in words), `EventChannelStatus` (`Event.EventChannelStatus`),
-  `AudioSupport` (`Event.AudioSupport`: supported, or null where the probe could not finish) and
-  `AudioStatus` (`Event.AudioStatus`). A read the library does not send, to a device that has not
+- **Their events,** each read by name: `EventStreamResult` (`EventStreamResult.Of(e)`: complete, enabled,
+  the message), `EventRecord` (`EventRecord.Of(e)`: kind, flags, sequence, ticks, channel, state,
+  dropped, and what it is in words), `EventChannelStatus` (`EventChannelStatus.Of(e)`),
+  `AudioSupport` (`AudioSupport.Of(e)`: supported, or null where the probe could not finish) and
+  `AudioStatus` (`AudioStatus.Of(e)`). A read the library does not send, to a device that has not
   said it has what is read, gives a `Discarded` saying so.
 - **The status** (`DeviceStatus`) has `AudioRecording` and `AudioFault`, null where the firmware
   does not send them.
@@ -213,7 +220,7 @@ the try, `Reason` `Timeout` or `Cancelled`, then report it failed once it has un
 try connected anyway); and `Finished` (`Outcome` `Connected`, `Cancelled` or `GaveUp`). The policy's
 limits (`MaxAttempts`, `MaxDurationMs`) are null for none; a negative time or limit throws
 `ArgumentOutOfRangeException`, and what the library cannot use (a factor below 1, a try timeout of 0)
-takes the default's, as in the core. Once back, `Reconnector.PlanStreamResume(streamingBefore,
+takes the default's, as in the core. Once back, `StreamResume.Plan(streamingBefore,
 sdLoggingBefore, streamingAfter, sdLoggingAfter)` gives a `StreamResumeAction` (`None`,
 `StartStreaming` or `StartStreamingAndLogging`): the firmware stops the stream on a lost link and
 leaves an SD log running, so a stream comes back as a stream, and as stream and log only when the
@@ -411,4 +418,4 @@ C ABI 39: `LogAndStreamProtocol.StreamKeepAlive`, true to have the library write
 
 C ABI 40: `LogAndStreamProtocol.FirstStreamQuiet`, true, has the first command after a Shimmer3R's handshake, whichever it is, wait until the host has written nothing to the device for 2.5 s; off by default. macOS reads a connected device's name by itself shortly after the app's writes stop, and a Shimmer3R that is busy then (streaming hard, sending an SD file, just after a logging start) often never answers it, after which no write leaves the Mac (DEV-1622). A command made 2.5 s or more after the handshake is not held, nor any command after a link's first, nor a Shimmer3; no event says a command is held, and the next deadline is when it goes. A host turns it on for a BLE link on macOS; the BLE link here is Windows-only, where it stays off.
 
-C ABI 41: `SpanProtocol`, the NeuroLynQ Span, the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`), driven as `DockProtocol` is. `Connect()` identifies the Span and reads its radio settings (`SpanVersion`, `Settings`: a SpanSettings event, `Event.SpanSettings`); `ReadSettings()`, `WriteSettings(new SpanSettings(channel, group, address, windowTicks))` and `SpectrumScan()` (a Spectrum event, `Event.Spectrum` in dBm from 2400 MHz, null where unmeasured) go to the Span itself. `RequestData`, `RequestStatus`, `StartRecording`, `StopRecording`, `StopAll`, `TestCommand` (`SpanTest`), `Sync` and `Send` go to one node by its address or to every node (`SpanProtocol.Broadcast`); a node's answer is a NodeData (`Event.NodeData`) or NodeStatus (`Event.NodeStatus`) event, any other frame a RadioFrame, each with its `Event.Frame` (addresses, AM id, RSSI, the times and the payload). A command to every node ends once the nodes' slots are over: `SetSweep(windowTicks, highestAddress)` says how long. Every call but `Connect()` ends with one SpanResult (`Event.Span`: a `SpanRequest` and a `SpanOutcome`); one before Ready, or with an argument not taken, ends NotSent and sends nothing; after `LinkLost` a call produces nothing. `SpanVersion` is a record of its own, not `BaseVersion`, which would name a Span as an unknown base. `TraceReplayTests` replays the Span traces in `conformance/traces/` with the others, and `SpanTests` checks the typed events by name and each of the header's `shimmer_host_core_neurolynq_span_*` functions against a P/Invoke.
+C ABI 41: `SpanProtocol`, the NeuroLynQ Span, the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`), driven as `DockProtocol` is. `Connect()` identifies the Span and reads its radio settings (`SpanVersion`, `Settings`: a SpanSettings event, `SpanSettings.Of(e)`); `ReadSettings()`, `WriteSettings(new SpanSettings(channel, group, address, windowTicks))` and `SpectrumScan()` (a Spectrum event, `Event.Spectrum` in dBm from 2400 MHz, null where unmeasured) go to the Span itself. `RequestData`, `RequestStatus`, `StartRecording`, `StopRecording`, `StopAll`, `TestCommand` (`SpanTest`), `Sync` and `Send` go to one node by its address or to every node (`SpanProtocol.Broadcast`); a node's answer is a NodeData (`NodeData.Of(e)`) or NodeStatus (`NodeStatus.Of(e)`) event, any other frame a RadioFrame, each with its frame, `RadioFrame.Of(e)` (addresses, AM id, RSSI, the times and the payload). A command to every node ends once the nodes' slots are over: `SetSweep(windowTicks, highestAddress)` says how long. Every call but `Connect()` ends with one SpanResult (`SpanResult.Of(e)`: a `SpanRequest` and a `SpanOutcome`); one before Ready, or with an argument not taken, ends NotSent and sends nothing; after `LinkLost` a call produces nothing. `SpanVersion` is a record of its own, not `BaseVersion`, which would name a Span as an unknown base. `TraceReplayTests` replays the Span traces in `conformance/traces/` with the others, and `SpanTests` checks the typed events by name and each of the header's `shimmer_host_core_neurolynq_span_*` functions against a P/Invoke.

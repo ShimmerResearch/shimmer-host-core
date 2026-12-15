@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
-using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerResearch.HostCore
 {
@@ -123,8 +122,8 @@ namespace ShimmerResearch.HostCore
 
     /// <summary>
     /// One reconnect after a lost link, from the loss to its outcome, as the library runs it: when to
-    /// try, when a try has overrun, when to give up; and, once back, what to send
-    /// (<see cref="PlanStreamResume(bool, bool, bool?, bool?)"/>).
+    /// try, when a try has overrun, when to give up. Once a Shimmer3 or Shimmer3R is back,
+    /// <c>StreamResume.Plan</c> in ShimmerResearch.HostCore.LogAndStream says what to send.
     /// </summary>
     /// <remarks>
     /// Made when the link is lost: only a loss counts, never the host's own close. No I/O and no timers
@@ -193,39 +192,6 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<ReconnectAction> Cancel() =>
             Actions(Native.shimmer_host_core_reconnector_cancel(Handle));
 
-        /// <summary>
-        /// What to send to a Shimmer3 or Shimmer3R once reconnected, to put back what was running when
-        /// the link was lost.
-        /// </summary>
-        /// <param name="streamingBefore">It was streaming to this host when the link was lost.</param>
-        /// <param name="sdLoggingBefore">It was logging to its SD card then. A Verisense has no SD log in this sense: false.</param>
-        /// <param name="streamingAfter">Whether it is streaming, as the status read once the link is back says; null if unknown.</param>
-        /// <param name="sdLoggingAfter">Whether it is logging, as that status says; null if unknown. Both null: no status.</param>
-        /// <remarks>
-        /// The firmware stops the stream on a lost link and leaves an SD log running
-        /// (log-and-stream-common <c>Comms/shimmer_bt_uart.c</c>, <c>Sensing/shimmer_sensing.c</c>), so a
-        /// stream comes back as a stream, and as stream and log only when the status says the log ended
-        /// too. A log running on its own goes on without the link, and one that ended is not restarted;
-        /// without a status a second log is never started on a guess.
-        /// </remarks>
-        public static StreamResumeAction PlanStreamResume(bool streamingBefore, bool sdLoggingBefore, bool? streamingAfter, bool? sdLoggingAfter)
-        {
-            Library.EnsureLoaded();
-            var action = Native.shimmer_host_core_logandstream_plan_stream_resume(streamingBefore ? 1 : 0, sdLoggingBefore ? 1 : 0,
-                Known(streamingAfter), Known(sdLoggingAfter));
-            return action switch
-            {
-                Abi.StreamResumeNone => StreamResumeAction.None,
-                Abi.StreamResumeStartStreaming => StreamResumeAction.StartStreaming,
-                Abi.StreamResumeStartStreamingAndLogging => StreamResumeAction.StartStreamingAndLogging,
-                _ => throw new ShimmerLibraryException($"unknown stream resume {action} from the shimmer-host-core library"),
-            };
-        }
-
-        /// <summary>As <see cref="PlanStreamResume(bool, bool, bool?, bool?)"/>, with the status read once the link is back (<see cref="EventType.Status"/>); null for none.</summary>
-        public static StreamResumeAction PlanStreamResume(bool streamingBefore, bool sdLoggingBefore, DeviceStatus? statusAfter) =>
-            PlanStreamResume(streamingBefore, sdLoggingBefore, statusAfter?.Streaming, statusAfter?.SdLogging);
-
         public void Dispose() => _r.Dispose();
 
         private ReconnectorHandle Handle
@@ -242,8 +208,6 @@ namespace ShimmerResearch.HostCore
 
         private static uint Attempt(int attempt) =>
             attempt >= 0 ? (uint)attempt : throw new ArgumentOutOfRangeException(nameof(attempt), $"try {attempt} is not a try the reconnect started");
-
-        private static int Known(bool? value) => value == null ? -1 : value.Value ? 1 : 0;
 
         private unsafe IReadOnlyList<ReconnectAction> Actions(int code)
         {

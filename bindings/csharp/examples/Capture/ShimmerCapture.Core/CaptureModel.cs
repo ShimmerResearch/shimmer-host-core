@@ -11,7 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
-using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
@@ -431,7 +430,7 @@ namespace ShimmerCapture
 
         /// <summary>
         /// Puts back what was running when the link dropped, as the library plans it
-        /// (<see cref="Reconnector.PlanStreamResume(bool, bool, DeviceStatus?)"/>) from what the sensor
+        /// (<see cref="StreamResume.Plan(bool, bool, DeviceStatus?)"/>) from what the sensor
         /// says now; what was sent. A recording that was open goes on in a new file once the stream is back.
         /// </summary>
         public async Task<StreamResumeAction> ResumeAsync(Device device, DropInfo before)
@@ -440,7 +439,7 @@ namespace ShimmerCapture
             if (status == null) device.Note(LogLevel.Warning, "could not read the sensor's status, so what it still does is not known");
             if (status == null && before.Streaming && before.SdLogging)
                 device.Note(LogLevel.Warning, "could not read whether the SD log is still running, so only the stream is restarted");
-            var action = Reconnector.PlanStreamResume(before.Streaming, before.SdLogging, status);
+            var action = StreamResume.Plan(before.Streaming, before.SdLogging, status);
             var note = Reconnecting.ResumeNote(before, action);
             if (note != null) device.Note(action == StreamResumeAction.None ? LogLevel.Warning : LogLevel.Info, note);
             if (action == StreamResumeAction.None) return action;

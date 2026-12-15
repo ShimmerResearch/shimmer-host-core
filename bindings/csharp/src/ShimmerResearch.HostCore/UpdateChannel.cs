@@ -1,7 +1,8 @@
 using System;
 using System.Threading.Tasks;
+using ShimmerResearch.HostCore.If820;
 
-namespace ShimmerResearch.HostCore.If820
+namespace ShimmerResearch.HostCore
 {
     /// <summary>
     /// A Shimmer3R's Bluetooth module update channel: Infineon's OTA firmware upgrade service, beside

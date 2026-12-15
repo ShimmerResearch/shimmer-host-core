@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
-using ShimmerResearch.HostCore.LogAndStream;
-using ShimmerResearch.HostCore.NeuroLynq;
-using ShimmerResearch.HostCore.SmartDock;
 
 namespace ShimmerResearch.HostCore
 {
@@ -44,21 +41,21 @@ namespace ShimmerResearch.HostCore
         Discarded = Abi.EventDiscarded,
         /// <summary>The host reported the link lost; the message is the reason it gave.</summary>
         LinkLost = Abi.EventLinkLost,
-        /// <summary>The data-rate test so far, every 250 ms; see <see cref="Event.DataRate"/>.</summary>
+        /// <summary>The data-rate test so far, every 250 ms; see <see cref="LogAndStream.DataRate.Of(Event)"/>.</summary>
         DataRateProgress = Abi.EventDataRateProgress,
-        /// <summary>How the data-rate test ended; see <see cref="Event.DataRate"/>.</summary>
+        /// <summary>How the data-rate test ended; see <see cref="LogAndStream.DataRate.Of(Event)"/>.</summary>
         DataRateResult = Abi.EventDataRateResult,
         /// <summary>How a configuration write ended: values complete and the sampling rate afterwards.</summary>
         ConfigurationResult = Abi.EventConfigurationResult,
         /// <summary>The battery; see <see cref="Event.Battery"/>.</summary>
         Battery = Abi.EventBattery,
-        /// <summary>The device's status; see <see cref="Event.Status"/>.</summary>
+        /// <summary>The device's status; see <see cref="LogAndStream.DeviceStatus.Of(Event)"/>.</summary>
         Status = Abi.EventStatus,
         /// <summary>The device's clock; see <see cref="Event.RealTimeClockMs"/>.</summary>
         RealTimeClock = Abi.EventRealTimeClock,
         /// <summary>How a logging start or stop ended: values complete, and 1 for a start.</summary>
         LoggingResult = Abi.EventLoggingResult,
-        /// <summary>How a factory test ended; see <see cref="Event.FactoryTest"/>.</summary>
+        /// <summary>How a factory test ended; see <see cref="LogAndStream.FactoryTestResult.Of(Event)"/>.</summary>
         FactoryTestResult = Abi.EventFactoryTestResult,
         /// <summary>
         /// The factory test's report as it comes (C ABI 27): <see cref="Event.Message"/> is the next
@@ -68,47 +65,47 @@ namespace ShimmerResearch.HostCore
         FactoryTestReportText = Abi.EventFactoryTestReportText,
         /// <summary>How a command ended: values complete and the opcode; the message the module's version for a version read.</summary>
         CommandResult = Abi.EventCommandResult,
-        /// <summary>How an SD card call ended; see <see cref="Event.Sd"/>.</summary>
+        /// <summary>How an SD card call ended; see <see cref="LogAndStream.SdResult.Of(Event)"/>.</summary>
         SdResult = Abi.EventSdResult,
         /// <summary>A download's verified bytes: <see cref="Event.SdOffset"/> and <see cref="Event.Packet"/>.</summary>
         SdData = Abi.EventSdData,
-        /// <summary>How a names read or write ended; see <see cref="Event.Names"/>.</summary>
+        /// <summary>How a names read or write ended; see <see cref="LogAndStream.NamesResult.Of(Event)"/>.</summary>
         NamesResult = Abi.EventNamesResult,
         /// <summary>A dock's: bytes of the expansion board's memory, <see cref="Event.MemoryOffset"/> and <see cref="Event.Packet"/>.</summary>
         ExpansionBoardMemory = Abi.EventExpansionBoardMemory,
-        /// <summary>How a dock's request ended; see <see cref="Event.Dock"/>.</summary>
+        /// <summary>How a dock's request ended; see <see cref="LogAndStream.DockResult.Of(Event)"/>.</summary>
         DockResult = Abi.EventDockResult,
         /// <summary>A base's: which slots hold a Shimmer; see <see cref="Event.Occupancy"/>.</summary>
         Occupancy = Abi.EventOccupancy,
-        /// <summary>A base's: the slot routed to the Shimmer's UART, or none; see <see cref="Event.ActiveSlot"/>.</summary>
+        /// <summary>A base's: the slot routed to the Shimmer's UART, or none; see <see cref="SmartDock.ActiveSlot.Of(Event)"/>.</summary>
         ActiveSlot = Abi.EventActiveSlot,
         /// <summary>A base's: it restarted, and routes no slot.</summary>
         BaseRestarted = Abi.EventBaseRestarted,
-        /// <summary>How a base's request ended; see <see cref="Event.Base"/>.</summary>
+        /// <summary>How a base's request ended; see <see cref="SmartDock.BaseResult.Of(Event)"/>.</summary>
         BaseResult = Abi.EventBaseResult,
-        /// <summary>How an event channel probe, opt-in or opt-out ended; see <see cref="Event.EventStream"/>.</summary>
+        /// <summary>How an event channel probe, opt-in or opt-out ended; see <see cref="LogAndStream.EventStreamResult.Of(Event)"/>.</summary>
         EventStreamResult = Abi.EventEventStreamResult,
-        /// <summary>One event channel record, a button or TTL edge among them; see <see cref="Event.EventRecord"/>.</summary>
+        /// <summary>One event channel record, a button or TTL edge among them; see <see cref="LogAndStream.EventRecord.Of(Event)"/>.</summary>
         EventRecord = Abi.EventEventRecord,
-        /// <summary>The event channel's status; see <see cref="Event.EventChannelStatus"/>.</summary>
+        /// <summary>The event channel's status; see <see cref="LogAndStream.EventChannelStatus.Of(Event)"/>.</summary>
         EventChannelStatus = Abi.EventEventChannelStatus,
-        /// <summary>Whether the firmware records audio; see <see cref="Event.AudioSupport"/>.</summary>
+        /// <summary>Whether the firmware records audio; see <see cref="LogAndStream.AudioSupport.Of(Event)"/>.</summary>
         AudioSupport = Abi.EventAudioSupport,
-        /// <summary>The audio recorder's status; see <see cref="Event.AudioStatus"/>.</summary>
+        /// <summary>The audio recorder's status; see <see cref="LogAndStream.AudioStatus.Of(Event)"/>.</summary>
         AudioStatus = Abi.EventAudioStatus,
-        /// <summary>A Span's radio settings, from its Connect, ReadSettings and WriteSettings; see <see cref="Event.SpanSettings"/>.</summary>
+        /// <summary>A Span's radio settings, from its Connect, ReadSettings and WriteSettings; see <see cref="NeuroLynq.SpanSettings.Of(Event)"/>.</summary>
         SpanSettings = Abi.EventSpanSettings,
-        /// <summary>The energy a Span measured on each MHz from 2400 (<see cref="SpanProtocol.SpectrumScan"/>); see <see cref="Event.Spectrum"/>.</summary>
+        /// <summary>The energy a Span measured on each MHz from 2400 (<see cref="NeuroLynq.SpanProtocol.SpectrumScan"/>); see <see cref="Event.Spectrum"/>.</summary>
         Spectrum = Abi.EventSpectrum,
-        /// <summary>A node's reading (RSP_DATA), as the Span received it; see <see cref="Event.Frame"/> and <see cref="Event.NodeData"/>.</summary>
+        /// <summary>A node's reading (RSP_DATA), as the Span received it; see <see cref="NeuroLynq.RadioFrame.Of(Event)"/> and <see cref="NeuroLynq.NodeData.Of(Event)"/>.</summary>
         NodeData = Abi.EventNodeData,
-        /// <summary>A node's status (RSP_STATUS), as the Span received it; see <see cref="Event.Frame"/> and <see cref="Event.NodeStatus"/>.</summary>
+        /// <summary>A node's status (RSP_STATUS), as the Span received it; see <see cref="NeuroLynq.RadioFrame.Of(Event)"/> and <see cref="NeuroLynq.NodeStatus.Of(Event)"/>.</summary>
         NodeStatus = Abi.EventNodeStatus,
-        /// <summary>Any other radio frame addressed to the Span; see <see cref="Event.Frame"/>.</summary>
+        /// <summary>Any other radio frame addressed to the Span; see <see cref="NeuroLynq.RadioFrame.Of(Event)"/>.</summary>
         RadioFrame = Abi.EventRadioFrame,
         /// <summary>The Span restarted, and holds the settings it stored.</summary>
         PowerOnReset = Abi.EventPowerOnReset,
-        /// <summary>How a Span's request ended; see <see cref="Event.Span"/>.</summary>
+        /// <summary>How a Span's request ended; see <see cref="NeuroLynq.SpanResult.Of(Event)"/>.</summary>
         SpanResult = Abi.EventSpanResult,
     }
 
@@ -159,7 +156,9 @@ namespace ShimmerResearch.HostCore
     }
 
     /// <summary>
-    /// One event. <see cref="Type"/> says which of the other properties it has; the rest are null.
+    /// One event. <see cref="Type"/> says which of the other properties it has; the rest are null. A
+    /// family's own values, such as a status, a dock's result or a node's reading, are read through
+    /// their type's <c>Of(Event)</c>: <c>DeviceStatus.Of(e)</c>.
     /// </summary>
     public sealed class Event
     {
@@ -187,59 +186,51 @@ namespace ShimmerResearch.HostCore
         /// <summary>A Sample's data packet as received (or its record as an SD data file holds it); SdData's and ExpansionBoardMemory's bytes.</summary>
         public byte[]? Packet { get; internal set; }
 
-        public DataRate? DataRate { get; internal set; }
         public Battery? Battery { get; internal set; }
-        public DeviceStatus? Status { get; internal set; }
 
         /// <summary>RealTimeClock's: the device's clock, ms since the Unix epoch, as the Java driver reads it.</summary>
         public long? RealTimeClockMs { get; internal set; }
 
-        public FactoryTestResult? FactoryTest { get; internal set; }
-        public SdResult? Sd { get; internal set; }
-
         /// <summary>SdData's: where its bytes go in the file.</summary>
         public long? SdOffset { get; internal set; }
-
-        public NamesResult? Names { get; internal set; }
 
         /// <summary>ExpansionBoardMemory's: where its bytes are in the memory, as a host offset.</summary>
         public long? MemoryOffset { get; internal set; }
 
-        public DockResult? Dock { get; internal set; }
-
         /// <summary>Occupancy's: whether each slot holds a Shimmer, slot 1 first.</summary>
         public bool[]? Occupancy { get; internal set; }
-
-        /// <summary>ActiveSlot's: the slot routed; null for none (and for other events).</summary>
-        public ActiveSlot? ActiveSlot { get; internal set; }
-
-        public BaseResult? Base { get; internal set; }
-
-        /// <summary>EventStreamResult's: how an event channel probe, opt-in or opt-out ended.</summary>
-        public EventStreamResult? EventStream { get; internal set; }
-
-        public EventRecord? EventRecord { get; internal set; }
-        public EventChannelStatus? EventChannelStatus { get; internal set; }
-        public AudioSupport? AudioSupport { get; internal set; }
-        public AudioStatus? AudioStatus { get; internal set; }
-
-        /// <summary>SpanSettings's: the Span's radio settings, as read.</summary>
-        public SpanSettings? SpanSettings { get; internal set; }
 
         /// <summary>Spectrum's: the energy on each MHz from 2400, in dBm, 86 points; null for a point the Span could not measure.</summary>
         public IReadOnlyList<double?>? Spectrum { get; internal set; }
 
-        /// <summary>The radio frame of NodeData, NodeStatus and RadioFrame, as the Span received it.</summary>
-        public RadioFrame? Frame { get; internal set; }
+        /// <summary>
+        /// The family values it carries, each read through its own type: <c>DeviceStatus.Of(e)</c>
+        /// in ShimmerResearch.HostCore.LogAndStream, <c>BaseResult.Of(e)</c> in .SmartDock,
+        /// <c>NodeData.Of(e)</c> in .NeuroLynq, and so on. Null until it carries one.
+        /// </summary>
+        private object[]? _carried;
 
-        /// <summary>NodeData's: the node's reading.</summary>
-        public NodeData? NodeData { get; internal set; }
+        /// <summary>Carries <paramref name="value"/>, unless it is null, for its type's <c>Of(Event)</c>.</summary>
+        internal Event With(object? value)
+        {
+            if (value == null) return this;
+            if (_carried == null) _carried = new[] { value };
+            else
+            {
+                Array.Resize(ref _carried, _carried.Length + 1);
+                _carried[_carried.Length - 1] = value;
+            }
+            return this;
+        }
 
-        /// <summary>NodeStatus's: the node's status.</summary>
-        public NodeStatus? NodeStatus { get; internal set; }
-
-        /// <summary>SpanResult's: how a <see cref="SpanProtocol"/> request ended.</summary>
-        public SpanResult? Span { get; internal set; }
+        /// <summary>The value of type <typeparamref name="T"/> it carries; null if it carries none.</summary>
+        internal T? Carried<T>() where T : class
+        {
+            if (_carried != null)
+                foreach (var value in _carried)
+                    if (value is T found) return found;
+            return null;
+        }
 
         public override string ToString() => Message == null ? Type.ToString() : $"{Type}: {Message}";
     }
